@@ -21,15 +21,23 @@ if [[ "${1:-}" == "--uninstall" ]]; then
 fi
 
 echo "==> Függőségek telepítése a rendszer hivatalos tárolójából (sudo jelszót kérhet)"
+# A magic-wormhole a fájlátvitelhez kell. Ha egy rendszeren nem települne,
+# a Kapocs akkor is működik, csak a fájlküldés nem.
+warn_wormhole() {
+    echo "FIGYELEM: a magic-wormhole nem települt, a fájlátvitel nem lesz elérhető." >&2
+}
 if command -v pacman >/dev/null; then          # CachyOS, Arch, Manjaro, EndeavourOS
-    sudo pacman -S --needed python-pyqt6 python-pyqt6-webengine
+    sudo pacman -S --needed python-pyqt6 python-pyqt6-webengine magic-wormhole
 elif command -v apt-get >/dev/null; then       # Ubuntu, Linux Mint, Debian, Pop!_OS
     sudo apt-get update
     sudo apt-get install -y python3-pyqt6 python3-pyqt6.qtwebengine
+    sudo apt-get install -y magic-wormhole || warn_wormhole
 elif command -v dnf >/dev/null; then           # Fedora
     sudo dnf install -y python3-pyqt6 python3-pyqt6-webengine
+    sudo dnf install -y magic-wormhole || warn_wormhole
 elif command -v zypper >/dev/null; then        # openSUSE
     sudo zypper install -y python3-PyQt6 python3-PyQt6-WebEngine
+    sudo zypper install -y python3-magic-wormhole || warn_wormhole
 else
     echo "Ismeretlen csomagkezelő. Telepítsd kézzel a PyQt6 és a PyQt6 WebEngine csomagot." >&2
     exit 1
