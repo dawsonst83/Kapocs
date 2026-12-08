@@ -2,6 +2,7 @@
 tárolók (pendrive is, kiadás gombbal), legutóbbi átvitelek, elérhető eszközök, Messenger."""
 from .idojaras import *  # noqa: F401,F403
 from .naptar import *  # noqa: F401,F403
+from .kdeconnect import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 
 import pwd as _pwd
@@ -740,8 +741,6 @@ class HomePage(QWidget):
         lay.addLayout(self.hw_grid)
 
         # --- tárolók
-        t = QLabel("<b>Tárolók</b>")
-        lay.addWidget(t)
         self.disk_grid = QGridLayout()
         self.disk_grid.setSpacing(14)
         lay.addLayout(self.disk_grid)
@@ -761,6 +760,31 @@ class HomePage(QWidget):
         self.hist_empty = self._muted("Még nem volt átvitel. A kapott és küldött fájlok itt jelennek meg.")
         self.hist_empty.setWordWrap(True)
         self.c_hist.lay.addWidget(self.hist_empty)
+
+        # csatlakozott telefon/tablet (KDE Connect): a „Legutóbbi átvitelek” helyén jelenik meg
+        self.c_phone = HCard("Telefonom", "smartphone")
+        self.phone_big = big_label("green")
+        self.c_phone.lay.addWidget(self.phone_big)
+        self.phone_info = self._muted("")
+        self.phone_info.setWordWrap(True)
+        self.c_phone.lay.addWidget(self.phone_info)
+        self.c_phone.lay.addStretch(1)
+        prow = QHBoxLayout()
+        self.ring_btn = QPushButton("🔔 Csörgetés")
+        self.ring_btn.setToolTip("Megcsörgeti a telefont – ha nem találod")
+        self.ring_btn.clicked.connect(lambda: self.phone_id and ctrl.kdc.ring(self.phone_id))
+        prow.addWidget(self.ring_btn)
+        send_btn = QPushButton("Fájl küldése…")
+        send_btn.clicked.connect(self._phone_send)
+        prow.addWidget(send_btn)
+        more = QPushButton("Részletek")
+        more.clicked.connect(lambda: ctrl.show_window(ctrl.window.phone_index))
+        prow.addWidget(more)
+        prow.addStretch(1)
+        self.c_phone.lay.addLayout(prow)
+        self.c_phone.hide()
+        self.phone_id = None
+        self.kdc_tick = 0
 
         self.c_devs = HCard("Elérhető eszközök", "radio")
         hint = self._muted("Húzz egy fájlt az eszközre, és máris küldi. Jobb klikk: vágólap küldése.")
@@ -885,7 +909,10 @@ class HomePage(QWidget):
         self.c_cal.setMinimumHeight(300)
         self._place(self.hw_grid, self.hw_cards, 230)
         self._place(self.disk_grid, self.disk_cards, 280)
-        self._place(self.low_grid, [self.c_hist, self.c_devs, self.c_upd], 280)
+        first = self.c_phone if self.phone_id else self.c_hist
+        (self.c_hist if self.phone_id else self.c_phone).hide()
+        first.show()
+        self._place(self.low_grid, [first, self.c_devs, self.c_upd], 280)
         wide = self.weather.width() > 470
         for i, d in enumerate(self.days):
             d.setVisible(wide or i < 5)
@@ -989,7 +1016,40 @@ class HomePage(QWidget):
         for b in w.group.buttons():
             b.setChecked(False)
 
+    def refresh_phone(self):
+        """Csatlakozott telefon (KDE Connect) – 10 mp-enként; ha van, a „Legutóbbi átvitelek” helyére kerül."""
+        self.kdc_tick = (self.kdc_tick + 1) % 5
+        if self.kdc_tick != 1:
+            return
+        devs = self.ctrl.kdc.devices()
+        had = self.phone_id is not None
+        if not devs:
+            self.phone_id = None
+            if had:
+                self._reflow()
+            return
+        d = devs[0]
+        self.phone_id = d["id"]
+        self.c_phone.title.setText(f"<b>{d['name']}</b>")
+        ch = d.get("charge")
+        self.phone_big.setText((f"{ch}%" if isinstance(ch, int) and ch >= 0 else "Csatlakozva")
+                               + (" <span style='font-size:14px;font-weight:400'>tölt</span>"
+                                  if d.get("charging") else ""))
+        summ = kdc_summary(d)
+        self.phone_info.setText(summ.split(" · ", 1)[1] if isinstance(ch, int) and " · " in summ else summ)
+        if not had:
+            self._reflow()
+
+    def _phone_send(self):
+        if not self.phone_id:
+            return
+        paths, _ = QFileDialog.getOpenFileNames(self.window(), "Fájlok küldése a telefonra",
+                                                os.path.expanduser("~"))
+        if paths:
+            self.ctrl.kdc.share(self.phone_id, paths)
+
     def refresh_devices(self):
+        self.refresh_phone()
         core = self.ctrl.ls_core
         devs = sorted(core.devices.values(), key=lambda d: d.alias.lower()) if core else []
         sig = (core is not None, [(d.fingerprint, d.alias) for d in devs])

@@ -14,6 +14,7 @@ DESKTOP="$HOME/.local/share/applications/kapocs.desktop"
 AUTOSTART="$HOME/.config/autostart/kapocs.desktop"
 ICONDIR="$HOME/.local/share/icons/hicolor"
 LS_PORT=53317     # a „Közeli eszközök” (LocalSend-kompatibilis) portja
+WEB_PORT=53318    # „Kapocs a telefon böngészőjében” (csak ha bekapcsolod)
 
 if [[ "${1:-}" == "--uninstall" ]]; then
     rm -rf "$APPDIR"
@@ -33,12 +34,12 @@ warn_wormhole() {
     echo "FIGYELEM: a magic-wormhole nem települt, a távoli küldés nem lesz elérhető." >&2
 }
 if command -v pacman >/dev/null; then          # CachyOS, Arch, Manjaro, EndeavourOS
-    sudo pacman -S --needed python-pyqt6 python-pyqt6-webengine qt6-svg magic-wormhole openssl pacman-contrib 7zip
+    sudo pacman -S --needed python-pyqt6 python-pyqt6-webengine qt6-svg magic-wormhole openssl pacman-contrib 7zip python-qrcode
 elif command -v apt-get >/dev/null; then       # Ubuntu, Linux Mint, Debian, Pop!_OS
     sudo apt-get update
     sudo apt-get install -y python3-pyqt6 python3-pyqt6.qtwebengine python3-pyqt6.qtsvg openssl
     sudo apt-get install -y magic-wormhole || warn_wormhole
-    sudo apt-get install -y 7zip || true
+    sudo apt-get install -y 7zip python3-qrcode || true
 elif command -v dnf >/dev/null; then           # Fedora
     sudo dnf install -y python3-pyqt6 python3-pyqt6-webengine qt6-qtsvg openssl
     sudo dnf install -y magic-wormhole || warn_wormhole
@@ -125,9 +126,11 @@ if command -v ufw >/dev/null && sudo ufw status 2>/dev/null | grep -q "Status: a
     echo "==> Tűzfal (ufw): az $LS_PORT-es port megnyitása a közeli eszközöknek"
     sudo ufw allow "$LS_PORT/tcp" comment 'Kapocs - kozeli eszkozok' >/dev/null || true
     sudo ufw allow "$LS_PORT/udp" comment 'Kapocs - kozeli eszkozok' >/dev/null || true
+    sudo ufw allow from 192.168.0.0/16 to any port "$WEB_PORT" proto tcp comment 'Kapocs - telefon bongeszo' >/dev/null || true
+    sudo ufw allow from 10.0.0.0/8 to any port "$WEB_PORT" proto tcp comment 'Kapocs - telefon bongeszo' >/dev/null || true
 elif command -v firewall-cmd >/dev/null && sudo firewall-cmd --state >/dev/null 2>&1; then
     echo "==> Tűzfal (firewalld): az $LS_PORT-es port megnyitása a közeli eszközöknek"
-    sudo firewall-cmd --permanent --add-port="$LS_PORT/tcp" --add-port="$LS_PORT/udp" >/dev/null || true
+    sudo firewall-cmd --permanent --add-port="$LS_PORT/tcp" --add-port="$LS_PORT/udp" --add-port="$WEB_PORT/tcp" >/dev/null || true
     sudo firewall-cmd --reload >/dev/null || true
 fi
 

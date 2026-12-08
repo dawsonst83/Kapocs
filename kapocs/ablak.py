@@ -11,6 +11,7 @@ from .rendszer import *  # noqa: F401,F403
 from .idojaras import *  # noqa: F401,F403
 from .kezdolap import *  # noqa: F401,F403
 from .zar import *  # noqa: F401,F403
+from .telefon import *  # noqa: F401,F403
 
 from PyQt6.QtGui import QRadialGradient as _QRadialGradient
 from PyQt6.QtCore import QPointF as _QPointF
@@ -239,6 +240,14 @@ class MainWindow(QMainWindow):
         col.addWidget(self.drive_box)
         self.drive_ids = {}             # gombazonosító -> Drive
         self.drive_sig = None
+
+        # telefon / tablet (KDE Connect + webes társoldal)
+        self.phone_page = PhonePage(ctrl)
+        self.phone_index = self.stack.addWidget(self.phone_page)
+        self.phone_btn = SideButton(ctrl.phone_icon, "Telefon és tablet – KDE Connect, Kapocs a böngészőben",
+                                    on_drop=self._drop_on_phone, parent=side)
+        self.group.addButton(self.phone_btn, self.phone_index)
+        col.addWidget(self.phone_btn)
         col.addStretch(1)
 
         self.home_page = HomePage(ctrl)
@@ -319,7 +328,8 @@ class MainWindow(QMainWindow):
         """Melyik beállításfül illik az éppen nyitott oldalhoz."""
         i = self.stack.currentIndex()
         return {self.remote_index: "remote", self.nearby_index: "nearby",
-                self.files_index: "drives", self.home_index: "home"}.get(i, "messenger")
+                self.files_index: "drives", self.home_index: "home",
+                self.phone_index: "nearby"}.get(i, "messenger")
 
     def apply_glass(self):
         on = self.ctrl.opt("glass", True)
@@ -330,6 +340,7 @@ class MainWindow(QMainWindow):
         self.setStyleSheet(glass_qss(is_dark()) if on else "")
         self.lock_screen.apply_look()
         self.home_page.apply_style(on)
+        self.phone_page.apply_style(on)
         self.side_line.setVisible(not on)
 
     def rebuild_drives(self, force=False):
@@ -360,6 +371,21 @@ class MainWindow(QMainWindow):
         self.sep2.setVisible(bool(drives))
         if cur_key is not None and not any(d.key == cur_key for d in drives):
             self.select(self.home_index)     # a megnyitott meghajtót kihúzták
+
+    def _drop_on_phone(self, paths):
+        """A Telefon ikonra húzott fájlok: KDE Connecttel a telefonra (ha egy van, egyből)."""
+        devs = self.ctrl.kdc.devices()
+        if not devs:
+            QMessageBox.information(self, APP_NAME, "Nincs csatlakozott telefon (KDE Connect).")
+            return
+        d = devs[0]
+        if len(devs) > 1:
+            names = [x["name"] for x in devs]
+            choice, ok = QInputDialog.getItem(self, APP_NAME, "Melyik eszközre?", names, 0, False)
+            if not ok:
+                return
+            d = devs[names.index(choice)]
+        self.ctrl.kdc.share(d["id"], paths)
 
     def _drop_on_drive(self, drive, paths):
         """Meghajtó-ikonra húzott fájlok: másolás a meghajtó gyökerébe (kérdés után)."""
@@ -412,7 +438,7 @@ class MainWindow(QMainWindow):
             self.settings.setValue("last", self.files_index)
             self.settings.setValue("files/last_drive", d.key)
             return
-        valid = list(range(len(self.ctrl.services))) + [self.home_index]
+        valid = list(range(len(self.ctrl.services))) + [self.home_index, self.phone_index]
         if self.ctrl.opt("show_remote", True):
             valid.append(self.remote_index)
         if self.ctrl.opt("show_nearby", True):

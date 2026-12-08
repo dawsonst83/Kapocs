@@ -1,5 +1,11 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 1.9
+- Új 📱 Telefon ikon a sávban a meghajtók alatt: a KDE Connecttel párosított telefon/tablet akkuja, térereje, értesítései, csörgetés és fájlküldés.
+- A Kezdőlapon, ha a telefon csatlakozva van, a Legutóbbi átvitelek helyén a telefon adatai látszanak.
+- Kapocs a telefon böngészőjében: QR-kóddal és PIN-nel párosítva a házi wifin eléred a Kezdőlapot, a gép fájljait (letöltés és feltöltés), és egy távirányítót (zárolás, vágólap).
+- A „Tárolók” felirat kikerült a Kezdőlapról.
+
 ## 1.8
 - Naptár a Kezdőlapon: a hónap a hetek számával, mellette a közelgő emlékeztetők. Összeköthető a Google Naptárral (titkos iCal-cím, csak olvasás), saját emlékeztetők is felvehetők (+ gomb vagy dupla kattintás egy napra), és értesít az események előtt. Magyar ünnepnapok is bekapcsolhatók.
 - Az időjárás a naptár mellé került, magasabb sorban.

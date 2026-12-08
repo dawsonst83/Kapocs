@@ -17,6 +17,7 @@ A Kapocs egy kis asztali program KDE-re (és más Linux-asztalokra): egy helyen 
 - **🌙 Sötét mód** – követi a KDE témáját, vagy állandóan világos/sötét.
 - **📋 Vágólap megosztása** – egy kattintással a telefonra; a saját eszközödről érkező szöveg egyenesen a vágólapra kerül.
 - **🐬 Dolphin** – jobb klikk → „Küldés Kapoccsal”.
+- **📱 Telefon és tablet** – KDE Connect (akku, értesítések, csörgetés), és a Kapocs a telefon böngészőjében is: Kezdőlap, a gép fájljai (le- és feltöltés), távirányító – QR-kóddal és PIN-nel párosítva, csak a házi wifin.
 - **🔄 Automatikus frissítés** – induláskor magától frissül a legújabb verzióra erről a tárolóról, de csak akkor, ha az automatikus próbák (GitHub Actions) zöldek; utána megmutatja, mi változott. A régi verzió egy gombbal visszaállítható.
 
 ## Telepítés
@@ -29,7 +30,7 @@ cd Kapocs
 bash install.sh --autostart
 ```
 
-A telepítő csak a rendszer hivatalos tárolóiból telepít csomagot (PyQt6, Qt WebEngine, qt6-svg, magic-wormhole, openssl, pacman-contrib), a programot pedig a saját mappádba teszi (`~/.local/lib/kapocs-app`), így jelszó csak a csomagokhoz kell. Az `--autostart` bejelentkezéskor a tálcán indítja.
+A telepítő csak a rendszer hivatalos tárolóiból telepít csomagot (PyQt6, Qt WebEngine, qt6-svg, magic-wormhole, openssl, pacman-contrib, 7zip, python-qrcode), a programot pedig a saját mappádba teszi (`~/.local/lib/kapocs-app`), így jelszó csak a csomagokhoz kell. Az `--autostart` bejelentkezéskor a tálcán indítja.
 
 Ezután a menüben **Kapocs** néven találod. A további frissítések maguktól jönnek.
 

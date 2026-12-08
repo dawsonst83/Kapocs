@@ -12,6 +12,9 @@ from .idojaras import *  # noqa: F401,F403
 from .kezdolap import *  # noqa: F401,F403
 from .frissites import *  # noqa: F401,F403
 from .zar import *  # noqa: F401,F403
+from .kdeconnect import *  # noqa: F401,F403
+from .web import *  # noqa: F401,F403
+from .telefon import *  # noqa: F401,F403
 from .ablak import *  # noqa: F401,F403
 
 def dark_palette():
@@ -66,6 +69,9 @@ class Controller:
         self.nearby_icon = mac_tile_icon("radio", "#8B5CF6", fallback=draw_nearby_icon)
         self.home_icon = mac_tile_icon("house", "#F7931E", fallback=lambda: draw_service_icon("#F39C12"))
         self.gear_icon = mac_tile_icon("settings", "#8A929C", fallback=draw_gear_icon)
+        self.phone_icon = mac_tile_icon("smartphone", "#0EA5E9", fallback=lambda: draw_service_icon("#0EA5E9"))
+        self.kdc = KDEConnect()
+        self.web = WebCompanion(self, DATA_DIR)
 
         self.tray = None
         if QSystemTrayIcon.isSystemTrayAvailable():
@@ -130,6 +136,10 @@ class Controller:
         self._decide_dark()                       # a főablak már a jó színekkel épül fel
         self.window = MainWindow(self)
         self.apply_look()
+        if self.opt("web_enabled", False):
+            err = self.web.start()
+            if err:
+                self._notify("Kapocs a telefonon", err, self.app_icon, 8000)
         hints = app.styleHints()
         if hasattr(hints, "colorSchemeChanged"):  # a KDE témaváltását élőben követi
             hints.colorSchemeChanged.connect(lambda *_: self.apply_look())
@@ -764,6 +774,7 @@ class Controller:
         """Az oldalakat a profilok előtt kell törölni, különben a QtWebEngine figyelmeztet."""
         if self.tray is not None:
             self.tray.hide()
+        self.web.stop()
         for card in self.window.remote_page.cards.cards() + self.window.nearby_page.cards.cards():
             card.abort()
         if self.ls_core is not None:

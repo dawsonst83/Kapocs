@@ -220,3 +220,26 @@ BIZTONSÁGOS FRISSÍTÉS
    akkor frissül magától, ha ezek zöldek; ha pirosak, kihagyja a verziót és szól.
  - Frissítés után az első megnyitáskor megmutatja, mi változott (kapocs/valtozasok.txt).
  - Próbák kézzel:  python -m pytest -q tests   (kell hozzá: pip install pytest)
+
+
+ÚJ AZ 1.9-BEN: TELEFON ÉS TABLET
+--------------------------------
+A bal sávban a meghajtók alatt: 📱 Telefon. (Fájlt az ikonra húzva a telefonra küldi.)
+
+KDE CONNECT („Telefonom”)
+ - Gépen: sudo pacman -S kdeconnect ; telefonon: KDE Connect app (Play / App Store / F-Droid).
+ - Párosítás: ugyanazon a wifin az appban koppints a gép nevére, és a gépen fogadd el.
+ - Ezután a Telefon oldalon: akku (töltés), térerő, értesítések száma, Csörgetés, Fájl küldése, Ping.
+ - A Kezdőlapon csak akkor látszik, ha a telefon csatlakozva van – a Legutóbbi átvitelek helyén.
+
+KAPOCS A TELEFON BÖNGÉSZŐJÉBEN
+ - Telefon oldal → „Bekapcsolva” pipa. Megjelenik egy QR-kód és egy PIN-kód.
+ - A telefon kamerájával olvasd be a QR-kódot (vagy írd be a címet), add meg az eszköz nevét → Párosítás.
+   Első alkalommal a böngésző figyelmeztet a Kapocs saját tanúsítványa miatt: „Speciális” →
+   „Tovább a webhelyre”. Ez a házi hálózaton rendben van.
+ - A telefonon: Kezdőlap (idő, naptár, gép, tárolók), Fájlok (a sávba kitett meghajtók,
+   a Saját mappa és a kapott fájlok mappája – letöltés és feltöltés), Távirányító
+   (Kapocs zárolása, képernyő zárolása, vágólap oda-vissza).
+ - Csak a házi hálózatról érhető el, csak PIN-nel párosított eszközről. 5 hibás PIN után vár.
+   A párosított böngészők a Telefon oldalon láthatók és egyenként eltávolíthatók.
+ - Port: 53318 (a telepítő ufw/firewalld esetén megnyitja a helyi hálózatnak).

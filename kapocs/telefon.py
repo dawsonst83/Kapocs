@@ -1,0 +1,240 @@
+"""Telefon / tablet oldal (a bal sávban a meghajtók alatt): a KDE Connecttel párosított
+eszközök állapota és műveletei, valamint a „Kapocs a telefon böngészőjében” bekapcsolása,
+QR-kódja és a párosított böngészők."""
+from .kezdolap import *  # noqa: F401,F403
+from .web import *  # noqa: F401,F403
+from .kdeconnect import *  # noqa: F401,F403
+
+
+class PhoneCard(HCard):
+    """Egy KDE Connect-eszköz nagy kártyája."""
+    def __init__(self, page, d, parent=None):
+        super().__init__(d["name"], "smartphone" if d.get("type") != "tablet" else "laptop", parent)
+        self.page, self.did = page, d["id"]
+        self.big = big_label("green")
+        self.lay.addWidget(self.big)
+        self.info = QLabel()
+        self.info.setProperty("muted", True)
+        self.info.setWordWrap(True)
+        self.lay.addWidget(self.info)
+        row = QHBoxLayout()
+        for text, fn in (("🔔 Csörgetés", lambda: page.kdc.ring(self.did)),
+                         ("Fájl küldése…", self.send_files),
+                         ("Ping", lambda: page.kdc.ping(self.did))):
+            b = QPushButton(text)
+            b.clicked.connect(fn)
+            row.addWidget(b)
+        row.addStretch(1)
+        self.lay.addLayout(row)
+        self.set(d)
+
+    def set(self, d):
+        ch = d.get("charge")
+        self.big.setText((f"{ch}%" if isinstance(ch, int) and ch >= 0 else "–")
+                         + (" <span style='font-size:14px;font-weight:400'>tölt</span>" if d.get("charging") else ""))
+        summ = kdc_summary(d)
+        if isinstance(ch, int) and ch >= 0 and " · " in summ:
+            summ = summ.split(" · ", 1)[1]                    # az akku már fent nagyban látszik
+        self.info.setText(summ or "Csatlakozva")
+
+    def send_files(self):
+        paths, _ = QFileDialog.getOpenFileNames(self.window(), "Fájlok küldése KDE Connecttel",
+                                                os.path.expanduser("~"))
+        if paths:
+            self.page.kdc.share(self.did, paths)
+
+
+class PhonePage(QWidget):
+    def __init__(self, ctrl, parent=None):
+        super().__init__(parent)
+        self.ctrl = ctrl
+        self.kdc = ctrl.kdc
+        self.cards = {}
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        outer.addWidget(scroll)
+        body = QWidget()
+        scroll.setWidget(body)
+        lay = QVBoxLayout(body)
+        lay.setContentsMargins(26, 20, 26, 24)
+        lay.setSpacing(14)
+        title = QLabel("Telefon és tablet")
+        f = title.font()
+        f.setPixelSize(26)
+        f.setBold(True)
+        title.setFont(f)
+        lay.addWidget(title)
+
+        # --- KDE Connect
+        lay.addWidget(QLabel("<b>Telefonom (KDE Connect)</b>"))
+        self.kdc_row = QHBoxLayout()
+        self.kdc_row.setSpacing(14)
+        lay.addLayout(self.kdc_row)
+        self.kdc_hint = HCard()
+        self.kdc_hint_text = QLabel()
+        self.kdc_hint_text.setWordWrap(True)
+        self.kdc_hint_text.setTextFormat(Qt.TextFormat.RichText)
+        self.kdc_hint.lay.addWidget(self.kdc_hint_text)
+        b = QPushButton("KDE Connect megnyitása")
+        b.clicked.connect(self._open_kdc)
+        self.kdc_hint.lay.addWidget(b, 0, Qt.AlignmentFlag.AlignLeft)
+        lay.addWidget(self.kdc_hint)
+
+        # --- webes társoldal
+        lay.addWidget(QLabel("<b>Kapocs a telefon böngészőjében</b>"))
+        self.web_card = HCard()
+        wl = self.web_card.lay
+        self.web_on = QCheckBox("Bekapcsolva: a házi wifin a telefonról/tabletről is elérhető")
+        self.web_on.setChecked(ctrl.opt("web_enabled", False))
+        self.web_on.toggled.connect(self._toggle_web)
+        wl.addWidget(self.web_on)
+        row = QHBoxLayout()
+        row.setSpacing(18)
+        self.qr = QLabel()
+        self.qr.setFixedSize(200, 200)
+        self.qr.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        row.addWidget(self.qr)
+        col = QVBoxLayout()
+        self.web_text = QLabel()
+        self.web_text.setWordWrap(True)
+        self.web_text.setTextFormat(Qt.TextFormat.RichText)
+        self.web_text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        col.addWidget(self.web_text)
+        brow = QHBoxLayout()
+        self.new_pin_btn = QPushButton("Új PIN-kód")
+        self.new_pin_btn.setToolTip("Új PIN – a már párosított eszközök ettől még működnek")
+        self.new_pin_btn.clicked.connect(self._new_pin)
+        brow.addWidget(self.new_pin_btn)
+        brow.addStretch(1)
+        col.addLayout(brow)
+        col.addStretch(1)
+        row.addLayout(col, 1)
+        wl.addLayout(row)
+        wl.addWidget(QLabel("<b>Párosított böngészők</b>"))
+        self.sess_list = QListWidget()
+        self.sess_list.setMaximumHeight(130)
+        self.sess_list.setStyleSheet("QListWidget { background: transparent; }")
+        wl.addWidget(self.sess_list)
+        b = QPushButton("Kijelölt eszköz eltávolítása")
+        b.clicked.connect(self._remove_session)
+        wl.addWidget(b, 0, Qt.AlignmentFlag.AlignLeft)
+        lay.addWidget(self.web_card)
+        lay.addStretch(1)
+
+        self.setStyleSheet(home_style(ctrl.opt("glass", True)))
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.refresh)
+        self.refresh_web()
+
+    def apply_style(self, glass):
+        self.setStyleSheet(home_style(glass))
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self.refresh()
+        self.refresh_web()
+        self.timer.start(5000)
+
+    def hideEvent(self, e):
+        super().hideEvent(e)
+        self.timer.stop()
+
+    # --- KDE Connect
+    def refresh(self):
+        devs = self.kdc.devices()
+        ids = {d["id"] for d in devs}
+        for did in list(self.cards):
+            if did not in ids:
+                self.cards.pop(did).deleteLater()
+        for d in devs:
+            if d["id"] in self.cards:
+                self.cards[d["id"]].set(d)
+            else:
+                c = PhoneCard(self, d)
+                self.cards[d["id"]] = c
+                self.kdc_row.addWidget(c, 1)
+        if devs:
+            self.kdc_hint.hide()
+            return
+        self.kdc_hint.show()
+        if not KDEConnect.installed():
+            self.kdc_hint_text.setText(
+                "A KDE Connect a telefonodat köti össze a géppel: akku, értesítések, csörgetés, fájlok.<br>"
+                "1. Gépen: <b>sudo pacman -S kdeconnect</b><br>"
+                "2. Telefonon: a <b>KDE Connect</b> app (Google Play / App Store / F-Droid)<br>"
+                "3. Párosítás: ugyanazon a wifin az appban koppints a gép nevére.")
+        else:
+            self.kdc_hint_text.setText(
+                "Most nincs csatlakozott eszköz. Nyisd meg a KDE Connect appot a telefonon "
+                "(ugyanazon a wifin), és ha még nincs párosítva, párosítsd a géppel.")
+
+    def _open_kdc(self):
+        for cmd in (["kdeconnect-app"], ["systemsettings", "kcm_kdeconnect"]):
+            if shutil.which(cmd[0]) and QProcess.startDetached(cmd[0], cmd[1:]):
+                return
+
+    # --- webes társoldal
+    def _toggle_web(self, on):
+        self.ctrl.settings.setValue("opt/web_enabled", on)
+        if on:
+            err = self.ctrl.web.start()
+            if err:
+                QMessageBox.warning(self.window(), APP_NAME, err)
+                self.web_on.setChecked(False)
+        else:
+            self.ctrl.web.stop()
+        self.refresh_web()
+
+    def _new_pin(self):
+        self.ctrl.web.new_pin()
+        self.refresh_web()
+
+    def refresh_web(self):
+        on = self.ctrl.web.httpd is not None
+        self.new_pin_btn.setEnabled(on)
+        if not on:
+            self.qr.clear()
+            self.qr.setText("")
+            self.web_text.setText("Kapcsold be, és a telefonod vagy tableted böngészőjéből eléred a Kapocs "
+                                  "Kezdőlapját, a gép fájljait (letöltés és feltöltés is), és egy kis "
+                                  "távirányítót (zárolás, vágólap). Csak a házi wifin működik, PIN-kóddal.")
+        else:
+            url = self.ctrl.web.pair_url()
+            pm = qr_pixmap(url, 196)
+            if pm is not None:
+                self.qr.setPixmap(pm)
+            else:
+                self.qr.setText("(QR-kódhoz:\nsudo pacman -S\npython-qrcode)")
+            self.web_text.setText(
+                f"<b>1.</b> Olvasd be a QR-kódot a telefon kamerájával, vagy nyisd meg ezt a címet:<br>"
+                f"<span style='font-size:15px'><b>{lan_url(self.ctrl.web.port)}</b></span><br>"
+                f"<b>2.</b> PIN-kód: <span style='font-size:20px;letter-spacing:3px'><b>{self.ctrl.web.pin()}</b>"
+                f"</span><br><b>3.</b> A böngésző első alkalommal figyelmeztet, mert a Kapocs saját "
+                f"tanúsítványt használ: „Speciális” → „Tovább a webhelyre”. Ez a házi hálózaton rendben van.")
+        self.sess_list.clear()
+        for key, s in sorted(self.ctrl.web.sessions().items(), key=lambda kv: -kv[1].get("last", 0)):
+            last = datetime.fromtimestamp(s.get("last", 0))
+            it = QListWidgetItem(f"{s.get('name', 'Eszköz')}  ·  legutóbb: {last:%Y.%m.%d. %H:%M}")
+            it.setData(Qt.ItemDataRole.UserRole, key)
+            self.sess_list.addItem(it)
+        if not self.sess_list.count():
+            it = QListWidgetItem("Még nincs párosított eszköz.")
+            it.setFlags(Qt.ItemFlag.NoItemFlags)
+            self.sess_list.addItem(it)
+
+    def _remove_session(self):
+        it = self.sess_list.currentItem()
+        key = it.data(Qt.ItemDataRole.UserRole) if it else None
+        if key:
+            d = self.ctrl.web.sessions()
+            d.pop(key, None)
+            self.ctrl.web.save_sessions(d)
+            self.refresh_web()
+
+
+# a többi modul innen importál mindent (az aláhúzásos neveket is)
+__all__ = [n for n in list(globals()) if not n.startswith("__")]
