@@ -1,3 +1,10 @@
+Frissítés
+----------------------
+cd /mnt/samsung/2026_Project/2026_Kapocs_by_pezo && bash install.sh --autostart
+
+
+TELEPÍTÉS ÉS FRISSÍTÉS
+----------------------
 1. Nyiss terminált abban a mappában. A Dolphin fájlkezelőben kattints jobb gombbal a mappa üres részére, és válaszd a „Terminál megnyitása itt” pontot.
 
 2. Futtasd a telepítőt:
@@ -5,27 +12,56 @@ bash install.sh --autostart
 Add meg a jelszavadat, amikor kéri (gépelés közben nem látszik semmi, ez így normális), majd nyomj Entert. Ha a pacman megkérdezi, hogy folytatja-e, nyomj Entert vagy i-t.
 
 3. Indítsd el az alkalmazásmenüből: keresd meg a „Kapocs” nevet.
+Ha már futott egy régebbi Kapocs, előbb lépj ki belőle (tálcaikon → Kilépés).
 
 4. Jelentkezz be a Messengerbe. Ezt csak egyszer kell megtenni, a program megjegyzi.
 
-Ha már telepítve van a régebbi Kapocs, ugyanígy futtasd újra az install.sh-t, ez frissíti.
+
+AZ ABLAK BAL SZÉLÉN HÁROM IKON VAN
+----------------------------------
+💬 Messenger: a csevegés.
+🌍 Távoli küldés: fájl vagy mappa bárhová, interneten keresztül is, kóddal.
+📡 Közeli eszközök: küldés és fogadás ugyanazon a wifin, kód nélkül (LocalSend-kompatibilis).
+
+A Beállításokban (Ctrl+,) bármelyik fájlküldő ikon elrejthető.
 
 
-FÁJLÁTVITEL (bármekkora fájl vagy mappa, közvetlenül a másik gépre)
--------------------------------------------------------------------
-Mindkét gépen kell a Kapocs (vagy más Magic Wormhole program).
-Az ablak bal szélén lévő gombról, vagy a tálcaikon menüjéből érhető el.
+🌍 TÁVOLI KÜLDÉS (pl. ha a tesód máshol van)
+--------------------------------------------
+A másik gépen is Kapocs kell (vagy más Magic Wormhole program).
 
 Küldés:
- - Húzd rá a fájlt vagy mappát a bal szélső gombra, vagy kattints rá, és válaszd a „Fájl küldése…” pontot (Ctrl+Shift+K).
- - Kapsz egy kódot, például: 7-crossover-clockwork. Ez már a vágólapon van, úgyhogy illeszd be a Messengerbe (Ctrl+V), és küldd el.
- - Az ablakot hagyd nyitva, amíg a másik fél le nem tölti.
+ - Kattints a földgömb ikonra, és húzd a fájlt vagy mappát a keretbe (vagy kattints bele a kiválasztáshoz). Fájlt közvetlenül a földgömb ikonra is húzhatsz.
+ - Kapsz egy kódot, például: 7-crossover-clockwork. Ez már a vágólapon van: illeszd be a Messengerbe (Ctrl+V), és küldd el.
+ - Ne zárd be a küldés kártyáját, amíg a másik fél le nem tölti.
 
 Fogadás:
  - Másold ki a kapott kódot a Messengerből.
- - Kattints a bal szélső gombra, majd a „Fájl fogadása…” pontra (Ctrl+Shift+F). A kód magától beíródik, csak nyomj OK-t.
- - A fájl a Letöltések mappába kerül.
+ - Kattints a földgömb ikonra. A kód magától beíródik a Fogadás mezőbe, csak nyomd meg a „Fogadás” gombot.
 
-Jó tudni:
- - Az átvitel titkosított, és a kód csak egyszer használható.
- - Közös wifin közvetlenül megy, interneten át pedig egy közvetítő szerveren keresztül, de az sem lát bele.
+
+📡 KÖZELI ESZKÖZÖK (pl. a telefonod vagy egy gép ugyanazon a wifin)
+---------------------------------------------------------------
+A másik eszközön a LocalSend app legyen megnyitva (Android, iPhone, Windows, Mac), vagy egy másik Kapocs.
+
+Küldés:
+ - Kattints a hullámos ikonra. A listában megjelennek a közeli eszközök.
+ - Húzd a fájlt rá az eszközre, vagy válaszd ki az eszközt, és nyomd meg a „Fájlok küldése”, „Mappa küldése” vagy „Szöveg küldése” gombot.
+ - A másik eszközön el kell fogadni.
+
+Fogadás:
+ - Ha a Kapocs fut (akár csak a tálcán), a telefonod LocalSend appjában megjelenik a géped neve. Válaszd ki, és küldd el a fájlt.
+ - A Kapocs megkérdezi, elfogadod-e. A fájl a Letöltések mappába kerül.
+
+Ha nem látják egymást az eszközök:
+ - Ugyanazon a wifin vannak? (A vendég-wifi gyakran elszigeteli az eszközöket egymástól.)
+ - Nyomd meg a „Keresés újra” gombot.
+ - A tűzfalon az 53317-es portnak nyitva kell lennie (a telepítő ezt elvégzi, ha ufw vagy firewalld fut).
+ - Ha a gépen fut a külön LocalSend program is, zárd be, mert ugyanazt a portot használja.
+
+
+JÓ TUDNI
+--------
+ - Mindkét fajta küldés titkosított.
+ - A távoli küldés kódja csak egyszer használható, és csak annak küldd el, akinek a fájl szól.
+ - Közeli küldésnél semmi nem érkezik meg, amíg el nem fogadod.

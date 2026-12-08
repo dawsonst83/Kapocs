@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Kapocs (Messenger) telepítő CachyOS / Arch Linuxra.
+# Kapocs telepítő CachyOS / Arch Linuxra (és más elterjedt rendszerekre).
 # Csak a hivatalos tárolóból telepít csomagot, AUR-t nem használ.
 #
-# Használat:   bash install.sh               telepítés
-#              bash install.sh --autostart   telepítés + indulás bejelentkezéskor (a tálcán)
+# Használat:   bash install.sh               telepítés vagy frissítés
+#              bash install.sh --autostart   ugyanez + indulás bejelentkezéskor (a tálcán)
 #              bash install.sh --uninstall   eltávolítás
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -12,31 +12,34 @@ BIN="$HOME/.local/bin/kapocs"
 DESKTOP="$HOME/.local/share/applications/kapocs.desktop"
 AUTOSTART="$HOME/.config/autostart/kapocs.desktop"
 ICONDIR="$HOME/.local/share/icons/hicolor"
+LS_PORT=53317     # a „Közeli eszközök” (LocalSend-kompatibilis) portja
 
 if [[ "${1:-}" == "--uninstall" ]]; then
     rm -f "$BIN" "$DESKTOP" "$AUTOSTART" "$ICONDIR/256x256/apps/kapocs.png" "$ICONDIR/scalable/apps/kapocs.svg"
     echo "Eltávolítva. A bejelentkezések és beállítások törléséhez:"
     echo "  rm -rf ~/.local/share/kapocs ~/.cache/kapocs ~/.config/kapocs"
+    echo "A tűzfalszabály törléséhez (ha a telepítő nyitotta meg):"
+    echo "  sudo ufw delete allow $LS_PORT/tcp; sudo ufw delete allow $LS_PORT/udp"
     exit 0
 fi
 
 echo "==> Függőségek telepítése a rendszer hivatalos tárolójából (sudo jelszót kérhet)"
-# A magic-wormhole a fájlátvitelhez kell. Ha egy rendszeren nem települne,
-# a Kapocs akkor is működik, csak a fájlküldés nem.
+# A magic-wormhole a távoli küldéshez kell. Ha egy rendszeren nem települne,
+# a Kapocs akkor is működik, csak a távoli küldés nem.
 warn_wormhole() {
-    echo "FIGYELEM: a magic-wormhole nem települt, a fájlátvitel nem lesz elérhető." >&2
+    echo "FIGYELEM: a magic-wormhole nem települt, a távoli küldés nem lesz elérhető." >&2
 }
 if command -v pacman >/dev/null; then          # CachyOS, Arch, Manjaro, EndeavourOS
-    sudo pacman -S --needed python-pyqt6 python-pyqt6-webengine magic-wormhole
+    sudo pacman -S --needed python-pyqt6 python-pyqt6-webengine magic-wormhole openssl
 elif command -v apt-get >/dev/null; then       # Ubuntu, Linux Mint, Debian, Pop!_OS
     sudo apt-get update
-    sudo apt-get install -y python3-pyqt6 python3-pyqt6.qtwebengine
+    sudo apt-get install -y python3-pyqt6 python3-pyqt6.qtwebengine openssl
     sudo apt-get install -y magic-wormhole || warn_wormhole
 elif command -v dnf >/dev/null; then           # Fedora
-    sudo dnf install -y python3-pyqt6 python3-pyqt6-webengine
+    sudo dnf install -y python3-pyqt6 python3-pyqt6-webengine openssl
     sudo dnf install -y magic-wormhole || warn_wormhole
 elif command -v zypper >/dev/null; then        # openSUSE
-    sudo zypper install -y python3-PyQt6 python3-PyQt6-WebEngine
+    sudo zypper install -y python3-PyQt6 python3-PyQt6-WebEngine openssl
     sudo zypper install -y python3-magic-wormhole || warn_wormhole
 else
     echo "Ismeretlen csomagkezelő. Telepítsd kézzel a PyQt6 és a PyQt6 WebEngine csomagot." >&2
@@ -58,12 +61,12 @@ cat > "$DESKTOP" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Kapocs
-GenericName=Messenger
-Comment=Facebook Messenger saját ablakban
+GenericName=Csevegés és fájlküldés
+Comment=Messenger, távoli és közeli fájlküldés egy ablakban
 Exec=$BIN
 Icon=kapocs
 Terminal=false
-Categories=Network;InstantMessaging;Chat;
+Categories=Network;InstantMessaging;Chat;FileTransfer;
 StartupWMClass=kapocs
 EOF
 
@@ -71,6 +74,18 @@ if [[ "${1:-}" == "--autostart" ]]; then
     echo "==> Automatikus indítás bekapcsolása (a tálcán indul)"
     mkdir -p "$(dirname "$AUTOSTART")"
     sed "s|^Exec=.*|Exec=$BIN --hidden|" "$DESKTOP" > "$AUTOSTART"
+fi
+
+# A „Közeli eszközök” fogadásához a tűzfalon át kell engedni az 53317-es portot
+# (csak ha be van kapcsolva tűzfal; a szabály a helyi hálózatra vonatkozik).
+if command -v ufw >/dev/null && sudo ufw status 2>/dev/null | grep -q "Status: active"; then
+    echo "==> Tűzfal (ufw): az $LS_PORT-es port megnyitása a közeli eszközöknek"
+    sudo ufw allow "$LS_PORT/tcp" comment 'Kapocs - kozeli eszkozok' >/dev/null || true
+    sudo ufw allow "$LS_PORT/udp" comment 'Kapocs - kozeli eszkozok' >/dev/null || true
+elif command -v firewall-cmd >/dev/null && sudo firewall-cmd --state >/dev/null 2>&1; then
+    echo "==> Tűzfal (firewalld): az $LS_PORT-es port megnyitása a közeli eszközöknek"
+    sudo firewall-cmd --permanent --add-port="$LS_PORT/tcp" --add-port="$LS_PORT/udp" >/dev/null || true
+    sudo firewall-cmd --reload >/dev/null || true
 fi
 
 command -v update-desktop-database >/dev/null && \
@@ -82,3 +97,4 @@ done
 
 echo
 echo "Kész! Indítsd a menüből (Kapocs), vagy terminálból:  $BIN"
+echo "Ha a Kapocs már fut, lépj ki belőle (tálcaikon → Kilépés), és indítsd újra."
