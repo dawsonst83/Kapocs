@@ -144,8 +144,9 @@ KEZDŐLAP
 
 MEGJELENÉS
 ----------
- - Üveg hatás: az asztal háttérképe elmosva az oldalak mögött. Beállítások → Általános →
-   Megjelenés (ki/be, vagy saját háttérkép).
+ - Üveg hatás: színes háttér az oldalak mögött, áttetsző kártyákkal. Beállítások →
+   Általános → Megjelenés. Háttérnek választható: 7 saját Kapocs-háttér (alapból Lagúna;
+   Hajnal, Óceán, Levendula, Erdő, Homok, Grafit), az asztali háttérkép elmosva, vagy saját kép.
  - Ikonok: saját Mac-stílusú csempék, bennük a Lucide ikonkészlet jelei
    (lucide.dev, ingyenes ISC licenc – a licenc a kapocs/ikonok mappában).
 

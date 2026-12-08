@@ -61,22 +61,42 @@ class SettingsDialog(QDialog):
 
         box = QGroupBox("Megjelenés")
         v = QVBoxLayout(box)
-        self.glass = QCheckBox("Üveg hatás: elmosott háttérkép az oldalak mögött")
+        self.glass = QCheckBox("Üveg hatás: színes háttér az oldalak mögött, áttetsző kártyákkal")
         self.glass.setChecked(ctrl.opt("glass", True))
         v.addWidget(self.glass)
+        from PyQt6.QtWidgets import QComboBox
         row = QHBoxLayout()
-        row.addWidget(QLabel("Háttérkép:"))
+        row.addWidget(QLabel("Háttér:"))
+        self.bg_combo = QComboBox()
+        self.bg_combo.setIconSize(QSize(60, 24))
+        for name in BG_THEMES:
+            self.bg_combo.addItem(QIcon(theme_preview(name, 60, 24)), name, ("theme", name))
+        self.bg_combo.addItem("Asztali háttérkép (elmosva)", ("wallpaper", ""))
+        self.bg_combo.addItem("Saját kép…", ("image", ""))
+        mode = str(ctrl.settings.value("glass/mode", "theme") or "theme")
+        theme = str(ctrl.settings.value("glass/theme", DEFAULT_THEME) or DEFAULT_THEME)
+        for i in range(self.bg_combo.count()):
+            m, n = self.bg_combo.itemData(i)
+            if m == mode and (m != "theme" or n == theme):
+                self.bg_combo.setCurrentIndex(i)
+        row.addWidget(self.bg_combo, 1)
+        v.addLayout(row)
+        row = QHBoxLayout()
         self.glass_image = QLineEdit(str(ctrl.settings.value("glass/image", "") or ""))
-        self.glass_image.setPlaceholderText("automatikus: az asztal háttérképe")
+        self.glass_image.setPlaceholderText("válassz képet…")
         self.glass_image.setReadOnly(True)
         row.addWidget(self.glass_image, 1)
-        b = QPushButton("Tallózás…")
-        b.clicked.connect(self._browse_image)
-        row.addWidget(b)
-        b = QPushButton("Automatikus")
-        b.clicked.connect(lambda: self.glass_image.setText(""))
-        row.addWidget(b)
-        v.addLayout(row)
+        self.img_btn = QPushButton("Tallózás…")
+        self.img_btn.clicked.connect(self._browse_image)
+        row.addWidget(self.img_btn)
+        self.img_row = QWidget()
+        self.img_row.setLayout(row)
+        v.addWidget(self.img_row)
+        self.preview = QLabel()
+        v.addWidget(self.preview)
+        self.bg_combo.currentIndexChanged.connect(self._bg_changed)
+        self.glass.toggled.connect(lambda on: (self.bg_combo.setEnabled(on), self.img_row.setEnabled(on)))
+        self._bg_changed()
         t.addWidget(box)
 
         box = QGroupBox(f"Frissítés – jelenlegi verzió: {APP_VERSION}")
@@ -298,6 +318,15 @@ class SettingsDialog(QDialog):
         if d:
             self.save_dir.setText(d)
 
+    def _bg_changed(self, *_):
+        m, n = self.bg_combo.currentData()
+        self.img_row.setVisible(m == "image")
+        if m == "theme":
+            self.preview.setPixmap(theme_preview(n, 320, 90))
+            self.preview.show()
+        else:
+            self.preview.hide()
+
     def _browse_image(self):
         f, _ = QFileDialog.getOpenFileName(self, "Háttérkép az üveg hatáshoz",
                                            os.path.expanduser("~/Képek") if os.path.isdir(
@@ -342,6 +371,12 @@ class SettingsDialog(QDialog):
         st.setValue("files/letters", json.dumps(self.letters, ensure_ascii=False))
         st.setValue("opt/glass", self.glass.isChecked())
         st.setValue("opt/auto_update", self.auto_update.isChecked())
+        m, n = self.bg_combo.currentData()
+        if m == "image" and not self.glass_image.text().strip():
+            m, n = "theme", DEFAULT_THEME                 # kép nélkül marad a téma
+        st.setValue("glass/mode", m)
+        if m == "theme":
+            st.setValue("glass/theme", n)
         st.setValue("glass/image", self.glass_image.text().strip())
         st.setValue("opt/start_home", self.start_home.isChecked())
         st.setValue("home/name", self.home_name.text().strip())

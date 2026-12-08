@@ -133,5 +133,48 @@ def confirm(parent, text: str) -> bool:
     return ans == QMessageBox.StandardButton.Yes
 
 
+# ---------------------------------------------------------------- saját hátterek
+from PyQt6.QtGui import QRadialGradient as _QRadialGradient
+from PyQt6.QtCore import QPointF as _QPointF
+
+BG_THEMES = {        # saját, kóddal rajzolt hátterek: (alapszín, [(x, y, sugár, szín), …])
+    "Lagúna": ("#E4F2EF", [(0.0, 0.05, 0.6, "#7EC8E3"), (0.97, 0.05, 0.55, "#A8D5A2"),
+                          (0.5, 1.1, 0.6, "#7FD6C2"), (0.8, 0.9, 0.35, "#9FC9F5")]),
+    "Levendula": ("#ECEAF3", [(0.05, 0.0, 0.55, "#F7B7CF"), (0.95, 0.15, 0.5, "#9FC9F5"), (0.5, 1.05, 0.55, "#C9B6F2")]),
+    "Hajnal": ("#FDE9E4", [(0.05, 0.0, 0.6, "#F9A8B8"), (0.9, 0.1, 0.55, "#FFC98B"), (0.55, 1.05, 0.6, "#E9B8F0")]),
+    "Óceán": ("#E3F1F7", [(0.0, 0.1, 0.6, "#7EC8E3"), (0.95, 0.0, 0.55, "#9FB8F5"), (0.5, 1.1, 0.6, "#7FD6C2")]),
+    "Erdő": ("#E8F1E6", [(0.0, 0.0, 0.6, "#A8D5A2"), (0.95, 0.2, 0.5, "#D9E6A0"), (0.45, 1.1, 0.6, "#8FCBB8")]),
+    "Homok": ("#F5EFE6", [(0.1, 0.0, 0.6, "#F2D3A8"), (0.9, 0.1, 0.5, "#E8C1A0"), (0.5, 1.1, 0.6, "#F5E1B8")]),
+    "Grafit": ("#E6E8EC", [(0.05, 0.0, 0.6, "#B8C2D1"), (0.95, 0.1, 0.5, "#C9D3E0"), (0.5, 1.1, 0.6, "#A9B4C4")]),
+}
+DEFAULT_THEME = "Lagúna"
+
+
+def paint_theme(p, w, h, theme):
+    base, blobs = BG_THEMES.get(theme, BG_THEMES[DEFAULT_THEME])
+    p.fillRect(0, 0, w, h, QColor(base))
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(Qt.PenStyle.NoPen)
+    for fx, fy, fr, c in blobs:
+        r = fr * max(w, h)
+        g = _QRadialGradient(_QPointF(fx * w, fy * h), r)
+        col = QColor(c)
+        g.setColorAt(0, col)
+        col = QColor(c)
+        col.setAlpha(0)
+        g.setColorAt(1, col)
+        p.setBrush(g)
+        p.drawEllipse(_QPointF(fx * w, fy * h), r, r)
+
+
+def theme_preview(theme, w=150, h=56) -> QPixmap:
+    pm = QPixmap(w, h)
+    p = QPainter(pm)
+    paint_theme(p, w, h, theme)
+    p.end()
+    return pm
+
+
+
 # a többi modul innen importál mindent (az aláhúzásos neveket is)
 __all__ = [n for n in list(globals()) if not n.startswith("__")]

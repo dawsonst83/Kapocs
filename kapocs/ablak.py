@@ -16,25 +16,59 @@ from PyQt6.QtCore import QPointF as _QPointF
 
 
 # ================================================================ üveg háttér
+def _resolve_image(path):
+    if path.startswith("file://"):
+        path = QUrl(path).toLocalFile()
+    if os.path.isfile(path):
+        return path
+    if os.path.isdir(path):                          # KDE háttérkép-csomag: a legnagyobb kép
+        imgs = sorted(glob_images(os.path.join(path, "contents", "images")),
+                      key=lambda p: os.path.getsize(p), reverse=True)
+        if imgs:
+            return imgs[0]
+    return None
+
+
 def kde_wallpaper():
-    """A KDE asztal háttérképe (az első képes beállítás), vagy None."""
+    """Az asztalon ÉPPEN látható háttérkép. Először magától a Plasmától kérdezi meg
+    (qdbus), különben a beállításfájlból az első képernyő asztalát keresi meg."""
+    script = ('var d=desktops();for(var i=0;i<d.length;i++){if(d[i].screen==0){'
+              'd[i].currentConfigGroup=["Wallpaper","org.kde.image","General"];'
+              'print(d[i].readConfig("Image"));break;}}')
+    for q in ("qdbus6", "qdbus", "qdbus-qt6"):
+        if shutil.which(q):
+            try:
+                out = subprocess.run([q, "org.kde.plasmashell", "/PlasmaShell",
+                                      "org.kde.PlasmaShell.evaluateScript", script],
+                                     capture_output=True, text=True, timeout=4).stdout.strip()
+            except (OSError, subprocess.SubprocessError):
+                out = ""
+            found = _resolve_image(out.splitlines()[-1].strip()) if out else None
+            if found:
+                return found
+            break
     cfg = os.path.expanduser("~/.config/plasma-org.kde.plasma.desktop-appletsrc")
     try:
         with open(cfg, encoding="utf-8", errors="ignore") as f:
             text = f.read()
     except OSError:
         return None
-    for m in re.finditer(r"^Image=(.+)$", text, re.M):
-        path = m.group(1).strip()
-        if path.startswith("file://"):
-            path = QUrl(path).toLocalFile()
-        if os.path.isfile(path):
-            return path
-        if os.path.isdir(path):                      # KDE háttérkép-csomag: a legnagyobb kép
-            imgs = sorted(glob_images(os.path.join(path, "contents", "images")),
-                          key=lambda p: os.path.getsize(p), reverse=True)
-            if imgs:
-                return imgs[0]
+    # szakaszok: [Containments][N] … lastScreen=0, és [Containments][N][Wallpaper][org.kde.image][General] Image=
+    screen_of, image_of = {}, {}
+    for m in re.finditer(r"^\[Containments\]\[(\d+)\]([^\n]*)\n(.*?)(?=^\[|\Z)", text, re.M | re.S):
+        cid, rest, body = m.group(1), m.group(2), m.group(3)
+        if rest == "":
+            sm = re.search(r"^lastScreen=(\d+)", body, re.M)
+            if sm and "plugin=org.kde.plasma.folder" in body or sm and "plugin=org.kde.desktopcontainment" in body:
+                screen_of[cid] = int(sm.group(1))
+        elif rest == "[Wallpaper][org.kde.image][General]":
+            im = re.search(r"^Image=(.+)$", body, re.M)
+            if im:
+                image_of[cid] = im.group(1).strip()
+    for cid in sorted(image_of, key=lambda c: (screen_of.get(c, 99), -int(c))):
+        found = _resolve_image(image_of[cid])
+        if found:
+            return found
     return None
 
 
@@ -56,11 +90,12 @@ class GlassCentral(QWidget):
         self.source = None
         self.cache = None
 
-    def configure(self, enabled: bool, image: str = ""):
+    def configure(self, enabled: bool, mode: str = "theme", theme: str = DEFAULT_THEME, image: str = ""):
         self.enabled = enabled
         self.source = None
-        if enabled:
-            path = image or kde_wallpaper()
+        self.theme = theme if theme in BG_THEMES else DEFAULT_THEME
+        if enabled and mode in ("wallpaper", "image"):
+            path = image if mode == "image" else kde_wallpaper()
             if path and os.path.isfile(path):
                 pm = QPixmap(path)
                 if not pm.isNull():
@@ -85,19 +120,7 @@ class GlassCentral(QWidget):
             p.drawPixmap((w - big.width()) // 2, (h - big.height()) // 2, big)
             p.fillRect(0, 0, w, h, QColor(255, 255, 255, 115))
         else:
-            p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            p.setPen(Qt.PenStyle.NoPen)
-            for fx, fy, fr, c in ((0.05, 0.0, 0.55, "#F7B7CF"), (0.95, 0.15, 0.5, "#9FC9F5"),
-                                  (0.5, 1.05, 0.55, "#C9B6F2")):
-                r = fr * max(w, h)
-                g = _QRadialGradient(_QPointF(fx * w, fy * h), r)
-                col = QColor(c)
-                g.setColorAt(0, col)
-                col = QColor(c)
-                col.setAlpha(0)
-                g.setColorAt(1, col)
-                p.setBrush(g)
-                p.drawEllipse(_QPointF(fx * w, fy * h), r, r)
+            paint_theme(p, w, h, getattr(self, "theme", DEFAULT_THEME))
         p.end()
         return out
 
@@ -288,7 +311,10 @@ class MainWindow(QMainWindow):
 
     def apply_glass(self):
         on = self.ctrl.opt("glass", True)
-        self.central.configure(on, str(self.settings.value("glass/image", "") or ""))
+        st = self.settings
+        self.central.configure(on, str(st.value("glass/mode", "theme") or "theme"),
+                               str(st.value("glass/theme", DEFAULT_THEME) or DEFAULT_THEME),
+                               str(st.value("glass/image", "") or ""))
         self.setStyleSheet(GLASS_QSS if on else "")
         self.home_page.apply_style(on)
         self.side_line.setVisible(not on)
