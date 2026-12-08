@@ -115,6 +115,102 @@ def draw_drive_icon(letter: str, color: str, home=False) -> QIcon:
 
 
 # ================================================================ fájlkezelő
+ARCHIVE_EXT = (".zip", ".tar", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz2",
+               ".tar.zst", ".7z", ".rar")
+
+
+def is_archive(path: str) -> bool:
+    return os.path.isfile(path) and path.lower().endswith(ARCHIVE_EXT)
+
+
+def archive_stem(path: str) -> str:
+    name = os.path.basename(path)
+    for ext in sorted(ARCHIVE_EXT, key=len, reverse=True):
+        if name.lower().endswith(ext):
+            return name[: -len(ext)] or "kibontva"
+    return name
+
+
+def make_archive(paths, target, fmt, progress=None):
+    """ZIP vagy TAR.GZ készítése; a mappák a nevükkel együtt kerülnek bele."""
+    import zipfile
+    import tarfile
+    files = []
+    for p in paths:
+        p = os.path.normpath(p)
+        base = os.path.dirname(p)
+        if os.path.isdir(p) and not os.path.islink(p):
+            for root, dirs, names in os.walk(p):
+                dirs.sort()
+                rel_root = os.path.relpath(root, base)
+                files.append((root, rel_root, True))
+                for n in sorted(names):
+                    full = os.path.join(root, n)
+                    files.append((full, os.path.relpath(full, base), False))
+        else:
+            files.append((p, os.path.basename(p), False))
+    tmp = target + ".resz"
+    try:
+        if fmt == "zip":
+            with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+                for i, (full, arc, is_dir) in enumerate(files, 1):
+                    if progress and i % 20 == 0:
+                        progress(i, len(files))
+                    if is_dir:
+                        z.write(full, arc + "/")
+                    elif os.path.islink(full):
+                        continue                         # a ZIP nem tud linket: kimarad
+                    else:
+                        z.write(full, arc)
+        else:
+            with tarfile.open(tmp, "w:gz", compresslevel=6) as t:
+                for i, (full, arc, is_dir) in enumerate(files, 1):
+                    if progress and i % 20 == 0:
+                        progress(i, len(files))
+                    t.add(full, arc, recursive=False)
+        os.replace(tmp, target)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+def extract_archive(path, dest):
+    """Kibontás a dest mappába. ZIP/TAR: Pythonnal, biztonságosan (semmi sem kerülhet a mappán
+    kívülre); 7z/RAR és a többi: bsdtar-ral (a libarchive része, Archon mindig ott van)."""
+    import zipfile
+    import tarfile
+    low = path.lower()
+    os.makedirs(dest, exist_ok=True)
+    real_dest = os.path.realpath(dest)
+    if low.endswith(".zip"):
+        with zipfile.ZipFile(path) as z:
+            for info in z.infolist():
+                target = os.path.realpath(os.path.join(dest, info.filename))
+                if not (target == real_dest or target.startswith(real_dest + os.sep)):
+                    raise ValueError(f"veszélyes útvonal az archívumban: {info.filename}")
+            z.extractall(dest)
+        return
+    if low.endswith((".tar", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz2")):
+        with tarfile.open(path) as t:
+            try:
+                t.extractall(dest, filter="data")
+            except TypeError:                                   # régebbi Python: kézi ellenőrzés
+                for m in t.getmembers():
+                    target = os.path.realpath(os.path.join(dest, m.name))
+                    if not target.startswith(real_dest + os.sep) or m.issym() or m.islnk():
+                        raise ValueError(f"veszélyes elem az archívumban: {m.name}")
+                t.extractall(dest)
+        return
+    tool = shutil.which("bsdtar") or shutil.which("7z")
+    if not tool:
+        raise ValueError("ehhez a formátumhoz kell a bsdtar (libarchive) vagy a 7z")
+    cmd = ([tool, "-xf", path, "-C", dest, "--no-same-owner"] if tool.endswith("bsdtar")
+           else [tool, "x", "-y", f"-o{dest}", path])
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise ValueError((r.stderr or r.stdout).strip()[-300:] or "a kibontás nem sikerült")
+
+
 class FileOps(QObject):
     """Másolás/áthelyezés a háttérben, hogy a nagy fájloknál se fagyjon le az ablak."""
     sig_progress = pyqtSignal(str)
@@ -122,6 +218,33 @@ class FileOps(QObject):
 
     def run(self, paths, dest, move):
         threading.Thread(target=self._work, args=(list(paths), dest, move), daemon=True).start()
+
+    def compress(self, paths, target, fmt):
+        def work():
+            name = os.path.basename(target)
+            try:
+                make_archive(paths, target, fmt,
+                             lambda i, n: self._emit(self.sig_progress, f"Tömörítés… {i}/{n} – {name}"))
+                self._emit(self.sig_done, f"✅ Elkészült: {name} ({human_size(os.path.getsize(target))})")
+            except (OSError, ValueError) as e:
+                self._emit(self.sig_done, f"⚠ A tömörítés nem sikerült: {e}")
+        self._emit(self.sig_progress, f"Tömörítés… {os.path.basename(target)}")
+        threading.Thread(target=work, daemon=True).start()
+
+    def extract(self, archives, folder, own_folder=True):
+        def work():
+            bad = 0
+            for a in archives:
+                self._emit(self.sig_progress, f"Kibontás… {os.path.basename(a)}")
+                dest = unique_path(folder, archive_stem(a)) if own_folder else folder
+                try:
+                    extract_archive(a, dest)
+                except (OSError, ValueError, EOFError) as e:
+                    bad += 1
+                    self._emit(self.sig_progress, f"⚠ {os.path.basename(a)}: {e}")
+            self._emit(self.sig_done, f"⚠ Kibontás: {bad} archívum nem sikerült." if bad
+                       else f"✅ Kibontva ({len(archives)} archívum).")
+        threading.Thread(target=work, daemon=True).start()
 
     def _emit(self, sig, text):
         try:
@@ -629,6 +752,19 @@ class FilesPage(QWidget):
         if cut:
             QApplication.clipboard().clear()
 
+    def compress(self, sel, fmt):
+        ext = ".zip" if fmt == "zip" else ".tar.gz"
+        default = (os.path.splitext(os.path.basename(sel[0]))[0] if os.path.isfile(sel[0])
+                   else os.path.basename(os.path.normpath(sel[0]))) if len(sel) == 1 else "Archívum"
+        name, ok = QInputDialog.getText(self.window(), "Tömörítés", "Az archívum neve:",
+                                        QLineEdit.EchoMode.Normal, default)
+        name = name.strip().replace("/", "-") if ok else ""
+        if not name:
+            return
+        if not name.lower().endswith(ext):
+            name += ext
+        self.ops.compress(sel, unique_path(self.current(), name), fmt)
+
     def send_remote(self, paths):
         for p in paths:
             self.ctrl.send_path(p)
@@ -654,6 +790,16 @@ class FilesPage(QWidget):
             if find_wormhole():
                 m.addAction(self.ctrl.remote_icon, "Küldés távolra (kóddal)",
                             lambda: self.send_remote(sel))
+            m.addSeparator()
+            sub = m.addMenu(lucide_icon("download", "#5D6166"), "Tömörítés")
+            sub.addAction("ZIP-be (Windowson, telefonon is megnyílik)", lambda: self.compress(sel, "zip"))
+            sub.addAction("TAR.GZ-be (Linuxos, megtartja a jogosultságokat)",
+                          lambda: self.compress(sel, "tar.gz"))
+            arcs = [p for p in sel if is_archive(p)]
+            if arcs and len(arcs) == len(sel):
+                m.addAction(lucide_icon("folder-open", "#5D6166"),
+                            "Kibontás saját mappába", lambda: self.ops.extract(arcs, self.current(), True))
+                m.addAction("Kibontás ide", lambda: self.ops.extract(arcs, self.current(), False))
             m.addSeparator()
             m.addAction("Másolás\tCtrl+C", lambda: self.copy(False))
             m.addAction("Kivágás\tCtrl+X", lambda: self.copy(True))
