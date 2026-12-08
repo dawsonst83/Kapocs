@@ -19,11 +19,14 @@ Ha már futott egy régebbi Kapocs, előbb lépj ki belőle (tálcaikon → Kil�
 
 AZ ABLAK BAL SZÉLÉN
 -------------------
+🏠 Kezdőlap (legfelül): köszönés, dátum és hét, frissítések, időjárás, gépterhelés,
+   tárolók, legutóbbi átvitelek, elérhető eszközök, Messenger. Indításkor ez nyílik meg.
 💬 Messenger: a csevegés.
 🌍 Távoli küldés: fájl vagy mappa bárhová, interneten keresztül is, kóddal.
 📡 Közeli eszközök: küldés és fogadás ugyanazon a wifin, kód nélkül (LocalSend-kompatibilis).
 🟦 Betűs meghajtó-ikonok (pl. S = samsung, K = kingston): fájlkezelő az adott meghajtón.
-   Hogy melyik látszódjon, a Beállítások → Meghajtók fülön pipálod ki.
+   Hogy melyik látszódjon, és milyen betűt kapjon, a Beállítások → Meghajtók fülön állítod.
+   A Saját mappa rózsaszín mappa-ikont kapott (a házikó a Kezdőlapé).
 ⚙ Alul a fogaskerék: Beállítások.
 
 FÁJLKEZELŐ
@@ -103,6 +106,8 @@ A program a kapocs/ mappában van, részenként külön fájlban:
   tavoli.py      – távoli küldés (Wormhole)
   kozeli.py      – közeli eszközök felülete,  localsend.py – a LocalSend protokoll
   fajlkezelo.py  – fájlkezelő és meghajtók
+  kezdolap.py    – Kezdőlap,  rendszer.py – gépadatok,  idojaras.py – időjárás
+  ikonok/        – Lucide ikonok (licenccel)
   beallitasok.py – Beállítások ablak
   ablak.py       – főablak, bal oldali sáv
   main.py        – vezérlő, tálca, indítás
@@ -118,3 +123,26 @@ A mappa git-tároló: minden verzió (1.0-tól) benne van az előzményekben.
   git show --stat HEAD         – mi változott legutóbb
   git diff                     – mit módosítottál a legutóbbi mentés óta
   git checkout <azonosító> -- kapocs/   – egy régi állapot visszahozása
+
+
+KEZDŐLAP
+--------
+ - A dátum mellett: hány rendszerfrissítés vár. Rákattintva látod a csomagokat, és egy
+   gombbal terminálban indul a frissítés (sudo pacman -Syu, és a Flatpak is). A jelszót
+   ott te írod be; a Kapocs magától soha nem frissít. Ellenőrzéshez a pacman-contrib kell
+   (a telepítő felteszi).
+ - Időjárás: Open-Meteo (ingyenes). A várost a Beállítások → Kezdőlap fülön adod meg.
+ - Gépterhelés: processzor, videókártya (AMD/Intel/NVIDIA – automatikusan felismeri),
+   memória, hálózat, élő grafikonokkal. Csak akkor mér, amikor a Kezdőlap látszik.
+ - Tárolók: minden csatolt meghajtó, a pendrive is (kiadás gombbal). Kattintásra a
+   fájlkezelőben nyílik meg.
+ - Figyelmeztetés (asztali értesítés), ha egy meghajtón 10% alá csökken a szabad hely,
+   vagy egy NVMe 70 °C fölé melegszik. Kikapcsolható: Beállítások → Kezdőlap.
+ - Elérhető eszközök: fájlt ráhúzva azonnal küldi.
+
+MEGJELENÉS
+----------
+ - Üveg hatás: az asztal háttérképe elmosva az oldalak mögött. Beállítások → Általános →
+   Megjelenés (ki/be, vagy saját háttérkép).
+ - Ikonok: saját Mac-stílusú csempék, bennük a Lucide ikonkészlet jelei
+   (lucide.dev, ingyenes ISC licenc – a licenc a kapocs/ikonok mappában).

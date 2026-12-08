@@ -7,6 +7,9 @@ from .tavoli import *  # noqa: F401,F403
 from .kozeli import *  # noqa: F401,F403
 from .fajlkezelo import *  # noqa: F401,F403
 from .beallitasok import *  # noqa: F401,F403
+from .rendszer import *  # noqa: F401,F403
+from .idojaras import *  # noqa: F401,F403
+from .kezdolap import *  # noqa: F401,F403
 from .ablak import *  # noqa: F401,F403
 
 # ================================================================ vezérlő
@@ -41,9 +44,10 @@ class Controller:
             svc.profile = prof
 
         self.app_icon = load_app_icon()
-        self.remote_icon = draw_remote_icon()
-        self.nearby_icon = draw_nearby_icon()
-        self.gear_icon = draw_gear_icon()
+        self.remote_icon = mac_tile_icon("globe", "#12A38C", fallback=draw_remote_icon)
+        self.nearby_icon = mac_tile_icon("radio", "#8B5CF6", fallback=draw_nearby_icon)
+        self.home_icon = mac_tile_icon("house", "#F7931E", fallback=lambda: draw_service_icon("#F39C12"))
+        self.gear_icon = mac_tile_icon("settings", "#8A929C", fallback=draw_gear_icon)
 
         self.tray = None
         if QSystemTrayIcon.isSystemTrayAvailable():
@@ -270,6 +274,7 @@ class Controller:
                          summary + (f"  –  {human_size(total)}" if text is None else ""), total)
         job = LSSendJob(self.ls_core, dev, items, card)
         card.job = job
+        card.paths = list(paths or [])
         self.window.nearby_page.cards.add(card)
         job.start()
 

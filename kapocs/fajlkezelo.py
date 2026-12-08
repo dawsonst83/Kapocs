@@ -24,6 +24,9 @@ class Drive:
 
     @property
     def letter(self) -> str:
+        own = drive_letters().get(self.key, "").strip()
+        if own:
+            return own[:2].upper()          # a Beállításokban megadott saját betű
         for ch in self.label:
             if ch.isalnum():
                 return ch.upper()
@@ -34,6 +37,15 @@ class Drive:
             return f"{self.label} – nincs csatolva ({self.path})"
         extra = f"  •  {human_size(self.free)} szabad / {human_size(self.total)}" if self.total else ""
         return f"{self.label}  –  {self.path}{extra}"
+
+
+def drive_letters() -> dict:
+    """{meghajtó-kulcs: saját betű} a Beállításokból (Meghajtók fül)."""
+    try:
+        d = json.loads(str(QSettings(APP_ID, APP_ID).value("files/letters", "{}") or "{}"))
+        return {str(k): str(v) for k, v in d.items()} if isinstance(d, dict) else {}
+    except ValueError:
+        return {}
 
 
 def mounted_drives() -> list:
@@ -217,9 +229,15 @@ class FilesPage(QWidget):
         bar = QHBoxLayout()
         st = self.style()
 
+        lucide_for = {"go-previous": "arrow-left", "go-next": "arrow-right", "go-up": "arrow-up",
+                      "view-list-icons": "layout-grid", "view-list-details": "list",
+                      "folder-new": "folder-plus", "system-file-manager": "folder-open"}
+
         def tbtn(sp, theme, tip, fn):
             b = QToolButton()
-            b.setIcon(QIcon.fromTheme(theme, st.standardIcon(sp)))
+            ic = lucide_icon(lucide_for.get(theme, ""), "#3B4350") if theme in lucide_for else QIcon()
+            b.setIcon(ic if not ic.isNull() else QIcon.fromTheme(theme, st.standardIcon(sp)))
+            b.setIconSize(QSize(20, 20))
             b.setToolTip(tip)
             b.setAutoRaise(True)
             b.clicked.connect(fn)
@@ -247,7 +265,12 @@ class FilesPage(QWidget):
             b.setCheckable(True)
         tbtn(SP.SP_FileDialogNewFolder, "folder-new", "Új mappa (Ctrl+Shift+N)", self.new_folder)
         self.b_hidden = QToolButton()
-        self.b_hidden.setText("👁")
+        eye = lucide_icon("eye", "#3B4350")
+        if eye.isNull():
+            self.b_hidden.setText("👁")
+        else:
+            self.b_hidden.setIcon(eye)
+            self.b_hidden.setIconSize(QSize(20, 20))
         self.b_hidden.setCheckable(True)
         self.b_hidden.setAutoRaise(True)
         self.b_hidden.setToolTip("Rejtett fájlok mutatása (Ctrl+H)")
@@ -656,7 +679,10 @@ class FilesPage(QWidget):
 
 
 def drive_icon_for(drive: Drive) -> QIcon:
-    return draw_drive_icon(drive.letter, drive_color(drive.key), home=drive.key == HOME_KEY)
+    if drive.key == HOME_KEY:
+        return mac_tile_icon("folder", "#E8437F",
+                             fallback=lambda: draw_drive_icon("H", drive_color(drive.key), home=True))
+    return mac_tile_icon(None, drive_color(drive.key), letter=drive.letter)
 
 
 # a többi modul innen importál mindent (az aláhúzásos neveket is)

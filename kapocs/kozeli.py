@@ -57,6 +57,7 @@ class LocalCard(QFrame):
         super().__init__()
         card_frame(self)
         self.ctrl, self.mode, self.total = ctrl, mode, total
+        self.peer, self.paths = peer, []
         self.dest = save_dir()
         self.job = None
         self.session = None
@@ -148,6 +149,8 @@ class LocalCard(QFrame):
             if self.mode == "send":
                 self.status.setText("✅ " + (msg or "Kész!"))
                 self.ctrl.notify("Elküldve", self.summary.text())
+                record_transfer("kozeli", "out", self.summary.text().split("  –  ")[0], self.peer,
+                                self.paths[0] if self.paths else "")
             else:
                 names = ", ".join(os.path.basename(p) for p in self.results[:5])
                 if len(self.results) > 5:
@@ -156,6 +159,10 @@ class LocalCard(QFrame):
                 self.detail.setText(names)
                 self.open_btn.show()
                 self.ctrl.notify("Fájl megérkezett", names)
+                if self.results:
+                    extra = f" (+{len(self.results) - 1})" if len(self.results) > 1 else ""
+                    record_transfer("kozeli", "in", os.path.basename(self.results[0]) + extra,
+                                    self.peer, self.results[0])
         else:
             self.bar.setValue(0)
             self.status.setText("❌ " + msg)

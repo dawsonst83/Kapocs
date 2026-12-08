@@ -9,14 +9,14 @@ from .fajlkezelo import *  # noqa: F401,F403
 
 # ================================================================ beállítások
 class SettingsDialog(QDialog):
-    TABS = ("general", "messenger", "remote", "nearby", "drives")
+    TABS = ("general", "home", "messenger", "remote", "nearby", "drives")
 
     def __init__(self, ctrl, parent=None, tab: str = None):
         super().__init__(parent)
         self.ctrl = ctrl
         self.setWindowTitle(f"Beállítások – {APP_NAME}")
         self.setWindowIcon(ctrl.app_icon)
-        self.setMinimumWidth(560)
+        self.setMinimumWidth(760)
         lay = QVBoxLayout(self)
         has_tray = ctrl.tray is not None
         no_tray_tip = "A rendszeren nem érhető el tálca (óra melletti ikonok)."
@@ -58,6 +58,26 @@ class SettingsDialog(QDialog):
         v.addWidget(self.badge)
         t.addWidget(box)
 
+        box = QGroupBox("Megjelenés")
+        v = QVBoxLayout(box)
+        self.glass = QCheckBox("Üveg hatás: elmosott háttérkép az oldalak mögött")
+        self.glass.setChecked(ctrl.opt("glass", True))
+        v.addWidget(self.glass)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Háttérkép:"))
+        self.glass_image = QLineEdit(str(ctrl.settings.value("glass/image", "") or ""))
+        self.glass_image.setPlaceholderText("automatikus: az asztal háttérképe")
+        self.glass_image.setReadOnly(True)
+        row.addWidget(self.glass_image, 1)
+        b = QPushButton("Tallózás…")
+        b.clicked.connect(self._browse_image)
+        row.addWidget(b)
+        b = QPushButton("Automatikus")
+        b.clicked.connect(lambda: self.glass_image.setText(""))
+        row.addWidget(b)
+        v.addLayout(row)
+        t.addWidget(box)
+
         box = QGroupBox("Kapott fájlok helye")
         v = QVBoxLayout(box)
         note = QLabel("Ide kerül minden kapott fájl: közeli és távoli küldés, Messenger-letöltések.")
@@ -75,6 +95,31 @@ class SettingsDialog(QDialog):
         reset.clicked.connect(lambda: self.save_dir.setText(downloads_dir()))
         row.addWidget(reset)
         v.addLayout(row)
+        t.addWidget(box)
+        t.addStretch(1)
+
+        # ---------------------------------------------------- Kezdőlap
+        t = new_tab(ctrl.home_icon, "Kezdőlap")
+        box = QGroupBox("Kezdőlap")
+        form = QFormLayout(box)
+        self.start_home = QCheckBox("Indításkor a Kezdőlap nyíljon meg")
+        self.start_home.setChecked(ctrl.opt("start_home", True))
+        form.addRow(self.start_home)
+        self.home_name = QLineEdit(str(ctrl.settings.value("home/name", "") or ""))
+        self.home_name.setPlaceholderText("üresen: a rendszerben megadott neved")
+        form.addRow("Megszólítás:", self.home_name)
+        self.city = QLineEdit(str(ctrl.settings.value("weather/city", "Sopron") or "Sopron"))
+        form.addRow("Város az időjáráshoz:", self.city)
+        t.addWidget(box)
+        box = QGroupBox("Ellenőrzések és figyelmeztetések")
+        v = QVBoxLayout(box)
+        self.check_updates = QCheckBox("Rendszerfrissítések ellenőrzése (kétóránként, a dátum mellett látszik)")
+        self.check_updates.setChecked(ctrl.opt("check_updates", True))
+        v.addWidget(self.check_updates)
+        self.alerts = QCheckBox("Értesítés, ha egy meghajtón 10% alá csökken a szabad hely,\n"
+                                "vagy egy NVMe 70 °C fölé melegszik")
+        self.alerts.setChecked(ctrl.opt("alerts", True))
+        v.addWidget(self.alerts)
         t.addWidget(box)
         t.addStretch(1)
 
@@ -171,7 +216,7 @@ class SettingsDialog(QDialog):
         t.addWidget(box, 1)
 
         # ---------------------------------------------------- Meghajtók
-        t = new_tab(draw_drive_icon("S", "#2563EB"), "Meghajtók")
+        t = new_tab(mac_tile_icon("hard-drive", "#2563EB", fallback=lambda: draw_drive_icon("S", "#2563EB")), "Meghajtók")
         box = QGroupBox("Melyik meghajtó kapjon ikont a bal oldali sávban?")
         v = QVBoxLayout(box)
         self.drive_list = QListWidget()
@@ -188,6 +233,20 @@ class SettingsDialog(QDialog):
             it.setCheckState(Qt.CheckState.Checked if d.key in chosen else Qt.CheckState.Unchecked)
             self.drive_list.addItem(it)
         v.addWidget(self.drive_list)
+        self.letters = dict(drive_letters())
+        lrow = QHBoxLayout()
+        lrow.addWidget(QLabel("A kijelölt meghajtó saját betűje:"))
+        self.letter_edit = QLineEdit()
+        self.letter_edit.setMaxLength(2)
+        self.letter_edit.setFixedWidth(50)
+        self.letter_edit.setPlaceholderText("auto")
+        self.letter_edit.setEnabled(False)
+        lrow.addWidget(self.letter_edit)
+        lrow.addWidget(QLabel("(üresen: a név első betűje)"))
+        lrow.addStretch(1)
+        v.addLayout(lrow)
+        self.drive_list.currentItemChanged.connect(self._letter_item)
+        self.letter_edit.textEdited.connect(self._letter_set)
         hint = QLabel("A pipált meghajtó ikonja csak akkor látszik, ha csatolva van – egy pendrive "
                       "kihúzás után eltűnik, visszadugva magától visszajön. Az ikonra kattintva "
                       "megnyílik a fájlkezelő; az ikonra húzott fájlokat oda másolja.")
@@ -219,6 +278,30 @@ class SettingsDialog(QDialog):
         if d:
             self.save_dir.setText(d)
 
+    def _browse_image(self):
+        f, _ = QFileDialog.getOpenFileName(self, "Háttérkép az üveg hatáshoz",
+                                           os.path.expanduser("~/Képek") if os.path.isdir(
+                                               os.path.expanduser("~/Képek")) else os.path.expanduser("~"),
+                                           "Képek (*.jpg *.jpeg *.png *.webp)")
+        if f:
+            self.glass_image.setText(f)
+
+    def _letter_item(self, cur, _prev=None):
+        self.letter_edit.setEnabled(cur is not None)
+        if cur is not None:
+            self.letter_edit.setText(self.letters.get(cur.data(Qt.ItemDataRole.UserRole), ""))
+
+    def _letter_set(self, text):
+        it = self.drive_list.currentItem()
+        if it is None:
+            return
+        key = it.data(Qt.ItemDataRole.UserRole)
+        text = text.strip().upper()
+        if text:
+            self.letters[key] = text
+        else:
+            self.letters.pop(key, None)
+
     def _untrust(self):
         it = self.trusted_list.currentItem()
         if it is not None:
@@ -236,6 +319,16 @@ class SettingsDialog(QDialog):
                 if self.drive_list.item(i).checkState() == Qt.CheckState.Checked]
         st.setValue("files/drives", json.dumps(keys, ensure_ascii=False))
         st.setValue("opt/files_trash", self.files_trash.isChecked())
+        st.setValue("files/letters", json.dumps(self.letters, ensure_ascii=False))
+        st.setValue("opt/glass", self.glass.isChecked())
+        st.setValue("glass/image", self.glass_image.text().strip())
+        st.setValue("opt/start_home", self.start_home.isChecked())
+        st.setValue("home/name", self.home_name.text().strip())
+        st.setValue("opt/check_updates", self.check_updates.isChecked())
+        st.setValue("opt/alerts", self.alerts.isChecked())
+        city = self.city.text().strip() or "Sopron"
+        city_changed = city != str(st.value("weather/city", "Sopron") or "Sopron")
+        st.setValue("weather/city", city)
         st.setValue("opt/start_hidden", self.hidden.isChecked())
         st.setValue("opt/close_to_tray", self.close_to_tray.isChecked())
         st.setValue("opt/notifications", self.notify.isChecked())
@@ -252,6 +345,13 @@ class SettingsDialog(QDialog):
         else:
             self.ctrl.stop_nearby()
         self.ctrl.window.update_sidebar()
+        self.ctrl.window.apply_glass()
+        home = self.ctrl.window.home_page
+        home.rebuild_disks(force=True)
+        if city_changed:
+            st.remove("weather/last")
+            home.refresh_weather()
+        home.check_updates()
         old_zoom = self.ctrl.default_zoom()
         new_zoom = self.zoom.value() / 100
         st.setValue("opt/default_zoom", new_zoom)

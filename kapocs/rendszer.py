@@ -1,0 +1,379 @@
+"""Rendszeradatok a Kezdőlaphoz, csak a Linux saját fájljaiból (/proc, /sys) – új csomag nélkül:
+processzor, memória, hálózat, videókártya, NVMe-hőfokok, meghajtók kiadása."""
+from .fajlkezelo import *  # noqa: F401,F403
+
+import glob as _glob
+
+
+def _read(path, default=""):
+    try:
+        with open(path, encoding="utf-8", errors="ignore") as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+def _read_int(path, default=None):
+    try:
+        return int(_read(path, ""))
+    except ValueError:
+        return default
+
+
+# ---------------------------------------------------------------- processzor
+def cpu_model() -> str:
+    for line in _read("/proc/cpuinfo").splitlines():
+        if line.lower().startswith("model name"):
+            name = line.split(":", 1)[1].strip()
+            name = re.sub(r"\((R|TM)\)|®|™", "", name)
+            name = re.sub(r"\s*@\s*[\d.]+\s*GHz", "", name)
+            name = re.sub(r"\s+\d+-Core Processor|\s+CPU$|\s+Processor$", "", name.strip())
+            return re.sub(r"\s{2,}", " ", name).strip()
+    return "Processzor"
+
+
+class CpuMeter:
+    """A /proc/stat két leolvasása közti különbségből számol terhelést (%)."""
+    def __init__(self):
+        self.prev = None
+
+    def sample(self):
+        try:
+            vals = [int(x) for x in _read("/proc/stat").splitlines()[0].split()[1:]]
+        except (IndexError, ValueError):
+            return None
+        idle = vals[3] + (vals[4] if len(vals) > 4 else 0)
+        total = sum(vals[:8])
+        prev, self.prev = self.prev, (idle, total)
+        if prev is None or total == prev[1]:
+            return None
+        return max(0.0, min(100.0, 100.0 * (1 - (idle - prev[0]) / (total - prev[1]))))
+
+
+def _hwmons():
+    for d in sorted(_glob.glob("/sys/class/hwmon/hwmon*")):
+        yield d, _read(os.path.join(d, "name"))
+
+
+def cpu_temp():
+    """°C: Intel coretemp „Package”, AMD k10temp „Tctl/Tdie”, különben az első értelmes."""
+    best = None
+    for d, name in _hwmons():
+        if name not in ("coretemp", "k10temp", "zenpower", "cpu_thermal"):
+            continue
+        for lbl in sorted(_glob.glob(os.path.join(d, "temp*_label"))):
+            label = _read(lbl)
+            if label.startswith(("Package", "Tctl", "Tdie")):
+                v = _read_int(lbl.replace("_label", "_input"))
+                if v:
+                    return v / 1000
+        v = _read_int(os.path.join(d, "temp1_input"))
+        if v and best is None:
+            best = v / 1000
+    return best
+
+
+# ---------------------------------------------------------------- memória
+def memory():
+    """(összes, használt, gyorsítótár) bájtban."""
+    m = {}
+    for line in _read("/proc/meminfo").splitlines():
+        k, _, rest = line.partition(":")
+        try:
+            m[k] = int(rest.split()[0]) * 1024
+        except (IndexError, ValueError):
+            pass
+    total = m.get("MemTotal", 0)
+    avail = m.get("MemAvailable", 0)
+    used = max(0, total - avail)
+    cache = max(0, m.get("Buffers", 0) + m.get("Cached", 0) + m.get("SReclaimable", 0)
+                - m.get("Shmem", 0))
+    return total, used, min(cache, max(0, total - used))
+
+
+# ---------------------------------------------------------------- hálózat
+def default_iface():
+    for line in _read("/proc/net/route").splitlines()[1:]:
+        p = line.split()
+        if len(p) > 2 and p[1] == "00000000":
+            return p[0]
+    return None
+
+
+def iface_ipv4(iface):
+    try:
+        import fcntl
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            raw = fcntl.ioctl(s.fileno(), 0x8915, struct.pack("256s", iface[:15].encode()))
+            return socket.inet_ntoa(raw[20:24])
+        finally:
+            s.close()
+    except (OSError, ImportError):
+        return None
+
+
+class NetMeter:
+    """Le/fel sebesség (bájt/mp) az alapértelmezett hálózati csatolón."""
+    def __init__(self):
+        self.prev = None
+        self.iface = None
+
+    def sample(self):
+        iface = default_iface()
+        if iface != self.iface:
+            self.iface, self.prev = iface, None
+        if not iface:
+            return None
+        for line in _read("/proc/net/dev").splitlines()[2:]:
+            name, _, rest = line.partition(":")
+            if name.strip() == iface:
+                p = rest.split()
+                rx, tx, now = int(p[0]), int(p[8]), time.monotonic()
+                prev, self.prev = self.prev, (rx, tx, now)
+                if prev is None or now <= prev[2]:
+                    return None
+                dt = now - prev[2]
+                return max(0, rx - prev[0]) / dt, max(0, tx - prev[1]) / dt
+        return None
+
+
+def iface_label(iface):
+    if not iface:
+        return "Hálózat"
+    if os.path.isdir(f"/sys/class/net/{iface}/wireless") or iface.startswith(("wl", "wlan")):
+        return f"Wifi ({iface})"
+    return f"Vezetékes ({iface})"
+
+
+def human_rate(bps) -> str:
+    bits = bps * 8
+    for unit, div in (("Gbps", 1e9), ("Mbps", 1e6), ("Kbps", 1e3)):
+        if bits >= div:
+            return f"{bits / div:.2f}".replace(".", ",").rstrip("0").rstrip(",") + " " + unit
+    return f"{int(bits)} bps"
+
+
+# ---------------------------------------------------------------- videókártya
+_VENDORS = {"0x1002": "AMD", "0x10de": "NVIDIA", "0x8086": "Intel"}
+
+
+def _lspci_name(slot):
+    if not shutil.which("lspci"):
+        return None
+    try:
+        out = subprocess.run(["lspci", "-s", slot], capture_output=True, text=True, timeout=2).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.search(r":\s*(?:VGA compatible controller|3D controller|Display controller):\s*(.+)", out)
+    if not m:
+        return None
+    name = m.group(1)
+    br = re.findall(r"\[([^\]]+)\]", name)           # pl. „... [GeForce RTX 4060]”
+    vendor = name.split()[0]
+    if br:
+        return f"{vendor} {br[-1]}" if not br[-1].startswith(vendor) else br[-1]
+    return re.sub(r"\s*\(rev [0-9a-f]+\)", "", name)
+
+
+class GpuMeter:
+    """A gép videókártyája. A külön kártyát (AMD/NVIDIA) részesíti előnyben a beépítettel
+    szemben. sample() -> dict(load, temp, vram_used, vram_total) – ami nem ismert, az None."""
+
+    def __init__(self):
+        self.vendor = self.dev = self.name = None
+        cards = []
+        for dev in sorted(_glob.glob("/sys/class/drm/card[0-9]*/device")):
+            if "-" in os.path.basename(os.path.dirname(dev)):
+                continue                                   # card0-HDMI-A-1 stb.
+            v = _read(os.path.join(dev, "vendor"))
+            if v in _VENDORS:
+                cards.append((v != "0x8086", v, dev))
+        if not cards and shutil.which("nvidia-smi"):
+            cards.append((True, "0x10de", None))
+        if cards:
+            _, v, dev = sorted(cards, reverse=True)[0]
+            self.vendor, self.dev = _VENDORS[v], dev
+            slot = os.path.basename(os.path.realpath(dev)) if dev else None
+            self.name = (_lspci_name(slot) if slot else None) or f"{self.vendor} grafika"
+        self.load_label = "terhelés" if self.vendor != "Intel" else "órajel"
+
+    def _hwmon_temp(self):
+        if not self.dev:
+            return None
+        for t in _glob.glob(os.path.join(self.dev, "hwmon", "hwmon*", "temp1_input")):
+            v = _read_int(t)
+            if v:
+                return v / 1000
+        return None
+
+    def sample(self):
+        out = dict(load=None, temp=None, vram_used=None, vram_total=None)
+        if self.vendor == "AMD":
+            out["load"] = _read_int(os.path.join(self.dev, "gpu_busy_percent"))
+            out["vram_used"] = _read_int(os.path.join(self.dev, "mem_info_vram_used"))
+            out["vram_total"] = _read_int(os.path.join(self.dev, "mem_info_vram_total"))
+            out["temp"] = self._hwmon_temp()
+        elif self.vendor == "NVIDIA" and shutil.which("nvidia-smi"):
+            try:
+                r = subprocess.run(
+                    ["nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu,memory.used,memory.total,name",
+                     "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=3)
+                p = [x.strip() for x in r.stdout.splitlines()[0].split(",")]
+                out.update(load=float(p[0]), temp=float(p[1]),
+                           vram_used=float(p[2]) * 1048576, vram_total=float(p[3]) * 1048576)
+                if self.name in (None, "NVIDIA grafika") and len(p) > 4:
+                    self.name = p[4]
+            except (OSError, subprocess.SubprocessError, IndexError, ValueError):
+                pass
+        elif self.vendor == "Intel":
+            # Az Intel nem ad terhelést root nélkül: a pillanatnyi órajel a legnagyobbhoz képest
+            card = os.path.dirname(self.dev)
+            pairs = [(os.path.join(card, "gt_act_freq_mhz"), os.path.join(card, "gt_RP0_freq_mhz"))]
+            pairs += [(f, f.replace("act_freq", "max_freq"))
+                      for f in _glob.glob(os.path.join(self.dev, "tile0", "gt0", "freq0", "act_freq"))]
+            for act, mx in pairs:
+                a, m = _read_int(act), _read_int(mx)
+                if a is not None and m:
+                    out["load"] = 100.0 * a / m
+                    break
+            out["temp"] = self._hwmon_temp()
+        return out
+
+
+# ---------------------------------------------------------------- NVMe és meghajtók
+def nvme_temps() -> dict:
+    """{'nvme0': (°C, modell), …}"""
+    out = {}
+    for d, name in _hwmons():
+        if name != "nvme":
+            continue
+        ctrl = os.path.basename(os.path.realpath(os.path.join(d, "device")))
+        if not ctrl.startswith("nvme"):
+            m = re.search(r"(nvme\d+)", os.path.realpath(d))
+            ctrl = m.group(1) if m else ctrl
+        v = _read_int(os.path.join(d, "temp1_input"))
+        model = _read(f"/sys/class/nvme/{ctrl}/model") or "NVMe"
+        if v:
+            out[ctrl] = (v / 1000, model)
+    return out
+
+
+def drive_device(path):
+    """A meghajtó eszközfájlja (pl. /dev/nvme0n1p2) a /proc/mounts alapján."""
+    best, best_len = None, -1
+    for line in _read("/proc/mounts").splitlines():
+        p = line.split()
+        if len(p) < 2:
+            continue
+        mnt = p[1].replace("\\040", " ")
+        if (path == mnt or path.startswith(mnt.rstrip("/") + "/")) and len(mnt) > best_len:
+            best, best_len = p[0], len(mnt)
+    return best
+
+
+def drive_model(dev):
+    """Lemez típusa a /sys alapján (nvme0n1p2 → nvme0 modellje; sdb1 → sdb gyártó+típus)."""
+    if not dev or not dev.startswith("/dev/"):
+        return None
+    base = os.path.basename(dev)
+    m = re.match(r"(nvme\d+)n\d+", base)
+    if m:
+        return _read(f"/sys/class/nvme/{m.group(1)}/model") or None
+    m = re.match(r"(sd[a-z]+|mmcblk\d+|vd[a-z]+)", base)
+    if m:
+        blk = m.group(1)
+        vend = _read(f"/sys/block/{blk}/device/vendor")
+        mod = _read(f"/sys/block/{blk}/device/model")
+        return " ".join(x for x in (vend, mod) if x and not x.startswith("0x")) or None
+    return None
+
+
+def is_removable(path, dev):
+    if path.startswith(("/run/media/", "/media/")):
+        return True
+    m = re.match(r"/dev/(sd[a-z]+|mmcblk\d+)", dev or "")
+    return bool(m) and _read(f"/sys/block/{m.group(1)}/removable") == "1"
+
+
+def eject(dev) -> str:
+    """Biztonságos kiadás udisksctl-lel (lecsatolás + áramtalanítás). Üres szöveg = siker."""
+    if not shutil.which("udisksctl"):
+        return "Hiányzik az udisksctl (udisks2 csomag)."
+    r = subprocess.run(["udisksctl", "unmount", "-b", dev], capture_output=True, text=True)
+    if r.returncode != 0:
+        msg = (r.stderr or r.stdout).strip()
+        return "Nem sikerült lecsatolni (használja valami program?)\n" + msg[-300:]
+    disk = re.sub(r"(p?\d+)$", "", dev) if re.search(r"(nvme\d+n\d+p\d+|mmcblk\d+p\d+)$", dev) \
+        else re.sub(r"\d+$", "", dev)
+    subprocess.run(["udisksctl", "power-off", "-b", disk], capture_output=True, text=True)
+    return ""
+
+
+# ---------------------------------------------------------------- rendszerfrissítések
+def check_updates():
+    """Elérhető frissítések: (csomaglista, hibaüzenet). Nem változtat a rendszeren, jelszó nem kell.
+    Arch/CachyOS: checkupdates (pacman-contrib); Debian/Ubuntu: apt; Fedora: dnf; + Flatpak."""
+    pkgs, err = [], ""
+
+    def run(cmd, timeout=180):
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    try:
+        if shutil.which("pacman"):
+            if shutil.which("checkupdates"):
+                r = run(["checkupdates"])
+                if r.returncode in (0, 2):              # 2 = nincs frissítés
+                    pkgs += [ln.split()[0] + "  " + " ".join(ln.split()[1:])
+                             for ln in r.stdout.splitlines() if ln.strip()]
+                else:
+                    err = "A frissítések ellenőrzése nem sikerült (nincs internet?)."
+            else:
+                err = "Telepítsd a pacman-contrib csomagot: sudo pacman -S pacman-contrib"
+        elif shutil.which("apt"):
+            r = run(["apt", "list", "--upgradable"])
+            pkgs += [ln.split("/")[0] for ln in r.stdout.splitlines() if "/" in ln and "upgradable" in ln]
+        elif shutil.which("dnf"):
+            r = run(["dnf", "-q", "check-update"])
+            if r.returncode == 100:
+                pkgs += [ln.split()[0] for ln in r.stdout.splitlines() if ln and not ln.startswith(" ")
+                         and len(ln.split()) >= 3]
+        if shutil.which("flatpak"):
+            r = run(["flatpak", "remote-ls", "--updates", "--columns=application"], timeout=120)
+            pkgs += ["flatpak: " + ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
+    except (OSError, subprocess.SubprocessError):
+        err = err or "A frissítések ellenőrzése nem sikerült."
+    return pkgs, err
+
+
+def update_command() -> str:
+    """A frissítés parancsa a terminálban (a jelszót a felhasználó írja be)."""
+    parts = []
+    if shutil.which("pacman"):
+        parts.append("sudo pacman -Syu")
+    elif shutil.which("apt"):
+        parts.append("sudo apt update && sudo apt upgrade")
+    elif shutil.which("dnf"):
+        parts.append("sudo dnf upgrade")
+    if shutil.which("flatpak"):
+        parts.append("flatpak update")
+    return "; ".join(parts) or "echo 'Ismeretlen csomagkezelő'"
+
+
+def open_terminal(command: str) -> bool:
+    """Terminál nyitása a megadott paranccsal (Konsole, GNOME Terminal, … ami van)."""
+    script = f"{command}; echo; read -rp 'Kész. Enter a bezáráshoz… '"
+    for term, args in (("konsole", ["-e", "bash", "-c", script]),
+                       ("kgx", ["--", "bash", "-c", script]),
+                       ("gnome-terminal", ["--", "bash", "-c", script]),
+                       ("xfce4-terminal", ["-x", "bash", "-c", script]),
+                       ("alacritty", ["-e", "bash", "-c", script]),
+                       ("kitty", ["bash", "-c", script]),
+                       ("xterm", ["-e", "bash", "-c", script])):
+        if shutil.which(term):
+            r = QProcess.startDetached(term, args)
+            return bool(r[0] if isinstance(r, tuple) else r)
+    return False
+
+
+# a többi modul innen importál mindent (az aláhúzásos neveket is)
+__all__ = [n for n in list(globals()) if not n.startswith("__")]

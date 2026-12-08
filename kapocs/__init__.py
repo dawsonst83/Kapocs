@@ -6,6 +6,8 @@ Csak hivatalos Arch/CachyOS csomagokat használ:
     sudo pacman -S --needed python-pyqt6 python-pyqt6-webengine magic-wormhole openssl
 
 A bal oldali sáv:
+  🏠 Kezdőlap        – idő, gépterhelés, tárolók, frissítések      → kezdolap.py
+                       (+ rendszer.py, idojaras.py)
   💬 Messenger       – a Facebook Messenger saját ablakban, tartós bejelentkezéssel,
                        értesítésekkel, olvasatlan-számlálóval      → messenger.py
   🌍 Távoli küldés   – Magic Wormhole: fájl/mappa bárhová, kóddal  → tavoli.py

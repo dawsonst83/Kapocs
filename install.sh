@@ -32,16 +32,16 @@ warn_wormhole() {
     echo "FIGYELEM: a magic-wormhole nem települt, a távoli küldés nem lesz elérhető." >&2
 }
 if command -v pacman >/dev/null; then          # CachyOS, Arch, Manjaro, EndeavourOS
-    sudo pacman -S --needed python-pyqt6 python-pyqt6-webengine magic-wormhole openssl
+    sudo pacman -S --needed python-pyqt6 python-pyqt6-webengine qt6-svg magic-wormhole openssl pacman-contrib
 elif command -v apt-get >/dev/null; then       # Ubuntu, Linux Mint, Debian, Pop!_OS
     sudo apt-get update
-    sudo apt-get install -y python3-pyqt6 python3-pyqt6.qtwebengine openssl
+    sudo apt-get install -y python3-pyqt6 python3-pyqt6.qtwebengine python3-pyqt6.qtsvg openssl
     sudo apt-get install -y magic-wormhole || warn_wormhole
 elif command -v dnf >/dev/null; then           # Fedora
-    sudo dnf install -y python3-pyqt6 python3-pyqt6-webengine openssl
+    sudo dnf install -y python3-pyqt6 python3-pyqt6-webengine qt6-qtsvg openssl
     sudo dnf install -y magic-wormhole || warn_wormhole
 elif command -v zypper >/dev/null; then        # openSUSE
-    sudo zypper install -y python3-PyQt6 python3-PyQt6-WebEngine openssl
+    sudo zypper install -y python3-PyQt6 python3-PyQt6-WebEngine qt6-svg openssl
     sudo zypper install -y python3-magic-wormhole || warn_wormhole
 else
     echo "Ismeretlen csomagkezelő. Telepítsd kézzel a PyQt6 és a PyQt6 WebEngine csomagot." >&2

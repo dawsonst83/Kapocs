@@ -7,6 +7,119 @@ from .tavoli import *  # noqa: F401,F403
 from .kozeli import *  # noqa: F401,F403
 from .fajlkezelo import *  # noqa: F401,F403
 from .beallitasok import *  # noqa: F401,F403
+from .rendszer import *  # noqa: F401,F403
+from .idojaras import *  # noqa: F401,F403
+from .kezdolap import *  # noqa: F401,F403
+
+from PyQt6.QtGui import QRadialGradient as _QRadialGradient
+from PyQt6.QtCore import QPointF as _QPointF
+
+
+# ================================================================ üveg háttér
+def kde_wallpaper():
+    """A KDE asztal háttérképe (az első képes beállítás), vagy None."""
+    cfg = os.path.expanduser("~/.config/plasma-org.kde.plasma.desktop-appletsrc")
+    try:
+        with open(cfg, encoding="utf-8", errors="ignore") as f:
+            text = f.read()
+    except OSError:
+        return None
+    for m in re.finditer(r"^Image=(.+)$", text, re.M):
+        path = m.group(1).strip()
+        if path.startswith("file://"):
+            path = QUrl(path).toLocalFile()
+        if os.path.isfile(path):
+            return path
+        if os.path.isdir(path):                      # KDE háttérkép-csomag: a legnagyobb kép
+            imgs = sorted(glob_images(os.path.join(path, "contents", "images")),
+                          key=lambda p: os.path.getsize(p), reverse=True)
+            if imgs:
+                return imgs[0]
+    return None
+
+
+def glob_images(folder):
+    try:
+        return [os.path.join(folder, n) for n in os.listdir(folder)
+                if n.lower().endswith((".jpg", ".jpeg", ".png", ".webp"))]
+    except OSError:
+        return []
+
+
+class GlassCentral(QWidget):
+    """A főablak háttere üveg módban: a háttérkép erősen elmosva, világos fátyollal.
+    Kép nélkül lágy színfoltok. Kikapcsolva a rendszer szokásos háttere látszik."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.enabled = False
+        self.source = None
+        self.cache = None
+
+    def configure(self, enabled: bool, image: str = ""):
+        self.enabled = enabled
+        self.source = None
+        if enabled:
+            path = image or kde_wallpaper()
+            if path and os.path.isfile(path):
+                pm = QPixmap(path)
+                if not pm.isNull():
+                    self.source = pm
+        self.cache = None
+        self.update()
+
+    def _render(self):
+        w, h = max(1, self.width()), max(1, self.height())
+        out = QPixmap(w, h)
+        out.fill(QColor("#ECEAF3"))
+        p = QPainter(out)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        if self.source is not None:
+            # elmosás: erős kicsinyítés, majd sima nagyítás (kétszer) – gyors és lágy
+            small = self.source.scaled(48, 48, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                                       Qt.TransformationMode.SmoothTransformation)
+            mid = small.scaled(w // 6 + 1, h // 6 + 1, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                               Qt.TransformationMode.SmoothTransformation)
+            big = mid.scaled(w, h, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                             Qt.TransformationMode.SmoothTransformation)
+            p.drawPixmap((w - big.width()) // 2, (h - big.height()) // 2, big)
+            p.fillRect(0, 0, w, h, QColor(255, 255, 255, 115))
+        else:
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(Qt.PenStyle.NoPen)
+            for fx, fy, fr, c in ((0.05, 0.0, 0.55, "#F7B7CF"), (0.95, 0.15, 0.5, "#9FC9F5"),
+                                  (0.5, 1.05, 0.55, "#C9B6F2")):
+                r = fr * max(w, h)
+                g = _QRadialGradient(_QPointF(fx * w, fy * h), r)
+                col = QColor(c)
+                g.setColorAt(0, col)
+                col = QColor(c)
+                col.setAlpha(0)
+                g.setColorAt(1, col)
+                p.setBrush(g)
+                p.drawEllipse(_QPointF(fx * w, fy * h), r, r)
+        p.end()
+        return out
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.cache = None
+
+    def paintEvent(self, e):
+        if not self.enabled:
+            return
+        if self.cache is None or self.cache.size() != self.size():
+            self.cache = self._render()
+        p = QPainter(self)
+        p.drawPixmap(0, 0, self.cache)
+        p.end()
+
+
+GLASS_QSS = """
+QWidget#side { background: rgba(255,255,255,95); }
+QListWidget, QTreeView, QListView { background: rgba(255,255,255,170); border-radius: 8px; }
+QFrame#card { background: rgba(255,255,255,120); }
+"""
 
 # ================================================================ főablak
 class MainWindow(QMainWindow):
@@ -17,12 +130,15 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(APP_NAME)
         self.setWindowIcon(ctrl.app_icon)
 
-        central = QWidget(self)
+        central = GlassCentral(self)
+        self.central = central
         row = QHBoxLayout(central)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(0)
 
         side = QWidget(central)
+        side.setObjectName("side")
+        side.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         side.setFixedWidth(58)
         col = QVBoxLayout(side)
         col.setContentsMargins(7, 10, 7, 10)
@@ -31,6 +147,12 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget(central)
         self.group = QButtonGroup(self)
         self.group.setExclusive(True)
+        self.home_btn = SideButton(ctrl.home_icon, "Kezdőlap  (Alt+Home)", parent=side)
+        col.addWidget(self.home_btn)
+        self.sep0 = QFrame(side)
+        self.sep0.setFrameShape(QFrame.Shape.HLine)
+        self.sep0.setFrameShadow(QFrame.Shadow.Sunken)
+        col.addWidget(self.sep0)
 
         n = len(ctrl.services)
         for i, svc in enumerate(ctrl.services):
@@ -88,6 +210,10 @@ class MainWindow(QMainWindow):
         self.drive_sig = None
         col.addStretch(1)
 
+        self.home_page = HomePage(ctrl)
+        self.home_index = self.stack.addWidget(self.home_page)
+        self.group.addButton(self.home_btn, self.home_index)
+
         self.gear_btn = SideButton(ctrl.gear_icon, "Beállítások  (Ctrl+,)", parent=side)
         self.gear_btn.setCheckable(False)
         self.gear_btn.setIconSize(QSize(26, 26))
@@ -105,8 +231,11 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
 
         self.group.idClicked.connect(self.select)
+        self.apply_glass()
         self.update_sidebar()
         last = int(self.settings.value("last", 0))
+        if ctrl.opt("start_home", True):
+            last = self.home_index                 # indításkor a Kezdőlap
         if last == self.files_index:
             key = self.settings.value("files/last_drive", "")
             last = next((i for i, d in self.drive_ids.items() if d.key == key), 0)
@@ -128,6 +257,7 @@ class MainWindow(QMainWindow):
         sc(["Ctrl+Q"], ctrl.quit)
         sc(["F1"], ctrl.show_about)
         sc(["Ctrl+,"], lambda: ctrl.show_settings(self.current_tab()))
+        sc(["Alt+Home"], lambda: self.select(self.home_index))
         sc(["Ctrl++", "Ctrl+="], lambda: self.zoom(0.1))
         sc(["Ctrl+-"], lambda: self.zoom(-0.1))
         sc(["Ctrl+0"], lambda: self.zoom(None))
@@ -148,13 +278,20 @@ class MainWindow(QMainWindow):
         idx = self.stack.currentIndex()
         if ((idx == self.remote_index and not want_remote)
                 or (idx == self.nearby_index and not want_nearby)):
-            self.select(0)
+            self.select(self.home_index)
 
     def current_tab(self) -> str:
         """Melyik beállításfül illik az éppen nyitott oldalhoz."""
         i = self.stack.currentIndex()
         return {self.remote_index: "remote", self.nearby_index: "nearby",
-                self.files_index: "drives"}.get(i, "messenger")
+                self.files_index: "drives", self.home_index: "home"}.get(i, "messenger")
+
+    def apply_glass(self):
+        on = self.ctrl.opt("glass", True)
+        self.central.configure(on, str(self.settings.value("glass/image", "") or ""))
+        self.setStyleSheet(GLASS_QSS if on else "")
+        self.home_page.apply_style(on)
+        self.side_line.setVisible(not on)
 
     def rebuild_drives(self, force=False):
         """A kiválasztott és éppen csatolt meghajtók gombjai a sávban."""
@@ -183,7 +320,7 @@ class MainWindow(QMainWindow):
                 self.files_page.drive = d
         self.sep2.setVisible(bool(drives))
         if cur_key is not None and not any(d.key == cur_key for d in drives):
-            self.select(0)                   # a megnyitott meghajtót kihúzták
+            self.select(self.home_index)     # a megnyitott meghajtót kihúzták
 
     def _drop_on_drive(self, drive, paths):
         """Meghajtó-ikonra húzott fájlok: másolás a meghajtó gyökerébe (kérdés után)."""
@@ -209,13 +346,13 @@ class MainWindow(QMainWindow):
             self.settings.setValue("last", self.files_index)
             self.settings.setValue("files/last_drive", d.key)
             return
-        valid = list(range(len(self.ctrl.services)))
+        valid = list(range(len(self.ctrl.services))) + [self.home_index]
         if self.ctrl.opt("show_remote", True):
             valid.append(self.remote_index)
         if self.ctrl.opt("show_nearby", True):
             valid.append(self.nearby_index)
         if index not in valid:
-            index = 0
+            index = self.home_index
         self.stack.setCurrentIndex(index)
         btn = self.group.button(index)
         if btn is not None:

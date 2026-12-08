@@ -26,7 +26,8 @@ from urllib.parse import urlparse, urlsplit, parse_qs, quote
 
 from PyQt6 import sip
 from PyQt6.QtCore import (Qt, QUrl, QSize, QSettings, QStandardPaths, QProcess,
-                          QProcessEnvironment, QObject, QTimer, pyqtSignal, QFile, QMimeData)
+                          QProcessEnvironment, QObject, QTimer, pyqtSignal, QFile, QMimeData,
+                          QByteArray)
 from PyQt6.QtGui import (QIcon, QPixmap, QPainter, QColor, QFont, QPolygon, QPen,
                          QDesktopServices, QKeySequence, QShortcut, QAction, QFileSystemModel)
 from PyQt6.QtCore import QPoint
@@ -50,7 +51,7 @@ except ImportError:
 
 APP_ID = "kapocs"
 APP_NAME = "Kapocs"
-APP_VERSION = "1.5"
+APP_VERSION = "1.6"
 APP_AUTHORS = "Pezo & Claude"
 AUTOSTART_FILE = os.path.expanduser(f"~/.config/autostart/{APP_ID}.desktop")
 DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
@@ -163,6 +164,41 @@ def local_paths_from_mime(md):
     return [u.toLocalFile() for u in md.urls() if u.isLocalFile()]
 
 
+# ---------------------------------------------------------------- átviteli előzmények
+class _HistoryBus(QObject):
+    changed = pyqtSignal()
+
+
+_history_bus = []
+
+
+def history_bus() -> "_HistoryBus":
+    """Jelzés a Kezdőlapnak, ha új átvitel került az előzményekbe."""
+    if not _history_bus:
+        _history_bus.append(_HistoryBus())
+    return _history_bus[0]
+
+
+def load_history() -> list:
+    try:
+        v = json.loads(str(QSettings(APP_ID, APP_ID).value("history", "[]") or "[]"))
+        return v if isinstance(v, list) else []
+    except ValueError:
+        return []
+
+
+def record_transfer(kind: str, direction: str, name: str, peer: str, path: str = ""):
+    """Egy kész átvitel az előzményekbe (legfeljebb 30). kind: kozeli/tavoli, direction: in/out."""
+    h = load_history()
+    h.insert(0, dict(t=time.time(), kind=kind, dir=direction, name=name[:200],
+                     peer=peer[:80], path=path or ""))
+    QSettings(APP_ID, APP_ID).setValue("history", json.dumps(h[:30], ensure_ascii=False))
+    try:
+        history_bus().changed.emit()
+    except RuntimeError:
+        pass
+
+
 # ---------------------------------------------------------------- ikonok
 def _canvas():
     pm = QPixmap(64, 64)
@@ -235,6 +271,141 @@ def draw_gear_icon() -> QIcon:
     p.end()
     return QIcon(pm)
 
+
+
+# ---------------------------------------------------------------- Lucide ikonok
+# Modern vonalas ikonok (lucide.dev, ISC licenc) a kapocs/ikonok mappában.
+ICON_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ikonok")
+try:
+    from PyQt6.QtSvg import QSvgRenderer
+except ImportError:                       # qt6-svg nélkül: a régi, rajzolt ikonok maradnak
+    QSvgRenderer = None
+_svg_cache = {}
+
+
+def lucide_pixmap(name: str, px: int, color: str = "#232629", width: float = 2.0):
+    """Egy Lucide ikon adott méretben és színben; None, ha nem rajzolható."""
+    key = (name, px, color, width)
+    if key in _svg_cache:
+        return _svg_cache[key]
+    pm = None
+    try:
+        with open(os.path.join(ICON_DIR, name + ".svg"), encoding="utf-8") as f:
+            svg = f.read()
+        svg = svg.replace('stroke="currentColor"', f'stroke="{color}"')
+        svg = re.sub(r'stroke-width="[\d.]+"', f'stroke-width="{width}"', svg, count=1)
+        data = svg.encode()
+        if QSvgRenderer is not None:
+            r = QSvgRenderer(QByteArray(data))
+            if r.isValid():
+                pm = QPixmap(px, px)
+                pm.fill(Qt.GlobalColor.transparent)
+                p = QPainter(pm)
+                p.setRenderHint(QPainter.RenderHint.Antialiasing)
+                r.render(p)
+                p.end()
+        if pm is None:
+            cand = QPixmap()
+            if cand.loadFromData(data, "SVG"):
+                pm = cand.scaled(px, px, Qt.AspectRatioMode.KeepAspectRatio,
+                                 Qt.TransformationMode.SmoothTransformation)
+    except OSError:
+        pm = None
+    _svg_cache[key] = pm
+    return pm
+
+
+def lucide_icon(name: str, color: str = "#232629", px: int = 48, width: float = 2.0) -> QIcon:
+    pm = lucide_pixmap(name, px, color, width)
+    return QIcon(pm) if pm is not None else QIcon()
+
+
+def badge_lucide(name: str, bg: str, shape: str = "circle", fallback=None) -> QIcon:
+    """Színes kör vagy lekerekített négyzet, benne fehér Lucide jellel (a bal sávhoz)."""
+    glyph = lucide_pixmap(name, 34, "#FFFFFF", 2.2)
+    if glyph is None:
+        return fallback() if fallback else QIcon()
+    pm, p = _canvas()
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(bg))
+    if shape == "circle":
+        p.drawEllipse(2, 2, 60, 60)
+    else:
+        p.drawRoundedRect(4, 4, 56, 56, 14, 14)
+    p.drawPixmap(15, 15, glyph)
+    p.end()
+    return QIcon(pm)
+
+
+def squircle_path(x: float, y: float, size: float, n: float = 5.0, steps: int = 96):
+    """Mac-szerű „squircle” (szuperellipszis) körvonal."""
+    import math
+    from PyQt6.QtGui import QPainterPath
+    from PyQt6.QtCore import QPointF
+    path, r = QPainterPath(), size / 2
+    cx, cy = x + r, y + r
+    for i in range(steps + 1):
+        t = 2 * math.pi * i / steps
+        c, sn = math.cos(t), math.sin(t)
+        pt = QPointF(cx + r * math.copysign(abs(c) ** (2 / n), c),
+                     cy + r * math.copysign(abs(sn) ** (2 / n), sn))
+        path.moveTo(pt) if i == 0 else path.lineTo(pt)
+    path.closeSubpath()
+    return path
+
+
+GLASS_ICONS = [False]         # üveg csempék: kipróbálva, a sima változat maradt
+
+
+def mac_tile_icon(glyph: str = None, color: str = "#0A7CFF", letter: str = None, fallback=None,
+                  glass: bool = None) -> QIcon:
+    """Modern, Mac-stílusú csempe: színátmenet, finom árnyék és fény, fehér jel vagy betű.
+    Üveg módban áttetsző, színezett „üveglap” fényes peremmel."""
+    if glass is None:
+        glass = GLASS_ICONS[0]
+    from PyQt6.QtGui import QLinearGradient
+    from PyQt6.QtCore import QPointF
+    pm_glyph = lucide_pixmap(glyph, 34, "#FFFFFF", 2.1) if glyph else None
+    if glyph and pm_glyph is None and letter is None:
+        return fallback() if fallback else QIcon()
+    base = QColor(color)
+    pm, p = _canvas()
+    x, y, sz = 4, 2, 56
+    for dy, a in ((4, 20), (2, 30)):                     # lágy árnyék alul
+        p.fillPath(squircle_path(x, y + dy, sz), QColor(0, 0, 0, a))
+    g = QLinearGradient(QPointF(0, y), QPointF(0, y + sz))
+    top, bottom = base.lighter(135), base.darker(110)
+    if glass:
+        top.setAlpha(150)
+        bottom.setAlpha(205)
+    g.setColorAt(0, top)
+    g.setColorAt(1, bottom)
+    path = squircle_path(x, y, sz)
+    p.fillPath(path, g)
+    hl = QLinearGradient(QPointF(0, y), QPointF(0, y + sz * 0.55))
+    hl.setColorAt(0, QColor(255, 255, 255, 120 if glass else 70))
+    hl.setColorAt(1, QColor(255, 255, 255, 0))
+    p.fillPath(path, hl)
+    if glass:                                             # fényes üvegperem
+        edge = QLinearGradient(QPointF(0, y), QPointF(0, y + sz))
+        edge.setColorAt(0, QColor(255, 255, 255, 230))
+        edge.setColorAt(0.5, QColor(255, 255, 255, 60))
+        edge.setColorAt(1, QColor(255, 255, 255, 150))
+        p.setPen(QPen(edge, 1.6))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(squircle_path(x + 0.8, y + 0.8, sz - 1.6))
+    if pm_glyph is not None:
+        p.drawPixmap(x + (sz - 34) // 2, y + (sz - 34) // 2, pm_glyph)
+    else:
+        f = QFont()
+        f.setBold(True)
+        f.setPixelSize(30)
+        p.setFont(f)
+        p.setPen(QColor("white"))
+        from PyQt6.QtCore import QRect
+        p.drawText(QRect(x, y, sz, sz), Qt.AlignmentFlag.AlignCenter, (letter or "?")[:2])
+    p.end()
+    return QIcon(pm)
 
 
 def badge_icon(base: QIcon, count: int) -> QIcon:

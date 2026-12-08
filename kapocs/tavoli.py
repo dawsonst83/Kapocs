@@ -291,12 +291,17 @@ class TransferCard(QFrame):
             self.status.setText("✅ Kész! A másik fél megkapta.")
             self.detail.setText(name)
             self.ctrl.notify("Fájl elküldve", name)
+            record_transfer("tavoli", "out", name, "kóddal", self.path)
         else:
             names = ", ".join(os.path.basename(p) for p in self.results)
             self.status.setText(f"✅ Megérkezett ide: {short_path(self.downloads)}")
             self.detail.setText(names)
             self.open_btn.show()
             self.ctrl.notify("Fájl megérkezett", names)
+            if self.results:
+                extra = f" (+{len(self.results) - 1})" if len(self.results) > 1 else ""
+                record_transfer("tavoli", "in", os.path.basename(self.results[0]) + extra,
+                                "kóddal", self.results[0])
 
     def _fail(self, message: str):
         self.ended = True

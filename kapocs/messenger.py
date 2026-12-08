@@ -6,7 +6,7 @@ from .elemek import *  # noqa: F401,F403
 class Service:
     def __init__(self, key, name, url, domains, color):
         self.key, self.name, self.url, self.domains = key, name, url, domains
-        self.icon = draw_service_icon(color)
+        self.icon = mac_tile_icon("message-circle", color, fallback=lambda: draw_service_icon(color))
         self.count = 0
         self.profile = None
         self.view = None
