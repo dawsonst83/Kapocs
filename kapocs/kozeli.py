@@ -12,7 +12,7 @@ class LSBridge(QObject):
     sig_cleared = pyqtSignal()
     sig_status = pyqtSignal(str)
     sig_incoming = pyqtSignal(object)
-    sig_text = pyqtSignal(object, str)
+    sig_text = pyqtSignal(object, str, bool)
     sig_recv_started = pyqtSignal(object)
     sig_recv_progress = pyqtSignal(object)
     sig_recv_done = pyqtSignal(object, bool, str)
@@ -28,7 +28,7 @@ class LSBridge(QObject):
     def device(self, dev): self._emit(self.sig_device, dev)
     def devices_cleared(self): self._emit(self.sig_cleared)
     def status(self, text): self._emit(self.sig_status, text)
-    def text(self, sender, text): self._emit(self.sig_text, sender, text)
+    def text(self, sender, text, trusted=False): self._emit(self.sig_text, sender, text, trusted)
     def recv_started(self, s): self._emit(self.sig_recv_started, s)
     def recv_progress(self, s): self._emit(self.sig_recv_progress, s)
     def recv_done(self, s, ok, msg): self._emit(self.sig_recv_done, s, ok, msg)
@@ -266,7 +266,11 @@ class NearbyPage(QWidget):
         self.b_folder.clicked.connect(self.send_folder)
         self.b_text = QPushButton("💬  Szöveg küldése…")
         self.b_text.clicked.connect(self.send_text)
-        for b in (self.b_files, self.b_folder, self.b_text):
+        self.b_clip = QPushButton("📋  Vágólap küldése")
+        self.b_clip.setToolTip("A vágólapon lévő szöveg vagy link (vagy kimásolt fájlok) küldése")
+        self.b_clip.clicked.connect(lambda: self.selected_device() and
+                                    self.ctrl.send_clipboard(self.selected_device()))
+        for b in (self.b_files, self.b_folder, self.b_text, self.b_clip):
             btns.addWidget(b)
         btns.addStretch(1)
         lay.addLayout(btns)
@@ -339,7 +343,7 @@ class NearbyPage(QWidget):
 
     def _update_buttons(self):
         ok = self.list.currentItem() is not None and self.ctrl.ls_core is not None
-        for b in (self.b_files, self.b_folder, self.b_text):
+        for b in (self.b_files, self.b_folder, self.b_text, self.b_clip):
             b.setEnabled(ok)
 
     def _drop_on_device(self, fingerprint, paths):

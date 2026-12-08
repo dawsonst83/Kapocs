@@ -150,8 +150,20 @@ BG_THEMES = {        # saját, kóddal rajzolt hátterek: (alapszín, [(x, y, su
 DEFAULT_THEME = "Lagúna"
 
 
-def paint_theme(p, w, h, theme):
+def _mix(c1: str, c2: str, t: float) -> QColor:
+    a, b = QColor(c1), QColor(c2)
+    return QColor(int(a.red() + (b.red() - a.red()) * t), int(a.green() + (b.green() - a.green()) * t),
+                  int(a.blue() + (b.blue() - a.blue()) * t))
+
+
+def paint_theme(p, w, h, theme, dark=None):
+    """A saját háttér; sötét módban ugyanaz a színvilág, esti (mély) változatban."""
+    if dark is None:
+        dark = is_dark()
     base, blobs = BG_THEMES.get(theme, BG_THEMES[DEFAULT_THEME])
+    if dark:
+        base = _mix(base, "#0E1216", 0.9).name()
+        blobs = [(x, y, r, _mix(c, "#0E1216", 0.55).name()) for x, y, r, c in blobs]
     p.fillRect(0, 0, w, h, QColor(base))
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setPen(Qt.PenStyle.NoPen)
@@ -167,10 +179,10 @@ def paint_theme(p, w, h, theme):
         p.drawEllipse(_QPointF(fx * w, fy * h), r, r)
 
 
-def theme_preview(theme, w=150, h=56) -> QPixmap:
+def theme_preview(theme, w=150, h=56, dark=None) -> QPixmap:
     pm = QPixmap(w, h)
     p = QPainter(pm)
-    paint_theme(p, w, h, theme)
+    paint_theme(p, w, h, theme, dark)
     p.end()
     return pm
 

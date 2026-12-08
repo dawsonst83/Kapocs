@@ -9,8 +9,10 @@ import urllib.request as _ureq
 
 UPDATE_REPO = "dawsonst83/Kapocs"
 UPDATE_BRANCH = "main"
-VERSION_URL = f"https://raw.githubusercontent.com/{UPDATE_REPO}/{UPDATE_BRANCH}/kapocs/common.py"
-TARBALL_URL = f"https://codeload.github.com/{UPDATE_REPO}/tar.gz/refs/heads/{UPDATE_BRANCH}"
+API = f"https://api.github.com/repos/{UPDATE_REPO}"
+RAW = f"https://raw.githubusercontent.com/{UPDATE_REPO}"
+TARBALL = f"https://codeload.github.com/{UPDATE_REPO}/tar.gz"
+CHANGES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "valtozasok.txt")
 PKG_DIR = os.path.dirname(os.path.abspath(__file__))          # …/kapocs-app/kapocs
 APP_DIR = os.path.dirname(PKG_DIR)                             # …/kapocs-app
 BACKUP_DIR = os.path.join(APP_DIR, "kapocs.elozo")
@@ -28,6 +30,7 @@ def is_installed_copy() -> bool:
 
 def _get(url, timeout=20, limit=50 * 1024 * 1024) -> bytes:
     req = _ureq.Request(url, headers={"User-Agent": f"{APP_NAME}/{APP_VERSION}",
+                                      "Accept": "application/vnd.github+json",
                                       "Cache-Control": "no-cache"})
     with _ureq.urlopen(req, timeout=timeout) as r:
         data = r.read(limit + 1)
@@ -36,11 +39,58 @@ def _get(url, timeout=20, limit=50 * 1024 * 1024) -> bytes:
     return data
 
 
-def remote_version():
-    """A GitHubon lévő verzió (szöveg), vagy None."""
-    text = _get(VERSION_URL, limit=2 * 1024 * 1024).decode("utf-8", "ignore")
+def latest_commit() -> str:
+    """A tároló legfrissebb mentésének azonosítója (sha)."""
+    return json.loads(_get(f"{API}/commits/{UPDATE_BRANCH}", limit=4 * 1024 * 1024))["sha"]
+
+
+def remote_version(sha: str):
+    """Az adott mentésben lévő verzió (szöveg), vagy None."""
+    text = _get(f"{RAW}/{sha}/kapocs/common.py", limit=2 * 1024 * 1024).decode("utf-8", "ignore")
     m = re.search(r'^APP_VERSION\s*=\s*"([^"]+)"', text, re.M)
     return m.group(1) if m else None
+
+
+def ci_verdict(data: dict) -> str:
+    """A GitHubon lefutott automatikus próbák eredménye:
+    nincs (nincs próba) / fut (még tart) / piros (valami hibás) / zold (minden rendben)."""
+    runs = (data or {}).get("check_runs") or []
+    if not runs:
+        return "nincs"
+    if any(r.get("status") != "completed" for r in runs):
+        return "fut"
+    if any(r.get("conclusion") not in ("success", "neutral", "skipped") for r in runs):
+        return "piros"
+    return "zold"
+
+
+def ci_status(sha: str) -> str:
+    return ci_verdict(json.loads(_get(f"{API}/commits/{sha}/check-runs", limit=4 * 1024 * 1024)))
+
+
+def load_changes(path: str = CHANGES_FILE):
+    """[(verzió, [pontok…]), …] a valtozasok.txt-ből (## 1.8 / - pont)."""
+    out, cur = [], None
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                line = line.rstrip()
+                m = re.match(r"^##\s*([\d.]+)", line)
+                if m:
+                    cur = (m.group(1), [])
+                    out.append(cur)
+                elif cur and line.startswith("- "):
+                    cur[1].append(line[2:])
+                elif cur and line.startswith("  ") and cur[1]:
+                    cur[1][-1] += " " + line.strip()
+    except OSError:
+        pass
+    return out
+
+
+def changes_since(old: str):
+    """A régi verzió óta megjelent újdonságok, a legújabb elöl."""
+    return [(v, items) for v, items in load_changes() if version_tuple(v) > version_tuple(old)]
 
 
 def _install_from_tarball(data: bytes) -> str:
@@ -143,22 +193,30 @@ class Updater(QObject):
 
     def _work(self, install):
         try:
-            rv = remote_version()
+            sha = latest_commit()
+            rv = remote_version(sha)
             if not rv:
                 self._emit("error", "", "Nem található verziószám a GitHubon.")
             elif version_tuple(rv) <= version_tuple(APP_VERSION):
                 self._emit("latest", rv, "")
-            elif not install or not is_installed_copy():
-                self._emit("available", rv, "")
             else:
-                v = _install_from_tarball(_get(TARBALL_URL))
-                self._emit("installed", v, "")
+                ci = ci_status(sha)
+                if ci == "fut":
+                    self._emit("waiting", rv, "Az új verzió próbái még futnak a GitHubon – később újra megnézem.")
+                elif ci == "piros":
+                    self._emit("blocked", rv, "Az új verzió nem ment át az automatikus próbákon, "
+                                              "ezért nem telepítem. A mostani változat marad.")
+                elif not install or not is_installed_copy():
+                    self._emit("available", rv, "")
+                else:
+                    v = _install_from_tarball(_get(f"{TARBALL}/{sha}"))
+                    self._emit("installed", v, "")
         except _py_compile.PyCompileError:
             self._emit("error", "", "A letöltött új verzió hibás, ezért nem telepítettem. "
                                     "A mostani változat marad.")
-        except (OSError, ValueError, _tarfile.TarError) as e:
-            msg = "Nincs internetkapcsolat." if isinstance(e, OSError) and not isinstance(
-                e, PermissionError) else str(e)
+        except (OSError, ValueError, KeyError, _tarfile.TarError) as e:
+            msg = "Nincs internetkapcsolat, vagy a GitHub most nem elérhető." if isinstance(e, OSError) \
+                and not isinstance(e, PermissionError) else str(e)
             self._emit("error", "", msg)
         finally:
             self.busy = False

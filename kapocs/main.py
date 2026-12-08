@@ -14,6 +14,22 @@ from .frissites import *  # noqa: F401,F403
 from .zar import *  # noqa: F401,F403
 from .ablak import *  # noqa: F401,F403
 
+def dark_palette():
+    from PyQt6.QtGui import QPalette
+    p = QPalette()
+    R = QPalette.ColorRole
+    for role, c in ((R.Window, "#1E2227"), (R.WindowText, "#E6E9ED"), (R.Base, "#16191D"),
+                    (R.AlternateBase, "#22262C"), (R.Text, "#E6E9ED"), (R.Button, "#2A2F36"),
+                    (R.ButtonText, "#E6E9ED"), (R.Highlight, "#3D8BD9"), (R.HighlightedText, "#FFFFFF"),
+                    (R.ToolTipBase, "#2A2F36"), (R.ToolTipText, "#E6E9ED"), (R.PlaceholderText, "#8A929C"),
+                    (R.Link, "#6CB8F0"), (R.Mid, "#3A4048"), (R.Midlight, "#353B43"), (R.Dark, "#121418"),
+                    (R.Light, "#3F4650"), (R.Shadow, "#000000")):
+        p.setColor(role, QColor(c))
+    for role in (R.WindowText, R.Text, R.ButtonText):
+        p.setColor(QPalette.ColorGroup.Disabled, role, QColor("#6B727B"))
+    return p
+
+
 # ================================================================ vezérlő
 class Controller:
     def __init__(self, app: QApplication):
@@ -74,6 +90,8 @@ class Controller:
             self.tray_nearby.triggered.connect(
                 lambda: self.show_window(self.window.nearby_index))
             menu.addAction(self.tray_nearby)
+            self.tray_clip = menu.addMenu(self.nearby_icon, "Vágólap küldése")
+            self.tray_clip.aboutToShow.connect(self._fill_clip_menu)
             menu.addSeparator()
             self.tray_lock = QAction("Zárolás", menu)
             self.tray_lock.triggered.connect(lambda: (self.lock(), self.window.hide()))
@@ -107,7 +125,14 @@ class Controller:
         b.sig_trust_added.connect(self.on_ls_trust_added)
 
         self.locked = False
+        self.pending_texts = []
+        self._orig_style = app.style().name()
+        self._decide_dark()                       # a főablak már a jó színekkel épül fel
         self.window = MainWindow(self)
+        self.apply_look()
+        hints = app.styleHints()
+        if hasattr(hints, "colorSchemeChanged"):  # a KDE témaváltását élőben követi
+            hints.colorSchemeChanged.connect(lambda *_: self.apply_look())
         if self.lock_enabled():
             self.lock()                                    # induláskor zárolva
         self.idle = IdleWatcher()
@@ -129,6 +154,7 @@ class Controller:
         self.update_timer.start(6 * 60 * 60 * 1000)
 
     def _update_tray_menu(self):
+        self.tray_clip.menuAction().setVisible(self.ls_core is not None)
         self.tray_lock.setVisible(self.lock_enabled() and not self.locked)
         self.tray_remote.setVisible(self.opt("show_remote", True))
         self.tray_nearby.setVisible(self.opt("show_nearby", True))
@@ -276,10 +302,11 @@ class Controller:
         self.window.nearby_page.clear_devices()
         self.window.nearby_page.set_status("Kikapcsolva.")
 
-    def send_nearby(self, dev, paths, text=None):
+    def send_nearby(self, dev, paths, text=None, show=True):
         if self.ls_core is None:
             return
-        self.show_window(self.window.nearby_index)
+        if show:
+            self.show_window(self.window.nearby_index)
         if text is not None:
             items = [ls_text_item(text)]
             summary = "💬 " + (text if len(text) <= 80 else text[:77] + "…")
@@ -362,7 +389,16 @@ class Controller:
         if self.ls_core is not None:
             self.ls_core.download_dir = save_dir()
 
-    def on_ls_text(self, sender, text):
+    def on_ls_text(self, sender, text, trusted=False):
+        if trusted and self.opt("clip_auto", True):
+            QApplication.clipboard().setText(text)        # megbízható eszközről: egyenesen a vágólapra
+            preview = "" if self.locked else f": {text[:80]}"
+            self._notify("Vágólapra került", f"{sender.alias}{preview}", self.app_icon, 5000)
+            return
+        if self.locked:                                   # zárolva: a szöveg nem látszik, feloldás után igen
+            self.pending_texts.append((sender, text))
+            self._notify("Üzenet érkezett", f"{sender.alias} – oldd fel a Kapocsot", self.app_icon, 6000)
+            return
         self.notify("Üzenet érkezett", f"{sender.alias}: {text[:80]}")
         self.show_window(self.window.nearby_index)
         box = QMessageBox(self.window)
@@ -375,6 +411,66 @@ class Controller:
         box.exec()
         if box.clickedButton() == copy:
             QApplication.clipboard().setText(text)
+
+    # --- parancsok (Dolphin jobb klikk, második indítás)
+    def handle_command(self, cmd, paths):
+        if self.locked:                                  # előbb a jelszó, utána a küldés
+            self.pending_cmd = (cmd, paths)
+            self.show_window()
+            return
+        if cmd == "send-remote" and paths:
+            for p in paths:
+                self.send_path(p)
+        elif cmd == "send-nearby" and paths:
+            self.show_window(self.window.nearby_index)
+            self._send_nearby_pick(paths, tries=0)
+        else:
+            self.show_window()
+
+    def _send_nearby_pick(self, paths, tries):
+        """Eszköz választása a Dolphinból küldött fájlokhoz (frissen indulva pár mp-et vár)."""
+        if self.ls_core is None:
+            QMessageBox.information(self.window, APP_NAME,
+                                    "A Közeli eszközök ki van kapcsolva (Beállítások → Közeli eszközök).")
+            return
+        devs = sorted(self.ls_core.devices.values(), key=lambda d: d.alias.lower())
+        if not devs and tries < 6:
+            QTimer.singleShot(700, lambda: self._send_nearby_pick(paths, tries + 1))
+            return
+        if not devs:
+            QMessageBox.information(self.window, APP_NAME, "Nem látok közeli eszközt. Nyisd meg a LocalSendet "
+                                    "a telefonon, majd próbáld újra.")
+            return
+        names = [f"{d.alias}  ({d.model or d.type})" for d in devs]
+        what = os.path.basename(paths[0]) + (f" és még {len(paths) - 1}" if len(paths) > 1 else "")
+        choice, ok = QInputDialog.getItem(self.window, f"Küldés – {APP_NAME}",
+                                          f"Hova küldjem?\n{what}", names, 0, False)
+        if ok:
+            self.send_nearby(devs[names.index(choice)], paths)
+
+    def send_clipboard(self, dev):
+        """A vágólap küldése: szöveg/link szövegként, kimásolt fájlok fájlként."""
+        md = QApplication.clipboard().mimeData()
+        paths = local_paths_from_mime(md)
+        if paths:
+            self.send_nearby(dev, paths)
+            return
+        text = QApplication.clipboard().text()
+        if not text.strip():
+            self._notify(APP_NAME, "A vágólap üres.", self.app_icon, 3000)
+            return
+        self.send_nearby(dev, None, text=text, show=False)
+        self._notify("Vágólap elküldve", f"→ {dev.alias}", self.app_icon, 3000)
+
+    def _fill_clip_menu(self):
+        m = self.tray_clip
+        m.clear()
+        devs = sorted(self.ls_core.devices.values(), key=lambda d: d.alias.lower()) if self.ls_core else []
+        for d in devs:
+            m.addAction(d.alias, lambda d=d: self.send_clipboard(d))
+        if not devs:
+            a = m.addAction("Nincs látható eszköz")
+            a.setEnabled(False)
 
     def on_ls_recv_started(self, s):
         names = [i["name"] for i in s.items.values()]
@@ -490,6 +586,9 @@ class Controller:
                 self.show_window()
 
     def show_window(self, index=None):
+        if not getattr(self, "_changes_shown", False) and not self.locked:
+            self._changes_shown = True
+            QTimer.singleShot(700, self.show_changes_if_updated)
         if index is not None:
             self.window.select(index)
         self.window.show()
@@ -501,6 +600,45 @@ class Controller:
     def _busy_cards(self):
         cards = self.window.remote_page.cards.cards() + self.window.nearby_page.cards.cards()
         return [c for c in cards if c.running()]
+
+    # --- világos / sötét mód
+    def system_is_dark(self) -> bool:
+        hints = self.app.styleHints()
+        if hasattr(hints, "colorScheme"):
+            cs = hints.colorScheme()
+            if cs == Qt.ColorScheme.Dark:
+                return True
+            if cs == Qt.ColorScheme.Light:
+                return False
+        return self.app.palette().window().color().lightness() < 128
+
+    def _decide_dark(self) -> bool:
+        mode = str(self.settings.value("look/mode", "system") or "system")
+        sys_dark = self.system_is_dark() if not getattr(self, "_forced", False) else self._sys_dark
+        self._sys_dark = sys_dark
+        dark = sys_dark if mode == "system" else (mode == "dark")
+        set_dark(dark)
+        return dark
+
+    def apply_look(self):
+        """Rendszer szerint / Világos / Sötét. Ha a választás eltér a rendszer témájától,
+        a Kapocs saját (Fusion) palettát kap; különben a rendszer (Breeze) marad."""
+        from PyQt6.QtGui import QPalette
+        mode = str(self.settings.value("look/mode", "system") or "system")
+        if getattr(self, "_forced", False):            # előbb vissza a rendszer palettájára
+            self.app.setStyle(self._orig_style)
+            self.app.setPalette(QPalette())
+            self._forced = False
+        sys_dark = self.system_is_dark()
+        self._sys_dark = sys_dark
+        dark = sys_dark if mode == "system" else (mode == "dark")
+        set_dark(dark)
+        if dark != sys_dark:
+            self._forced = True
+            self.app.setStyle("Fusion")
+            self.app.setPalette(dark_palette() if dark else self.app.style().standardPalette())
+        if hasattr(self, "window"):
+            self.window.apply_glass()
 
     # --- jelszavas védelem
     def lock_enabled(self) -> bool:
@@ -517,6 +655,15 @@ class Controller:
         self.window.set_locked(False)
         self.window.select(self.window.home_index if self.opt("start_home", True)
                            else int(self.settings.value("last", 0)))
+        if not getattr(self, "_changes_shown", False):
+            self._changes_shown = True
+            QTimer.singleShot(500, self.show_changes_if_updated)
+        pc, self.pending_cmd = getattr(self, "pending_cmd", None), None
+        if pc:
+            QTimer.singleShot(300, lambda: self.handle_command(*pc))
+        pending, self.pending_texts = self.pending_texts, []
+        for snd, txt in pending:                          # zárolás alatt érkezett üzenetek
+            QTimer.singleShot(800, lambda snd=snd, txt=txt: self.on_ls_text(snd, txt))
 
     def _check_idle(self):
         minutes = int(self.settings.value("lock/idle", 10) or 0)
@@ -550,10 +697,34 @@ class Controller:
                                         f"Új verzió érhető el: {version}\n\nEz a példány nem a "
                                         "telepített (inditas.py-val fut), ezért nem frissül magától. "
                                         "Frissítéshez futtasd: bash install.sh")
+        elif state in ("waiting", "blocked"):
+            if state == "blocked" and self.settings.value("update/blocked") != version:
+                self.settings.setValue("update/blocked", version)          # csak egyszer szól
+                self._notify("Frissítés kihagyva", f"{version}: {msg}", self.app_icon, 8000)
+            if manual:
+                QMessageBox.information(parent, APP_NAME, f"Új verzió: {version}\n\n{msg}")
         elif manual:
             text = (f"A Kapocs naprakész ({APP_VERSION})." if state == "latest"
                     else f"A frissítés nem sikerült: {msg}")
             QMessageBox.information(parent, APP_NAME, text)
+
+    def show_changes_if_updated(self):
+        """Frissítés utáni első megnyitáskor: „Mi változott?”"""
+        last = str(self.settings.value("app/last_version", "") or "")
+        if last == APP_VERSION:
+            return
+        self.settings.setValue("app/last_version", APP_VERSION)
+        news = changes_since(last) if last else []
+        if not news:
+            return
+        html = "".join(f"<h3 style='margin-bottom:2px'>{v}</h3><ul style='margin-top:2px'>"
+                       + "".join(f"<li>{x}</li>" for x in items) + "</ul>" for v, items in news)
+        box = QMessageBox(self._dialog_parent())
+        box.setWindowTitle(f"Mi változott? – {APP_NAME} {APP_VERSION}")
+        box.setIconPixmap(self.app_icon.pixmap(56, 56))
+        box.setTextFormat(Qt.TextFormat.RichText)
+        box.setText(f"<b>A Kapocs frissült: {last} → {APP_VERSION}</b>{html}")
+        box.exec()
 
     def _restart_if_idle(self):
         """Csak akkor indul újra, ha épp nincs fájlátvitel; különben percenként újrapróbálja."""
@@ -606,20 +777,42 @@ class Controller:
                 sip.delete(svc.profile)
 
 
+def parse_command(data: bytes):
+    """A futó példánynak küldött üzenet: régi „show”, vagy JSON {"cmd": …, "paths": […]}."""
+    try:
+        obj = json.loads(bytes(data).decode("utf-8"))
+        if isinstance(obj, dict) and isinstance(obj.get("cmd"), str):
+            paths = [str(p) for p in (obj.get("paths") or []) if isinstance(p, str)]
+            return obj["cmd"], paths
+    except (ValueError, UnicodeDecodeError):
+        pass
+    return "show", []
+
+
+def command_from_argv(argv):
+    """--send-nearby / --send-remote fájlokkal (a Dolphin jobb klikkes menüjéből)."""
+    for flag, cmd in (("--send-nearby", "send-nearby"), ("--send-remote", "send-remote")):
+        if flag in argv:
+            paths = [os.path.abspath(a) for a in argv[argv.index(flag) + 1:] if not a.startswith("--")]
+            return cmd, [p for p in paths if os.path.exists(p)]
+    return "show", []
+
+
 def main():
     app = QApplication(sys.argv)
     app.setApplicationName(APP_ID)
     app.setApplicationDisplayName(APP_NAME)
     app.setDesktopFileName(APP_ID)
     app.setQuitOnLastWindowClosed(False)
+    cmd, paths = command_from_argv(sys.argv[1:])
 
-    # Csak egy példány fusson: ha már fut, azt hozzuk előre
+    # Csak egy példány fusson: ha már fut, annak adjuk át a feladatot
     sock = QLocalSocket()
     sock.connectToServer(APP_ID)
     if sock.waitForConnected(300):
-        sock.write(b"show")
+        sock.write(json.dumps({"cmd": cmd, "paths": paths}).encode("utf-8"))
         sock.flush()
-        sock.waitForBytesWritten(300)
+        sock.waitForBytesWritten(1000)
         sock.disconnectFromServer()
         return 0
 
@@ -631,12 +824,20 @@ def main():
 
     def on_connection():
         conn = server.nextPendingConnection()
-        if conn is not None:
-            conn.disconnectFromServer()
-        ctrl.show_window()
+        if conn is None:
+            return
+        data = b""
+        if conn.waitForReadyRead(1000):
+            data = bytes(conn.readAll())
+            while conn.waitForReadyRead(100):
+                data += bytes(conn.readAll())
+        conn.disconnectFromServer()
+        ctrl.handle_command(*parse_command(data or b"show"))
     server.newConnection.connect(on_connection)
 
-    if "--hidden" not in sys.argv or ctrl.tray is None:
+    if cmd != "show":
+        QTimer.singleShot(300, lambda: ctrl.handle_command(cmd, paths))
+    elif "--hidden" not in sys.argv or ctrl.tray is None:
         ctrl.show_window()
 
     code = app.exec()

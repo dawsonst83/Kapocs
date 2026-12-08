@@ -51,7 +51,7 @@ except ImportError:
 
 APP_ID = "kapocs"
 APP_NAME = "Kapocs"
-APP_VERSION = "1.7.2"
+APP_VERSION = "1.8"
 APP_AUTHORS = "Pezo & Claude"
 AUTOSTART_FILE = os.path.expanduser(f"~/.config/autostart/{APP_ID}.desktop")
 DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
@@ -162,6 +162,19 @@ def local_paths_from_mime(md):
     if md is None or not md.hasUrls():
         return []
     return [u.toLocalFile() for u in md.urls() if u.isLocalFile()]
+
+
+# ---------------------------------------------------------------- világos / sötét mód
+_LOOK = {"dark": False}
+
+
+def is_dark() -> bool:
+    """Igaz, ha a Kapocs épp sötét módban van (a vezérlő állítja be: apply_look)."""
+    return _LOOK["dark"]
+
+
+def set_dark(flag: bool):
+    _LOOK["dark"] = bool(flag)
 
 
 # ---------------------------------------------------------------- átviteli előzmények

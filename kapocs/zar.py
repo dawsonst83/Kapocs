@@ -33,9 +33,7 @@ class LockScreen(QWidget):
         self.wait_until = 0.0
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setObjectName("lock")
-        self.setStyleSheet("QWidget#lock { background: rgba(255,255,255,60); }"
-                           "QFrame#lockcard { background: rgba(255,255,255,215); "
-                           "border: 1px solid rgba(0,0,0,30); border-radius: 18px; }")
+        self.apply_look()
         outer = QVBoxLayout(self)
         outer.addStretch(1)
         card = QFrame()
@@ -77,6 +75,16 @@ class LockScreen(QWidget):
         outer.addStretch(1)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._tick)
+
+    def apply_look(self):
+        if is_dark():
+            self.setStyleSheet("QWidget#lock { background: rgba(0,0,0,70); }"
+                               "QFrame#lockcard { background: rgba(28,33,40,225); "
+                               "border: 1px solid rgba(255,255,255,40); border-radius: 18px; }")
+        else:
+            self.setStyleSheet("QWidget#lock { background: rgba(255,255,255,60); }"
+                               "QFrame#lockcard { background: rgba(255,255,255,215); "
+                               "border: 1px solid rgba(0,0,0,30); border-radius: 18px; }")
 
     def showEvent(self, e):
         super().showEvent(e)

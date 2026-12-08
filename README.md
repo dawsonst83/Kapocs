@@ -13,7 +13,11 @@ A Kapocs egy kis asztali program KDE-re (és más Linux-asztalokra): egy helyen 
 - **🌍 Távoli küldés** – fájl vagy mappa bárhová az interneten át, egy rövid kóddal ([Magic Wormhole](https://magic-wormhole.readthedocs.io/)), titkosítva, méretkorlát nélkül.
 - **📡 Közeli eszközök** – küldés és fogadás a közös wifin lévő telefonokkal és gépekkel, kód nélkül. Kompatibilis a [LocalSend](https://localsend.org/) appal (Android, iPhone, Windows, Mac). A saját eszközeidtől kérdés nélkül is fogadhat – a felismerés a titkosító tanúsítványuk alapján történik, így nem hamisítható.
 - **🟦 Fájlkezelő** – minden meghajtó saját betűs ikont kap (pendrive is); ikon- és listanézet, küldés jobb klikkel, vágólap közösen a Dolphinnal.
-- **🔄 Automatikus frissítés** – induláskor magától frissül a legújabb verzióra erről a tárolóról; a régi verzió egy gombbal visszaállítható.
+- **📅 Naptár** – a Kezdőlapon a hónap a hetek számával és a közelgő emlékeztetők; a Google Naptár olvasható a titkos iCal-címével, saját emlékeztetők és értesítések.
+- **🌙 Sötét mód** – követi a KDE témáját, vagy állandóan világos/sötét.
+- **📋 Vágólap megosztása** – egy kattintással a telefonra; a saját eszközödről érkező szöveg egyenesen a vágólapra kerül.
+- **🐬 Dolphin** – jobb klikk → „Küldés Kapoccsal”.
+- **🔄 Automatikus frissítés** – induláskor magától frissül a legújabb verzióra erről a tárolóról, de csak akkor, ha az automatikus próbák (GitHub Actions) zöldek; utána megmutatja, mi változott. A régi verzió egy gombbal visszaállítható.
 
 ## Telepítés
 
@@ -43,6 +47,10 @@ Eltávolítás: `bash install.sh --uninstall`
 ## Felépítés
 
 A program a `kapocs/` mappában van, részenként külön fájlban (`messenger.py`, `tavoli.py`, `kozeli.py` + `localsend.py`, `fajlkezelo.py`, `kezdolap.py`, `beallitasok.py`, `ablak.py`, `main.py` …). Csak Pythont és PyQt6-ot használ, más függőség nincs.
+
+## Fejlesztés
+
+Próbák: `pip install pytest PyQt6 PyQt6-WebEngine`, majd `python -m pytest -q tests`. Ugyanezek futnak a GitHubon minden feltöltésnél.
 
 ## Licenc
 

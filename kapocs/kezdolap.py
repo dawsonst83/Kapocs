@@ -1,17 +1,20 @@
 """Kezdőlap: köszönés és dátum, időjárás, gépterhelés (CPU, GPU, memória, hálózat),
 tárolók (pendrive is, kiadás gombbal), legutóbbi átvitelek, elérhető eszközök, Messenger."""
 from .idojaras import *  # noqa: F401,F403
+from .naptar import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 
 import pwd as _pwd
-from PyQt6.QtCore import QRectF as _QRectF
-from PyQt6.QtWidgets import QGridLayout, QSizePolicy
+from PyQt6.QtCore import QRectF as _QRectF, QPointF as _QPointF
+from PyQt6.QtWidgets import QGridLayout, QSizePolicy, QDateEdit, QTimeEdit
+from PyQt6.QtCore import QDate as _QDate, QTime as _QTime
+from datetime import date as _dt_date, timedelta as _dt_td
 
 HU_DAYS = ("hétfő", "kedd", "szerda", "csütörtök", "péntek", "szombat", "vasárnap")
 HU_MONTHS = ("január", "február", "március", "április", "május", "június", "július",
              "augusztus", "szeptember", "október", "november", "december")
 HISTORY_LEN = 60                     # ennyi mérés látszik a grafikonokon (2 mp-enként = 2 perc)
-MUTED = "color: #50565E;"          # üveg háttéren is jól olvasható szürke
+MUTED = "color: #50565E;"          # (régi; a színeket már a home_style adja)
 
 
 def user_first_name() -> str:
@@ -29,11 +32,26 @@ def greeting(hour: int) -> str:
             else "Jó estét" if 18 <= hour < 23 else "Jó éjszakát")
 
 
-def home_style(glass: bool) -> str:
-    bg = "rgba(255,255,255,150)" if glass else "palette(base)"
-    border = "rgba(255,255,255,200)" if glass else "rgba(0,0,0,30)"
+def home_style(glass: bool, dark: bool = None) -> str:
+    """A Kezdőlap teljes színezése egy helyen (világos / sötét, üveg / sima)."""
+    if dark is None:
+        dark = is_dark()
+    if dark:
+        bg = "rgba(28,33,40,175)" if glass else "palette(base)"
+        border = "rgba(255,255,255,40)"
+        muted, blue, green, pink, warn = "#AEB6C0", "#6CB8F0", "#5FD38D", "#F27BB8", "#F0A060"
+    else:
+        bg = "rgba(255,255,255,150)" if glass else "palette(base)"
+        border = "rgba(255,255,255,200)" if glass else "rgba(0,0,0,30)"
+        muted, blue, green, pink, warn = "#50565E", "#1D6FA5", "#1E8449", "#B03A7A", "#C0571F"
     return (f"QFrame#hcard {{ background: {bg}; border: 1px solid {border}; border-radius: 14px; }}"
-            "QFrame#hcard QLabel { background: transparent; }")
+            "QFrame#hcard QLabel { background: transparent; }"
+            f'QLabel[muted="true"] {{ color: {muted}; }}'
+            f'QLabel[big="blue"] {{ color: {blue}; }} QLabel[big="green"] {{ color: {green}; }}'
+            f'QLabel[big="pink"] {{ color: {pink}; }}'
+            f"QPushButton#upd {{ border: 0; padding: 0; text-align: left; color: {muted}; background: transparent; }}"
+            f'QPushButton#upd[warn="true"] {{ color: {warn}; }}'
+            "QPushButton#upd:hover { text-decoration: underline; }")
 
 
 class HCard(QFrame):
@@ -55,7 +73,7 @@ class HCard(QFrame):
             self.title = QLabel(f"<b>{title}</b>")
             head.addWidget(self.title, 1)
             self.side = QLabel()
-            self.side.setStyleSheet(MUTED)
+            self.side.setProperty("muted", True)
             head.addWidget(self.side)
             self.lay.addLayout(head)
 
@@ -166,14 +184,14 @@ class MemBar(QWidget):
         p.end()
 
 
-def big_label(color="#1D6FA5") -> QLabel:
+def big_label(kind="blue") -> QLabel:
     lbl = QLabel()
     lbl.setTextFormat(Qt.TextFormat.RichText)
     f = lbl.font()
     f.setPixelSize(28)
     f.setBold(True)
     lbl.setFont(f)
-    lbl.setStyleSheet(f"color: {color};")
+    lbl.setProperty("big", kind)
     return lbl
 
 
@@ -181,7 +199,7 @@ class DayWidget(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.d, self.today = None, False
-        self.setMinimumSize(58, 118)
+        self.setMinimumSize(46, 118)
 
     def set(self, d, today):
         self.d, self.today = d, today
@@ -196,7 +214,7 @@ class DayWidget(QWidget):
         w = self.width()
         if self.today:
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(255, 255, 255, 150))
+            p.setBrush(QColor(255, 255, 255, 30 if is_dark() else 150))
             p.drawRoundedRect(_QRectF(2, 0, w - 4, self.height()), 10, 10)
         txt = self.palette().text().color()
         muted = self.palette().placeholderText().color()
@@ -211,7 +229,7 @@ class DayWidget(QWidget):
         f.setPixelSize(12)
         p.setFont(f)
         if self.d.get("rain") is not None:
-            p.setPen(QColor("#2471A3"))
+            p.setPen(QColor("#6CB8F0" if is_dark() else "#2471A3"))
             p.drawText(0, 62, w, 16, Qt.AlignmentFlag.AlignHCenter, f"{self.d['rain']}% eső")
         f.setBold(True)
         f.setPixelSize(13)
@@ -237,10 +255,25 @@ class DeviceChip(QToolButton):
                                    "#8B5CF6" if dev.type == "mobile" else "#475569"))
         self.setIconSize(QSize(40, 40))
         self.setText(dev.alias if len(dev.alias) <= 16 else dev.alias[:15] + "…")
-        self.setToolTip(f"{dev.alias} – {dev.describe()}\nHúzz rá fájlt vagy mappát a küldéshez.")
+        self.setToolTip(f"{dev.alias} – {dev.describe()}\nHúzz rá fájlt vagy mappát a küldéshez.\n"
+                        "Jobb klikk: vágólap küldése")
         self.setAutoRaise(True)
         self.setFixedWidth(104)
         self.clicked.connect(lambda: ctrl.show_window(ctrl.window.nearby_index))
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._menu)
+
+    def _menu(self, pos):
+        m = QMenu(self)
+        m.addAction("Vágólap küldése", lambda: self.ctrl.send_clipboard(self.dev))
+        m.addAction("Fájlok küldése…", self._pick_files)
+        m.exec(self.mapToGlobal(pos))
+
+    def _pick_files(self):
+        paths, _ = QFileDialog.getOpenFileNames(self.window(), f"Fájlok küldése: {self.dev.alias}",
+                                                os.path.expanduser("~"))
+        if paths:
+            self.ctrl.send_nearby(self.dev, paths)
 
     def dragEnterEvent(self, e):
         if local_paths_from_mime(e.mimeData()):
@@ -254,6 +287,204 @@ class DeviceChip(QToolButton):
         if paths:
             e.acceptProposedAction()
             self.ctrl.send_nearby(self.dev, paths)
+
+
+HU_MONTHS_CAP = [m.capitalize() for m in HU_MONTHS]
+HU_WD_SHORT = ("H", "K", "Sze", "Cs", "P", "Szo", "V")
+
+
+class MonthView(QWidget):
+    """Havi naptár: balra a hét száma, a mai nap kiemelve, eseményes napok alatt pötty."""
+    day_selected = pyqtSignal(object)
+    day_double = pyqtSignal(object)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        today = _dt_date.today()
+        self.year, self.month, self.selected = today.year, today.month, today
+        self.marks = {}                     # dátum -> (google?, saját?)
+        self.setMinimumSize(270, 236)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
+        self.setMouseTracking(True)
+
+    def set_marks(self, marks):
+        self.marks = marks
+        self.update()
+
+    def shift(self, delta):
+        m = self.month - 1 + delta
+        self.year, self.month = self.year + m // 12, m % 12 + 1
+        self.update()
+
+    def go_today(self):
+        t = _dt_date.today()
+        self.year, self.month, self.selected = t.year, t.month, t
+        self.update()
+        self.day_selected.emit(t)
+
+    def _grid(self):
+        w, h = self.width(), self.height()
+        head = 30
+        cols, rows = 8, 7                   # hét-oszlop + 7 nap; fejléc + 6 sor
+        cw = w / cols
+        ch = (h - head) / rows
+        return head, cw, ch
+
+    def _first(self):
+        first = _dt_date(self.year, self.month, 1)
+        return first - _dt_td(days=first.weekday())
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        head, cw, ch = self._grid()
+        pal = self.palette()
+        txt, muted = pal.text().color(), pal.placeholderText().color()
+        accent = QColor("#3D8BD9")
+        sunday = QColor("#E06C75" if is_dark() else "#C0392B")
+        f = self.font()
+        f.setPixelSize(14)
+        f.setBold(True)
+        p.setFont(f)
+        p.setPen(txt)
+        p.drawText(_QRectF(0, 0, self.width(), head), Qt.AlignmentFlag.AlignCenter,
+                   f"{self.year}. {HU_MONTHS[self.month - 1]}")
+        for i, ic in ((0, "chevron-left"), (1, "chevron-right")):
+            pm = lucide_pixmap(ic, 18, txt.name(), 2)
+            if pm is not None:
+                p.drawPixmap(int(6 if i == 0 else self.width() - 24), int(head / 2 - 9), pm)
+        f.setPixelSize(11)
+        p.setFont(f)
+        p.setPen(muted)
+        p.drawText(_QRectF(0, head, cw, ch), Qt.AlignmentFlag.AlignCenter, "hét")
+        for i, n in enumerate(HU_WD_SHORT):
+            p.setPen(sunday if i == 6 else muted)
+            p.drawText(_QRectF((i + 1) * cw, head, cw, ch), Qt.AlignmentFlag.AlignCenter, n)
+        today = _dt_date.today()
+        d = self._first()
+        for r in range(6):
+            y = head + (r + 1) * ch
+            f.setBold(False)
+            f.setPixelSize(11)
+            p.setFont(f)
+            p.setPen(muted)
+            p.drawText(_QRectF(0, y, cw, ch), Qt.AlignmentFlag.AlignCenter, str(d.isocalendar()[1]))
+            for c in range(7):
+                x = (c + 1) * cw
+                cell = _QRectF(x, y, cw, ch)
+                rad = min(cw, ch) * 0.42
+                center = cell.center()
+                other = d.month != self.month
+                if d == today:
+                    p.setPen(Qt.PenStyle.NoPen)
+                    p.setBrush(accent)
+                    p.drawEllipse(center, rad, rad)
+                elif d == self.selected:
+                    p.setPen(QPen(accent, 1.6))
+                    p.setBrush(Qt.BrushStyle.NoBrush)
+                    p.drawEllipse(center, rad, rad)
+                f.setPixelSize(13)
+                f.setBold(d == today)
+                p.setFont(f)
+                col = QColor("white") if d == today else (sunday if c == 6 else txt)
+                if other and d != today:
+                    col = QColor(col)
+                    col.setAlpha(90)
+                p.setPen(col)
+                p.drawText(cell, Qt.AlignmentFlag.AlignCenter, str(d.day))
+                mk = self.marks.get(d)
+                if mk:
+                    dots = [QColor("#3D8BD9") for _ in range(1 if mk[0] else 0)] + \
+                           [QColor("#E67E22") for _ in range(1 if mk[1] else 0)]
+                    if d == today:
+                        dots = [QColor("white")] * len(dots)
+                    for k, dc in enumerate(dots):
+                        p.setPen(Qt.PenStyle.NoPen)
+                        p.setBrush(dc)
+                        dx = (k - (len(dots) - 1) / 2) * 6
+                        p.drawEllipse(_QPointF(center.x() + dx, center.y() + rad * 0.72), 2.2, 2.2)
+                d += _dt_td(days=1)
+        p.end()
+
+    def _date_at(self, pos):
+        head, cw, ch = self._grid()
+        if pos.y() < head:
+            return "prev" if pos.x() < 40 else ("next" if pos.x() > self.width() - 40 else "today")
+        r = int((pos.y() - head) // ch) - 1
+        c = int(pos.x() // cw) - 1
+        if r < 0 or not (0 <= c < 7) or r > 5:
+            return None
+        return self._first() + _dt_td(days=r * 7 + c)
+
+    def mousePressEvent(self, e):
+        d = self._date_at(e.position())
+        if d == "prev":
+            self.shift(-1)
+        elif d == "next":
+            self.shift(1)
+        elif d == "today":
+            self.go_today()
+        elif d is not None:
+            self.selected = d
+            if d.month != self.month:
+                self.year, self.month = d.year, d.month
+            self.update()
+            self.day_selected.emit(d)
+
+    def mouseDoubleClickEvent(self, e):
+        d = self._date_at(e.position())
+        if isinstance(d, _dt_date):
+            self.day_double.emit(d)
+
+    def wheelEvent(self, e):
+        self.shift(-1 if e.angleDelta().y() > 0 else 1)
+
+
+class ReminderDialog(QDialog):
+    """Új saját emlékeztető (csak a Kapocsban; a Google Naptárba nem kerül át)."""
+    def __init__(self, day, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(f"Új emlékeztető – {APP_NAME}")
+        form = QFormLayout(self)
+        self.title = QLineEdit()
+        self.title.setPlaceholderText("pl. Gyógyszer kiváltása")
+        form.addRow("Mi legyen?", self.title)
+        self.date = QDateEdit(_QDate(day.year, day.month, day.day))
+        self.date.setCalendarPopup(True)
+        self.date.setDisplayFormat("yyyy. MM. dd.")
+        form.addRow("Nap:", self.date)
+        self.allday = QCheckBox("Egész napos (nincs pontos idő)")
+        form.addRow(self.allday)
+        self.time = QTimeEdit(_QTime(9, 0))
+        self.time.setDisplayFormat("HH:mm")
+        form.addRow("Időpont:", self.time)
+        self.allday.toggled.connect(lambda on: self.time.setEnabled(not on))
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        bb.button(QDialogButtonBox.StandardButton.Ok).setText("Mentés")
+        bb.button(QDialogButtonBox.StandardButton.Cancel).setText("Mégse")
+        bb.accepted.connect(lambda: self.title.text().strip() and self.accept())
+        bb.rejected.connect(self.reject)
+        form.addRow(bb)
+
+    def event_data(self):
+        q = self.date.date()
+        d = _dt_date(q.year(), q.month(), q.day())
+        if self.allday.isChecked():
+            start = d
+        else:
+            t = self.time.time()
+            start = datetime(d.year, d.month, d.day, t.hour(), t.minute())
+        return dict(start=start, allday=self.allday.isChecked(), title=self.title.text().strip(),
+                    id=uuid.uuid4().hex[:12], src="local")
+
+
+def day_label(d) -> str:
+    today = _dt_date.today()
+    if d == today:
+        return "Ma"
+    if d == today + _dt_td(days=1):
+        return "Holnap"
+    return f"{HU_DAYS[d.weekday()].capitalize()}, {HU_MONTHS[d.month - 1][:3]}. {d.day}."
 
 
 class DiskCard(HCard):
@@ -283,12 +514,12 @@ class DiskCard(HCard):
             head.addWidget(b)
         col.addLayout(head)
         self.model = QLabel(drive_model(self.dev) or drive.path)
-        self.model.setStyleSheet(MUTED)
+        self.model.setProperty("muted", True)
         col.addWidget(self.model)
         self.free = QLabel()
         col.addWidget(self.free)
         self.temp = QLabel()
-        self.temp.setStyleSheet(MUTED)
+        self.temp.setProperty("muted", True)
         col.addWidget(self.temp)
         row.addLayout(col, 1)
         self.lay.addLayout(row)
@@ -370,52 +601,97 @@ class HomePage(QWidget):
         drow = QHBoxLayout()
         drow.setSpacing(6)
         self.date = QLabel()
-        self.date.setStyleSheet(MUTED)
+        self.date.setProperty("muted", True)
         drow.addWidget(self.date)
         self.upd = QPushButton("· frissítések ellenőrzése…")
         self.upd.setFlat(True)
         self.upd.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.upd.setStyleSheet("QPushButton { border: 0; padding: 0; text-align: left; "
-                               "color: palette(placeholder-text); } QPushButton:hover { text-decoration: underline; }")
+        self.upd.setObjectName("upd")
         self.upd.clicked.connect(self.show_updates)
         drow.addWidget(self.upd)
         drow.addStretch(1)
         col.addLayout(drow)
         head.addLayout(col, 1)
         self.host = QLabel("Created by Pezo")
-        self.host.setStyleSheet(MUTED)
+        self.host.setProperty("muted", True)
         self.host.setToolTip(f"Gép: {socket.gethostname().split('.')[0]}")
         head.addWidget(self.host, 0, Qt.AlignmentFlag.AlignBottom)
         lay.addLayout(head)
 
-        # --- időjárás
+        # --- időjárás (bal fele) és naptár (jobb fele)
         self.weather = HCard()
-        wrow = QHBoxLayout()
-        wrow.setSpacing(20)
+        wtop = QHBoxLayout()
+        wtop.setSpacing(16)
         self.w_icon = QLabel()
-        self.w_icon.setFixedSize(84, 84)
-        wrow.addWidget(self.w_icon)
+        self.w_icon.setFixedSize(76, 76)
+        wtop.addWidget(self.w_icon)
         wcol = QVBoxLayout()
         wcol.setSpacing(0)
         self.w_place = QLabel()
-        self.w_place.setStyleSheet(MUTED)
+        self.w_place.setProperty("muted", True)
         wcol.addWidget(self.w_place)
         self.w_temp = QLabel()
         f = self.w_temp.font()
-        f.setPixelSize(42)
+        f.setPixelSize(40)
         f.setBold(True)
         self.w_temp.setFont(f)
         wcol.addWidget(self.w_temp)
         self.w_desc = QLabel()
-        self.w_desc.setStyleSheet(MUTED)
+        self.w_desc.setProperty("muted", True)
+        self.w_desc.setWordWrap(True)
         wcol.addWidget(self.w_desc)
-        wrow.addLayout(wcol)
-        wrow.addSpacing(10)
+        wtop.addLayout(wcol, 1)
+        self.weather.lay.addLayout(wtop)
+        self.weather.lay.addSpacing(6)
+        wrow = QHBoxLayout()
+        wrow.setSpacing(2)
         self.days = [DayWidget() for _ in range(7)]
         for d in self.days:
             wrow.addWidget(d, 1)
         self.weather.lay.addLayout(wrow)
-        lay.addWidget(self.weather)
+        self.weather.lay.addStretch(1)
+
+        self.c_cal = HCard("Naptár", "calendar")
+        crow = QHBoxLayout()
+        crow.setSpacing(14)
+        self.month = MonthView()
+        self.month.day_selected.connect(lambda _d: self.refresh_calendar_list())
+        self.month.day_double.connect(self.add_reminder)
+        crow.addWidget(self.month, 5)
+        rcol = QVBoxLayout()
+        rcol.setSpacing(4)
+        rh = QHBoxLayout()
+        self.cal_head = QLabel("<b>Emlékeztetők</b>")
+        rh.addWidget(self.cal_head, 1)
+        addb = QToolButton()
+        addb.setIcon(lucide_icon("plus", "#3D8BD9"))
+        addb.setToolTip("Új emlékeztető (vagy dupla kattintás egy napra)")
+        addb.setAutoRaise(True)
+        addb.clicked.connect(lambda: self.add_reminder(self.month.selected))
+        rh.addWidget(addb)
+        rcol.addLayout(rh)
+        self.cal_list = QListWidget()
+        self.cal_list.setFrameShape(QFrame.Shape.NoFrame)
+        self.cal_list.setStyleSheet("QListWidget { background: transparent; }")
+        self.cal_list.setIconSize(QSize(14, 14))
+        self.cal_list.setWordWrap(True)
+        self.cal_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.cal_list.customContextMenuRequested.connect(self._cal_menu)
+        rcol.addWidget(self.cal_list, 1)
+        self.cal_status = self._muted("")
+        self.cal_status.setWordWrap(True)
+        rcol.addWidget(self.cal_status)
+        crow.addLayout(rcol, 4)
+        self.c_cal.lay.addLayout(crow, 1)
+
+        self.top_grid = QGridLayout()
+        self.top_grid.setSpacing(14)
+        lay.addLayout(self.top_grid)
+        self.cal_fetcher = CalendarFetcher(ctrl.settings, self)
+        self.cal_fetcher.done.connect(self._cal_done)
+        self.cal_events = self.cal_fetcher.cached()
+        self.cal_err = ""
+        self.cal_notified = set()
 
         # --- gép
         self.c_cpu = HCard("Processzor", "cpu")
@@ -429,7 +705,7 @@ class HomePage(QWidget):
         self.c_gpu = HCard("Videókártya", "gpu")
         self.gpu_name = self._muted(self.gpu.name or "Nem található")
         self.c_gpu.lay.addWidget(self.gpu_name)
-        self.gpu_big = big_label("#1E8449")
+        self.gpu_big = big_label("green")
         self.c_gpu.lay.addWidget(self.gpu_big)
         self.gpu_line = Sparkline("#27AE60")
         self.gpu_line.floor = 20
@@ -445,14 +721,14 @@ class HomePage(QWidget):
         self.c_mem.lay.addWidget(self.mem_bar)
         legend = QLabel("<span style='color:#2E86C1'>■</span> használt &nbsp; "
                         "<span style='color:#7FB3D5'>■</span> gyorsítótár")
-        legend.setStyleSheet(MUTED)
+        legend.setProperty("muted", True)
         self.c_mem.lay.addWidget(legend)
         self.c_mem.lay.addStretch(1)
 
         self.c_net = HCard("Hálózat", "wifi")
         self.net_sub = self._muted("Le / fel")
         self.c_net.lay.addWidget(self.net_sub)
-        self.net_big = big_label("#B03A7A")
+        self.net_big = big_label("pink")
         self.c_net.lay.addWidget(self.net_big)
         self.net_line = Sparkline("#C2448A")
         self.c_net.lay.addWidget(self.net_line)
@@ -487,7 +763,7 @@ class HomePage(QWidget):
         self.c_hist.lay.addWidget(self.hist_empty)
 
         self.c_devs = HCard("Elérhető eszközök", "radio")
-        hint = self._muted("Húzz egy fájlt az eszközre, és máris küldi.")
+        hint = self._muted("Húzz egy fájlt az eszközre, és máris küldi. Jobb klikk: vágólap küldése.")
         hint.setWordWrap(True)
         self.c_devs.lay.addWidget(hint)
         self.dev_row = QHBoxLayout()
@@ -548,6 +824,11 @@ class HomePage(QWidget):
         self.u_timer.start(2 * 60 * 60 * 1000)                # kétóránként
         QTimer.singleShot(8000, self.check_updates)           # induláskor kis késéssel
         history_bus().changed.connect(self.refresh_history)
+        self.cal_timer = QTimer(self)
+        self.cal_timer.timeout.connect(self.cal_fetcher.fetch)
+        self.cal_timer.start(15 * 60 * 1000)                   # Google Naptár: 15 percenként
+        self.alert_timer.timeout.connect(self.check_reminders)  # emlékeztetők: percenként
+        QTimer.singleShot(3000, self.cal_fetcher.fetch)
 
         # régebbi verzióról jövőknek: ha még nincs elmentett város, a legutóbb mutatott marad
         st = ctrl.settings
@@ -564,6 +845,7 @@ class HomePage(QWidget):
             self.w_desc.setText("Időjárás betöltése…")
         self.refresh_weather()
         self.refresh_history()
+        self.refresh_calendar()
         self.rebuild_disks(force=True)
         self._reflow()
         self.tick()
@@ -571,7 +853,7 @@ class HomePage(QWidget):
     # --- segédek
     def _muted(self, text) -> QLabel:
         lbl = QLabel(text)
-        lbl.setStyleSheet(MUTED)
+        lbl.setProperty("muted", True)
         return lbl
 
     def city(self) -> str:
@@ -579,6 +861,14 @@ class HomePage(QWidget):
 
     def apply_style(self, glass: bool):
         self.setStyleSheet(home_style(glass))
+        if hasattr(self, "days"):
+            for d in self.days:
+                d.update()
+
+    def _set_upd_warn(self, on: bool):
+        self.upd.setProperty("warn", on)
+        self.upd.style().unpolish(self.upd)
+        self.upd.style().polish(self.upd)
 
     def _place(self, grid, widgets, min_w):
         while grid.count():
@@ -590,12 +880,15 @@ class HomePage(QWidget):
             grid.setColumnStretch(c, 1 if c < cols else 0)
 
     def _reflow(self):
+        self._place(self.top_grid, [self.weather, self.c_cal], 520)
+        self.weather.setMinimumHeight(300)
+        self.c_cal.setMinimumHeight(300)
         self._place(self.hw_grid, self.hw_cards, 230)
         self._place(self.disk_grid, self.disk_cards, 280)
         self._place(self.low_grid, [self.c_hist, self.c_devs, self.c_upd], 280)
-        compact = self.width() < 900
+        wide = self.weather.width() > 470
         for i, d in enumerate(self.days):
-            d.setVisible(not compact or i < 4)
+            d.setVisible(wide or i < 5)
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
@@ -748,6 +1041,112 @@ class HomePage(QWidget):
                     lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(path) or save_dir())))
         m.exec(self.hist_list.viewport().mapToGlobal(pos))
 
+    # --- naptár
+    def all_events(self):
+        return sorted(self.cal_events + local_reminders(self.ctrl.settings), key=ev_sort_key)
+
+    def refresh_calendar(self):
+        marks = {}
+        for e in self.all_events():
+            g, l_ = marks.get(ev_date(e), (False, False))
+            marks[ev_date(e)] = (g or e.get("src") != "local", l_ or e.get("src") == "local")
+        self.month.set_marks(marks)
+        self.refresh_calendar_list()
+
+    def refresh_calendar_list(self):
+        sel = self.month.selected
+        today = _dt_date.today()
+        start = sel if sel != today else today
+        now = datetime.now()
+        items = [e for e in self.all_events() if ev_date(e) >= start and not (
+            ev_date(e) == today and not e.get("allday") and isinstance(e["start"], datetime)
+            and e["start"] < now - _dt_td(hours=1))][:12]
+        self.cal_head.setText("<b>Emlékeztetők</b>" if sel == today else f"<b>{day_label(sel)}-től</b>")
+        self.cal_list.clear()
+        last_day = None
+        for e in items:
+            d = ev_date(e)
+            if d != last_day:
+                hdr = QListWidgetItem(day_label(d))
+                f = hdr.font()
+                f.setBold(True)
+                hdr.setFont(f)
+                hdr.setFlags(Qt.ItemFlag.ItemIsEnabled)          # nem jelölhető ki, de nem is szürke
+                self.cal_list.addItem(hdr)
+                last_day = d
+            when = "" if e.get("allday") else f"{e['start']:%H:%M}  "
+            it = QListWidgetItem(lucide_icon("bell" if e.get("src") == "local" else "calendar",
+                                             "#E67E22" if e.get("src") == "local" else "#3D8BD9"),
+                                 f"{when}{e['title']}")
+            it.setData(Qt.ItemDataRole.UserRole, e)
+            if e.get("where"):
+                it.setToolTip(e["where"])
+            self.cal_list.addItem(it)
+        if not items:
+            it = QListWidgetItem("Nincs közelgő esemény.")
+            it.setFlags(Qt.ItemFlag.NoItemFlags)
+            self.cal_list.addItem(it)
+        if self.cal_err:
+            self.cal_status.setText(f"⚠ Google Naptár: {self.cal_err}")
+        elif not self.cal_fetcher.urls():
+            self.cal_status.setText("Google Naptár: ⚙ Beállítások → Kezdőlap")
+        else:
+            self.cal_status.setText("")
+
+    def _cal_done(self, events, err):
+        if events is not None:
+            self.cal_events = events
+        self.cal_err = err if events is None else ""
+        self.refresh_calendar()
+
+    def add_reminder(self, day):
+        dlg = ReminderDialog(day, self.window())
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            ev = local_reminders(self.ctrl.settings) + [dlg.event_data()]
+            save_local_reminders(self.ctrl.settings, ev)
+            self.refresh_calendar()
+
+    def _cal_menu(self, pos):
+        it = self.cal_list.itemAt(pos)
+        e = it.data(Qt.ItemDataRole.UserRole) if it else None
+        if not e:
+            return
+        m = QMenu(self)
+        if e.get("src") == "local":
+            m.addAction("Emlékeztető törlése", lambda: self._del_reminder(e))
+        else:
+            a = m.addAction("Google Naptár eseménye (itt csak olvasható)")
+            a.setEnabled(False)
+        m.exec(self.cal_list.viewport().mapToGlobal(pos))
+
+    def _del_reminder(self, e):
+        keep = [x for x in local_reminders(self.ctrl.settings) if x.get("id") != e.get("id")]
+        save_local_reminders(self.ctrl.settings, keep)
+        self.refresh_calendar()
+
+    def check_reminders(self):
+        """Értesítés N perccel az esemény előtt; egész napos eseményről reggel 7 után egyszer."""
+        mins = int(self.ctrl.settings.value("cal/notify", 10) or 0)
+        if not mins:
+            return
+        now = datetime.now()
+        for e in self.all_events():
+            key = f"{e.get('src')}|{e.get('uid') or e.get('id')}|{e['start']}"
+            if key in self.cal_notified:
+                continue
+            if e.get("allday"):
+                due = ev_date(e) == now.date() and now.hour >= 7
+                body = "Ma"
+            else:
+                left = (e["start"] - now).total_seconds() / 60
+                due = 0 <= left <= mins
+                body = f"{e['start']:%H:%M}" + (f" · {e['where']}" if e.get("where") else "")
+            if due:
+                self.cal_notified.add(key)
+                title = e["title"] if not self.ctrl.locked else "Esemény"
+                self.ctrl._notify(f"🔔 {title}", body, self.ctrl.app_icon, 10000)
+        self.refresh_calendar_list()
+
     # --- időjárás
     def refresh_weather(self):
         self.fetcher.fetch(self.city())
@@ -819,13 +1218,15 @@ class HomePage(QWidget):
         self.updates, self.upd_err = pkgs, err
         self._fill_update_card(pkgs, err)
         if err and not pkgs:
+            self._set_upd_warn(False)
             self.upd.setText("· frissítések: nem sikerült ellenőrizni")
             self.upd.setToolTip(err)
         elif pkgs:
             self.upd.setText(f"· {len(pkgs)} frissítés elérhető")
-            self.upd.setStyleSheet(self.upd.styleSheet().replace("color: palette(placeholder-text)", "color: #C0571F"))
+            self._set_upd_warn(True)
             self.upd.setToolTip("Kattints a részletekért")
         else:
+            self._set_upd_warn(False)
             self.upd.setText("· a rendszer naprakész")
             self.upd.setToolTip("")
 

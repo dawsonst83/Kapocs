@@ -17,6 +17,7 @@ LS_PORT=53317     # a „Közeli eszközök” (LocalSend-kompatibilis) portja
 
 if [[ "${1:-}" == "--uninstall" ]]; then
     rm -rf "$APPDIR"
+    rm -f "$HOME/.local/share/kio/servicemenus/kapocs-kuldes.desktop"
     rm -f "$BIN" "$DESKTOP" "$AUTOSTART" "$ICONDIR/256x256/apps/kapocs.png" "$ICONDIR/scalable/apps/kapocs.svg"
     echo "Eltávolítva. A bejelentkezések és beállítások törléséhez:"
     echo "  rm -rf ~/.local/share/kapocs ~/.cache/kapocs ~/.config/kapocs"
@@ -88,6 +89,29 @@ Terminal=false
 Categories=Network;InstantMessaging;Chat;FileTransfer;
 StartupWMClass=kapocs
 EOF
+
+echo "==> Dolphin: jobb klikk → Küldés Kapoccsal"
+SERVICEMENU="$HOME/.local/share/kio/servicemenus/kapocs-kuldes.desktop"
+mkdir -p "$(dirname "$SERVICEMENU")"
+cat > "$SERVICEMENU" <<EOF
+[Desktop Entry]
+Type=Service
+MimeType=all/all;inode/directory;
+Actions=kozeli;tavoli;
+X-KDE-Submenu=Küldés Kapoccsal
+Icon=kapocs
+
+[Desktop Action kozeli]
+Name=Közeli eszközre (wifin)…
+Icon=network-wireless
+Exec=$BIN --send-nearby %F
+
+[Desktop Action tavoli]
+Name=Távolra (kóddal)
+Icon=globe
+Exec=$BIN --send-remote %F
+EOF
+chmod 755 "$SERVICEMENU"          # a Plasma 6 csak futtathatóként fogadja el
 
 if [[ "${1:-}" == "--autostart" ]]; then
     echo "==> Automatikus indítás bekapcsolása (a tálcán indul)"

@@ -485,7 +485,9 @@ class LocalSendCore:
             # Szöveges üzenet: a tartalma a preview-ban jön, fájlt nem kell átvinni.
             if (len(items) == 1 and items[0]["type"].startswith("text/")
                     and isinstance(items[0]["preview"], str) and items[0]["preview"]):
-                self.ev.text(sender, items[0]["preview"])
+                trusted = (str(sender.fingerprint).upper() in self.trusted
+                           and self._verify_sender(sender, ip))
+                self.ev.text(sender, items[0]["preview"], trusted)
                 return 204, None
             req = LSRequest(sender, items)
             req.verified = self._verify_sender(sender, ip)

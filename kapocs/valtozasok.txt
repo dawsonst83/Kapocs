@@ -1,0 +1,24 @@
+Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
+
+## 1.8
+- Naptár a Kezdőlapon: a hónap a hetek számával, mellette a közelgő emlékeztetők. Összeköthető a Google Naptárral (titkos iCal-cím, csak olvasás), saját emlékeztetők is felvehetők (+ gomb vagy dupla kattintás egy napra), és értesít az események előtt. Magyar ünnepnapok is bekapcsolhatók.
+- Az időjárás a naptár mellé került, magasabb sorban.
+- Sötét mód: a Kapocs követi a KDE témáját (vagy állandóan világos / sötét), a hátterek esti változattal.
+- Vágólap megosztása: a tálcamenüből vagy a Kezdőlap eszközeiről egy kattintással átküldöd a vágólapot a telefonra; a megbízható eszközödtől érkező szöveg egyenesen a vágólapra kerül.
+- Dolphin: jobb klikk egy fájlon → „Küldés Kapoccsal” közeli eszközre vagy távolra.
+- Beállítások mentése és visszaállítása egy fájlba (Beállítások → Általános).
+- Biztonságosabb frissítés: a Kapocs csak olyan új verzióra frissül, amely átment az automatikus próbákon a GitHubon; utána megmutatja, mi változott.
+
+## 1.7.2
+- A memória hőfoka a Kezdőlapon (DDR5).
+- Saját hátterek (alapból Lagúna), javított háttérkép-felismerés.
+- Rendszerfrissítések kártya csomagonként.
+- Beállítások: Névjegy fül.
+- Jelszavas védelem.
+- Fájlkezelő: tömörítés ZIP/TAR.GZ-be, kibontás (jelszavas és darabolt RAR/7z is).
+
+## 1.7.1
+- Javítások: pontos videókártya-név, olvashatóbb feliratok, élesebb grafikonok.
+
+## 1.7
+- Automatikus frissítés a GitHubról.

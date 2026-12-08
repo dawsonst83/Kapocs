@@ -1,0 +1,76 @@
+"""A teljes program felületének indulása (főablak, Kezdőlap, Beállítások minden füllel, zár)."""
+import pytest
+
+
+@pytest.fixture(scope="module")
+def ctrl(app):
+    from kapocs.common import QSettings, APP_ID
+    st = QSettings(APP_ID, APP_ID)
+    st.setValue("opt/show_nearby", False)
+    st.setValue("weather/city", "Budapest")
+    from kapocs.main import Controller
+    c = Controller(app)
+    c.window.resize(1200, 800)
+    c.window.show()
+    app.processEvents()
+    yield c
+    c.window.hide()
+
+
+def test_fooldal_es_oldalak(ctrl, app):
+    w = ctrl.window
+    for idx in (w.home_index, w.remote_index, w.files_index):
+        w.select(idx)
+        app.processEvents()
+    w.select(w.home_index)
+    ctrl.window.home_page.tick()
+    assert w.current_tab() == "home"
+
+
+@pytest.mark.parametrize("tab", ["general", "home", "messenger", "remote", "nearby", "drives", "about"])
+def test_beallitasok_fulek(ctrl, app, tab):
+    from kapocs.beallitasok import SettingsDialog
+    d = SettingsDialog(ctrl, None, tab)
+    d.show()
+    app.processEvents()
+    assert d.tabs.currentIndex() == SettingsDialog.TABS.index(tab)
+    d.reject()
+
+
+def test_sotet_es_vilagos_mod(ctrl, app):
+    for mode in ("dark", "light", "system"):
+        ctrl.settings.setValue("look/mode", mode)
+        ctrl.apply_look()
+        app.processEvents()
+
+
+def test_zar(ctrl, app):
+    from kapocs.zar import hash_password
+    ctrl.settings.setValue("lock/hash", hash_password("titok"))
+    ctrl.lock()
+    assert ctrl.locked and not ctrl.window.stack.isVisible()
+    ls = ctrl.window.lock_screen
+    ls.pw.setText("rossz"); ls.try_unlock()
+    assert ctrl.locked
+    ls.pw.setText("titok"); ls.try_unlock()
+    assert not ctrl.locked
+    ctrl.settings.remove("lock/hash")
+
+
+def test_parancssori_kuldes_ertelmezese(ctrl):
+    from kapocs.main import parse_command
+    assert parse_command(b'{"cmd": "send-remote", "paths": ["/a"]}') == ("send-remote", ["/a"])
+    assert parse_command(b"show") == ("show", [])
+
+
+def test_naptar_kartya(ctrl, app):
+    from datetime import date, timedelta
+    from kapocs.naptar import save_local_reminders
+    hp = ctrl.window.home_page
+    save_local_reminders(ctrl.settings, [dict(start=date.today() + timedelta(days=1), allday=True,
+                                              title="Teszt emlékeztető", id="t1")])
+    hp.refresh_calendar()
+    texts = [hp.cal_list.item(i).text() for i in range(hp.cal_list.count())]
+    assert any("Teszt emlékeztető" in t for t in texts) and "Holnap" in texts
+    hp.month.shift(1); hp.month.shift(-1); hp.month.go_today()
+    hp.check_reminders()

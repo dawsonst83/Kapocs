@@ -119,7 +119,7 @@ class GlassCentral(QWidget):
             big = mid.scaled(w, h, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
                              Qt.TransformationMode.SmoothTransformation)
             p.drawPixmap((w - big.width()) // 2, (h - big.height()) // 2, big)
-            p.fillRect(0, 0, w, h, QColor(255, 255, 255, 115))
+            p.fillRect(0, 0, w, h, QColor(12, 15, 19, 120) if is_dark() else QColor(255, 255, 255, 115))
         else:
             paint_theme(p, w, h, getattr(self, "theme", DEFAULT_THEME))
         p.end()
@@ -142,11 +142,15 @@ class GlassCentral(QWidget):
         p.end()
 
 
-GLASS_QSS = """
-QWidget#side { background: rgba(255,255,255,95); }
-QListWidget, QTreeView, QListView { background: rgba(255,255,255,170); border-radius: 8px; }
-QFrame#card { background: rgba(255,255,255,120); }
-"""
+def glass_qss(dark: bool) -> str:
+    if dark:
+        return ("QWidget#side { background: rgba(10,13,17,110); }"
+                "QListWidget, QTreeView, QListView { background: rgba(24,28,34,190); border-radius: 8px; }"
+                "QFrame#card { background: rgba(24,28,34,150); }")
+    return ("QWidget#side { background: rgba(255,255,255,95); }"
+            "QListWidget, QTreeView, QListView { background: rgba(255,255,255,170); border-radius: 8px; }"
+            "QFrame#card { background: rgba(255,255,255,120); }")
+
 
 # ================================================================ főablak
 class MainWindow(QMainWindow):
@@ -323,7 +327,8 @@ class MainWindow(QMainWindow):
         self.central.configure(on, str(st.value("glass/mode", "theme") or "theme"),
                                str(st.value("glass/theme", DEFAULT_THEME) or DEFAULT_THEME),
                                str(st.value("glass/image", "") or ""))
-        self.setStyleSheet(GLASS_QSS if on else "")
+        self.setStyleSheet(glass_qss(is_dark()) if on else "")
+        self.lock_screen.apply_look()
         self.home_page.apply_style(on)
         self.side_line.setVisible(not on)
 

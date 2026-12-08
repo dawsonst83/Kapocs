@@ -184,3 +184,39 @@ Beállítások → Általános → Indítás → „Jelszavas védelem”.
  - Ez a gépedhez odaülők ellen véd; a lemezen lévő adatokat nem titkosítja.
  - Elfelejtett jelszó: lépj ki a Kapocsból, és töröld a [lock] részt ebből a fájlból:
    ~/.config/kapocs/kapocs.conf
+
+
+ÚJ AZ 1.8-BAN
+-------------
+NAPTÁR (Kezdőlap, az időjárás mellett)
+ - Balra a hónap a hetek számával (mai nap kiemelve; kék pötty: Google-esemény, narancs:
+   saját emlékeztető). Nyilakkal vagy görgővel lapozhatsz, a hónap nevére kattintva vissza a mához.
+ - Jobbra a közelgő emlékeztetők. Új emlékeztető: a „+” gomb, vagy dupla kattintás egy napra.
+   Saját emlékeztető törlése: jobb klikk rajta.
+ - Google Naptár: Beállítások → Kezdőlap → Naptár. A Google Naptárban: ⚙ Beállítások →
+   a naptárad neve → „Naptár integrálása” → „Titkos cím iCal formátumban”: ezt kell beilleszteni.
+   A Kapocs csak olvassa (15 percenként frissít); a saját emlékeztetők nem kerülnek át a Google-ba.
+   A titkos címet kezeld jelszóként. Magyar ünnepnapok: egy pipa ugyanott.
+ - Értesítés az esemény előtt (alapból 10 perc; egész napos eseményről reggel).
+
+SÖTÉT MÓD
+ - Beállítások → Általános → Megjelenés → Téma: Rendszer szerint (a KDE témáját élőben követi),
+   Világos vagy Sötét. A hátterek sötétben esti változatot kapnak.
+
+VÁGÓLAP MEGOSZTÁSA
+ - Tálcaikon → „Vágólap küldése” → eszköz; vagy a Közeli eszközök oldalon a „Vágólap küldése”
+   gomb; vagy a Kezdőlapon jobb klikk egy eszközön. Szöveg/link szövegként, kimásolt fájl fájlként megy.
+ - A megbízható eszközödtől érkező szöveg egyenesen a vágólapra kerül (Beállítások → Közeli eszközök).
+
+DOLPHIN
+ - Jobb klikk egy fájlon/mappán → „Küldés Kapoccsal” → Közeli eszközre (wifin)… / Távolra (kóddal).
+   (A telepítő teszi fel: bash install.sh --autostart)
+
+BEÁLLÍTÁSOK MENTÉSE
+ - Beállítások → Általános → „Mentés fájlba…” / „Visszatöltés fájlból…”. A jelszó nincs benne.
+
+BIZTONSÁGOS FRISSÍTÉS
+ - Minden feltöltésnél a GitHub automatikusan lefuttatja a próbákat (tests/ mappa). A Kapocs csak
+   akkor frissül magától, ha ezek zöldek; ha pirosak, kihagyja a verziót és szól.
+ - Frissítés után az első megnyitáskor megmutatja, mi változott (kapocs/valtozasok.txt).
+ - Próbák kézzel:  python -m pytest -q tests   (kell hozzá: pip install pytest)

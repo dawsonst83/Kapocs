@@ -1,6 +1,7 @@
 """Beállítások ablak (fülekkel)."""
 from .frissites import *  # noqa: F401,F403
 from .zar import *  # noqa: F401,F403
+from .naptar import HU_HOLIDAYS  # noqa: F401
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .messenger import *  # noqa: F401,F403
@@ -8,6 +9,42 @@ from .localsend import *  # noqa: F401,F403
 from .tavoli import *  # noqa: F401,F403
 from .kozeli import *  # noqa: F401,F403
 from .fajlkezelo import *  # noqa: F401,F403
+
+# ---------------------------------------------------------------- mentés / visszatöltés
+_SKIP_KEYS = ("geometry", "last", "lock/", "weather/last", "weather/geo/", "files/last/",
+              "app/last_version", "update/", "history")
+
+
+def _skip(key: str) -> bool:
+    return any(key == k or (k.endswith("/") and key.startswith(k)) for k in _SKIP_KEYS)
+
+
+def export_settings(st, path: str):
+    """Minden beállítás egy JSON fájlba – a jelszó-lenyomat, az ablakméret és a gyorsítótárak nélkül."""
+    vals = {k: st.value(k) for k in st.allKeys() if not _skip(k)}
+    vals = {k: v for k, v in vals.items() if isinstance(v, (str, int, float, bool, list)) or v is None}
+    data = {"kapocs": APP_VERSION, "mentve": datetime.now().isoformat(timespec="seconds"), "values": vals}
+    tmp = path + ".resz"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+
+
+def import_settings(st, path: str) -> int:
+    """Visszatöltés: a fájlban lévő értékek felülírják a mostaniakat (a jelszó itt marad)."""
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    vals = data.get("values") if isinstance(data, dict) else None
+    if not isinstance(vals, dict) or "kapocs" not in data:
+        raise ValueError("ez nem Kapocs-beállításfájl")
+    n = 0
+    for k, v in vals.items():
+        if isinstance(k, str) and not _skip(k):
+            st.setValue(k, v)
+            n += 1
+    st.sync()
+    return n
+
 
 # ================================================================ beállítások
 class SettingsDialog(QDialog):
@@ -87,6 +124,17 @@ class SettingsDialog(QDialog):
 
         box = QGroupBox("Megjelenés")
         v = QVBoxLayout(box)
+        from PyQt6.QtWidgets import QComboBox
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Téma:"))
+        self.look = QComboBox()
+        for label, key in (("Rendszer szerint (a KDE témáját követi)", "system"),
+                           ("Világos", "light"), ("Sötét", "dark")):
+            self.look.addItem(label, key)
+        cur = str(ctrl.settings.value("look/mode", "system") or "system")
+        self.look.setCurrentIndex(max(0, self.look.findData(cur)))
+        row.addWidget(self.look, 1)
+        v.addLayout(row)
         self.glass = QCheckBox("Üveg hatás: színes háttér az oldalak mögött, áttetsző kártyákkal")
         self.glass.setChecked(ctrl.opt("glass", True))
         v.addWidget(self.glass)
@@ -143,6 +191,23 @@ class SettingsDialog(QDialog):
         v.addLayout(row)
         t.addWidget(box)
 
+        box = QGroupBox("Beállítások mentése")
+        v = QVBoxLayout(box)
+        hint = QLabel("Minden beállítás egy fájlba (meghajtók, megbízható eszközök, háttér, város…) – "
+                      "újratelepítéshez vagy másik géphez. A jelszó nincs benne.")
+        hint.setWordWrap(True)
+        v.addWidget(hint)
+        row = QHBoxLayout()
+        b = QPushButton("Mentés fájlba…")
+        b.clicked.connect(self._export)
+        row.addWidget(b)
+        b = QPushButton("Visszatöltés fájlból…")
+        b.clicked.connect(self._import)
+        row.addWidget(b)
+        row.addStretch(1)
+        v.addLayout(row)
+        t.addWidget(box)
+
         box = QGroupBox("Kapott fájlok helye")
         v = QVBoxLayout(box)
         note = QLabel("Ide kerül minden kapott fájl: közeli és távoli küldés, Messenger-letöltések.")
@@ -177,6 +242,38 @@ class SettingsDialog(QDialog):
         self.city.setPlaceholderText("pl. Budapest")
         form.addRow("Város az időjáráshoz:", self.city)
         t.addWidget(box)
+        box = QGroupBox("Naptár (Google Naptár vagy más iCal-naptár)")
+        v = QVBoxLayout(box)
+        how = QLabel("A Google Naptárban: ⚙ Beállítások → bal oldalt a naptárad neve → „Naptár integrálása” → "
+                     "<b>„Titkos cím iCal formátumban”</b> – másold ki, és illeszd be ide. Több naptár is "
+                     "lehet, soronként egy. A Kapocs csak olvassa a naptárat.<br>"
+                     "<span style='color:#C0571F'>A titkos címet kezeld jelszóként: aki ismeri, látja a "
+                     "naptáradat.</span>")
+        how.setWordWrap(True)
+        how.setTextFormat(Qt.TextFormat.RichText)
+        v.addWidget(how)
+        from PyQt6.QtWidgets import QPlainTextEdit
+        self.ics = QPlainTextEdit()
+        urls = [u for u in str(ctrl.settings.value("cal/ics", "") or "").splitlines() if u.strip()]
+        self.ics.setPlainText("\n".join(u for u in urls if u != HU_HOLIDAYS))
+        self.ics.setPlaceholderText("https://calendar.google.com/calendar/ical/…/private-…/basic.ics")
+        self.ics.setFixedHeight(64)
+        v.addWidget(self.ics)
+        self.holidays = QCheckBox("Magyar ünnepnapok megjelenítése")
+        self.holidays.setChecked(HU_HOLIDAYS in urls)
+        v.addWidget(self.holidays)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Értesítés az esemény előtt:"))
+        self.cal_notify = QSpinBox()
+        self.cal_notify.setRange(0, 240)
+        self.cal_notify.setSuffix(" perc")
+        self.cal_notify.setSpecialValueText("nincs értesítés")
+        self.cal_notify.setValue(int(ctrl.settings.value("cal/notify", 10) or 0))
+        row.addWidget(self.cal_notify)
+        row.addStretch(1)
+        v.addLayout(row)
+        t.addWidget(box)
+
         box = QGroupBox("Ellenőrzések és figyelmeztetések")
         v = QVBoxLayout(box)
         self.check_updates = QCheckBox("Rendszerfrissítések ellenőrzése (kétóránként, a dátum mellett látszik)")
@@ -249,6 +346,9 @@ class SettingsDialog(QDialog):
                                      "    – ha be van kapcsolva, a háttérben fogadja is a küldéseket")
         self.show_nearby.setChecked(ctrl.opt("show_nearby", True))
         v.addWidget(self.show_nearby)
+        self.clip_auto = QCheckBox("A megbízható eszközeimtől érkező szöveg egyenesen a vágólapra kerüljön")
+        self.clip_auto.setChecked(ctrl.opt("clip_auto", True))
+        v.addWidget(self.clip_auto)
         form = QFormLayout()
         self.alias = QLineEdit(ctrl.ls_alias())
         self.alias.setMaxLength(40)
@@ -387,6 +487,37 @@ class SettingsDialog(QDialog):
             self.lock_on.blockSignals(False)
         self._lock_widgets(bool(self.ctrl.settings.value("lock/hash", "")))
 
+    def _export(self):
+        name = f"kapocs-beallitasok-{datetime.now():%Y-%m-%d}.json"
+        path, _ = QFileDialog.getSaveFileName(self, "Beállítások mentése",
+                                              os.path.join(os.path.expanduser("~"), name), "JSON (*.json)")
+        if not path:
+            return
+        try:
+            self.save()                                    # a most beállítottak is kerüljenek bele
+            export_settings(self.ctrl.settings, path)
+            QMessageBox.information(self, APP_NAME, f"Elmentve:\n{path}")
+        except OSError as e:
+            QMessageBox.warning(self, APP_NAME, f"Nem sikerült menteni:\n{e}")
+
+    def _import(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Beállítások visszatöltése", os.path.expanduser("~"),
+                                              "JSON (*.json)")
+        if not path:
+            return
+        if not confirm(self, "A fájlban lévő beállítások felülírják a mostaniakat, és a Kapocs "
+                             "újraindul. Folytatod?"):
+            return
+        try:
+            import_settings(self.ctrl.settings, path)
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, APP_NAME, f"Nem sikerült visszatölteni:\n{e}")
+            return
+        self.reject()                                      # a régi ablak ne mentsen rá
+        restart_app()
+        self.ctrl.quitting = True
+        self.ctrl.app.quit()
+
     def _bg_changed(self, *_):
         m, n = self.bg_combo.currentData()
         self.img_row.setVisible(m == "image")
@@ -439,6 +570,7 @@ class SettingsDialog(QDialog):
         st.setValue("opt/files_trash", self.files_trash.isChecked())
         st.setValue("files/letters", json.dumps(self.letters, ensure_ascii=False))
         st.setValue("opt/glass", self.glass.isChecked())
+        st.setValue("look/mode", self.look.currentData())
         st.setValue("opt/lock_hide", self.lock_hide.isChecked())
         st.setValue("lock/idle", self.lock_idle.value())
         st.setValue("opt/auto_update", self.auto_update.isChecked())
@@ -453,6 +585,13 @@ class SettingsDialog(QDialog):
         st.setValue("home/name", self.home_name.text().strip())
         st.setValue("opt/check_updates", self.check_updates.isChecked())
         st.setValue("opt/alerts", self.alerts.isChecked())
+        urls = [u.strip() for u in self.ics.toPlainText().splitlines() if u.strip()]
+        if self.holidays.isChecked():
+            urls.append(HU_HOLIDAYS)
+        new_ics = "\n".join(urls)
+        cal_changed = new_ics != str(st.value("cal/ics", "") or "")
+        st.setValue("cal/ics", new_ics)
+        st.setValue("cal/notify", self.cal_notify.value())
         city = self.city.text().strip()
         city_changed = city != str(st.value("weather/city", "") or "")
         st.setValue("weather/city", city)
@@ -463,6 +602,7 @@ class SettingsDialog(QDialog):
         st.setValue("opt/badge", self.badge.isChecked())
         st.setValue("opt/show_remote", self.show_remote.isChecked())
         st.setValue("opt/show_nearby", self.show_nearby.isChecked())
+        st.setValue("opt/clip_auto", self.clip_auto.isChecked())
         alias = self.alias.text().strip()
         if alias and alias != self.ctrl.ls_alias():
             st.setValue("ls/alias", alias)
@@ -472,13 +612,20 @@ class SettingsDialog(QDialog):
         else:
             self.ctrl.stop_nearby()
         self.ctrl.window.update_sidebar()
-        self.ctrl.window.apply_glass()
+        self.ctrl.apply_look()                     # téma + üveg egyszerre
         home = self.ctrl.window.home_page
         home.rebuild_disks(force=True)
         if city_changed:
             st.remove("weather/last")
             home.refresh_weather()
         home.check_updates()
+        if cal_changed:
+            if not urls:
+                st.remove("cal/cache")
+                home.cal_events = []
+            home.cal_err = ""
+            home.refresh_calendar()
+            home.cal_fetcher.fetch()
         old_zoom = self.ctrl.default_zoom()
         new_zoom = self.zoom.value() / 100
         st.setValue("opt/default_zoom", new_zoom)

@@ -1,0 +1,33 @@
+# Automatikus próbák minden feltöltésnél. A Kapocs csak akkor frissül magától egy új
+# verzióra, ha ezek zöldek (a frissítő ezt a GitHubtól kérdezi meg).
+name: Tesztek
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tesztek:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Rendszerkönyvtárak a Qt-hoz (képernyő nélkül)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 libgl1 libxkbcommon0 libxkbcommon-x11-0 libnss3 libasound2t64 \
+            libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1 libdbus-1-3 \
+            libfontconfig1 libglib2.0-0 7zip
+      - name: Python-csomagok
+        run: pip install PyQt6 PyQt6-WebEngine pytest
+      - name: Fordítás (minden modul)
+        run: python -m compileall -q kapocs
+      - name: Próbák
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QTWEBENGINE_CHROMIUM_FLAGS: --no-sandbox --disable-gpu
+        run: python -m pytest -q tests
