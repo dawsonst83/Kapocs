@@ -32,11 +32,12 @@ warn_wormhole() {
     echo "FIGYELEM: a magic-wormhole nem települt, a távoli küldés nem lesz elérhető." >&2
 }
 if command -v pacman >/dev/null; then          # CachyOS, Arch, Manjaro, EndeavourOS
-    sudo pacman -S --needed python-pyqt6 python-pyqt6-webengine qt6-svg magic-wormhole openssl pacman-contrib
+    sudo pacman -S --needed python-pyqt6 python-pyqt6-webengine qt6-svg magic-wormhole openssl pacman-contrib 7zip
 elif command -v apt-get >/dev/null; then       # Ubuntu, Linux Mint, Debian, Pop!_OS
     sudo apt-get update
     sudo apt-get install -y python3-pyqt6 python3-pyqt6.qtwebengine python3-pyqt6.qtsvg openssl
     sudo apt-get install -y magic-wormhole || warn_wormhole
+    sudo apt-get install -y 7zip || true
 elif command -v dnf >/dev/null; then           # Fedora
     sudo dnf install -y python3-pyqt6 python3-pyqt6-webengine qt6-qtsvg openssl
     sudo dnf install -y magic-wormhole || warn_wormhole

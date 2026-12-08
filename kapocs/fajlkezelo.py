@@ -116,15 +116,43 @@ def draw_drive_icon(letter: str, color: str, home=False) -> QIcon:
 
 # ================================================================ fájlkezelő
 ARCHIVE_EXT = (".zip", ".tar", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz2",
-               ".tar.zst", ".7z", ".rar")
+               ".tar.zst", ".7z", ".rar", ".7z.001", ".zip.001")
+_PART_RE = re.compile(r"^(.*?)\.part0*(\d+)\.rar$", re.I)          # név.part1.rar, név.part01.rar
+_VOL_RE = re.compile(r"^(.*\.(?:7z|zip))\.0*(\d+)$", re.I)          # név.7z.001
+
+
+class PasswordNeeded(Exception):
+    """Az archívum jelszavas (vagy hibás volt a megadott jelszó)."""
+
+
+def first_volume(path: str) -> str:
+    """Darabolt archívumnál az első rész (a többit a kibontó magától megtalálja)."""
+    d, name = os.path.split(path)
+    m = _PART_RE.match(name)
+    if m:
+        for cand in sorted(os.listdir(d or ".")):
+            mm = _PART_RE.match(cand)
+            if mm and mm.group(1) == m.group(1) and int(mm.group(2)) == 1:
+                return os.path.join(d, cand)
+    m = _VOL_RE.match(name)
+    if m:
+        for cand in sorted(os.listdir(d or ".")):
+            mm = _VOL_RE.match(cand)
+            if mm and mm.group(1) == m.group(1) and int(mm.group(2)) == 1:
+                return os.path.join(d, cand)
+    return path
 
 
 def is_archive(path: str) -> bool:
-    return os.path.isfile(path) and path.lower().endswith(ARCHIVE_EXT)
+    name = os.path.basename(path)
+    return os.path.isfile(path) and (name.lower().endswith(ARCHIVE_EXT) or bool(_VOL_RE.match(name)))
 
 
 def archive_stem(path: str) -> str:
     name = os.path.basename(path)
+    m = _PART_RE.match(name) or _VOL_RE.match(name)
+    if m:
+        name = m.group(1)
     for ext in sorted(ARCHIVE_EXT, key=len, reverse=True):
         if name.lower().endswith(ext):
             return name[: -len(ext)] or "kibontva"
@@ -174,7 +202,7 @@ def make_archive(paths, target, fmt, progress=None):
             os.remove(tmp)
 
 
-def extract_archive(path, dest):
+def extract_archive(path, dest, password=None):
     """Kibontás a dest mappába. ZIP/TAR: Pythonnal, biztonságosan (semmi sem kerülhet a mappán
     kívülre); 7z/RAR és a többi: bsdtar-ral (a libarchive része, Archon mindig ott van)."""
     import zipfile
@@ -201,20 +229,46 @@ def extract_archive(path, dest):
                         raise ValueError(f"veszélyes elem az archívumban: {m.name}")
                 t.extractall(dest)
         return
-    tool = shutil.which("bsdtar") or shutil.which("7z")
-    if not tool:
-        raise ValueError("ehhez a formátumhoz kell a bsdtar (libarchive) vagy a 7z")
-    cmd = ([tool, "-xf", path, "-C", dest, "--no-same-owner"] if tool.endswith("bsdtar")
-           else [tool, "x", "-y", f"-o{dest}", path])
-    r = subprocess.run(cmd, capture_output=True, text=True)
-    if r.returncode != 0:
-        raise ValueError((r.stderr or r.stdout).strip()[-300:] or "a kibontás nem sikerült")
+    _extract_external(path, dest, password)
+
+
+def _extract_external(path, dest, password):
+    """7z/RAR (darabolt és jelszavas is): 7z → unrar → bsdtar, ami épp van.
+    A jelszót csak ennek a futásnak adja át, sehová nem menti."""
+    is_rar = ".rar" in path.lower()
+    attempts = []
+    sz = shutil.which("7z") or shutil.which("7za")
+    if sz:
+        # -p mindig megadva (üresen is), így a 7z nem áll meg jelszót kérni
+        attempts.append([sz, "x", "-y", f"-o{dest}", f"-p{password or ''}", path])
+    if is_rar and shutil.which("unrar"):
+        attempts.append(["unrar", "x", "-o+", f"-p{password}" if password else "-p-", path, dest + os.sep])
+    if shutil.which("bsdtar") and not password:
+        attempts.append(["bsdtar", "-xf", path, "-C", dest, "--no-same-owner"])
+    if not attempts:
+        raise ValueError("ehhez kell a 7zip csomag:  sudo pacman -S 7zip")
+    last = ""
+    for cmd in attempts:
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        out = (r.stderr + r.stdout)
+        if r.returncode == 0:
+            return
+        low = out.lower()
+        if any(k in low for k in ("wrong password", "incorrect password", "enter password",
+                                  "encrypted", "password is incorrect", "can not open encrypted",
+                                  "checksum error in the encrypted")):
+            raise PasswordNeeded(path)
+        if "missing volume" in low or "unexpected end of archive" in low and ".part" in path.lower():
+            raise ValueError("hiányzik az archívum valamelyik része (minden résznek egy mappában kell lennie)")
+        last = out.strip()[-300:]
+    raise ValueError(last or "a kibontás nem sikerült")
 
 
 class FileOps(QObject):
     """Másolás/áthelyezés a háttérben, hogy a nagy fájloknál se fagyjon le az ablak."""
     sig_progress = pyqtSignal(str)
     sig_done = pyqtSignal(str)
+    sig_password = pyqtSignal(str, str, bool, bool)   # (archívum, célmappa, saját mappa?, hibás volt?)
 
     def run(self, paths, dest, move):
         threading.Thread(target=self._work, args=(list(paths), dest, move), daemon=True).start()
@@ -231,19 +285,31 @@ class FileOps(QObject):
         self._emit(self.sig_progress, f"Tömörítés… {os.path.basename(target)}")
         threading.Thread(target=work, daemon=True).start()
 
-    def extract(self, archives, folder, own_folder=True):
+    def extract(self, archives, folder, own_folder=True, password=None):
+        # darabolt archívumból csak egyszer (az első részből) bont ki
+        firsts = list(dict.fromkeys(first_volume(a) for a in archives))
+
         def work():
             bad = 0
-            for a in archives:
+            for a in firsts:
                 self._emit(self.sig_progress, f"Kibontás… {os.path.basename(a)}")
                 dest = unique_path(folder, archive_stem(a)) if own_folder else folder
                 try:
-                    extract_archive(a, dest)
+                    extract_archive(a, dest, password)
+                except PasswordNeeded:
+                    if own_folder:
+                        shutil.rmtree(dest, ignore_errors=True)     # félkész mappa ne maradjon
+                    try:
+                        self.sig_password.emit(a, folder, own_folder, password is not None)
+                    except RuntimeError:
+                        pass
+                    continue
                 except (OSError, ValueError, EOFError) as e:
                     bad += 1
                     self._emit(self.sig_progress, f"⚠ {os.path.basename(a)}: {e}")
+                    continue
             self._emit(self.sig_done, f"⚠ Kibontás: {bad} archívum nem sikerült." if bad
-                       else f"✅ Kibontva ({len(archives)} archívum).")
+                       else "✅ Kibontás kész.")
         threading.Thread(target=work, daemon=True).start()
 
     def _emit(self, sig, text):
@@ -331,6 +397,7 @@ class FilesPage(QWidget):
         self.ops = FileOps()
         self.ops.sig_progress.connect(self._set_status)
         self.ops.sig_done.connect(self._ops_done)
+        self.ops.sig_password.connect(self._ask_archive_password)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 14, 16, 10)
@@ -751,6 +818,15 @@ class FilesPage(QWidget):
         self.ops.run(paths, self.current(), cut)
         if cut:
             QApplication.clipboard().clear()
+
+    def _ask_archive_password(self, archive, folder, own, wrong):
+        text = ("Hibás jelszó. Próbáld újra:" if wrong else
+                f"A(z) „{os.path.basename(archive)}” jelszóval védett.\nAdd meg a jelszót:")
+        pw, ok = QInputDialog.getText(self.window(), "Jelszavas archívum", text, QLineEdit.EchoMode.Password)
+        if ok and pw:
+            self.ops.extract([archive], folder, own, pw)
+        else:
+            self._set_status(f"Kibontás megszakítva: {os.path.basename(archive)}")
 
     def compress(self, sel, fmt):
         ext = ".zip" if fmt == "zip" else ".tar.gz"

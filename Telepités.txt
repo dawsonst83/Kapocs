@@ -37,6 +37,9 @@ FÁJLKEZELŐ
  - Jobb klikk → Tömörítés: ZIP-be (Windowson, telefonon is megnyílik) vagy TAR.GZ-be.
    Archívumon: „Kibontás saját mappába” vagy „Kibontás ide” (ZIP, TAR.*, 7z, RAR).
    A kibontás biztonságos: archívumból semmi nem kerülhet a célmappán kívülre.
+   Jelszavas archívumnál (RAR, 7z, ZIP) bekéri a jelszót; darabolt archívumnál
+   (név.part1.rar, név.7z.001 …) bármelyik részre kattinthatsz, egyszer bontja ki.
+   Ehhez a 7zip csomag kell (a telepítő felteszi). RAR-t készíteni nem lehet (zárt formátum).
  - Jobb klikk: küldés közeli eszközre vagy távolra, másolás, kivágás, beillesztés,
    átnevezés, törlés, új mappa, megnyitás a Dolphinban.
  - Billentyűk: Backspace = fel, Alt+Bal/Jobb = vissza/előre, F2 = átnevezés,
