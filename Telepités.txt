@@ -127,8 +127,8 @@ A mappa git-tároló: minden verzió (1.0-tól) benne van az előzményekben.
 
 KEZDŐLAP
 --------
- - A dátum mellett: hány rendszerfrissítés vár. Rákattintva látod a csomagokat, és egy
-   gombbal terminálban indul a frissítés (sudo pacman -Syu, és a Flatpak is). A jelszót
+ - A dátum mellett: hány rendszerfrissítés vár; a „Rendszerfrissítések” kártyán (jobbra lent)
+   csomagonként látszik, mi frissül (régi → új verzió). Egy gombbal terminálban indul a frissítés (sudo pacman -Syu, és a Flatpak is). A jelszót
    ott te írod be; a Kapocs magától soha nem frissít. Ellenőrzéshez a pacman-contrib kell
    (a telepítő felteszi).
  - Időjárás: Open-Meteo (ingyenes). A várost a Beállítások → Kezdőlap fülön adod meg.

@@ -497,15 +497,29 @@ class HomePage(QWidget):
         self.c_devs.lay.addWidget(self.dev_empty)
         self.c_devs.lay.addStretch(1)
 
-        self.c_msg = HCard("Messenger", "message-circle")
-        self.msg_big = big_label("#0A6CFF")
-        self.c_msg.lay.addWidget(self.msg_big)
-        self.msg_sub = self._muted("")
-        self.c_msg.lay.addWidget(self.msg_sub)
-        self.c_msg.lay.addStretch(1)
-        open_msg = QPushButton("Megnyitás")
-        open_msg.clicked.connect(lambda: ctrl.show_window(0))
-        self.c_msg.lay.addWidget(open_msg, 0, Qt.AlignmentFlag.AlignLeft)
+        # rendszerfrissítések kártya (a csomagok listájával)
+        self.c_upd = HCard("Rendszerfrissítések", "download")
+        self.upd_status = self._muted("Ellenőrzés…")
+        self.upd_status.setWordWrap(True)
+        self.c_upd.lay.addWidget(self.upd_status)
+        self.upd_list = QListWidget()
+        self.upd_list.setFrameShape(QFrame.Shape.NoFrame)
+        self.upd_list.setStyleSheet("QListWidget { background: transparent; }")
+        self.upd_list.setMinimumHeight(120)
+        self.upd_list.setIconSize(QSize(16, 16))
+        self.upd_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
+        self.upd_list.hide()
+        self.c_upd.lay.addWidget(self.upd_list, 1)
+        brow = QHBoxLayout()
+        self.upd_go = QPushButton("Frissítés terminálban")
+        self.upd_go.clicked.connect(self.run_update)
+        self.upd_go.hide()
+        brow.addWidget(self.upd_go)
+        again = QPushButton("Újraellenőrzés")
+        again.clicked.connect(self._recheck)
+        brow.addWidget(again)
+        brow.addStretch(1)
+        self.c_upd.lay.addLayout(brow)
 
         self.low_grid = QGridLayout()
         self.low_grid.setSpacing(14)
@@ -577,7 +591,7 @@ class HomePage(QWidget):
     def _reflow(self):
         self._place(self.hw_grid, self.hw_cards, 230)
         self._place(self.disk_grid, self.disk_cards, 280)
-        self._place(self.low_grid, [self.c_hist, self.c_devs, self.c_msg], 280)
+        self._place(self.low_grid, [self.c_hist, self.c_devs, self.c_upd], 280)
         compact = self.width() < 900
         for i, d in enumerate(self.days):
             d.setVisible(not compact or i < 4)
@@ -656,7 +670,6 @@ class HomePage(QWidget):
         for dc in self.disk_cards:
             dc.refresh(temps)
         self.refresh_devices()
-        self.refresh_unread()
 
     def rebuild_disks(self, force=False):
         drives = [d for d in mounted_drives() if d.key != HOME_KEY]
@@ -700,11 +713,6 @@ class HomePage(QWidget):
         self.dev_empty.setVisible(not devs)
         self.dev_empty.setText("A Közeli eszközök ki van kapcsolva (Beállítások)." if core is None else
                                "Most nincs látható eszköz. Nyisd meg a LocalSendet a telefonon.")
-
-    def refresh_unread(self):
-        n = sum(s.count for s in self.ctrl.services)
-        self.msg_big.setText(str(n))
-        self.msg_sub.setText("olvasatlan üzenet" if n else "Nincs olvasatlan üzenet.")
 
     def refresh_history(self):
         self.hist_list.clear()
@@ -770,9 +778,46 @@ class HomePage(QWidget):
         self.upd_busy = True
         threading.Thread(target=lambda: self.upd_bridge.emit(*check_updates()), daemon=True).start()
 
+    def _fill_update_card(self, pkgs, err):
+        self.upd_list.clear()
+        if err and not pkgs:
+            self.c_upd.side.setText("")
+            self.upd_status.setText(f"⚠ {err}")
+        elif pkgs:
+            self.c_upd.side.setText(f"{len(pkgs)} db")
+            self.upd_status.setText("Ezekhez van újabb verzió:")
+            for line in pkgs:
+                if line.startswith("flatpak: "):
+                    text, icon = line[9:] + "   (Flatpak)", "layout-grid"
+                else:
+                    parts = line.split()
+                    text = (f"{parts[0]}   {parts[1]} → {parts[-1]}"
+                            if len(parts) >= 4 and parts[2] == "->" else line)
+                    icon = "download"
+                self.upd_list.addItem(QListWidgetItem(lucide_icon(icon, "#C0571F", 32), text))
+        else:
+            self.c_upd.side.setText("")
+            self.upd_status.setText("✓ A rendszer naprakész.")
+        self.upd_list.setVisible(bool(pkgs))
+        self.upd_go.setVisible(bool(pkgs))
+
+    def _recheck(self):
+        self.upd_status.setText("Ellenőrzés…")
+        self.upd.setText("· frissítések ellenőrzése…")
+        self.check_updates()
+
+    def run_update(self):
+        if open_terminal(update_command()):
+            self.upd_status.setText("A frissítés a terminálban fut. Utána a lista magától frissül.")
+            QTimer.singleShot(5 * 60 * 1000, self.check_updates)
+        else:
+            QMessageBox.warning(self.window(), APP_NAME,
+                                f"Nem találtam terminált. Futtasd kézzel:\n{update_command()}")
+
     def _updates_done(self, pkgs, err):
         self.upd_busy = False
         self.updates, self.upd_err = pkgs, err
+        self._fill_update_card(pkgs, err)
         if err and not pkgs:
             self.upd.setText("· frissítések: nem sikerült ellenőrizni")
             self.upd.setToolTip(err)
@@ -785,34 +830,13 @@ class HomePage(QWidget):
             self.upd.setToolTip("")
 
     def show_updates(self):
+        """A dátum melletti feliratra kattintva: a Frissítések kártyára ugrik."""
         if self.updates is None:
-            self.check_updates()
-            return
-        box = QMessageBox(self.window())
-        box.setWindowTitle(f"Frissítések – {APP_NAME}")
-        if self.updates:
-            box.setIcon(QMessageBox.Icon.Information)
-            box.setText(f"<b>{len(self.updates)} frissítés elérhető.</b>")
-            box.setInformativeText("A frissítés terminálban indul; a jelszavadat ott kéri.\n"
-                                   "Frissítés után érdemes újraindítani a gépet, ha a kernel is frissült.")
-            box.setDetailedText("\n".join(self.updates))
-            go = box.addButton("Frissítés terminálban", QMessageBox.ButtonRole.AcceptRole)
-        else:
-            box.setIcon(QMessageBox.Icon.Information)
-            box.setText(self.upd_err or "A rendszer naprakész.")
-            go = None
-        again = box.addButton("Újraellenőrzés", QMessageBox.ButtonRole.ActionRole)
-        box.addButton("Bezárás", QMessageBox.ButtonRole.RejectRole)
-        box.exec()
-        if go is not None and box.clickedButton() == go:
-            if open_terminal(update_command()):
-                QTimer.singleShot(5 * 60 * 1000, self.check_updates)
-            else:
-                QMessageBox.warning(self.window(), APP_NAME,
-                                    f"Nem találtam terminált. Futtasd kézzel:\n{update_command()}")
-        elif box.clickedButton() == again:
-            self.upd.setText("· frissítések ellenőrzése…")
-            self.check_updates()
+            self._recheck()
+        self.c_upd.setFocus()
+        sa = self.findChild(QScrollArea)
+        if sa is not None:
+            sa.ensureWidgetVisible(self.c_upd)
 
     # --- figyelmeztetések (asztali értesítés)
     def check_alerts(self):
