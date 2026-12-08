@@ -1,5 +1,8 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 1.9.2
+- Wifis tabletnél nem jelenik meg üres térerő-sáv, és a tablet saját ikont kap.
+
 ## 1.9.1
 - Javítás: a KDE Connecttel csatlakozott telefon/tablet neve és akkuja most már látszik (eddig csak „Csatlakozva” állt ott).
 
