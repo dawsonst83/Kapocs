@@ -457,15 +457,13 @@ class Controller:
 
     # --- névjegy
     def show_about(self):
-        names = ", ".join(s.name for s in self.services)
-        QMessageBox.about(
-            self._dialog_parent(),
-            f"Névjegy – {APP_NAME}",
-            f"<h3>{APP_NAME} {APP_VERSION}</h3>"
-            f"<p>{names} és fájlküldés egy ablakban.</p>"
-            "<p>🌍 Távoli küldés: Magic Wormhole<br>"
-            "📡 Közeli eszközök: LocalSend-kompatibilis</p>"
-            f"<p><b>Created by {APP_AUTHORS}</b></p>")
+        box = QMessageBox(self._dialog_parent())
+        box.setWindowTitle(f"Névjegy – {APP_NAME}")
+        box.setIconPixmap(self.app_icon.pixmap(64, 64))
+        box.setTextFormat(Qt.TextFormat.RichText)
+        box.setText(about_html())
+        box.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        box.exec()
 
     # --- ablakkezelés
     def on_tray_activated(self, reason):

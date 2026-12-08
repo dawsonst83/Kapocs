@@ -10,14 +10,14 @@ from .fajlkezelo import *  # noqa: F401,F403
 
 # ================================================================ beállítások
 class SettingsDialog(QDialog):
-    TABS = ("general", "home", "messenger", "remote", "nearby", "drives")
+    TABS = ("general", "home", "messenger", "remote", "nearby", "drives", "about")
 
     def __init__(self, ctrl, parent=None, tab: str = None):
         super().__init__(parent)
         self.ctrl = ctrl
         self.setWindowTitle(f"Beállítások – {APP_NAME}")
         self.setWindowIcon(ctrl.app_icon)
-        self.setMinimumWidth(760)
+        self.setMinimumWidth(880)
         lay = QVBoxLayout(self)
         has_tray = ctrl.tray is not None
         no_tray_tip = "A rendszeren nem érhető el tálca (óra melletti ikonok)."
@@ -300,6 +300,31 @@ class SettingsDialog(QDialog):
         self.files_trash.setChecked(ctrl.opt("files_trash", False))
         v.addWidget(self.files_trash)
         t.addWidget(box)
+
+        # ---------------------------------------------------- Névjegy
+        t = new_tab(ctrl.app_icon, "Névjegy")
+        row = QHBoxLayout()
+        logo = QLabel()
+        logo.setPixmap(ctrl.app_icon.pixmap(72, 72))
+        logo.setAlignment(Qt.AlignmentFlag.AlignTop)
+        row.addWidget(logo)
+        info = QLabel(about_html())
+        info.setTextFormat(Qt.TextFormat.RichText)
+        info.setWordWrap(True)
+        info.setOpenExternalLinks(True)
+        info.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        row.addWidget(info, 1)
+        t.addLayout(row)
+        brow = QHBoxLayout()
+        b = QPushButton("Frissítés keresése")
+        b.clicked.connect(ctrl.check_update_now)
+        brow.addWidget(b)
+        b = QPushButton("Megnyitás a GitHubon")
+        b.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(f"https://github.com/{UPDATE_REPO}")))
+        brow.addWidget(b)
+        brow.addStretch(1)
+        t.addLayout(brow)
+        t.addStretch(1)
 
         if tab in self.TABS:
             self.tabs.setCurrentIndex(self.TABS.index(tab))

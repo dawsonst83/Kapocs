@@ -164,5 +164,23 @@ class Updater(QObject):
             self.busy = False
 
 
+def about_html() -> str:
+    gh = f"https://github.com/{UPDATE_REPO}"
+    return (f"<h2 style='margin-bottom:0'>{APP_NAME} {APP_VERSION}</h2>"
+            "<p style='margin-top:4px'>Csevegés, fájlküldés és fájlkezelés egy ablakban, Linuxra.</p>"
+            f"<p><b>Készítette:</b> Pezo, Claude közreműködésével<br>"
+            f"<b>Forráskód és frissítések:</b> <a href='{gh}'>{gh.replace('https://', '')}</a><br>"
+            f"<b>Licenc:</b> MIT – szabadon használható és terjeszthető</p>"
+            "<p><b>Felhasznált szabad szoftverek és szolgáltatások</b><br>"
+            "Qt / PyQt6 – a felület és a beépített böngésző<br>"
+            "<a href='https://magic-wormhole.readthedocs.io/'>Magic Wormhole</a> – távoli küldés<br>"
+            "<a href='https://localsend.org/'>LocalSend</a> protokoll – közeli eszközök<br>"
+            "<a href='https://open-meteo.com/'>Open-Meteo</a> – időjárás<br>"
+            "<a href='https://lucide.dev/'>Lucide</a> – ikonok (ISC licenc)</p>"
+            "<p>Gyorsbillentyűk: F1 névjegy · Ctrl+, beállítások · Alt+Home Kezdőlap · "
+            "Ctrl+Shift+K küldés · Ctrl+Shift+F fogadás kóddal · Ctrl+Shift+L közeli eszközök · "
+            "Ctrl+Q kilépés</p>")
+
+
 # a többi modul innen importál mindent (az aláhúzásos neveket is)
 __all__ = [n for n in list(globals()) if not n.startswith("__")]

@@ -51,6 +51,8 @@ Mindig annál a fülnél nyílik meg, amelyik oldalon éppen vagy. Fülek:
  - Közeli eszközök: az ikon ki/be, a gép neve, és a megbízható eszközök listája
    (innen veheted ki azokat, amiktől kérdés nélkül fogad).
  - Meghajtók: melyik meghajtó kapjon betűs ikont a sávban.
+ - Névjegy: verzió, készítők, licenc, a felhasznált szabad szoftverek, gyorsbillentyűk,
+   „Frissítés keresése” és „Megnyitás a GitHubon” gomb (F1-gyel is előjön).
 
 Ezen a gépen NEM kell külön LocalSend program: a Kapocs maga fogad. Ha mégis fut, zárd be.
 
