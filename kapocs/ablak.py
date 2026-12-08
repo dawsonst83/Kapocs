@@ -10,6 +10,7 @@ from .beallitasok import *  # noqa: F401,F403
 from .rendszer import *  # noqa: F401,F403
 from .idojaras import *  # noqa: F401,F403
 from .kezdolap import *  # noqa: F401,F403
+from .zar import *  # noqa: F401,F403
 
 from PyQt6.QtGui import QRadialGradient as _QRadialGradient
 from PyQt6.QtCore import QPointF as _QPointF
@@ -127,6 +128,9 @@ class GlassCentral(QWidget):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self.cache = None
+        for ch in self.children():
+            if isinstance(ch, LockScreen) and not ch.isHidden():
+                ch.setGeometry(self.rect())
 
     def paintEvent(self, e):
         if not self.enabled:
@@ -253,6 +257,10 @@ class MainWindow(QMainWindow):
         row.addWidget(self.stack, 1)
         self.setCentralWidget(central)
 
+        self.lock_screen = LockScreen(ctrl, central)
+        self.lock_screen.hide()
+        self.lock_screen.unlocked.connect(ctrl.unlock)
+
         self.group.idClicked.connect(self.select)
         self.apply_glass()
         self.update_sidebar()
@@ -359,7 +367,34 @@ class MainWindow(QMainWindow):
         i = self.stack.currentIndex()
         return self.ctrl.services[i] if 0 <= i < len(self.ctrl.services) else None
 
+    # --- zárolás
+    def set_locked(self, locked: bool):
+        for w in (self.side, self.stack):
+            w.setVisible(not locked)
+        self.side_line.setVisible(not locked and not self.ctrl.opt("glass", True))
+        if locked:
+            self.lock_screen.setGeometry(self.central.rect())
+            self.lock_screen.show()
+            self.lock_screen.raise_()
+        else:
+            self.lock_screen.hide()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit_lock()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._fit_lock()
+
+    def _fit_lock(self):
+        if not self.lock_screen.isHidden():          # (rejtett ablaknál is: isHidden, nem isVisible)
+            self.lock_screen.setGeometry(self.central.rect())
+            self.lock_screen.raise_()
+
     def select(self, index: int):
+        if self.ctrl.locked:
+            return
         if index in self.drive_ids:
             d = self.drive_ids[index]
             fp = self.files_page
@@ -411,6 +446,8 @@ class MainWindow(QMainWindow):
                 and self.ctrl.opt("close_to_tray", True)):
             event.ignore()
             self.hide()
+            if self.ctrl.lock_enabled() and self.ctrl.opt("lock_hide", True):
+                self.ctrl.lock()
         else:
             self.ctrl.quit()
             if self.ctrl.quitting:

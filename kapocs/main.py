@@ -11,6 +11,7 @@ from .rendszer import *  # noqa: F401,F403
 from .idojaras import *  # noqa: F401,F403
 from .kezdolap import *  # noqa: F401,F403
 from .frissites import *  # noqa: F401,F403
+from .zar import *  # noqa: F401,F403
 from .ablak import *  # noqa: F401,F403
 
 # ================================================================ vezérlő
@@ -74,6 +75,9 @@ class Controller:
                 lambda: self.show_window(self.window.nearby_index))
             menu.addAction(self.tray_nearby)
             menu.addSeparator()
+            self.tray_lock = QAction("Zárolás", menu)
+            self.tray_lock.triggered.connect(lambda: (self.lock(), self.window.hide()))
+            menu.addAction(self.tray_lock)
             a = QAction("Beállítások…", menu)
             a.triggered.connect(self.show_settings)
             menu.addAction(a)
@@ -102,7 +106,15 @@ class Controller:
         b.sig_recv_done.connect(self.on_ls_recv_done)
         b.sig_trust_added.connect(self.on_ls_trust_added)
 
+        self.locked = False
         self.window = MainWindow(self)
+        if self.lock_enabled():
+            self.lock()                                    # induláskor zárolva
+        self.idle = IdleWatcher()
+        self.app.installEventFilter(self.idle)
+        self.idle_timer = QTimer()
+        self.idle_timer.timeout.connect(self._check_idle)
+        self.idle_timer.start(30000)
         if self.opt("show_nearby", True):
             self.start_nearby()
 
@@ -117,6 +129,7 @@ class Controller:
         self.update_timer.start(6 * 60 * 60 * 1000)
 
     def _update_tray_menu(self):
+        self.tray_lock.setVisible(self.lock_enabled() and not self.locked)
         self.tray_remote.setVisible(self.opt("show_remote", True))
         self.tray_nearby.setVisible(self.opt("show_nearby", True))
 
@@ -145,7 +158,7 @@ class Controller:
         if not self.opt("notifications", True):
             return
         self.last_notification = (svc, notification)
-        if self.opt("notif_preview", True):
+        if self.opt("notif_preview", True) and not self.locked:
             title = f"{svc.name} – {notification.title()}"
             body = notification.message()
         else:
@@ -445,6 +458,9 @@ class Controller:
                     "X-GNOME-Autostart-enabled=true\n")
 
     def show_settings(self, tab: str = None):
+        if self.locked:
+            self.show_window()
+            return
         parent = self._dialog_parent()
         dlg = SettingsDialog(self, parent, tab)
         if dlg.exec() == QDialog.DialogCode.Accepted:
@@ -485,6 +501,28 @@ class Controller:
     def _busy_cards(self):
         cards = self.window.remote_page.cards.cards() + self.window.nearby_page.cards.cards()
         return [c for c in cards if c.running()]
+
+    # --- jelszavas védelem
+    def lock_enabled(self) -> bool:
+        return bool(self.settings.value("lock/hash", ""))
+
+    def lock(self):
+        if not self.lock_enabled():
+            return
+        self.locked = True
+        self.window.set_locked(True)
+
+    def unlock(self):
+        self.locked = False
+        self.window.set_locked(False)
+        self.window.select(self.window.home_index if self.opt("start_home", True)
+                           else int(self.settings.value("last", 0)))
+
+    def _check_idle(self):
+        minutes = int(self.settings.value("lock/idle", 10) or 0)
+        if (minutes and not self.locked and self.lock_enabled()
+                and time.monotonic() - self.idle.last > minutes * 60):
+            self.lock()
 
     # --- önfrissítés
     def auto_update(self):

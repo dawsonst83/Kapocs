@@ -164,3 +164,17 @@ A Kapocs a GitHubról frissíti magát: https://github.com/dawsonst83/Kapocs
  - Ha egy új verzióhoz új rendszercsomag kell, azt jelszó nélkül nem tudja feltenni:
    ilyenkor futtasd egyszer újra:  bash install.sh --autostart
  - Csak a telepített Kapocs frissül magától; a mappából (python3 inditas.py) futó nem.
+
+
+JELSZAVAS VÉDELEM
+-----------------
+Beállítások → Általános → Indítás → „Jelszavas védelem”.
+ - Bekapcsolva a Kapocs indításkor zárolva nyílik, és csak a jelszó után mutat bármit.
+ - Zárolás akkor is, ha az ablak a tálcára kerül (kikapcsolható), és ha X percig nem
+   nyúlsz hozzá (alapból 10 perc; „soha” is lehet). Kézzel: tálcaikon → Zárolás.
+ - Zárolt állapotban az értesítések nem mutatják az üzenet szövegét.
+ - 5 hibás próbálkozás után egyre hosszabb ideig várni kell.
+ - A jelszót a Kapocs nem tárolja, csak egy titkosított lenyomatot (scrypt).
+ - Ez a gépedhez odaülők ellen véd; a lemezen lévő adatokat nem titkosítja.
+ - Elfelejtett jelszó: lépj ki a Kapocsból, és töröld a [lock] részt ebből a fájlból:
+   ~/.config/kapocs/kapocs.conf

@@ -1,5 +1,6 @@
 """Beállítások ablak (fülekkel)."""
 from .frissites import *  # noqa: F401,F403
+from .zar import *  # noqa: F401,F403
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .messenger import *  # noqa: F401,F403
@@ -43,6 +44,31 @@ class SettingsDialog(QDialog):
         self.hidden.setEnabled(self.autostart.isChecked() and has_tray)
         v.addWidget(self.autostart)
         v.addWidget(self.hidden)
+        # jelszavas védelem
+        has_pw = bool(ctrl.settings.value("lock/hash", ""))
+        row = QHBoxLayout()
+        self.lock_on = QCheckBox("Jelszavas védelem: indításkor és megnyitáskor jelszót kér")
+        self.lock_on.setChecked(has_pw)
+        self.lock_on.toggled.connect(self._lock_toggled)
+        row.addWidget(self.lock_on, 1)
+        self.pw_btn = QPushButton("Jelszó módosítása…")
+        self.pw_btn.clicked.connect(lambda: PasswordDialog(ctrl, "change", self).exec())
+        row.addWidget(self.pw_btn)
+        v.addLayout(row)
+        self.lock_hide = QCheckBox("   Zárolás, amikor az ablak a tálcára kerül")
+        self.lock_hide.setChecked(ctrl.opt("lock_hide", True))
+        v.addWidget(self.lock_hide)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("   Zárolás ennyi perc tétlenség után:"))
+        self.lock_idle = QSpinBox()
+        self.lock_idle.setRange(0, 240)
+        self.lock_idle.setSuffix(" perc")
+        self.lock_idle.setSpecialValueText("soha")
+        self.lock_idle.setValue(int(ctrl.settings.value("lock/idle", 10) or 0))
+        row.addWidget(self.lock_idle)
+        row.addStretch(1)
+        v.addLayout(row)
+        self._lock_widgets(has_pw)
         t.addWidget(box)
 
         box = QGroupBox("Ablak")
@@ -343,6 +369,24 @@ class SettingsDialog(QDialog):
         if d:
             self.save_dir.setText(d)
 
+    def _lock_widgets(self, on):
+        for w in (self.pw_btn, self.lock_hide, self.lock_idle):
+            w.setEnabled(on)
+
+    def _lock_toggled(self, on):
+        has_pw = bool(self.ctrl.settings.value("lock/hash", ""))
+        if on and not has_pw:
+            ok = PasswordDialog(self.ctrl, "set", self).exec() == QDialog.DialogCode.Accepted
+        elif not on and has_pw:
+            ok = PasswordDialog(self.ctrl, "remove", self).exec() == QDialog.DialogCode.Accepted
+        else:
+            ok = True
+        if not ok:                                   # mégse: a pipa visszaáll
+            self.lock_on.blockSignals(True)
+            self.lock_on.setChecked(not on)
+            self.lock_on.blockSignals(False)
+        self._lock_widgets(bool(self.ctrl.settings.value("lock/hash", "")))
+
     def _bg_changed(self, *_):
         m, n = self.bg_combo.currentData()
         self.img_row.setVisible(m == "image")
@@ -395,6 +439,8 @@ class SettingsDialog(QDialog):
         st.setValue("opt/files_trash", self.files_trash.isChecked())
         st.setValue("files/letters", json.dumps(self.letters, ensure_ascii=False))
         st.setValue("opt/glass", self.glass.isChecked())
+        st.setValue("opt/lock_hide", self.lock_hide.isChecked())
+        st.setValue("lock/idle", self.lock_idle.value())
         st.setValue("opt/auto_update", self.auto_update.isChecked())
         m, n = self.bg_combo.currentData()
         if m == "image" and not self.glass_image.text().strip():
