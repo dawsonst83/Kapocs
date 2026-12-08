@@ -1,0 +1,266 @@
+"""Beállítások ablak (fülekkel)."""
+from .common import *  # noqa: F401,F403
+from .elemek import *  # noqa: F401,F403
+from .messenger import *  # noqa: F401,F403
+from .localsend import *  # noqa: F401,F403
+from .tavoli import *  # noqa: F401,F403
+from .kozeli import *  # noqa: F401,F403
+from .fajlkezelo import *  # noqa: F401,F403
+
+# ================================================================ beállítások
+class SettingsDialog(QDialog):
+    TABS = ("general", "messenger", "remote", "nearby", "drives")
+
+    def __init__(self, ctrl, parent=None, tab: str = None):
+        super().__init__(parent)
+        self.ctrl = ctrl
+        self.setWindowTitle(f"Beállítások – {APP_NAME}")
+        self.setWindowIcon(ctrl.app_icon)
+        self.setMinimumWidth(560)
+        lay = QVBoxLayout(self)
+        has_tray = ctrl.tray is not None
+        no_tray_tip = "A rendszeren nem érhető el tálca (óra melletti ikonok)."
+        self.tabs = QTabWidget()
+        lay.addWidget(self.tabs, 1)
+
+        def new_tab(icon, title):
+            w = QWidget()
+            v = QVBoxLayout(w)
+            v.setContentsMargins(12, 12, 12, 12)
+            self.tabs.addTab(w, icon, title)
+            return v
+
+        # ---------------------------------------------------- Általános
+        t = new_tab(QIcon.fromTheme("configure", ctrl.gear_icon), "Általános")
+        box = QGroupBox("Indítás")
+        v = QVBoxLayout(box)
+        self.autostart = QCheckBox("Induljon el bejelentkezéskor")
+        self.hidden = QCheckBox("Ilyenkor ablak nélkül, csak a tálcán induljon")
+        self.autostart.setChecked(os.path.exists(AUTOSTART_FILE))
+        self.hidden.setChecked(ctrl.opt("start_hidden", True))
+        self.autostart.toggled.connect(lambda on: self.hidden.setEnabled(on and has_tray))
+        self.hidden.setEnabled(self.autostart.isChecked() and has_tray)
+        v.addWidget(self.autostart)
+        v.addWidget(self.hidden)
+        t.addWidget(box)
+
+        box = QGroupBox("Ablak")
+        v = QVBoxLayout(box)
+        self.close_to_tray = QCheckBox("A bezárás gomb a tálcára tegye (ne lépjen ki)")
+        self.close_to_tray.setChecked(ctrl.opt("close_to_tray", True))
+        self.close_to_tray.setEnabled(has_tray)
+        if not has_tray:
+            self.close_to_tray.setToolTip(no_tray_tip)
+        v.addWidget(self.close_to_tray)
+        self.badge = QCheckBox("Olvasatlan üzenetek száma a tálcaikonon")
+        self.badge.setChecked(ctrl.opt("badge", True))
+        self.badge.setEnabled(has_tray)
+        v.addWidget(self.badge)
+        t.addWidget(box)
+
+        box = QGroupBox("Kapott fájlok helye")
+        v = QVBoxLayout(box)
+        note = QLabel("Ide kerül minden kapott fájl: közeli és távoli küldés, Messenger-letöltések.")
+        note.setWordWrap(True)
+        v.addWidget(note)
+        row = QHBoxLayout()
+        self.save_dir = QLineEdit(save_dir())
+        self.save_dir.setReadOnly(True)
+        row.addWidget(self.save_dir, 1)
+        browse = QPushButton("Tallózás…")
+        browse.clicked.connect(self._browse_dir)
+        row.addWidget(browse)
+        reset = QPushButton("Letöltések")
+        reset.setToolTip("Vissza az alapértelmezett Letöltések mappára")
+        reset.clicked.connect(lambda: self.save_dir.setText(downloads_dir()))
+        row.addWidget(reset)
+        v.addLayout(row)
+        t.addWidget(box)
+        t.addStretch(1)
+
+        # ---------------------------------------------------- Messenger
+        names = " / ".join(s.name for s in ctrl.services) or "Messenger"
+        t = new_tab(ctrl.services[0].icon if ctrl.services else QIcon(), names)
+        box = QGroupBox("Értesítések")
+        v = QVBoxLayout(box)
+        self.notify = QCheckBox("Asztali értesítés új üzenetnél")
+        self.preview = QCheckBox("Látszódjon a feladó és az üzenet szövege")
+        self.notify.setChecked(ctrl.opt("notifications", True))
+        self.preview.setChecked(ctrl.opt("notif_preview", True))
+        self.notify.toggled.connect(self.preview.setEnabled)
+        self.preview.setEnabled(self.notify.isChecked())
+        v.addWidget(self.notify)
+        v.addWidget(self.preview)
+        t.addWidget(box)
+        box = QGroupBox("Megjelenés")
+        v = QVBoxLayout(box)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Alapértelmezett nagyítás:"))
+        self.zoom = QSpinBox()
+        self.zoom.setRange(30, 300)
+        self.zoom.setSingleStep(10)
+        self.zoom.setSuffix(" %")
+        self.zoom.setValue(round(ctrl.default_zoom() * 100))
+        row.addWidget(self.zoom)
+        row.addStretch(1)
+        v.addLayout(row)
+        tip = QLabel("Menet közben: Ctrl + / Ctrl − / Ctrl 0")
+        tip.setStyleSheet("color: palette(placeholder-text);")
+        v.addWidget(tip)
+        t.addWidget(box)
+        t.addStretch(1)
+
+        # ---------------------------------------------------- Távoli küldés
+        t = new_tab(ctrl.remote_icon, "Távoli küldés")
+        box = QGroupBox("Távoli küldés (Magic Wormhole)")
+        v = QVBoxLayout(box)
+        self.show_remote = QCheckBox("🌍 Távoli küldés ikon a bal oldali sávban")
+        self.show_remote.setChecked(ctrl.opt("show_remote", True))
+        v.addWidget(self.show_remote)
+        info = QLabel("Fájl vagy mappa bárhová, interneten keresztül, kóddal. "
+                      "A másik gépen is Kapocs (vagy más Wormhole program) kell.")
+        info.setWordWrap(True)
+        info.setStyleSheet("color: palette(placeholder-text);")
+        v.addWidget(info)
+        if not find_wormhole():
+            w = QLabel("⚠ hiányzik a magic-wormhole csomag: " + wormhole_install_hint())
+            w.setWordWrap(True)
+            w.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            v.addWidget(w)
+        t.addWidget(box)
+        t.addStretch(1)
+
+        # ---------------------------------------------------- Közeli eszközök
+        t = new_tab(ctrl.nearby_icon, "Közeli eszközök")
+        box = QGroupBox("Közeli eszközök (LocalSend-kompatibilis)")
+        v = QVBoxLayout(box)
+        self.show_nearby = QCheckBox("📡 Közeli eszközök ikon a bal oldali sávban\n"
+                                     "    – ha be van kapcsolva, a háttérben fogadja is a küldéseket")
+        self.show_nearby.setChecked(ctrl.opt("show_nearby", True))
+        v.addWidget(self.show_nearby)
+        form = QFormLayout()
+        self.alias = QLineEdit(ctrl.ls_alias())
+        self.alias.setMaxLength(40)
+        form.addRow("Ez a gép ezen a néven látszik:", self.alias)
+        v.addLayout(form)
+        t.addWidget(box)
+
+        box = QGroupBox("Megbízható eszközök – ezektől kérdés nélkül fogadja a fájlokat")
+        v = QVBoxLayout(box)
+        self.trusted = dict(ctrl.trusted_devices())
+        self.trusted_list = QListWidget()
+        self.trusted_list.setMinimumHeight(80)
+        for fp, name in self.trusted.items():
+            it = QListWidgetItem(name)
+            it.setData(Qt.ItemDataRole.UserRole, fp)
+            it.setToolTip("Ujjlenyomat: " + fp)
+            self.trusted_list.addItem(it)
+        v.addWidget(self.trusted_list)
+        row = QHBoxLayout()
+        hint = QLabel("Új eszközt a fájlfogadáskor jelölhetsz meg („mindig fogadd el”).")
+        hint.setWordWrap(True)
+        hint.setStyleSheet("color: palette(placeholder-text);")
+        row.addWidget(hint, 1)
+        self.untrust_btn = QPushButton("Eltávolítás")
+        self.untrust_btn.clicked.connect(self._untrust)
+        self.untrust_btn.setEnabled(False)
+        self.trusted_list.itemSelectionChanged.connect(
+            lambda: self.untrust_btn.setEnabled(self.trusted_list.currentItem() is not None))
+        row.addWidget(self.untrust_btn)
+        v.addLayout(row)
+        t.addWidget(box, 1)
+
+        # ---------------------------------------------------- Meghajtók
+        t = new_tab(draw_drive_icon("S", "#2563EB"), "Meghajtók")
+        box = QGroupBox("Melyik meghajtó kapjon ikont a bal oldali sávban?")
+        v = QVBoxLayout(box)
+        self.drive_list = QListWidget()
+        self.drive_list.setIconSize(QSize(28, 28))
+        chosen = ctrl.selected_drive_keys()
+        drives = mounted_drives()
+        known = {d.key for d in drives}
+        drives += [Drive(k, k, os.path.basename(k.rstrip("/")) or k, False)
+                   for k in chosen if k not in known]
+        for d in drives:
+            it = QListWidgetItem(drive_icon_for(d), d.describe())
+            it.setData(Qt.ItemDataRole.UserRole, d.key)
+            it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            it.setCheckState(Qt.CheckState.Checked if d.key in chosen else Qt.CheckState.Unchecked)
+            self.drive_list.addItem(it)
+        v.addWidget(self.drive_list)
+        hint = QLabel("A pipált meghajtó ikonja csak akkor látszik, ha csatolva van – egy pendrive "
+                      "kihúzás után eltűnik, visszadugva magától visszajön. Az ikonra kattintva "
+                      "megnyílik a fájlkezelő; az ikonra húzott fájlokat oda másolja.")
+        hint.setWordWrap(True)
+        hint.setStyleSheet("color: palette(placeholder-text);")
+        v.addWidget(hint)
+        t.addWidget(box, 1)
+        box = QGroupBox("Törlés a fájlkezelőben")
+        v = QVBoxLayout(box)
+        self.files_trash = QCheckBox("A Del gomb a kukába tegye (kikapcsolva: végleges törlés, rákérdezéssel)")
+        self.files_trash.setChecked(ctrl.opt("files_trash", False))
+        v.addWidget(self.files_trash)
+        t.addWidget(box)
+
+        if tab in self.TABS:
+            self.tabs.setCurrentIndex(self.TABS.index(tab))
+
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
+                                   | QDialogButtonBox.StandardButton.Cancel)
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Mentés")
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Mégse")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        lay.addWidget(buttons)
+
+    def _browse_dir(self):
+        d = QFileDialog.getExistingDirectory(self, "Hova kerüljenek a kapott fájlok?",
+                                             self.save_dir.text() or downloads_dir())
+        if d:
+            self.save_dir.setText(d)
+
+    def _untrust(self):
+        it = self.trusted_list.currentItem()
+        if it is not None:
+            self.trusted.pop(it.data(Qt.ItemDataRole.UserRole), None)
+            self.trusted_list.takeItem(self.trusted_list.row(it))
+
+    def save(self):
+        st = self.ctrl.settings
+        d = os.path.normpath(self.save_dir.text().strip() or downloads_dir())
+        st.setValue("save/dir", "" if d == os.path.normpath(downloads_dir()) else d)
+        self.ctrl.save_dir_changed()
+        self.ctrl.set_trusted_devices(self.trusted)
+        keys = [self.drive_list.item(i).data(Qt.ItemDataRole.UserRole)
+                for i in range(self.drive_list.count())
+                if self.drive_list.item(i).checkState() == Qt.CheckState.Checked]
+        st.setValue("files/drives", json.dumps(keys, ensure_ascii=False))
+        st.setValue("opt/files_trash", self.files_trash.isChecked())
+        st.setValue("opt/start_hidden", self.hidden.isChecked())
+        st.setValue("opt/close_to_tray", self.close_to_tray.isChecked())
+        st.setValue("opt/notifications", self.notify.isChecked())
+        st.setValue("opt/notif_preview", self.preview.isChecked())
+        st.setValue("opt/badge", self.badge.isChecked())
+        st.setValue("opt/show_remote", self.show_remote.isChecked())
+        st.setValue("opt/show_nearby", self.show_nearby.isChecked())
+        alias = self.alias.text().strip()
+        if alias and alias != self.ctrl.ls_alias():
+            st.setValue("ls/alias", alias)
+            self.ctrl.alias_changed(alias)
+        if self.show_nearby.isChecked():
+            self.ctrl.start_nearby()
+        else:
+            self.ctrl.stop_nearby()
+        self.ctrl.window.update_sidebar()
+        old_zoom = self.ctrl.default_zoom()
+        new_zoom = self.zoom.value() / 100
+        st.setValue("opt/default_zoom", new_zoom)
+        if abs(new_zoom - old_zoom) > 0.001:
+            for svc in self.ctrl.services:
+                svc.view.setZoomFactor(new_zoom)
+                st.setValue(f"zoom/{svc.key}", new_zoom)
+        self.ctrl.set_autostart(self.autostart.isChecked(), self.hidden.isChecked())
+
+
+# a többi modul innen importál mindent (az aláhúzásos neveket is)
+__all__ = [n for n in list(globals()) if not n.startswith("__")]

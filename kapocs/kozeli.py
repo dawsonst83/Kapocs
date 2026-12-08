@@ -1,0 +1,373 @@
+"""Közeli eszközök: a LocalSend mag összekötése a felülettel, kártyák, oldal."""
+from .common import *  # noqa: F401,F403
+from .elemek import *  # noqa: F401,F403
+from .messenger import *  # noqa: F401,F403
+from .localsend import *  # noqa: F401,F403
+from .tavoli import *  # noqa: F401,F403
+
+# ================================================================ Közeli eszközök (LocalSend)
+class LSBridge(QObject):
+    """A LocalSend mag (másik szálak) és a felület összekötése Qt-jelzésekkel."""
+    sig_device = pyqtSignal(object)
+    sig_cleared = pyqtSignal()
+    sig_status = pyqtSignal(str)
+    sig_incoming = pyqtSignal(object)
+    sig_text = pyqtSignal(object, str)
+    sig_recv_started = pyqtSignal(object)
+    sig_recv_progress = pyqtSignal(object)
+    sig_recv_done = pyqtSignal(object, bool, str)
+    sig_scan_done = pyqtSignal()
+    sig_trust_added = pyqtSignal(object)
+
+    def _emit(self, sig, *args):
+        try:
+            sig.emit(*args)
+        except RuntimeError:          # kilépés közben a felület már törlődhetett
+            pass
+
+    def device(self, dev): self._emit(self.sig_device, dev)
+    def devices_cleared(self): self._emit(self.sig_cleared)
+    def status(self, text): self._emit(self.sig_status, text)
+    def text(self, sender, text): self._emit(self.sig_text, sender, text)
+    def recv_started(self, s): self._emit(self.sig_recv_started, s)
+    def recv_progress(self, s): self._emit(self.sig_recv_progress, s)
+    def recv_done(self, s, ok, msg): self._emit(self.sig_recv_done, s, ok, msg)
+    def scan_done(self): self._emit(self.sig_scan_done)
+    def trust_added(self, dev): self._emit(self.sig_trust_added, dev)
+
+    def incoming(self, req) -> bool:
+        self._emit(self.sig_incoming, req)
+        req.event.wait(LS_ACCEPT_TIMEOUT + 5)
+        return req.accepted
+
+
+class PinRequest:
+    def __init__(self, retry):
+        self.retry, self.value, self.event = retry, None, threading.Event()
+
+
+class LocalCard(QFrame):
+    """Egy közeli küldés vagy fogadás kártyája. Küldésnél ez az LSSendJob eseménykezelője is."""
+    sig_progress = pyqtSignal(object, object)
+    sig_state = pyqtSignal(str)
+    sig_finished = pyqtSignal(bool, str)
+    sig_pin = pyqtSignal(object)
+
+    def __init__(self, ctrl, mode: str, peer: str, summary: str, total: int):
+        super().__init__()
+        card_frame(self)
+        self.ctrl, self.mode, self.total = ctrl, mode, total
+        self.dest = save_dir()
+        self.job = None
+        self.session = None
+        self.results = []
+        self.ended = False
+        self.t0 = time.time()
+
+        lay = QVBoxLayout(self)
+        head = QHBoxLayout()
+        arrow = "📤 Küldés →" if mode == "send" else "📥 Fogadás ←"
+        title = QLabel(f"<b>{arrow} {peer}</b>")
+        title.setTextFormat(Qt.TextFormat.RichText)
+        head.addWidget(title, 1)
+        self.open_btn = QPushButton("Mappa megnyitása")
+        self.open_btn.clicked.connect(
+            lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(self.dest)))
+        self.open_btn.hide()
+        self.close_btn = QPushButton("Mégse")
+        self.close_btn.clicked.connect(self.remove)
+        head.addWidget(self.open_btn)
+        head.addWidget(self.close_btn)
+        lay.addLayout(head)
+        self.summary = QLabel(summary)
+        self.summary.setWordWrap(True)
+        lay.addWidget(self.summary)
+        self.status = QLabel("Előkészítés…")
+        self.status.setWordWrap(True)
+        lay.addWidget(self.status)
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 0)
+        lay.addWidget(self.bar)
+        self.detail = QLabel()
+        self.detail.setStyleSheet("color: palette(placeholder-text);")
+        lay.addWidget(self.detail)
+
+        self.sig_progress.connect(self.on_progress)
+        self.sig_state.connect(self.status.setText)
+        self.sig_finished.connect(self.on_finished)
+        self.sig_pin.connect(self._ask_pin)
+
+    # --- LSSendJob események (másik szálról hívódnak)
+    def _emit(self, sig, *args):
+        try:
+            sig.emit(*args)
+        except RuntimeError:
+            pass
+
+    def progress(self, done, total): self._emit(self.sig_progress, done, total)
+    def state(self, text): self._emit(self.sig_state, text)
+    def finished(self, ok, msg): self._emit(self.sig_finished, ok, msg)
+
+    def need_pin(self, retry):
+        req = PinRequest(retry)
+        self._emit(self.sig_pin, req)
+        req.event.wait(300)
+        return req.value
+
+    def _ask_pin(self, req):
+        text, ok = QInputDialog.getText(
+            self.window(), APP_NAME,
+            ("Hibás PIN-kód. Próbáld újra:" if req.retry
+             else "A másik eszköz PIN-kódot kér. Add meg:"),
+            QLineEdit.EchoMode.Normal, "")
+        req.value = text.strip() if ok and text.strip() else None
+        req.event.set()
+
+    # --- megjelenítés
+    def on_progress(self, done, total):
+        total = total or self.total or 1
+        if self.bar.maximum() == 0:
+            self.bar.setRange(0, 1000)
+            self.t0 = time.time()
+        self.bar.setValue(int(1000 * min(done, total) / total))
+        el = max(time.time() - self.t0, 0.001)
+        speed = done / el
+        txt = f"{human_size(done)} / {human_size(total)}"
+        if done and done < total and el > 1:
+            txt += f"  •  {human_size(speed)}/s  •  még kb. {human_time((total - done) / max(speed, 1))}"
+        self.detail.setText(txt)
+
+    def on_finished(self, ok, msg):
+        if self.ended:
+            return
+        self.ended = True
+        self.close_btn.setText("Eltávolítás")
+        self.bar.setRange(0, 1000)
+        if ok:
+            self.bar.setValue(1000)
+            if self.mode == "send":
+                self.status.setText("✅ " + (msg or "Kész!"))
+                self.ctrl.notify("Elküldve", self.summary.text())
+            else:
+                names = ", ".join(os.path.basename(p) for p in self.results[:5])
+                if len(self.results) > 5:
+                    names += f" … (+{len(self.results) - 5})"
+                self.status.setText(f"✅ Megérkezett ide: {short_path(self.dest)}")
+                self.detail.setText(names)
+                self.open_btn.show()
+                self.ctrl.notify("Fájl megérkezett", names)
+        else:
+            self.bar.setValue(0)
+            self.status.setText("❌ " + msg)
+
+    def running(self) -> bool:
+        return not self.ended
+
+    def abort(self):
+        if self.ended:
+            return
+        if self.job is not None:
+            self.job.cancel()
+        elif self.session is not None and self.ctrl.ls_core is not None:
+            self.ctrl.ls_core.cancel_incoming()
+        self.on_finished(False, "Megszakítva.")
+
+    def remove(self):
+        if self.running() and not confirm(self.window(), "Megszakítod az átvitelt?"):
+            return
+        self.abort()
+        self.deleteLater()
+
+
+class DeviceList(QListWidget):
+    """Eszközlista; egy eszközre közvetlenül rá lehet húzni a fájlokat."""
+
+    def __init__(self, on_drop, parent=None):
+        super().__init__(parent)
+        self.on_drop = on_drop
+        self.setAcceptDrops(True)
+        self.setIconSize(QSize(36, 36))
+        self.setSpacing(3)
+        self.setMinimumHeight(150)
+
+    def _item_at(self, event):
+        return self.itemAt(event.position().toPoint())
+
+    def dragEnterEvent(self, event):
+        if local_paths_from_mime(event.mimeData()):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event):
+        item = self._item_at(event)
+        if item is not None and local_paths_from_mime(event.mimeData()):
+            self.setCurrentItem(item)
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event):
+        item = self._item_at(event)
+        paths = local_paths_from_mime(event.mimeData())
+        if item is not None and paths:
+            event.acceptProposedAction()
+            self.on_drop(item.data(Qt.ItemDataRole.UserRole), paths)
+
+
+class NearbyPage(QWidget):
+    def __init__(self, ctrl, parent=None):
+        super().__init__(parent)
+        self.ctrl = ctrl
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 20, 24, 20)
+        lay.setSpacing(10)
+        page_header("📡 Közeli eszközök",
+                    "Küldés és fogadás a közös wifin lévő telefonokkal és gépekkel, kód nélkül, "
+                    "titkosítva. A másik eszközön a LocalSend app (vagy egy másik Kapocs) "
+                    "legyen megnyitva.", lay)
+
+        row = QHBoxLayout()
+        self.me = QLabel()
+        self.me.setTextFormat(Qt.TextFormat.RichText)
+        row.addWidget(self.me)
+        row.addStretch(1)
+        self.refresh_btn = QPushButton("🔄  Keresés újra")
+        self.refresh_btn.clicked.connect(self.refresh)
+        row.addWidget(self.refresh_btn)
+        lay.addLayout(row)
+        self.status = QLabel()
+        self.status.setWordWrap(True)
+        self.status.setStyleSheet("color: palette(placeholder-text);")
+        lay.addWidget(self.status)
+
+        self.list = DeviceList(on_drop=self._drop_on_device)
+        self.list.itemSelectionChanged.connect(self._update_buttons)
+        self.list.itemDoubleClicked.connect(lambda _i: self.send_files())
+        lay.addWidget(self.list, 2)
+        self.empty = QLabel("Keresés… Ha nem jelenik meg semmi: nyisd meg a LocalSendet a másik "
+                            "eszközön, és nézd meg, hogy ugyanazon a wifin vagytok-e.")
+        self.empty.setWordWrap(True)
+        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty.setStyleSheet("color: palette(placeholder-text);")
+        lay.addWidget(self.empty)
+
+        btns = QHBoxLayout()
+        self.b_files = QPushButton("📄  Fájlok küldése…")
+        self.b_files.clicked.connect(self.send_files)
+        self.b_folder = QPushButton("📁  Mappa küldése…")
+        self.b_folder.clicked.connect(self.send_folder)
+        self.b_text = QPushButton("💬  Szöveg küldése…")
+        self.b_text.clicked.connect(self.send_text)
+        for b in (self.b_files, self.b_folder, self.b_text):
+            btns.addWidget(b)
+        btns.addStretch(1)
+        lay.addLayout(btns)
+        tip = QLabel("Tipp: a fájlokat közvetlenül egy eszközre is ráhúzhatod a listában. "
+                     "A kapott fájlok mentési helye a Beállításokban (Ctrl+,) állítható.")
+        tip.setWordWrap(True)
+        tip.setStyleSheet("color: palette(placeholder-text);")
+        lay.addWidget(tip)
+
+        self.cards = CardList()
+        lay.addWidget(self.cards, 3)
+        self.set_alias(ctrl.ls_alias())
+        self._update_buttons()
+
+    def set_alias(self, alias):
+        self.me.setText(f"Ez a gép így látszik: <b>{alias}</b>")
+
+    def set_status(self, text):
+        self.status.setText(text)
+
+    def _icon_for(self, dev):
+        names = (("smartphone", "phone", "pda") if dev.type == "mobile"
+                 else ("computer", "computer-laptop", "video-display"))
+        for n in names:
+            ic = QIcon.fromTheme(n)
+            if not ic.isNull():
+                return ic
+        sp = (QStyle.StandardPixmap.SP_DriveNetIcon if dev.type == "mobile"
+              else QStyle.StandardPixmap.SP_ComputerIcon)
+        return self.style().standardIcon(sp)
+
+    def add_device(self, dev):
+        for i in range(self.list.count()):
+            it = self.list.item(i)
+            if it.data(Qt.ItemDataRole.UserRole) == dev.fingerprint:
+                it.setText(f"{dev.alias}\n{dev.describe()}")
+                return
+        it = QListWidgetItem(self._icon_for(dev), f"{dev.alias}\n{dev.describe()}")
+        it.setData(Qt.ItemDataRole.UserRole, dev.fingerprint)
+        self.list.addItem(it)
+        self.empty.hide()
+        if self.list.count() == 1:
+            self.list.setCurrentItem(it)
+        self._update_buttons()
+
+    def clear_devices(self):
+        self.list.clear()
+        self.empty.show()
+        self._update_buttons()
+
+    def refresh(self):
+        if self.ctrl.ls_core is None:
+            return
+        self.refresh_btn.setEnabled(False)
+        self.empty.setText("Keresés…")
+        self.ctrl.ls_core.refresh()
+
+    def scan_done(self):
+        self.refresh_btn.setEnabled(True)
+        self.empty.setText("Nem található eszköz. Nyisd meg a LocalSendet a másik eszközön, "
+                           "nézd meg, hogy ugyanazon a wifin vagytok-e, és hogy a tűzfal "
+                           "engedi-e az 53317-es portot.")
+
+    def selected_device(self):
+        it = self.list.currentItem()
+        core = self.ctrl.ls_core
+        if it is None or core is None:
+            return None
+        return core.devices.get(it.data(Qt.ItemDataRole.UserRole))
+
+    def _update_buttons(self):
+        ok = self.list.currentItem() is not None and self.ctrl.ls_core is not None
+        for b in (self.b_files, self.b_folder, self.b_text):
+            b.setEnabled(ok)
+
+    def _drop_on_device(self, fingerprint, paths):
+        core = self.ctrl.ls_core
+        dev = core.devices.get(fingerprint) if core else None
+        if dev:
+            self.ctrl.send_nearby(dev, paths)
+
+    def send_files(self):
+        dev = self.selected_device()
+        if not dev:
+            return
+        paths, _ = QFileDialog.getOpenFileNames(self.window(), f"Fájlok küldése: {dev.alias}",
+                                                os.path.expanduser("~"))
+        if paths:
+            self.ctrl.send_nearby(dev, paths)
+
+    def send_folder(self):
+        dev = self.selected_device()
+        if not dev:
+            return
+        path = QFileDialog.getExistingDirectory(self.window(), f"Mappa küldése: {dev.alias}",
+                                                os.path.expanduser("~"))
+        if path:
+            self.ctrl.send_nearby(dev, [path])
+
+    def send_text(self):
+        dev = self.selected_device()
+        if not dev:
+            return
+        text, ok = QInputDialog.getMultiLineText(self.window(), f"Szöveg küldése: {dev.alias}",
+                                                 "Az üzenet (például egy link vagy jegyzet):")
+        if ok and text.strip():
+            self.ctrl.send_nearby(dev, None, text=text)
+
+
+# a többi modul innen importál mindent (az aláhúzásos neveket is)
+__all__ = [n for n in list(globals()) if not n.startswith("__")]

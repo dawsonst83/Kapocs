@@ -1,0 +1,260 @@
+"""A főablak: bal oldali sáv és az oldalak."""
+from .common import *  # noqa: F401,F403
+from .elemek import *  # noqa: F401,F403
+from .messenger import *  # noqa: F401,F403
+from .localsend import *  # noqa: F401,F403
+from .tavoli import *  # noqa: F401,F403
+from .kozeli import *  # noqa: F401,F403
+from .fajlkezelo import *  # noqa: F401,F403
+from .beallitasok import *  # noqa: F401,F403
+
+# ================================================================ főablak
+class MainWindow(QMainWindow):
+    def __init__(self, ctrl):
+        super().__init__()
+        self.ctrl = ctrl
+        self.settings = QSettings(APP_ID, APP_ID)
+        self.setWindowTitle(APP_NAME)
+        self.setWindowIcon(ctrl.app_icon)
+
+        central = QWidget(self)
+        row = QHBoxLayout(central)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+
+        side = QWidget(central)
+        side.setFixedWidth(58)
+        col = QVBoxLayout(side)
+        col.setContentsMargins(7, 10, 7, 10)
+        col.setSpacing(8)
+
+        self.stack = QStackedWidget(central)
+        self.group = QButtonGroup(self)
+        self.group.setExclusive(True)
+
+        n = len(ctrl.services)
+        for i, svc in enumerate(ctrl.services):
+            btn = SideButton(svc.icon, f"{svc.name}  (Ctrl+{i + 1})", parent=side)
+            self.group.addButton(btn, i)
+            col.addWidget(btn)
+            svc.button = btn
+
+            view = QWebEngineView(self.stack)
+            page = Page(svc, ctrl, view)
+            view.setPage(page)
+            page.titleChanged.connect(lambda t, s=svc: ctrl.on_title(s, t))
+            view.setZoomFactor(float(self.settings.value(f"zoom/{svc.key}", ctrl.default_zoom())))
+            view.load(QUrl(svc.url))
+            svc.view = view
+            self.stack.addWidget(view)
+
+        sep = QFrame(side)
+        sep.setFrameShape(QFrame.Shape.HLine)
+        sep.setFrameShadow(QFrame.Shadow.Sunken)
+        col.addWidget(sep)
+        self.sep = sep
+
+        self.remote_page = RemotePage(ctrl)
+        self.remote_index = self.stack.addWidget(self.remote_page)
+        self.remote_btn = SideButton(
+            ctrl.remote_icon,
+            "Távoli küldés – bárhová, kóddal  (Ctrl+Shift+K / Ctrl+Shift+F)\n"
+            "Ide húzott fájlt vagy mappát azonnal küld.",
+            on_drop=self.remote_page._dropped, parent=side)
+        self.group.addButton(self.remote_btn, self.remote_index)
+        col.addWidget(self.remote_btn)
+
+        self.nearby_page = NearbyPage(ctrl)
+        self.nearby_index = self.stack.addWidget(self.nearby_page)
+        self.nearby_btn = SideButton(
+            ctrl.nearby_icon, "Közeli eszközök – küldés és fogadás a közös wifin  (Ctrl+Shift+L)",
+            parent=side)
+        self.group.addButton(self.nearby_btn, self.nearby_index)
+        col.addWidget(self.nearby_btn)
+
+        # meghajtók: betűs ikonok (Beállítások → Meghajtók fülön választhatók ki)
+        self.files_page = FilesPage(ctrl)
+        self.files_index = self.stack.addWidget(self.files_page)
+        self.sep2 = QFrame(side)
+        self.sep2.setFrameShape(QFrame.Shape.HLine)
+        self.sep2.setFrameShadow(QFrame.Shadow.Sunken)
+        col.addWidget(self.sep2)
+        self.drive_box = QWidget(side)
+        self.drive_col = QVBoxLayout(self.drive_box)
+        self.drive_col.setContentsMargins(0, 0, 0, 0)
+        self.drive_col.setSpacing(8)
+        col.addWidget(self.drive_box)
+        self.drive_ids = {}             # gombazonosító -> Drive
+        self.drive_sig = None
+        col.addStretch(1)
+
+        self.gear_btn = SideButton(ctrl.gear_icon, "Beállítások  (Ctrl+,)", parent=side)
+        self.gear_btn.setCheckable(False)
+        self.gear_btn.setIconSize(QSize(26, 26))
+        self.gear_btn.clicked.connect(lambda: ctrl.show_settings(self.current_tab()))
+        col.addWidget(self.gear_btn, 0, Qt.AlignmentFlag.AlignHCenter)
+
+        line = QFrame(central)
+        line.setFrameShape(QFrame.Shape.VLine)
+        line.setFrameShadow(QFrame.Shadow.Sunken)
+
+        self.side, self.side_line = side, line
+        row.addWidget(side)
+        row.addWidget(line)
+        row.addWidget(self.stack, 1)
+        self.setCentralWidget(central)
+
+        self.group.idClicked.connect(self.select)
+        self.update_sidebar()
+        last = int(self.settings.value("last", 0))
+        if last == self.files_index:
+            key = self.settings.value("files/last_drive", "")
+            last = next((i for i, d in self.drive_ids.items() if d.key == key), 0)
+        self.select(last)
+        self.drive_timer = QTimer(self)
+        self.drive_timer.timeout.connect(self.rebuild_drives)
+        self.drive_timer.start(3000)      # pendrive be/ki: pár mp-en belül megjelenik/eltűnik
+
+        geo = self.settings.value("geometry")
+        if geo is not None:
+            self.restoreGeometry(geo)
+        else:
+            self.resize(1150, 780)
+
+        def sc(keys, fn):
+            for k in keys:
+                QShortcut(QKeySequence(k), self, activated=fn)
+        sc(["Ctrl+R", "F5"], self.reload)
+        sc(["Ctrl+Q"], ctrl.quit)
+        sc(["F1"], ctrl.show_about)
+        sc(["Ctrl+,"], lambda: ctrl.show_settings(self.current_tab()))
+        sc(["Ctrl++", "Ctrl+="], lambda: self.zoom(0.1))
+        sc(["Ctrl+-"], lambda: self.zoom(-0.1))
+        sc(["Ctrl+0"], lambda: self.zoom(None))
+        sc(["Ctrl+Shift+K"], lambda: ctrl.send_path())
+        sc(["Ctrl+Shift+F"], ctrl.show_remote_receive)
+        sc(["Ctrl+Shift+L"], lambda: ctrl.show_window(self.nearby_index))
+        for i in range(n):
+            sc([f"Ctrl+{i + 1}"], lambda i=i: self.select(i))
+
+    def update_sidebar(self):
+        want_remote = self.ctrl.opt("show_remote", True)
+        want_nearby = self.ctrl.opt("show_nearby", True)
+        self.remote_btn.setVisible(want_remote)
+        self.nearby_btn.setVisible(want_nearby)
+        # A sáv mindig látszik: alul ott a fogaskerék (beállítások).
+        self.sep.setVisible(want_remote or want_nearby)
+        self.rebuild_drives(force=True)
+        idx = self.stack.currentIndex()
+        if ((idx == self.remote_index and not want_remote)
+                or (idx == self.nearby_index and not want_nearby)):
+            self.select(0)
+
+    def current_tab(self) -> str:
+        """Melyik beállításfül illik az éppen nyitott oldalhoz."""
+        i = self.stack.currentIndex()
+        return {self.remote_index: "remote", self.nearby_index: "nearby",
+                self.files_index: "drives"}.get(i, "messenger")
+
+    def rebuild_drives(self, force=False):
+        """A kiválasztott és éppen csatolt meghajtók gombjai a sávban."""
+        wanted = self.ctrl.selected_drive_keys()
+        drives = [d for d in mounted_drives() if d.key in wanted] if wanted else []
+        sig = [(d.key, d.label) for d in drives]
+        if sig == self.drive_sig and not force:
+            return
+        self.drive_sig = sig
+        cur_key = (self.files_page.drive.key if self.stack.currentIndex() == self.files_index
+                   and self.files_page.drive else None)
+        for i in list(self.drive_ids):
+            btn = self.group.button(i)
+            if btn is not None:
+                self.group.removeButton(btn)
+                btn.deleteLater()
+        self.drive_ids.clear()
+        for n, d in enumerate(drives):
+            btn = SideButton(drive_icon_for(d), d.describe(), on_drop=lambda paths, d=d: self._drop_on_drive(d, paths),
+                             parent=self.drive_box)
+            self.group.addButton(btn, 1000 + n)
+            self.drive_col.addWidget(btn)
+            self.drive_ids[1000 + n] = d
+            if d.key == cur_key:
+                btn.setChecked(True)
+                self.files_page.drive = d
+        self.sep2.setVisible(bool(drives))
+        if cur_key is not None and not any(d.key == cur_key for d in drives):
+            self.select(0)                   # a megnyitott meghajtót kihúzták
+
+    def _drop_on_drive(self, drive, paths):
+        """Meghajtó-ikonra húzott fájlok: másolás a meghajtó gyökerébe (kérdés után)."""
+        if not confirm(self, f"Átmásolod ide: {drive.label} ({drive.path})?\n"
+                             + "\n".join("• " + os.path.basename(p) for p in paths[:8])):
+            return
+        self.files_page.ops.run(paths, drive.path, False)
+
+    def current_service(self):
+        i = self.stack.currentIndex()
+        return self.ctrl.services[i] if 0 <= i < len(self.ctrl.services) else None
+
+    def select(self, index: int):
+        if index in self.drive_ids:
+            d = self.drive_ids[index]
+            fp = self.files_page
+            if self.stack.currentIndex() == self.files_index and fp.drive and fp.drive.key == d.key:
+                fp.go(d.path)                # ugyanarra az ikonra kattintva: a meghajtó gyökere
+            else:
+                fp.open_drive(d, self.settings.value(f"files/last/{d.key}", ""))
+            self.stack.setCurrentIndex(self.files_index)
+            self.group.button(index).setChecked(True)
+            self.settings.setValue("last", self.files_index)
+            self.settings.setValue("files/last_drive", d.key)
+            return
+        valid = list(range(len(self.ctrl.services)))
+        if self.ctrl.opt("show_remote", True):
+            valid.append(self.remote_index)
+        if self.ctrl.opt("show_nearby", True):
+            valid.append(self.nearby_index)
+        if index not in valid:
+            index = 0
+        self.stack.setCurrentIndex(index)
+        btn = self.group.button(index)
+        if btn is not None:
+            btn.setChecked(True)
+        svc = self.current_service()
+        if svc is not None:
+            svc.view.setFocus()
+        self.settings.setValue("last", index)
+
+    def reload(self):
+        if self.stack.currentIndex() == self.files_index:
+            self.files_page.refresh()
+            return
+        svc = self.current_service()
+        if svc is not None:
+            svc.view.reload()
+
+    def zoom(self, delta):
+        svc = self.current_service()
+        if svc is None:
+            return
+        z = (self.ctrl.default_zoom() if delta is None
+             else min(3.0, max(0.3, svc.view.zoomFactor() + delta)))
+        svc.view.setZoomFactor(z)
+        self.settings.setValue(f"zoom/{svc.key}", z)
+
+    def closeEvent(self, event):
+        self.settings.setValue("geometry", self.saveGeometry())
+        if (self.ctrl.tray is not None and not self.ctrl.quitting
+                and self.ctrl.opt("close_to_tray", True)):
+            event.ignore()
+            self.hide()
+        else:
+            self.ctrl.quit()
+            if self.ctrl.quitting:
+                event.accept()
+            else:                       # a kilépést visszavonta (futó átvitel miatt)
+                event.ignore()
+
+
+# a többi modul innen importál mindent (az aláhúzásos neveket is)
+__all__ = [n for n in list(globals()) if not n.startswith("__")]

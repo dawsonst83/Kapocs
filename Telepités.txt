@@ -94,3 +94,28 @@ JÓ TUDNI
  - Mindkét fajta küldés titkosított.
  - A távoli küldés kódja csak egyszer használható, és csak annak küldd el, akinek a fájl szól.
  - Közeli küldésnél semmi nem érkezik meg, amíg el nem fogadod.
+
+
+A PROGRAM FELÉPÍTÉSE (1.5-től)
+-----------------------------
+A program a kapocs/ mappában van, részenként külön fájlban:
+  messenger.py   – Messenger
+  tavoli.py      – távoli küldés (Wormhole)
+  kozeli.py      – közeli eszközök felülete,  localsend.py – a LocalSend protokoll
+  fajlkezelo.py  – fájlkezelő és meghajtók
+  beallitasok.py – Beállítások ablak
+  ablak.py       – főablak, bal oldali sáv
+  main.py        – vezérlő, tálca, indítás
+  common.py, elemek.py – közös részek (a verziószám a common.py-ban: APP_VERSION)
+A telepítő a ~/.local/lib/kapocs-app mappába másolja, az indító továbbra is: ~/.local/bin/kapocs
+Kipróbálás telepítés nélkül, ebből a mappából:  python3 inditas.py
+
+
+VERZIÓK (git)
+-------------
+A mappa git-tároló: minden verzió (1.0-tól) benne van az előzményekben.
+  git log --oneline            – a verziók listája
+  git show --stat HEAD         – mi változott legutóbb
+  git diff                     – mit módosítottál a legutóbbi mentés óta
+  git checkout <azonosító> -- kapocs/   – egy régi állapot visszahozása
+A regi_v1.x mappák már csak biztonsági másolatok (a git nem figyeli őket), törölhetők.

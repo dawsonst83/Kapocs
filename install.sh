@@ -9,12 +9,14 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 BIN="$HOME/.local/bin/kapocs"
+APPDIR="$HOME/.local/lib/kapocs-app"      # ide kerülnek a program fájljai (kapocs/ mappa)
 DESKTOP="$HOME/.local/share/applications/kapocs.desktop"
 AUTOSTART="$HOME/.config/autostart/kapocs.desktop"
 ICONDIR="$HOME/.local/share/icons/hicolor"
 LS_PORT=53317     # a „Közeli eszközök” (LocalSend-kompatibilis) portja
 
 if [[ "${1:-}" == "--uninstall" ]]; then
+    rm -rf "$APPDIR"
     rm -f "$BIN" "$DESKTOP" "$AUTOSTART" "$ICONDIR/256x256/apps/kapocs.png" "$ICONDIR/scalable/apps/kapocs.svg"
     echo "Eltávolítva. A bejelentkezések és beállítások törléséhez:"
     echo "  rm -rf ~/.local/share/kapocs ~/.cache/kapocs ~/.config/kapocs"
@@ -46,8 +48,24 @@ else
     exit 1
 fi
 
-echo "==> Program másolása: $BIN"
-install -Dm755 kapocs.py "$BIN"
+echo "==> Program másolása: $APPDIR"
+[[ -f kapocs/main.py ]] || { echo "Hiba: nem találom a kapocs/ mappát (rossz helyről futtatod?)" >&2; exit 1; }
+rm -rf "$APPDIR/kapocs"                   # tiszta másolat: ne maradjon régi, törölt modul
+mkdir -p "$APPDIR"
+cp -r kapocs "$APPDIR/"
+rm -rf "$APPDIR/kapocs/__pycache__"
+
+echo "==> Indító létrehozása: $BIN"
+mkdir -p "$(dirname "$BIN")"
+cat > "$BIN" <<EOF
+#!/usr/bin/env python3
+# Kapocs indító – a program a $APPDIR/kapocs mappában van.
+import sys
+sys.path.insert(0, "$APPDIR")
+from kapocs.main import main
+main()
+EOF
+chmod 755 "$BIN"
 
 echo "==> Ikon telepítése"
 [[ -f kapocs.png ]] && install -Dm644 kapocs.png "$ICONDIR/256x256/apps/kapocs.png"
