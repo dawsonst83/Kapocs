@@ -134,6 +134,8 @@ KEZDŐLAP
  - Időjárás: Open-Meteo (ingyenes). A várost a Beállítások → Kezdőlap fülön adod meg.
  - Gépterhelés: processzor, videókártya (AMD/Intel/NVIDIA – automatikusan felismeri),
    memória, hálózat, élő grafikonokkal. Csak akkor mér, amikor a Kezdőlap látszik.
+ - A memória hőfoka (DDR5) a Memória kártyán, a százalék mellett látszik, ha a rendszer
+   adja. Ha nem: sudo modprobe spd5118  (tartósan: echo spd5118 | sudo tee /etc/modules-load.d/spd5118.conf)
  - Tárolók: minden csatolt meghajtó, a pendrive is (kiadás gombbal). Kattintásra a
    fájlkezelőben nyílik meg.
  - Figyelmeztetés (asztali értesítés), ha egy meghajtón 10% alá csökken a szabad hely,

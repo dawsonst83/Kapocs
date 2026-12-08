@@ -74,6 +74,17 @@ def cpu_temp():
 
 
 # ---------------------------------------------------------------- memória
+def ram_temps() -> list:
+    """A memóriamodulok hőfoka (°C), modulonként. DDR5: spd5118, DDR4 (ha van rajta hőmérő): jc42.
+    Üres lista, ha a rendszer nem adja (pl. nincs betöltve a kernelmodul)."""
+    out = []
+    for d, name in _hwmons():
+        if name in ("spd5118", "jc42"):
+            v = _read_int(os.path.join(d, "temp1_input"))
+            if v:
+                out.append(v / 1000)
+    return out
+
 def memory():
     """(összes, használt, gyorsítótár) bájtban."""
     m = {}

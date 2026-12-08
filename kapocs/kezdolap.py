@@ -634,7 +634,12 @@ class HomePage(QWidget):
         if total:
             self.mem_total.setText(f"{human_size(total)} összesen")
             self.mem_big.setText(f"{human_size(used)}")
-            self.c_mem.side.setText(f"{100 * used / total:.0f}%")
+            rt = ram_temps()
+            pct = f"{100 * used / total:.0f}%"
+            self.c_mem.side.setText(f"{pct} · {max(rt):.0f} °C" if rt else pct)
+            self.c_mem.side.setToolTip(
+                "Modulonként: " + ", ".join(f"{t:.0f} °C" for t in rt) if rt else
+                "A memória hőfoka nem olvasható. DDR5 esetén:  sudo modprobe spd5118")
             self.mem_bar.set(used / total, cache / total)
 
         n = self.net.sample()
