@@ -382,8 +382,9 @@ class HomePage(QWidget):
         drow.addStretch(1)
         col.addLayout(drow)
         head.addLayout(col, 1)
-        self.host = QLabel()
+        self.host = QLabel("Created by Pezo")
         self.host.setStyleSheet(MUTED)
+        self.host.setToolTip(f"Gép: {socket.gethostname().split('.')[0]}")
         head.addWidget(self.host, 0, Qt.AlignmentFlag.AlignBottom)
         lay.addLayout(head)
 
@@ -619,7 +620,6 @@ class HomePage(QWidget):
         week = now.isocalendar()[1]
         self.date.setText(f"{HU_DAYS[now.weekday()].capitalize()}, {HU_MONTHS[now.month - 1]} "
                           f"{now.day}. · {week}. hét · {now:%H:%M}")
-        self.host.setText(socket.gethostname().split(".")[0])
 
         c = self.cpu.sample()
         if c is not None:
