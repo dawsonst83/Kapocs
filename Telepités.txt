@@ -1,6 +1,6 @@
 Frissítés
 ----------------------
-cd /mnt/samsung/2026_Project/2026_Kapocs_by_pezo && bash install.sh --autostart
+cd <a Kapocs mappája> && bash install.sh --autostart
 
 
 TELEPÍTÉS ÉS FRISSÍTÉS

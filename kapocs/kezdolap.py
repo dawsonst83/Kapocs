@@ -11,7 +11,7 @@ HU_DAYS = ("hétfő", "kedd", "szerda", "csütörtök", "péntek", "szombat", "v
 HU_MONTHS = ("január", "február", "március", "április", "május", "június", "július",
              "augusztus", "szeptember", "október", "november", "december")
 HISTORY_LEN = 60                     # ennyi mérés látszik a grafikonokon (2 mp-enként = 2 perc)
-MUTED = "color: palette(placeholder-text);"
+MUTED = "color: #50565E;"          # üveg háttéren is jól olvasható szürke
 
 
 def user_first_name() -> str:
@@ -67,6 +67,7 @@ class Sparkline(QWidget):
         self.color = QColor(color)
         self.values = deque(maxlen=HISTORY_LEN)
         self.fixed_max = None
+        self.floor = 1e-9            # a skála legalább eddig ér (alacsony terhelésnél ráközelít)
         self.setMinimumHeight(48)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setFixedHeight(52)
@@ -83,7 +84,7 @@ class Sparkline(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         w, h = self.width(), self.height() - 2
-        mx = self.fixed_max or max(max(self.values) * 1.15, 1e-9)
+        mx = self.fixed_max or max(max(self.values) * 1.25, self.floor)
         n = HISTORY_LEN - 1
         off = HISTORY_LEN - len(self.values)
         pts = [QPointF(w * (off + i) / n, 1 + h - h * min(v, mx) / mx) for i, v in enumerate(self.values)]
@@ -421,15 +422,16 @@ class HomePage(QWidget):
         self.cpu_big = big_label()
         self.c_cpu.lay.addWidget(self.cpu_big)
         self.cpu_line = Sparkline("#2E86C1")
-        self.cpu_line.fixed_max = 100
+        self.cpu_line.floor = 20
         self.c_cpu.lay.addWidget(self.cpu_line)
 
         self.c_gpu = HCard("Videókártya", "gpu")
-        self.c_gpu.lay.addWidget(self._muted(self.gpu.name or "Nem található"))
+        self.gpu_name = self._muted(self.gpu.name or "Nem található")
+        self.c_gpu.lay.addWidget(self.gpu_name)
         self.gpu_big = big_label("#1E8449")
         self.c_gpu.lay.addWidget(self.gpu_big)
         self.gpu_line = Sparkline("#27AE60")
-        self.gpu_line.fixed_max = 100
+        self.gpu_line.floor = 20
         self.c_gpu.lay.addWidget(self.gpu_line)
 
         self.c_mem = HCard("Memória", "memory-stick")
@@ -532,8 +534,15 @@ class HomePage(QWidget):
         QTimer.singleShot(8000, self.check_updates)           # induláskor kis késéssel
         history_bus().changed.connect(self.refresh_history)
 
+        # régebbi verzióról jövőknek: ha még nincs elmentett város, a legutóbb mutatott marad
+        st = ctrl.settings
+        if not st.contains("weather/city") and self.fetcher.cached():
+            st.setValue("weather/city", self.fetcher.cached().get("place", ""))
         cached = self.fetcher.cached()
-        if cached:
+        if not self.city():
+            self.w_place.setText("Időjárás")
+            self.w_desc.setText("Add meg a városodat: ⚙ Beállítások → Kezdőlap")
+        elif cached:
             self._show_weather(cached)
         else:
             self.w_place.setText(self.city())
@@ -551,7 +560,7 @@ class HomePage(QWidget):
         return lbl
 
     def city(self) -> str:
-        return str(self.ctrl.settings.value("weather/city", "Sopron") or "Sopron")
+        return str(self.ctrl.settings.value("weather/city", "") or "")
 
     def apply_style(self, glass: bool):
         self.setStyleSheet(home_style(glass))
@@ -615,6 +624,8 @@ class HomePage(QWidget):
             else:
                 self.gpu_big.setText("–")
             self.c_gpu.side.setText(f"{g['temp']:.0f} °C" if g["temp"] else "")
+            if self.gpu.name and self.gpu_name.text() != self.gpu.name:
+                self.gpu_name.setText(self.gpu.name)      # az nvidia-smi később adja meg a pontos nevet
             if g["vram_total"]:
                 self.c_gpu.title.setToolTip(f"Videómemória: {human_size(g['vram_used'] or 0)} / "
                                             f"{human_size(g['vram_total'])}")
@@ -670,7 +681,7 @@ class HomePage(QWidget):
     def refresh_devices(self):
         core = self.ctrl.ls_core
         devs = sorted(core.devices.values(), key=lambda d: d.alias.lower()) if core else []
-        sig = [(d.fingerprint, d.alias) for d in devs]
+        sig = (core is not None, [(d.fingerprint, d.alias) for d in devs])
         if sig == self.dev_sig:
             return
         self.dev_sig = sig
@@ -682,8 +693,8 @@ class HomePage(QWidget):
             self.dev_row.addWidget(DeviceChip(self.ctrl, d))
         self.dev_row.addStretch(1)
         self.dev_empty.setVisible(not devs)
-        if core is None:
-            self.dev_empty.setText("A Közeli eszközök ki van kapcsolva (Beállítások).")
+        self.dev_empty.setText("A Közeli eszközök ki van kapcsolva (Beállítások)." if core is None else
+                               "Most nincs látható eszköz. Nyisd meg a LocalSendet a telefonon.")
 
     def refresh_unread(self):
         n = sum(s.count for s in self.ctrl.services)

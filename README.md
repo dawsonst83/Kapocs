@@ -1,0 +1,52 @@
+# Kapocs
+
+**Csevegés, fájlküldés és fájlkezelés egy ablakban – Linuxra.**
+
+A Kapocs egy kis asztali program KDE-re (és más Linux-asztalokra): egy helyen van benne a Messenger, a fájlküldés bárhová vagy a közeli eszközökre, egy egyszerű fájlkezelő, és egy Kezdőlap a gép állapotával.
+
+![A Kapocs Kezdőlapja](docs/kezdolap.png)
+
+## Mit tud?
+
+- **🏠 Kezdőlap** – időjárás 7 napra, processzor-, videókártya-, memória- és hálózati terhelés élő grafikonokkal, a meghajtók foglaltsága és hőfoka, elérhető rendszerfrissítések, legutóbbi átvitelek.
+- **💬 Messenger** – saját ablakban, tartós bejelentkezéssel, asztali értesítésekkel és olvasatlan-számlálóval a tálcán.
+- **🌍 Távoli küldés** – fájl vagy mappa bárhová az interneten át, egy rövid kóddal ([Magic Wormhole](https://magic-wormhole.readthedocs.io/)), titkosítva, méretkorlát nélkül.
+- **📡 Közeli eszközök** – küldés és fogadás a közös wifin lévő telefonokkal és gépekkel, kód nélkül. Kompatibilis a [LocalSend](https://localsend.org/) appal (Android, iPhone, Windows, Mac). A saját eszközeidtől kérdés nélkül is fogadhat – a felismerés a titkosító tanúsítványuk alapján történik, így nem hamisítható.
+- **🟦 Fájlkezelő** – minden meghajtó saját betűs ikont kap (pendrive is); ikon- és listanézet, küldés jobb klikkel, vágólap közösen a Dolphinnal.
+- **🔄 Automatikus frissítés** – induláskor magától frissül a legújabb verzióra erről a tárolóról; a régi verzió egy gombbal visszaállítható.
+
+## Telepítés
+
+CachyOS / Arch Linuxon (Debian/Ubuntu, Fedora és openSUSE is működik):
+
+```bash
+git clone https://github.com/dawsonst83/Kapocs.git
+cd Kapocs
+bash install.sh --autostart
+```
+
+A telepítő csak a rendszer hivatalos tárolóiból telepít csomagot (PyQt6, Qt WebEngine, qt6-svg, magic-wormhole, openssl, pacman-contrib), a programot pedig a saját mappádba teszi (`~/.local/lib/kapocs-app`), így jelszó csak a csomagokhoz kell. Az `--autostart` bejelentkezéskor a tálcán indítja.
+
+Ezután a menüben **Kapocs** néven találod. A további frissítések maguktól jönnek.
+
+Kipróbálás telepítés nélkül: `python3 inditas.py`
+
+Eltávolítás: `bash install.sh --uninstall`
+
+## Jó tudni
+
+- A **közeli eszközökhöz** a tűzfalon az 53317-es TCP/UDP portnak nyitva kell lennie (a telepítő ufw/firewalld esetén elvégzi). Ha ugyanazon a gépen a külön LocalSend program is fut, zárd be – ugyanazt a portot használják.
+- Az **időjárás** az [Open-Meteo](https://open-meteo.com/) ingyenes szolgáltatásból jön; a várost a Beállítások → Kezdőlap fülön adod meg.
+- A **beállítások** a bal sáv alján lévő fogaskeréknél (vagy Ctrl+,) vannak.
+- Részletes magyar leírás: [Telepités.txt](Telepités.txt)
+
+## Felépítés
+
+A program a `kapocs/` mappában van, részenként külön fájlban (`messenger.py`, `tavoli.py`, `kozeli.py` + `localsend.py`, `fajlkezelo.py`, `kezdolap.py`, `beallitasok.py`, `ablak.py`, `main.py` …). Csak Pythont és PyQt6-ot használ, más függőség nincs.
+
+## Licenc
+
+[MIT](LICENSE) – szabadon használható, módosítható és terjeszthető.
+Az ikonok a [Lucide](https://lucide.dev) készletből valók (ISC licenc).
+
+Készítette: **Pezo**, Claude közreműködésével.

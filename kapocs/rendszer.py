@@ -196,6 +196,14 @@ class GpuMeter:
             self.vendor, self.dev = _VENDORS[v], dev
             slot = os.path.basename(os.path.realpath(dev)) if dev else None
             self.name = (_lspci_name(slot) if slot else None) or f"{self.vendor} grafika"
+            if self.vendor == "NVIDIA" and shutil.which("nvidia-smi"):
+                try:
+                    out = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
+                                         capture_output=True, text=True, timeout=3).stdout.strip()
+                    if out:
+                        self.name = out.splitlines()[0].strip()
+                except (OSError, subprocess.SubprocessError):
+                    pass
         self.load_label = "terhelés" if self.vendor != "Intel" else "órajel"
 
     def _hwmon_temp(self):
