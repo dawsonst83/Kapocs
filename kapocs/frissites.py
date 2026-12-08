@@ -1,0 +1,168 @@
+"""Önfrissítés a GitHubról: induláskor megnézi, van-e újabb verzió a tárolóban, és ha van,
+letölti, ellenőrzi, a régit félreteszi (visszaállítható), majd újraindítja a Kapocsot.
+Csak a telepített példány frissül (~/.local/lib/kapocs-app), a fejlesztői mappa soha."""
+from .common import *  # noqa: F401,F403
+
+import tarfile as _tarfile
+import py_compile as _py_compile
+import urllib.request as _ureq
+
+UPDATE_REPO = "dawsonst83/Kapocs"
+UPDATE_BRANCH = "main"
+VERSION_URL = f"https://raw.githubusercontent.com/{UPDATE_REPO}/{UPDATE_BRANCH}/kapocs/common.py"
+TARBALL_URL = f"https://codeload.github.com/{UPDATE_REPO}/tar.gz/refs/heads/{UPDATE_BRANCH}"
+PKG_DIR = os.path.dirname(os.path.abspath(__file__))          # …/kapocs-app/kapocs
+APP_DIR = os.path.dirname(PKG_DIR)                             # …/kapocs-app
+BACKUP_DIR = os.path.join(APP_DIR, "kapocs.elozo")
+
+
+def version_tuple(v: str):
+    return tuple(int(x) for x in re.findall(r"\d+", str(v))[:4]) or (0,)
+
+
+def is_installed_copy() -> bool:
+    """Igaz, ha ez a telepített példány (nem a forrásmappából, inditas.py-val fut)."""
+    return os.path.basename(APP_DIR) == "kapocs-app" and not os.path.exists(
+        os.path.join(APP_DIR, ".git"))
+
+
+def _get(url, timeout=20, limit=50 * 1024 * 1024) -> bytes:
+    req = _ureq.Request(url, headers={"User-Agent": f"{APP_NAME}/{APP_VERSION}",
+                                      "Cache-Control": "no-cache"})
+    with _ureq.urlopen(req, timeout=timeout) as r:
+        data = r.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("túl nagy letöltés")
+    return data
+
+
+def remote_version():
+    """A GitHubon lévő verzió (szöveg), vagy None."""
+    text = _get(VERSION_URL, limit=2 * 1024 * 1024).decode("utf-8", "ignore")
+    m = re.search(r'^APP_VERSION\s*=\s*"([^"]+)"', text, re.M)
+    return m.group(1) if m else None
+
+
+def _install_from_tarball(data: bytes) -> str:
+    """Kicsomagolja, ellenőrzi, és kicseréli a programot. Visszaadja az új verziót."""
+    tmp = tempfile.mkdtemp(prefix="kapocs-frissites-", dir=APP_DIR)
+    try:
+        with _tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
+            members = []
+            for m in tf.getmembers():
+                parts = m.name.split("/")
+                # csak a tároló kapocs/ mappája kell; semmi abszolút út, „..”, link vagy eszközfájl
+                if (len(parts) < 3 or parts[1] != "kapocs" or ".." in parts or m.name.startswith("/")
+                        or not (m.isfile() or m.isdir())):
+                    continue
+                m.name = "/".join(parts[1:])
+                members.append(m)
+            if not members:
+                raise ValueError("a letöltésben nincs kapocs/ mappa")
+            try:
+                tf.extractall(tmp, members=members, filter="data")
+            except TypeError:                                   # régebbi Python
+                tf.extractall(tmp, members=members)
+        new_pkg = os.path.join(tmp, "kapocs")
+        common = os.path.join(new_pkg, "common.py")
+        if not os.path.isfile(os.path.join(new_pkg, "main.py")) or not os.path.isfile(common):
+            raise ValueError("hiányos letöltés")
+        for root, _dirs, files in os.walk(new_pkg):           # minden modul lefordul?
+            for fn in files:
+                if fn.endswith(".py"):
+                    _py_compile.compile(os.path.join(root, fn), doraise=True,
+                                        cfile=os.path.join(tmp, "_ellenorzes.pyc"))
+        with open(common, encoding="utf-8") as f:
+            m = re.search(r'^APP_VERSION\s*=\s*"([^"]+)"', f.read(), re.M)
+        new_version = m.group(1) if m else "?"
+        # csere: a régi megy félre (visszaállítható), az új a helyére
+        shutil.rmtree(BACKUP_DIR, ignore_errors=True)
+        os.rename(PKG_DIR, BACKUP_DIR)
+        try:
+            os.rename(new_pkg, PKG_DIR)
+        except OSError:
+            os.rename(BACKUP_DIR, PKG_DIR)
+            raise
+        return new_version
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def rollback() -> str:
+    """Visszaállítja az előző verziót. Üres szöveg = siker."""
+    if not os.path.isdir(BACKUP_DIR):
+        return "Nincs elmentett előző verzió."
+    tmp = PKG_DIR + ".csere"
+    try:
+        shutil.rmtree(tmp, ignore_errors=True)
+        os.rename(PKG_DIR, tmp)
+        os.rename(BACKUP_DIR, PKG_DIR)
+        os.rename(tmp, BACKUP_DIR)                  # így az újabbra is vissza lehet váltani
+    except OSError as e:
+        return f"Nem sikerült: {e}"
+    return ""
+
+
+def backup_version():
+    try:
+        with open(os.path.join(BACKUP_DIR, "common.py"), encoding="utf-8") as f:
+            m = re.search(r'^APP_VERSION\s*=\s*"([^"]+)"', f.read(), re.M)
+        return m.group(1) if m else None
+    except OSError:
+        return None
+
+
+def restart_app():
+    """Újraindítás: a régi példány kilép, az új 2 mp múlva indul (az egypéldányos zár miatt)."""
+    prog = os.path.realpath(sys.argv[0])
+    args = " ".join(f"'{a}'" for a in sys.argv[1:] if "'" not in a)
+    cmd = f"sleep 2; exec '{sys.executable}' '{prog}' {args}" if "'" not in prog else ""
+    if cmd:
+        QProcess.startDetached("sh", ["-c", cmd])
+
+
+class Updater(QObject):
+    """Háttérben ellenőriz és telepít; a felület a jelzéseket kapja (a fő szálon)."""
+    sig_result = pyqtSignal(str, str, str)       # (állapot, verzió, üzenet)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.busy = False
+
+    def check(self, install: bool):
+        if self.busy:
+            return
+        self.busy = True
+        threading.Thread(target=self._work, args=(install,), daemon=True).start()
+
+    def _emit(self, *a):
+        try:
+            self.sig_result.emit(*a)
+        except RuntimeError:
+            pass
+
+    def _work(self, install):
+        try:
+            rv = remote_version()
+            if not rv:
+                self._emit("error", "", "Nem található verziószám a GitHubon.")
+            elif version_tuple(rv) <= version_tuple(APP_VERSION):
+                self._emit("latest", rv, "")
+            elif not install or not is_installed_copy():
+                self._emit("available", rv, "")
+            else:
+                v = _install_from_tarball(_get(TARBALL_URL))
+                self._emit("installed", v, "")
+        except _py_compile.PyCompileError:
+            self._emit("error", "", "A letöltött új verzió hibás, ezért nem telepítettem. "
+                                    "A mostani változat marad.")
+        except (OSError, ValueError, _tarfile.TarError) as e:
+            msg = "Nincs internetkapcsolat." if isinstance(e, OSError) and not isinstance(
+                e, PermissionError) else str(e)
+            self._emit("error", "", msg)
+        finally:
+            self.busy = False
+
+
+# a többi modul innen importál mindent (az aláhúzásos neveket is)
+__all__ = [n for n in list(globals()) if not n.startswith("__")]

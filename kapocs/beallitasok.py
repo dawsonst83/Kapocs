@@ -1,4 +1,5 @@
 """Beállítások ablak (fülekkel)."""
+from .frissites import *  # noqa: F401,F403
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .messenger import *  # noqa: F401,F403
@@ -75,6 +76,24 @@ class SettingsDialog(QDialog):
         b = QPushButton("Automatikus")
         b.clicked.connect(lambda: self.glass_image.setText(""))
         row.addWidget(b)
+        v.addLayout(row)
+        t.addWidget(box)
+
+        box = QGroupBox(f"Frissítés – jelenlegi verzió: {APP_VERSION}")
+        v = QVBoxLayout(box)
+        self.auto_update = QCheckBox("Frissüljön magától a legújabb verzióra (a GitHubról, indításkor)")
+        self.auto_update.setChecked(ctrl.opt("auto_update", True))
+        v.addWidget(self.auto_update)
+        row = QHBoxLayout()
+        b = QPushButton("Ellenőrzés most")
+        b.clicked.connect(ctrl.check_update_now)
+        row.addWidget(b)
+        prev = backup_version()
+        b = QPushButton(f"Visszaállítás az előzőre ({prev})" if prev else "Visszaállítás az előzőre")
+        b.setEnabled(bool(prev))
+        b.clicked.connect(lambda: (self.reject(), ctrl.rollback_update()))
+        row.addWidget(b)
+        row.addStretch(1)
         v.addLayout(row)
         t.addWidget(box)
 
@@ -321,6 +340,7 @@ class SettingsDialog(QDialog):
         st.setValue("opt/files_trash", self.files_trash.isChecked())
         st.setValue("files/letters", json.dumps(self.letters, ensure_ascii=False))
         st.setValue("opt/glass", self.glass.isChecked())
+        st.setValue("opt/auto_update", self.auto_update.isChecked())
         st.setValue("glass/image", self.glass_image.text().strip())
         st.setValue("opt/start_home", self.start_home.isChecked())
         st.setValue("home/name", self.home_name.text().strip())

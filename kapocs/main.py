@@ -10,6 +10,7 @@ from .beallitasok import *  # noqa: F401,F403
 from .rendszer import *  # noqa: F401,F403
 from .idojaras import *  # noqa: F401,F403
 from .kezdolap import *  # noqa: F401,F403
+from .frissites import *  # noqa: F401,F403
 from .ablak import *  # noqa: F401,F403
 
 # ================================================================ vezérlő
@@ -104,6 +105,16 @@ class Controller:
         self.window = MainWindow(self)
         if self.opt("show_nearby", True):
             self.start_nearby()
+
+        # önfrissítés a GitHubról: induláskor (10 mp múlva), majd 6 óránként
+        self.updater = Updater()
+        self.updater.sig_result.connect(self.on_update_result)
+        self.update_manual = False
+        self.restart_pending = False
+        QTimer.singleShot(10000, self.auto_update)
+        self.update_timer = QTimer()
+        self.update_timer.timeout.connect(self.auto_update)
+        self.update_timer.start(6 * 60 * 60 * 1000)
 
     def _update_tray_menu(self):
         self.tray_remote.setVisible(self.opt("show_remote", True))
@@ -476,6 +487,60 @@ class Controller:
     def _busy_cards(self):
         cards = self.window.remote_page.cards.cards() + self.window.nearby_page.cards.cards()
         return [c for c in cards if c.running()]
+
+    # --- önfrissítés
+    def auto_update(self):
+        if self.restart_pending:
+            self._restart_if_idle()
+        elif self.opt("auto_update", True):
+            self.update_manual = False
+            self.updater.check(install=True)
+
+    def check_update_now(self):
+        self.update_manual = True
+        self.updater.check(install=True)
+
+    def on_update_result(self, state, version, msg):
+        manual, self.update_manual = self.update_manual, False
+        parent = self._dialog_parent()
+        if state == "installed":
+            self.restart_pending = True
+            self._notify("Kapocs frissítve", f"Új verzió: {version} – a Kapocs újraindul.",
+                         self.app_icon, 6000)
+            self._restart_if_idle()
+        elif state == "available":
+            if manual:
+                QMessageBox.information(parent, APP_NAME,
+                                        f"Új verzió érhető el: {version}\n\nEz a példány nem a "
+                                        "telepített (inditas.py-val fut), ezért nem frissül magától. "
+                                        "Frissítéshez futtasd: bash install.sh")
+        elif manual:
+            text = (f"A Kapocs naprakész ({APP_VERSION})." if state == "latest"
+                    else f"A frissítés nem sikerült: {msg}")
+            QMessageBox.information(parent, APP_NAME, text)
+
+    def _restart_if_idle(self):
+        """Csak akkor indul újra, ha épp nincs fájlátvitel; különben percenként újrapróbálja."""
+        if self._busy_cards():
+            QTimer.singleShot(60000, self._restart_if_idle)
+            return
+        self.restart_pending = False
+        restart_app()
+        self.quitting = True
+        self.window.settings.setValue("geometry", self.window.saveGeometry())
+        self.app.quit()
+
+    def rollback_update(self):
+        err = rollback()
+        if err:
+            QMessageBox.warning(self._dialog_parent(), APP_NAME, err)
+            return
+        # vissza ne frissüljön azonnal: az önfrissítés kikapcsol, amíg vissza nem kapcsolod
+        self.settings.setValue("opt/auto_update", False)
+        QMessageBox.information(self._dialog_parent(), APP_NAME,
+                                "Visszaállítva. Az automatikus frissítést kikapcsoltam (Beállítások → "
+                                "Általános), hogy ne frissüljön vissza rögtön. A Kapocs újraindul.")
+        self._restart_if_idle()
 
     def quit(self):
         if self.quitting:

@@ -146,3 +146,16 @@ MEGJELENÉS
    Megjelenés (ki/be, vagy saját háttérkép).
  - Ikonok: saját Mac-stílusú csempék, bennük a Lucide ikonkészlet jelei
    (lucide.dev, ingyenes ISC licenc – a licenc a kapocs/ikonok mappában).
+
+
+AUTOMATIKUS FRISSÍTÉS (1.7-től)
+------------------------------
+A Kapocs a GitHubról frissíti magát: https://github.com/dawsonst83/Kapocs
+ - Induláskor (10 mp múlva) és utána 6 óránként megnézi, van-e újabb verzió. Ha van,
+   letölti, ellenőrzi, és újraindul – fájlátvitel közben megvárja, amíg az befejeződik.
+ - A régi verziót félreteszi: Beállítások → Általános → „Visszaállítás az előzőre”.
+   (Ilyenkor az automatikus frissítés kikapcsol, hogy ne frissüljön vissza rögtön.)
+ - Kikapcsolható ugyanott; „Ellenőrzés most” gombbal kézzel is indítható.
+ - Ha egy új verzióhoz új rendszercsomag kell, azt jelszó nélkül nem tudja feltenni:
+   ilyenkor futtasd egyszer újra:  bash install.sh --autostart
+ - Csak a telepített Kapocs frissül magától; a mappából (python3 inditas.py) futó nem.
