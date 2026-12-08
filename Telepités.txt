@@ -17,11 +17,28 @@ Ha már futott egy régebbi Kapocs, előbb lépj ki belőle (tálcaikon → Kil�
 4. Jelentkezz be a Messengerbe. Ezt csak egyszer kell megtenni, a program megjegyzi.
 
 
-AZ ABLAK BAL SZÉLÉN HÁROM IKON VAN
-----------------------------------
+AZ ABLAK BAL SZÉLÉN
+-------------------
 💬 Messenger: a csevegés.
 🌍 Távoli küldés: fájl vagy mappa bárhová, interneten keresztül is, kóddal.
 📡 Közeli eszközök: küldés és fogadás ugyanazon a wifin, kód nélkül (LocalSend-kompatibilis).
+🟦 Betűs meghajtó-ikonok (pl. S = samsung, K = kingston): fájlkezelő az adott meghajtón.
+   Hogy melyik látszódjon, a Beállítások → Meghajtók fülön pipálod ki.
+⚙ Alul a fogaskerék: Beállítások.
+
+FÁJLKEZELŐ
+----------
+ - Nézet: a felső sáv két gombjával válthatsz Ikonok és Részletek (lista) között;
+   ikonnézetben Ctrl + egérgörgővel nagyíthatod/kicsinyítheted az ikonokat. Megjegyzi.
+ - Dupla kattintás: mappa megnyitása / fájl megnyitása a hozzá rendelt programmal.
+ - Jobb klikk: küldés közeli eszközre vagy távolra, másolás, kivágás, beillesztés,
+   átnevezés, törlés, új mappa, megnyitás a Dolphinban.
+ - Billentyűk: Backspace = fel, Alt+Bal/Jobb = vissza/előre, F2 = átnevezés,
+   Del = törlés (végleges, előtte rákérdez), Ctrl+C / Ctrl+X / Ctrl+V, Ctrl+H = rejtett fájlok, Ctrl+L = útvonal, F5 = frissítés.
+ - A törlés végleges, kuka nélkül. Ha mégis kuka kellene: Beállítások → Meghajtók fül.
+ - Fájlt a meghajtó ikonjára húzva a meghajtó gyökerébe másolja (előtte megkérdezi).
+ - A vágólap közös a Dolphinnal: ott másolt fájl itt beilleszthető, és fordítva.
+ - Ugyanarra a meghajtó-ikonra még egyszer kattintva a meghajtó gyökerébe ugrik.
 
 BEÁLLÍTÁSOK: a bal oldali sáv alján lévő ⚙ fogaskerék (vagy Ctrl+,).
 Mindig annál a fülnél nyílik meg, amelyik oldalon éppen vagy. Fülek:
@@ -30,6 +47,7 @@ Mindig annál a fülnél nyílik meg, amelyik oldalon éppen vagy. Fülek:
  - Távoli küldés: az ikon ki/be kapcsolása.
  - Közeli eszközök: az ikon ki/be, a gép neve, és a megbízható eszközök listája
    (innen veheted ki azokat, amiktől kérdés nélkül fogad).
+ - Meghajtók: melyik meghajtó kapjon betűs ikont a sávban.
 
 Ezen a gépen NEM kell külön LocalSend program: a Kapocs maga fogad. Ha mégis fut, zárd be.
 

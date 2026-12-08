@@ -52,9 +52,9 @@ from urllib.parse import urlparse, urlsplit, parse_qs, quote
 
 from PyQt6 import sip
 from PyQt6.QtCore import (Qt, QUrl, QSize, QSettings, QStandardPaths, QProcess,
-                          QProcessEnvironment, QObject, QTimer, pyqtSignal)
+                          QProcessEnvironment, QObject, QTimer, pyqtSignal, QFile, QMimeData)
 from PyQt6.QtGui import (QIcon, QPixmap, QPainter, QColor, QFont, QPolygon, QPen,
-                         QDesktopServices, QKeySequence, QShortcut, QAction)
+                         QDesktopServices, QKeySequence, QShortcut, QAction, QFileSystemModel)
 from PyQt6.QtCore import QPoint
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QSystemTrayIcon, QMenu,
@@ -63,7 +63,8 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QSystemTrayIcon, QMenu,
                              QMessageBox, QDialog, QDialogButtonBox, QCheckBox,
                              QGroupBox, QSpinBox, QLabel, QProgressBar, QStyle,
                              QLineEdit, QPushButton, QFileDialog, QInputDialog,
-                             QListWidget, QListWidgetItem, QFormLayout, QTabWidget)
+                             QListWidget, QListWidgetItem, QFormLayout, QTabWidget,
+                             QTreeView, QListView, QAbstractItemView)
 from PyQt6.QtWebEngineCore import (QWebEngineProfile, QWebEnginePage,
                                    QWebEngineSettings, QWebEngineDownloadRequest)
 from PyQt6.QtWebEngineWidgets import QWebEngineView
@@ -75,7 +76,7 @@ except ImportError:
 
 APP_ID = "kapocs"
 APP_NAME = "Kapocs"
-APP_VERSION = "1.3"
+APP_VERSION = "1.4"
 APP_AUTHORS = "Pezo & Claude"
 AUTOSTART_FILE = os.path.expanduser(f"~/.config/autostart/{APP_ID}.desktop")
 DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
@@ -257,6 +258,101 @@ def draw_gear_icon() -> QIcon:
     p.drawEllipse(-20, -20, 40, 40)
     p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
     p.drawEllipse(-8, -8, 16, 16)
+    p.end()
+    return QIcon(pm)
+
+
+# ---------------------------------------------------------------- meghajtók
+_SKIP_FS = {"tmpfs", "devtmpfs", "overlay", "squashfs", "proc", "sysfs", "efivarfs", "ramfs",
+            "autofs", "devpts", "cgroup", "cgroup2", "securityfs", "pstore", "bpf", "tracefs",
+            "debugfs", "configfs", "fusectl", "mqueue", "hugetlbfs", "nsfs", "binfmt_misc",
+            "fuse.portal", "fuse.gvfsd-fuse", "fuse.xdg-document-portal", "zram"}
+_SKIP_PREFIX = ("/boot", "/efi", "/snap", "/var", "/tmp", "/run/user", "/proc", "/sys", "/dev",
+                "/srv", "/opt", "/root", "/usr", "/home")
+HOME_KEY = "~"
+
+
+class Drive:
+    """Egy meghajtó (vagy a saját mappa) a bal sávhoz és a fájlkezelőhöz."""
+    def __init__(self, key, path, label, mounted=True, total=0, free=0):
+        self.key, self.path, self.label, self.mounted = key, path, label, mounted
+        self.total, self.free = total, free
+
+    @property
+    def letter(self) -> str:
+        for ch in self.label:
+            if ch.isalnum():
+                return ch.upper()
+        return "?"
+
+    def describe(self) -> str:
+        if not self.mounted:
+            return f"{self.label} – nincs csatolva ({self.path})"
+        extra = f"  •  {human_size(self.free)} szabad / {human_size(self.total)}" if self.total else ""
+        return f"{self.label}  –  {self.path}{extra}"
+
+
+def mounted_drives() -> list:
+    """A csatolt, valódi meghajtók (rendszer és külsők); a btrfs-alkötetek egybe számítva."""
+    from PyQt6.QtCore import QStorageInfo
+    home = os.path.expanduser("~")
+    try:
+        hs = os.statvfs(home)
+        home_total, home_free = hs.f_blocks * hs.f_frsize, hs.f_bavail * hs.f_frsize
+    except OSError:
+        home_total = home_free = 0
+    out = [Drive(HOME_KEY, home, "Saját mappa", True, home_total, home_free)]
+    seen = {}
+    for st in QStorageInfo.mountedVolumes():
+        try:
+            if not (st.isValid() and st.isReady()):
+                continue
+            root = st.rootPath()
+            fs = bytes(st.fileSystemType()).decode(errors="ignore")
+            dev = bytes(st.device()).decode(errors="ignore")
+        except Exception:
+            continue
+        if fs in _SKIP_FS or fs.startswith("fuse.") and "gvfs" in fs:
+            continue
+        if root != "/" and root.startswith(_SKIP_PREFIX):
+            continue
+        prev = seen.get(dev)
+        if prev is not None and len(prev.path) <= len(root):
+            continue                       # ugyanaz az eszköz rövidebb úton már megvan
+        name = (st.name() or "").strip()
+        label = ("Rendszer" if root == "/" else name or os.path.basename(root.rstrip("/")) or root)
+        d = Drive(root, root, label, True, st.bytesTotal(), st.bytesAvailable())
+        if prev is not None:
+            out.remove(prev)
+        seen[dev] = d
+        out.append(d)
+    return out
+
+
+def drive_color(key: str) -> str:
+    pal = ("#2563EB", "#DC2626", "#D97706", "#059669", "#DB2777", "#0891B2", "#65A30D", "#9333EA")
+    return pal[int(hashlib.md5(key.encode()).hexdigest(), 16) % len(pal)]
+
+
+def draw_drive_icon(letter: str, color: str, home=False) -> QIcon:
+    """Lekerekített négyzet nagy betűvel (a kör alakú ikonoktól jól elüt)."""
+    pm, p = _canvas()
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(color))
+    p.drawRoundedRect(4, 4, 56, 56, 14, 14)
+    if home:
+        p.setBrush(QColor("white"))
+        p.drawPolygon(QPolygon([QPoint(32, 14), QPoint(50, 30), QPoint(14, 30)]))
+        p.drawRect(19, 30, 26, 19)
+        p.setBrush(QColor(color))
+        p.drawRect(28, 37, 8, 12)
+    else:
+        f = QFont()
+        f.setBold(True)
+        f.setPixelSize(36)
+        p.setFont(f)
+        p.setPen(QColor("white"))
+        p.drawText(pm.rect(), Qt.AlignmentFlag.AlignCenter, letter)
     p.end()
     return QIcon(pm)
 
@@ -2059,6 +2155,563 @@ class NearbyPage(QWidget):
             self.ctrl.send_nearby(dev, None, text=text)
 
 
+# ================================================================ fájlkezelő
+class FileOps(QObject):
+    """Másolás/áthelyezés a háttérben, hogy a nagy fájloknál se fagyjon le az ablak."""
+    sig_progress = pyqtSignal(str)
+    sig_done = pyqtSignal(str)
+
+    def run(self, paths, dest, move):
+        threading.Thread(target=self._work, args=(list(paths), dest, move), daemon=True).start()
+
+    def _emit(self, sig, text):
+        try:
+            sig.emit(text)
+        except RuntimeError:
+            pass
+
+    def _work(self, paths, dest, move):
+        verb = "Áthelyezés" if move else "Másolás"
+        errors = 0
+        for n, src in enumerate(paths, 1):
+            self._emit(self.sig_progress, f"{verb}… ({n}/{len(paths)}) {os.path.basename(src)}")
+            try:
+                src_n = os.path.normpath(src)
+                if os.path.normpath(dest) == src_n or os.path.normpath(dest).startswith(src_n + os.sep):
+                    errors += 1                 # mappát önmagába nem lehet
+                    continue
+                target = unique_path(dest, os.path.basename(src_n))
+                if move and os.path.dirname(src_n) == os.path.normpath(dest):
+                    continue                    # ugyanoda áthelyezés: nincs teendő
+                if move:
+                    shutil.move(src_n, target)
+                elif os.path.isdir(src_n) and not os.path.islink(src_n):
+                    shutil.copytree(src_n, target, symlinks=True)
+                else:
+                    shutil.copy2(src_n, target, follow_symlinks=False)
+            except (OSError, shutil.Error):
+                errors += 1
+        self._emit(self.sig_done, f"⚠ {verb}: {errors} elem nem sikerült." if errors
+                   else f"✅ {verb} kész ({len(paths)} elem).")
+
+
+class HuFileModel(QFileSystemModel):
+    """Magyar oszlopfejlécek és méretek."""
+    HEADERS = ("Név", "Méret", "Típus", "Módosítva")
+
+    def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
+        if (orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole
+                and 0 <= section < len(self.HEADERS)):
+            return self.HEADERS[section]
+        return super().headerData(section, orientation, role)
+
+    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+        if role == Qt.ItemDataRole.DisplayRole and index.column() in (1, 3):
+            if index.column() == 1:
+                return "" if self.isDir(index) else human_size(self.size(index))
+            return self.lastModified(index).toString("yyyy.MM.dd. HH:mm")
+        if role == Qt.ItemDataRole.DecorationRole and index.column() == 0:
+            ic = super().data(index, role)
+            if isinstance(ic, QIcon) and not ic.isNull() and ic.availableSizes():
+                return ic
+            if not hasattr(self, "_fallback"):
+                st = QApplication.style()
+                self._fallback = (QIcon.fromTheme("folder", st.standardIcon(QStyle.StandardPixmap.SP_DirIcon)),
+                                  QIcon.fromTheme("text-x-generic", st.standardIcon(QStyle.StandardPixmap.SP_FileIcon)))
+            return self._fallback[0 if self.isDir(index) else 1]
+        if role == Qt.ItemDataRole.TextAlignmentRole and index.column() == 1:
+            return Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        return super().data(index, role)
+
+
+def move_to_trash(path: str) -> bool:
+    try:
+        r = QFile.moveToTrash(path)
+        if (r[0] if isinstance(r, tuple) else r):
+            return True
+    except Exception:
+        pass
+    gio = shutil.which("gio")
+    if gio:
+        return subprocess.run([gio, "trash", path], capture_output=True).returncode == 0
+    return False
+
+
+class FilesPage(QWidget):
+    """Egyszerű fájlkezelő: böngészés, megnyitás, küldés, másolás, átnevezés, kuka."""
+
+    def __init__(self, ctrl, parent=None):
+        super().__init__(parent)
+        self.ctrl = ctrl
+        self.drive = None
+        self.history, self.future = [], []
+        self.cut_mode = False
+        self.ops = FileOps()
+        self.ops.sig_progress.connect(self._set_status)
+        self.ops.sig_done.connect(self._ops_done)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(16, 14, 16, 10)
+        lay.setSpacing(8)
+
+        top = QHBoxLayout()
+        self.title = QLabel()
+        self.title.setTextFormat(Qt.TextFormat.RichText)
+        f = self.title.font()
+        f.setPointSizeF(f.pointSizeF() * 1.35)
+        self.title.setFont(f)
+        top.addWidget(self.title)
+        top.addStretch(1)
+        self.free = QLabel()
+        self.free.setStyleSheet("color: palette(placeholder-text);")
+        top.addWidget(self.free)
+        lay.addLayout(top)
+
+        bar = QHBoxLayout()
+        st = self.style()
+
+        def tbtn(sp, theme, tip, fn):
+            b = QToolButton()
+            b.setIcon(QIcon.fromTheme(theme, st.standardIcon(sp)))
+            b.setToolTip(tip)
+            b.setAutoRaise(True)
+            b.clicked.connect(fn)
+            bar.addWidget(b)
+            return b
+        SP = QStyle.StandardPixmap
+        self.b_back = tbtn(SP.SP_ArrowBack, "go-previous", "Vissza (Alt+Bal)", self.back)
+        self.b_fwd = tbtn(SP.SP_ArrowForward, "go-next", "Előre (Alt+Jobb)", self.forward)
+        self.b_up = tbtn(SP.SP_ArrowUp, "go-up", "Fel egy szintet (Backspace)", self.up)
+        self.path = QLineEdit()
+        self.path.setToolTip("Írj be egy útvonalat, és nyomj Entert")
+        self.path.returnPressed.connect(lambda: self.go(os.path.expanduser(self.path.text().strip())))
+        bar.addWidget(self.path, 1)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("🔍 Szűrés ebben a mappában…")
+        self.search.setClearButtonEnabled(True)
+        self.search.setMaximumWidth(240)
+        self.search.textChanged.connect(self._filter)
+        bar.addWidget(self.search)
+        self.b_icons = tbtn(SP.SP_FileDialogContentsView, "view-list-icons",
+                            "Ikonok nézet (Ctrl + görgő: ikonméret)", lambda: self.set_mode("icons"))
+        self.b_details = tbtn(SP.SP_FileDialogDetailedView, "view-list-details",
+                              "Részletek nézet", lambda: self.set_mode("details"))
+        for b in (self.b_icons, self.b_details):
+            b.setCheckable(True)
+        tbtn(SP.SP_FileDialogNewFolder, "folder-new", "Új mappa (Ctrl+Shift+N)", self.new_folder)
+        self.b_hidden = QToolButton()
+        self.b_hidden.setText("👁")
+        self.b_hidden.setCheckable(True)
+        self.b_hidden.setAutoRaise(True)
+        self.b_hidden.setToolTip("Rejtett fájlok mutatása (Ctrl+H)")
+        self.b_hidden.setChecked(ctrl.opt("files_hidden", False))
+        self.b_hidden.toggled.connect(self._toggle_hidden)
+        bar.addWidget(self.b_hidden)
+        tbtn(SP.SP_DirOpenIcon, "system-file-manager", "Megnyitás a rendszer fájlkezelőjében (Dolphin)",
+             lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(self.current())))
+        lay.addLayout(bar)
+
+        self.model = HuFileModel(self)
+        self.model.setReadOnly(True)
+        self.model.setNameFilterDisables(False)
+        self._apply_hidden()
+        # két nézet ugyanazon az adaton: részletes lista és ikonok (mint a Dolphinban)
+        self.tree = QTreeView()
+        self.tree.setModel(self.model)
+        self.tree.setSortingEnabled(True)
+        self.tree.sortByColumn(0, Qt.SortOrder.AscendingOrder)
+        self.tree.setRootIsDecorated(False)
+        self.tree.setItemsExpandable(False)
+        self.tree.setUniformRowHeights(True)
+        self.tree.setAlternatingRowColors(True)
+        hdr = self.tree.header()
+        hdr.setStretchLastSection(False)
+        hdr.setSectionResizeMode(0, hdr.ResizeMode.Stretch)
+        for c, w in ((1, 100), (2, 150), (3, 150)):
+            hdr.resizeSection(c, w)
+
+        self.icons = QListView()
+        self.icons.setModel(self.model)
+        self.icons.setViewMode(QListView.ViewMode.IconMode)
+        self.icons.setResizeMode(QListView.ResizeMode.Adjust)
+        self.icons.setMovement(QListView.Movement.Static)
+        self.icons.setWordWrap(True)
+        self.icons.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+        self.icons.setUniformItemSizes(True)
+        self.icons.setSpacing(6)
+        self.icons.viewport().installEventFilter(self)
+        self._set_icon_size(int(ctrl.settings.value("files/icon_size", 64)))
+
+        for v in (self.tree, self.icons):
+            v.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+            v.setDragEnabled(True)
+            v.setDragDropMode(QAbstractItemView.DragDropMode.DragOnly)
+            v.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            v.customContextMenuRequested.connect(self._menu)
+            v.activated.connect(self._activated)
+            v.selectionModel().selectionChanged.connect(lambda *_: self._update_status())
+        self.model.directoryLoaded.connect(lambda _p: self._update_status())
+        self.views = QStackedWidget()
+        self.views.addWidget(self.tree)
+        self.views.addWidget(self.icons)
+        lay.addWidget(self.views, 1)
+        self.view = self.tree
+
+        self.status = QLabel()
+        self.status.setStyleSheet("color: palette(placeholder-text);")
+        lay.addWidget(self.status)
+
+        def key(keys, fn):
+            for k in keys:
+                for v in (self.tree, self.icons):
+                    QShortcut(QKeySequence(k), v, activated=fn,
+                              context=Qt.ShortcutContext.WidgetShortcut)
+        key(["Backspace", "Alt+Up"], self.up)
+        key(["Alt+Left"], self.back)
+        key(["Alt+Right"], self.forward)
+        key(["F2"], self.rename)
+        key(["Delete"], self.delete_key)
+        key(["Shift+Delete"], self.delete_forever)
+        key(["Ctrl+C"], lambda: self.copy(False))
+        key(["Ctrl+X"], lambda: self.copy(True))
+        key(["Ctrl+V"], self.paste)
+        key(["Ctrl+Shift+N"], self.new_folder)
+        QShortcut(QKeySequence("Ctrl+H"), self, activated=self.b_hidden.toggle,
+                  context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        QShortcut(QKeySequence("Ctrl+L"), self, activated=self._focus_path,
+                  context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self._update_nav()
+        self.set_mode(str(ctrl.settings.value("files/view", "icons")))
+
+    # --- nézet: ikonok / részletek
+    def set_mode(self, mode):
+        mode = "details" if mode == "details" else "icons"
+        new = self.icons if mode == "icons" else self.tree
+        root = self.view.rootIndex()
+        self.view = new
+        new.setRootIndex(root)
+        self.views.setCurrentWidget(new)
+        self.b_icons.setChecked(mode == "icons")
+        self.b_details.setChecked(mode == "details")
+        self.ctrl.settings.setValue("files/view", mode)
+        new.setFocus()
+        self._update_status()
+
+    def _set_icon_size(self, px):
+        px = max(32, min(192, px))
+        self.icons.setIconSize(QSize(px, px))
+        self.icons.setGridSize(QSize(px + 64, px + 48))
+        self.ctrl.settings.setValue("files/icon_size", px)
+
+    def eventFilter(self, obj, event):
+        # Ctrl + egérgörgő az ikonnézetben: ikonméret (mint a Dolphinban)
+        if (obj is self.icons.viewport() and event.type() == event.Type.Wheel
+                and event.modifiers() & Qt.KeyboardModifier.ControlModifier):
+            step = 16 if event.angleDelta().y() > 0 else -16
+            self._set_icon_size(self.icons.iconSize().width() + step)
+            return True
+        return super().eventFilter(obj, event)
+
+    # --- navigáció
+    def current(self) -> str:
+        return self.model.rootPath() or os.path.expanduser("~")
+
+    def open_drive(self, drive: Drive, path: str = None):
+        self.drive = drive
+        self.title.setText(f"<b>{drive.label}</b>")
+        target = path if path and os.path.isdir(path) and self._inside(path) else drive.path
+        self.history.clear()
+        self.future.clear()
+        self.go(target, remember=False)
+        self._update_free()
+
+    def _inside(self, path):
+        if self.drive is None:
+            return True
+        root = os.path.normpath(self.drive.path)
+        p = os.path.normpath(path)
+        return root == "/" or p == root or p.startswith(root + os.sep)
+
+    def go(self, path: str, remember=True):
+        if not path or not os.path.isdir(path):
+            self._set_status(f"⚠ Nem található mappa: {path}")
+            self.path.setText(self.current())
+            return
+        path = os.path.normpath(path)
+        if remember and self.model.rootPath() and path != self.current():
+            self.history.append(self.current())
+            self.future.clear()
+        self.search.clear()
+        idx = self.model.setRootPath(path)
+        for v in (self.tree, self.icons):
+            v.clearSelection()
+            v.setRootIndex(idx)
+            v.scrollToTop()
+        self.path.setText(path)
+        self.view.setFocus()
+        self._update_nav()
+        self._update_status()
+        if self.drive is not None:
+            self.ctrl.settings.setValue(f"files/last/{self.drive.key}", path)
+
+    def back(self):
+        if self.history:
+            self.future.append(self.current())
+            self.go(self.history.pop(), remember=False)
+
+    def forward(self):
+        if self.future:
+            self.history.append(self.current())
+            self.go(self.future.pop(), remember=False)
+
+    def up(self):
+        cur = self.current()
+        parent = os.path.dirname(cur.rstrip(os.sep)) or os.sep
+        if parent != cur:
+            self.go(parent)
+            idx = self.model.index(cur)
+            if idx.isValid():
+                self.view.setCurrentIndex(idx)
+
+    def refresh(self):
+        self.go(self.current(), remember=False)
+        self._update_free()
+
+    def _update_nav(self):
+        self.b_back.setEnabled(bool(self.history))
+        self.b_fwd.setEnabled(bool(self.future))
+        self.b_up.setEnabled(self.current().rstrip(os.sep) != "")
+
+    def _focus_path(self):
+        self.path.setFocus()
+        self.path.selectAll()
+
+    def _activated(self, idx):
+        p = self.model.filePath(idx)
+        if os.path.isdir(p):
+            self.go(p)
+        else:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(p))
+
+    # --- szűrés, rejtett fájlok
+    def _filter(self, text):
+        text = text.strip()
+        self.model.setNameFilters([f"*{text}*"] if text else [])
+
+    def _apply_hidden(self):
+        from PyQt6.QtCore import QDir
+        F = QDir.Filter
+        flt = F.AllEntries | F.NoDotAndDotDot | F.AllDirs
+        if self.b_hidden.isChecked():
+            flt |= F.Hidden
+        self.model.setFilter(flt)
+
+    def _toggle_hidden(self, on):
+        self.ctrl.settings.setValue("opt/files_hidden", on)
+        self._apply_hidden()
+
+    # --- kijelölés, állapotsor
+    def selected(self) -> list:
+        rows = [i for i in self.view.selectionModel().selectedIndexes() if i.column() == 0]
+        return list(dict.fromkeys(self.model.filePath(i) for i in rows))
+
+    def _update_status(self):
+        n = self.model.rowCount(self.view.rootIndex())
+        sel = self.selected()
+        txt = f"{n} elem"
+        if sel:
+            size = sum(os.path.getsize(p) for p in sel if os.path.isfile(p))
+            txt += f"  •  kijelölve: {len(sel)}" + (f" ({human_size(size)})" if size else "")
+        self.status.setText(txt)
+
+    def _set_status(self, text):
+        self.status.setText(text)
+
+    def _ops_done(self, text):
+        self.status.setText(text)
+        self._update_free()
+        QTimer.singleShot(5000, self._update_status)
+
+    def _update_free(self):
+        try:
+            s = os.statvfs(self.current())
+            self.free.setText(f"{human_size(s.f_bavail * s.f_frsize)} szabad "
+                              f"/ {human_size(s.f_blocks * s.f_frsize)}")
+        except OSError:
+            self.free.setText("")
+
+    # --- műveletek
+    def new_folder(self):
+        name, ok = QInputDialog.getText(self.window(), "Új mappa", "Az új mappa neve:",
+                                        QLineEdit.EchoMode.Normal, "Új mappa")
+        name = name.strip() if ok else ""
+        if not name:
+            return
+        target = unique_path(self.current(), name.replace("/", "-"))
+        try:
+            os.makedirs(target)
+        except OSError as e:
+            QMessageBox.warning(self.window(), APP_NAME, f"Nem sikerült létrehozni:\n{e}")
+
+    def rename(self):
+        sel = self.selected()
+        if len(sel) != 1:
+            return
+        old = sel[0]
+        name, ok = QInputDialog.getText(self.window(), "Átnevezés", "Új név:",
+                                        QLineEdit.EchoMode.Normal, os.path.basename(old))
+        name = name.strip() if ok else ""
+        if not name or name == os.path.basename(old):
+            return
+        new = os.path.join(os.path.dirname(old), name.replace("/", "-"))
+        if os.path.lexists(new):
+            QMessageBox.warning(self.window(), APP_NAME, "Már van ilyen nevű elem.")
+            return
+        try:
+            os.rename(old, new)
+        except OSError as e:
+            QMessageBox.warning(self.window(), APP_NAME, f"Nem sikerült átnevezni:\n{e}")
+
+    def delete_key(self):
+        """Del: alapból végleges törlés; kukába csak, ha a Beállításokban be van kapcsolva."""
+        if self.ctrl.opt("files_trash", False):
+            self.trash()
+        else:
+            self.delete_forever()
+
+    def trash(self):
+        sel = self.selected()
+        if not sel:
+            return
+        what = os.path.basename(sel[0]) if len(sel) == 1 else f"{len(sel)} elem"
+        if not confirm(self.window(), f"Kukába teszed: {what}?"):
+            return
+        bad = [p for p in sel if not move_to_trash(p)]
+        if not bad:
+            self._set_status(f"🗑 Kukába téve: {what}")
+            return
+        names = "\n".join("• " + os.path.basename(p) for p in bad[:10])
+        if len(bad) > 10:
+            names += f"\n…és még {len(bad) - 10}"
+        box = QMessageBox(self.window())
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle(APP_NAME)
+        box.setText("Ezen a meghajtón nem lehet kukába tenni (nincs kuka, vagy nincs hozzá jog).")
+        box.setInformativeText(f"{names}\n\nVéglegesen törlöd őket? Ez NEM vonható vissza.")
+        yes = box.addButton("Végleges törlés", QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton("Mégse", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() == yes:
+            self._delete_paths(bad)
+
+    def delete_forever(self):
+        sel = self.selected()
+        if not sel:
+            return
+        what = os.path.basename(sel[0]) if len(sel) == 1 else f"{len(sel)} elem"
+        box = QMessageBox(self.window())
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle(APP_NAME)
+        box.setText(f"Véglegesen törlöd: <b>{what}</b>?")
+        box.setInformativeText("Nem kerül a kukába, és NEM vonható vissza.")
+        yes = box.addButton("Végleges törlés", QMessageBox.ButtonRole.DestructiveRole)
+        no = box.addButton("Mégse", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(no)
+        box.exec()
+        if box.clickedButton() == yes:
+            self._delete_paths(sel)
+
+    def _delete_paths(self, paths):
+        bad = []
+        for p in paths:
+            try:
+                if os.path.isdir(p) and not os.path.islink(p):
+                    shutil.rmtree(p)
+                else:
+                    os.remove(p)
+            except OSError as e:
+                bad.append(f"{os.path.basename(p)}: {e.strerror or e}")
+        if bad:
+            QMessageBox.warning(self.window(), APP_NAME,
+                                "Ezeket nem sikerült törölni:\n" + "\n".join(bad[:10]))
+        else:
+            self._set_status(f"❌ Véglegesen törölve: {len(paths)} elem")
+
+    def copy(self, cut):
+        sel = self.selected()
+        if not sel:
+            return
+        md = QMimeData()
+        md.setUrls([QUrl.fromLocalFile(p) for p in sel])
+        # a Dolphin/KDE is így jelzi a kivágást
+        md.setData("application/x-kde-cutselection", b"1" if cut else b"0")
+        QApplication.clipboard().setMimeData(md)
+        self.cut_mode = cut
+        self._set_status(("✂ Kivágva: " if cut else "📋 Másolva: ") + f"{len(sel)} elem")
+
+    def paste(self):
+        md = QApplication.clipboard().mimeData()
+        paths = local_paths_from_mime(md)
+        if not paths:
+            return
+        cut = bytes(md.data("application/x-kde-cutselection")) == b"1"
+        self.ops.run(paths, self.current(), cut)
+        if cut:
+            QApplication.clipboard().clear()
+
+    def send_remote(self, paths):
+        for p in paths:
+            self.ctrl.send_path(p)
+
+    def _menu(self, pos):
+        idx = self.view.indexAt(pos)
+        if idx.isValid() and not self.view.selectionModel().isSelected(idx):
+            self.view.setCurrentIndex(idx)
+        sel = self.selected() if idx.isValid() else []
+        m = QMenu(self)
+        if sel:
+            if len(sel) == 1:
+                m.addAction("Megnyitás", lambda: self._activated(self.model.index(sel[0])))
+            if self.ctrl.ls_core is not None:
+                sub = m.addMenu(self.ctrl.nearby_icon, "Küldés közeli eszközre")
+                devs = sorted(self.ctrl.ls_core.devices.values(), key=lambda d: d.alias.lower())
+                for dev in devs:
+                    sub.addAction(f"{dev.alias}  ({dev.model or dev.type})",
+                                  lambda d=dev: self.ctrl.send_nearby(d, sel))
+                if not devs:
+                    a = sub.addAction("Nincs látható eszköz – nyisd meg a LocalSendet")
+                    a.setEnabled(False)
+            if find_wormhole():
+                m.addAction(self.ctrl.remote_icon, "Küldés távolra (kóddal)",
+                            lambda: self.send_remote(sel))
+            m.addSeparator()
+            m.addAction("Másolás\tCtrl+C", lambda: self.copy(False))
+            m.addAction("Kivágás\tCtrl+X", lambda: self.copy(True))
+        a = m.addAction("Beillesztés ide\tCtrl+V", self.paste)
+        a.setEnabled(bool(local_paths_from_mime(QApplication.clipboard().mimeData())))
+        m.addSeparator()
+        if len(sel) == 1:
+            m.addAction("Átnevezés\tF2", self.rename)
+        if sel:
+            use_trash = self.ctrl.opt("files_trash", False)
+            if use_trash:
+                m.addAction(QIcon.fromTheme("user-trash"), "Kukába\tDel", self.trash)
+            m.addAction(QIcon.fromTheme("edit-delete"),
+                        "Végleges törlés\tShift+Del" if use_trash else "Törlés\tDel",
+                        self.delete_forever)
+            m.addAction("Elérési út másolása",
+                        lambda: QApplication.clipboard().setText("\n".join(sel)))
+        m.addAction("Új mappa…", self.new_folder)
+        m.addAction("Megnyitás a Dolphinban",
+                    lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(
+                        sel[0] if len(sel) == 1 and os.path.isdir(sel[0]) else self.current())))
+        m.exec(self.view.viewport().mapToGlobal(pos))
+
+
+def drive_icon_for(drive: Drive) -> QIcon:
+    return draw_drive_icon(drive.letter, drive_color(drive.key), home=drive.key == HOME_KEY)
+
+
 # ================================================================ főablak
 class MainWindow(QMainWindow):
     def __init__(self, ctrl):
@@ -2122,6 +2775,21 @@ class MainWindow(QMainWindow):
             parent=side)
         self.group.addButton(self.nearby_btn, self.nearby_index)
         col.addWidget(self.nearby_btn)
+
+        # meghajtók: betűs ikonok (Beállítások → Meghajtók fülön választhatók ki)
+        self.files_page = FilesPage(ctrl)
+        self.files_index = self.stack.addWidget(self.files_page)
+        self.sep2 = QFrame(side)
+        self.sep2.setFrameShape(QFrame.Shape.HLine)
+        self.sep2.setFrameShadow(QFrame.Shadow.Sunken)
+        col.addWidget(self.sep2)
+        self.drive_box = QWidget(side)
+        self.drive_col = QVBoxLayout(self.drive_box)
+        self.drive_col.setContentsMargins(0, 0, 0, 0)
+        self.drive_col.setSpacing(8)
+        col.addWidget(self.drive_box)
+        self.drive_ids = {}             # gombazonosító -> Drive
+        self.drive_sig = None
         col.addStretch(1)
 
         self.gear_btn = SideButton(ctrl.gear_icon, "Beállítások  (Ctrl+,)", parent=side)
@@ -2142,7 +2810,14 @@ class MainWindow(QMainWindow):
 
         self.group.idClicked.connect(self.select)
         self.update_sidebar()
-        self.select(int(self.settings.value("last", 0)))
+        last = int(self.settings.value("last", 0))
+        if last == self.files_index:
+            key = self.settings.value("files/last_drive", "")
+            last = next((i for i, d in self.drive_ids.items() if d.key == key), 0)
+        self.select(last)
+        self.drive_timer = QTimer(self)
+        self.drive_timer.timeout.connect(self.rebuild_drives)
+        self.drive_timer.start(3000)      # pendrive be/ki: pár mp-en belül megjelenik/eltűnik
 
         geo = self.settings.value("geometry")
         if geo is not None:
@@ -2173,6 +2848,7 @@ class MainWindow(QMainWindow):
         self.nearby_btn.setVisible(want_nearby)
         # A sáv mindig látszik: alul ott a fogaskerék (beállítások).
         self.sep.setVisible(want_remote or want_nearby)
+        self.rebuild_drives(force=True)
         idx = self.stack.currentIndex()
         if ((idx == self.remote_index and not want_remote)
                 or (idx == self.nearby_index and not want_nearby)):
@@ -2181,13 +2857,62 @@ class MainWindow(QMainWindow):
     def current_tab(self) -> str:
         """Melyik beállításfül illik az éppen nyitott oldalhoz."""
         i = self.stack.currentIndex()
-        return {self.remote_index: "remote", self.nearby_index: "nearby"}.get(i, "messenger")
+        return {self.remote_index: "remote", self.nearby_index: "nearby",
+                self.files_index: "drives"}.get(i, "messenger")
+
+    def rebuild_drives(self, force=False):
+        """A kiválasztott és éppen csatolt meghajtók gombjai a sávban."""
+        wanted = self.ctrl.selected_drive_keys()
+        drives = [d for d in mounted_drives() if d.key in wanted] if wanted else []
+        sig = [(d.key, d.label) for d in drives]
+        if sig == self.drive_sig and not force:
+            return
+        self.drive_sig = sig
+        cur_key = (self.files_page.drive.key if self.stack.currentIndex() == self.files_index
+                   and self.files_page.drive else None)
+        for i in list(self.drive_ids):
+            btn = self.group.button(i)
+            if btn is not None:
+                self.group.removeButton(btn)
+                btn.deleteLater()
+        self.drive_ids.clear()
+        for n, d in enumerate(drives):
+            btn = SideButton(drive_icon_for(d), d.describe(), on_drop=lambda paths, d=d: self._drop_on_drive(d, paths),
+                             parent=self.drive_box)
+            self.group.addButton(btn, 1000 + n)
+            self.drive_col.addWidget(btn)
+            self.drive_ids[1000 + n] = d
+            if d.key == cur_key:
+                btn.setChecked(True)
+                self.files_page.drive = d
+        self.sep2.setVisible(bool(drives))
+        if cur_key is not None and not any(d.key == cur_key for d in drives):
+            self.select(0)                   # a megnyitott meghajtót kihúzták
+
+    def _drop_on_drive(self, drive, paths):
+        """Meghajtó-ikonra húzott fájlok: másolás a meghajtó gyökerébe (kérdés után)."""
+        if not confirm(self, f"Átmásolod ide: {drive.label} ({drive.path})?\n"
+                             + "\n".join("• " + os.path.basename(p) for p in paths[:8])):
+            return
+        self.files_page.ops.run(paths, drive.path, False)
 
     def current_service(self):
         i = self.stack.currentIndex()
         return self.ctrl.services[i] if 0 <= i < len(self.ctrl.services) else None
 
     def select(self, index: int):
+        if index in self.drive_ids:
+            d = self.drive_ids[index]
+            fp = self.files_page
+            if self.stack.currentIndex() == self.files_index and fp.drive and fp.drive.key == d.key:
+                fp.go(d.path)                # ugyanarra az ikonra kattintva: a meghajtó gyökere
+            else:
+                fp.open_drive(d, self.settings.value(f"files/last/{d.key}", ""))
+            self.stack.setCurrentIndex(self.files_index)
+            self.group.button(index).setChecked(True)
+            self.settings.setValue("last", self.files_index)
+            self.settings.setValue("files/last_drive", d.key)
+            return
         valid = list(range(len(self.ctrl.services)))
         if self.ctrl.opt("show_remote", True):
             valid.append(self.remote_index)
@@ -2205,6 +2930,9 @@ class MainWindow(QMainWindow):
         self.settings.setValue("last", index)
 
     def reload(self):
+        if self.stack.currentIndex() == self.files_index:
+            self.files_page.refresh()
+            return
         svc = self.current_service()
         if svc is not None:
             svc.view.reload()
@@ -2234,7 +2962,7 @@ class MainWindow(QMainWindow):
 
 # ================================================================ beállítások
 class SettingsDialog(QDialog):
-    TABS = ("general", "messenger", "remote", "nearby")
+    TABS = ("general", "messenger", "remote", "nearby", "drives")
 
     def __init__(self, ctrl, parent=None, tab: str = None):
         super().__init__(parent)
@@ -2395,6 +3123,38 @@ class SettingsDialog(QDialog):
         v.addLayout(row)
         t.addWidget(box, 1)
 
+        # ---------------------------------------------------- Meghajtók
+        t = new_tab(draw_drive_icon("S", "#2563EB"), "Meghajtók")
+        box = QGroupBox("Melyik meghajtó kapjon ikont a bal oldali sávban?")
+        v = QVBoxLayout(box)
+        self.drive_list = QListWidget()
+        self.drive_list.setIconSize(QSize(28, 28))
+        chosen = ctrl.selected_drive_keys()
+        drives = mounted_drives()
+        known = {d.key for d in drives}
+        drives += [Drive(k, k, os.path.basename(k.rstrip("/")) or k, False)
+                   for k in chosen if k not in known]
+        for d in drives:
+            it = QListWidgetItem(drive_icon_for(d), d.describe())
+            it.setData(Qt.ItemDataRole.UserRole, d.key)
+            it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            it.setCheckState(Qt.CheckState.Checked if d.key in chosen else Qt.CheckState.Unchecked)
+            self.drive_list.addItem(it)
+        v.addWidget(self.drive_list)
+        hint = QLabel("A pipált meghajtó ikonja csak akkor látszik, ha csatolva van – egy pendrive "
+                      "kihúzás után eltűnik, visszadugva magától visszajön. Az ikonra kattintva "
+                      "megnyílik a fájlkezelő; az ikonra húzott fájlokat oda másolja.")
+        hint.setWordWrap(True)
+        hint.setStyleSheet("color: palette(placeholder-text);")
+        v.addWidget(hint)
+        t.addWidget(box, 1)
+        box = QGroupBox("Törlés a fájlkezelőben")
+        v = QVBoxLayout(box)
+        self.files_trash = QCheckBox("A Del gomb a kukába tegye (kikapcsolva: végleges törlés, rákérdezéssel)")
+        self.files_trash.setChecked(ctrl.opt("files_trash", False))
+        v.addWidget(self.files_trash)
+        t.addWidget(box)
+
         if tab in self.TABS:
             self.tabs.setCurrentIndex(self.TABS.index(tab))
 
@@ -2424,6 +3184,11 @@ class SettingsDialog(QDialog):
         st.setValue("save/dir", "" if d == os.path.normpath(downloads_dir()) else d)
         self.ctrl.save_dir_changed()
         self.ctrl.set_trusted_devices(self.trusted)
+        keys = [self.drive_list.item(i).data(Qt.ItemDataRole.UserRole)
+                for i in range(self.drive_list.count())
+                if self.drive_list.item(i).checkState() == Qt.CheckState.Checked]
+        st.setValue("files/drives", json.dumps(keys, ensure_ascii=False))
+        st.setValue("opt/files_trash", self.files_trash.isChecked())
         st.setValue("opt/start_hidden", self.hidden.isChecked())
         st.setValue("opt/close_to_tray", self.close_to_tray.isChecked())
         st.setValue("opt/notifications", self.notify.isChecked())
@@ -2762,6 +3527,13 @@ class Controller:
         d = self.trusted_devices()
         d[str(dev.fingerprint).upper()] = f"{dev.alias} ({dev.model or dev.type})"
         self.set_trusted_devices(d)
+
+    def selected_drive_keys(self) -> list:
+        try:
+            v = json.loads(str(self.settings.value("files/drives", "[]") or "[]"))
+            return [str(k) for k in v] if isinstance(v, list) else []
+        except ValueError:
+            return []
 
     def save_dir_changed(self):
         if self.ls_core is not None:
