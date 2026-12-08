@@ -1,5 +1,8 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 1.9.1
+- Javítás: a KDE Connecttel csatlakozott telefon/tablet neve és akkuja most már látszik (eddig csak „Csatlakozva” állt ott).
+
 ## 1.9
 - Új 📱 Telefon ikon a sávban a meghajtók alatt: a KDE Connecttel párosított telefon/tablet akkuja, térereje, értesítései, csörgetés és fájlküldés.
 - A Kezdőlapon, ha a telefon csatlakozva van, a Legutóbbi átvitelek helyén a telefon adatai látszanak.

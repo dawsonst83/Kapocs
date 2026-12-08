@@ -4,9 +4,14 @@ nincs telepítve vagy nem fut, minden függvény csendben üres eredményt ad.""
 from .common import *  # noqa: F401,F403
 
 try:
-    from PyQt6.QtDBus import QDBusConnection, QDBusInterface
+    from PyQt6.QtDBus import QDBusConnection, QDBusInterface, QDBusMessage
 except ImportError:                       # QtDBus nélkül nincs KDE Connect
-    QDBusConnection = QDBusInterface = None
+    QDBusConnection = QDBusInterface = QDBusMessage = None
+
+
+def _ok(msg) -> bool:
+    """Igaz, ha a D-Bus válasz nem hiba (pl. a telefon nem ad térerőt: nincs ilyen objektum)."""
+    return msg.type() != QDBusMessage.MessageType.ErrorMessage
 
 SERVICE = "org.kde.kdeconnect"
 BASE = "/modules/kdeconnect"
@@ -41,12 +46,28 @@ class KDEConnect:
         if i is None:
             return None
         msg = i.call(method, *args)
+        if not _ok(msg):
+            return None
         a = msg.arguments()
         return a[0] if a else None
 
     def _prop(self, path, iface, name):
-        i = self._iface(path, iface)
-        return None if i is None else i.property(name)
+        """Egy D-Bus-tulajdonság a szabványos Properties.Get hívással. (A QDBusInterface.property()
+        PyQt6-ban nem működik a távoli tulajdonságokra – ezért látszott csak „Telefon”.)"""
+        if not self.bus:
+            return None
+        props = QDBusInterface(SERVICE, path, "org.freedesktop.DBus.Properties", self.bus)
+        props.setTimeout(1500)
+        msg = props.call("Get", iface, name)
+        if not _ok(msg):
+            return None
+        args = msg.arguments()
+        if not args:
+            return None
+        v = args[0]
+        if hasattr(v, "variant"):                      # QDBusVariant → a benne lévő érték
+            v = v.variant()
+        return v
 
     def devices(self) -> list:
         """A párosított és elérhető eszközök adatai."""
