@@ -109,7 +109,9 @@ def kdc_summary(d) -> str:
     if isinstance(d.get("charge"), int) and d["charge"] >= 0:
         parts.append(f"{d['charge']}%" + (" (tölt)" if d.get("charging") else ""))
     sig = d.get("signal")
-    if isinstance(sig, int) and sig >= 0:
+    net = str(d.get("net") or "")
+    has_mobile = net and net.lower() not in ("unknown", "none", "no signal")
+    if isinstance(sig, int) and sig >= 0 and (has_mobile or sig > 0):   # wifis tabletnél nincs térerő
         bars = "▂▄▆█"
         parts.append(f"{d.get('net') or 'térerő'} " + "".join(bars[i] if i < sig else "·" for i in range(4)))
     n = d.get("notifications")

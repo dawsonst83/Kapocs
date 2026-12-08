@@ -104,3 +104,9 @@ def test_kdc_osszefoglalo():
     s = kdc_summary(dict(charge=87, charging=True, signal=3, net="4G", notifications=2))
     assert s.startswith("87% (tölt)") and "4G" in s and "2 értesítés" in s
     assert kdc_summary(dict(charge=-1, signal=-1, notifications=None)) == ""
+
+
+def test_wifis_tablet_terero_nelkul():
+    from kapocs.kdeconnect import kdc_summary
+    assert kdc_summary(dict(charge=30, charging=False, signal=0, net="Unknown", notifications=0)) == "30% · nincs értesítés"
+    assert "4G" in kdc_summary(dict(charge=30, signal=0, net="4G", notifications=0))

@@ -9,7 +9,7 @@ from .kdeconnect import *  # noqa: F401,F403
 class PhoneCard(HCard):
     """Egy KDE Connect-eszköz nagy kártyája."""
     def __init__(self, page, d, parent=None):
-        super().__init__(d["name"], "smartphone" if d.get("type") != "tablet" else "laptop", parent)
+        super().__init__(d["name"], "tablet" if d.get("type") == "tablet" else "smartphone", parent)
         self.page, self.did = page, d["id"]
         self.big = big_label("green")
         self.lay.addWidget(self.big)

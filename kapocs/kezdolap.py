@@ -1031,6 +1031,11 @@ class HomePage(QWidget):
         d = devs[0]
         self.phone_id = d["id"]
         self.c_phone.title.setText(f"<b>{d['name']}</b>")
+        pm = lucide_pixmap("tablet" if d.get("type") == "tablet" else "smartphone", 18, "#5D6166", 2)
+        if pm is not None and self.c_phone.lay.itemAt(0) and self.c_phone.lay.itemAt(0).layout():
+            ic = self.c_phone.lay.itemAt(0).layout().itemAt(0).widget()
+            if isinstance(ic, QLabel):
+                ic.setPixmap(pm)
         ch = d.get("charge")
         self.phone_big.setText((f"{ch}%" if isinstance(ch, int) and ch >= 0 else "Csatlakozva")
                                + (" <span style='font-size:14px;font-weight:400'>tölt</span>"
