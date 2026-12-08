@@ -118,4 +118,3 @@ A mappa git-tároló: minden verzió (1.0-tól) benne van az előzményekben.
   git show --stat HEAD         – mi változott legutóbb
   git diff                     – mit módosítottál a legutóbbi mentés óta
   git checkout <azonosító> -- kapocs/   – egy régi állapot visszahozása
-A regi_v1.x mappák már csak biztonsági másolatok (a git nem figyeli őket), törölhetők.
