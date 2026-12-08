@@ -63,7 +63,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QSystemTrayIcon, QMenu,
                              QMessageBox, QDialog, QDialogButtonBox, QCheckBox,
                              QGroupBox, QSpinBox, QLabel, QProgressBar, QStyle,
                              QLineEdit, QPushButton, QFileDialog, QInputDialog,
-                             QListWidget, QListWidgetItem, QFormLayout)
+                             QListWidget, QListWidgetItem, QFormLayout, QTabWidget)
 from PyQt6.QtWebEngineCore import (QWebEngineProfile, QWebEnginePage,
                                    QWebEngineSettings, QWebEngineDownloadRequest)
 from PyQt6.QtWebEngineWidgets import QWebEngineView
@@ -75,7 +75,7 @@ except ImportError:
 
 APP_ID = "kapocs"
 APP_NAME = "Kapocs"
-APP_VERSION = "1.2"
+APP_VERSION = "1.3"
 APP_AUTHORS = "Pezo & Claude"
 AUTOSTART_FILE = os.path.expanduser(f"~/.config/autostart/{APP_ID}.desktop")
 DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
@@ -147,6 +147,23 @@ def downloads_dir() -> str:
     except Exception:
         d = ""
     return d or os.path.expanduser("~")
+
+
+def save_dir() -> str:
+    """A kapott fájlok mappája (Beállítások → Mentési mappa); alapból a Letöltések."""
+    d = str(QSettings(APP_ID, APP_ID).value("save/dir", "") or "").strip()
+    return os.path.expanduser(d) if d else downloads_dir()
+
+
+def short_path(path: str) -> str:
+    """Rövid, emberi alak: a Letöltések neve, vagy ~/… a saját mappán belül."""
+    path = os.path.normpath(path)
+    if path == os.path.normpath(downloads_dir()):
+        return "Letöltések"
+    home = os.path.expanduser("~")
+    if path == home or path.startswith(home + os.sep):
+        return "~" + path[len(home):]
+    return path
 
 
 def unique_path(folder: str, name: str) -> str:
@@ -224,6 +241,22 @@ def draw_nearby_icon() -> QIcon:
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.drawArc(20, 28, 24, 24, 45 * 16, 90 * 16)
     p.drawArc(11, 18, 42, 42, 45 * 16, 90 * 16)
+    p.end()
+    return QIcon(pm)
+
+
+def draw_gear_icon() -> QIcon:
+    """Kis szürke fogaskerék: beállítások."""
+    pm, p = _canvas()
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor("#6B7280"))
+    p.translate(32, 32)
+    for _ in range(8):
+        p.drawRoundedRect(-6, -29, 12, 14, 3, 3)
+        p.rotate(45)
+    p.drawEllipse(-20, -20, 40, 40)
+    p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
+    p.drawEllipse(-8, -8, 16, 16)
     p.end()
     return QIcon(pm)
 
@@ -491,6 +524,8 @@ class LSRequest:
         self.sender, self.items = sender, items
         self.total = sum(i["size"] for i in items)
         self.accepted = False
+        self.trust = False              # a felhasználó bepipálta: „mindig fogadd el”
+        self.verified = False           # a küldő tanúsítványa egyezik az ujjlenyomatával
         self.event = threading.Event()
 
 
@@ -610,6 +645,7 @@ class LocalSendCore:
         self.protocol = "http"
         self.fingerprint = uuid.uuid4().hex
         self.server_ok = False
+        self.trusted = set()            # megbízható eszközök ujjlenyomatai (nagybetűvel)
 
     # --- adatok rólunk
     def info(self, full=True) -> dict:
@@ -772,6 +808,24 @@ class LocalSendCore:
             list(ex.map(probe, targets))
 
     # --- fogadás
+    def _verify_sender(self, sender: LSDevice, ip: str) -> bool:
+        """Visszakapcsolódik a küldő saját HTTPS-szerverére (arra az IP-re, ahonnan a kérés
+        jött), és megnézi, hogy a tanúsítványa tényleg a bemondott ujjlenyomatú-e.
+        Így egy másik eszköz nem adhatja ki magát a te telefonodnak."""
+        fp = str(sender.fingerprint or "").upper()
+        if sender.protocol != "https" or not re.fullmatch(r"[0-9A-F]{64}", fp):
+            return False
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        try:
+            with socket.create_connection((ip, sender.port), timeout=3) as raw:
+                with ctx.wrap_socket(raw) as tls:
+                    der = tls.getpeercert(binary_form=True)
+        except (OSError, ssl.SSLError):
+            return False
+        return bool(der) and secrets.compare_digest(hashlib.sha256(der).hexdigest().upper(), fp)
+
     def _prepare(self, body, ip, pin):
         info = body.get("info") or {}
         files = body.get("files")
@@ -805,8 +859,13 @@ class LocalSendCore:
                 self.ev.text(sender, items[0]["preview"])
                 return 204, None
             req = LSRequest(sender, items)
-            if not self.ev.incoming(req):
+            req.verified = self._verify_sender(sender, ip)
+            auto = req.verified and str(sender.fingerprint).upper() in self.trusted
+            if not auto and not self.ev.incoming(req):
                 return 403, None
+            if req.trust and req.verified:
+                self.trusted.add(str(sender.fingerprint).upper())
+                self.ev.trust_added(sender)
             try:
                 os.makedirs(self.download_dir, exist_ok=True)
                 tmp = tempfile.mkdtemp(prefix=".kapocs-kozeli-", dir=self.download_dir)
@@ -1288,7 +1347,7 @@ class TransferCard(QFrame):
         self.results = []
         self.cancelled = False
         self.ended = False
-        self.downloads = downloads_dir()
+        self.downloads = save_dir()
         name = os.path.basename(os.path.normpath(path)) if path else ""
 
         lay = QVBoxLayout(self)
@@ -1361,12 +1420,12 @@ class TransferCard(QFrame):
             args = ["send", self.path]
         else:
             try:
-                # A fogadás egy rejtett ideiglenes mappába megy a Letöltések alatt,
+                # A fogadás egy rejtett ideiglenes mappába megy a mentési mappa alatt,
                 # így semmit nem ír felül; a végén innen kerül a helyére.
                 os.makedirs(self.downloads, exist_ok=True)
                 self.tmpdir = tempfile.mkdtemp(prefix=".kapocs-fogadas-", dir=self.downloads)
             except OSError as e:
-                self._fail(f"Nem sikerült mappát létrehozni a Letöltések alatt: {e}")
+                self._fail(f"Nem sikerült mappát létrehozni itt: {short_path(self.downloads)}: {e}")
                 return
             self.proc.setWorkingDirectory(self.tmpdir)
             self.status.setText("Kapcsolódás a küldőhöz…")
@@ -1454,7 +1513,7 @@ class TransferCard(QFrame):
                     shutil.move(os.path.join(self.tmpdir, entry), dest)
                     self.results.append(dest)
             except OSError as e:
-                self._fail(f"A fájl megérkezett, de nem sikerült a Letöltések mappába tenni: {e}")
+                self._fail(f"A fájl megérkezett, de nem sikerült ide tenni: {short_path(self.downloads)}: {e}")
                 return
             self._cleanup()
             if not self.results:
@@ -1484,7 +1543,7 @@ class TransferCard(QFrame):
             self.ctrl.notify("Fájl elküldve", name)
         else:
             names = ", ".join(os.path.basename(p) for p in self.results)
-            self.status.setText("✅ Megérkezett a Letöltések mappába.")
+            self.status.setText(f"✅ Megérkezett ide: {short_path(self.downloads)}")
             self.detail.setText(names)
             self.open_btn.show()
             self.ctrl.notify("Fájl megérkezett", names)
@@ -1648,6 +1707,7 @@ class LSBridge(QObject):
     sig_recv_progress = pyqtSignal(object)
     sig_recv_done = pyqtSignal(object, bool, str)
     sig_scan_done = pyqtSignal()
+    sig_trust_added = pyqtSignal(object)
 
     def _emit(self, sig, *args):
         try:
@@ -1663,6 +1723,7 @@ class LSBridge(QObject):
     def recv_progress(self, s): self._emit(self.sig_recv_progress, s)
     def recv_done(self, s, ok, msg): self._emit(self.sig_recv_done, s, ok, msg)
     def scan_done(self): self._emit(self.sig_scan_done)
+    def trust_added(self, dev): self._emit(self.sig_trust_added, dev)
 
     def incoming(self, req) -> bool:
         self._emit(self.sig_incoming, req)
@@ -1686,6 +1747,7 @@ class LocalCard(QFrame):
         super().__init__()
         card_frame(self)
         self.ctrl, self.mode, self.total = ctrl, mode, total
+        self.dest = save_dir()
         self.job = None
         self.session = None
         self.results = []
@@ -1700,7 +1762,7 @@ class LocalCard(QFrame):
         head.addWidget(title, 1)
         self.open_btn = QPushButton("Mappa megnyitása")
         self.open_btn.clicked.connect(
-            lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(downloads_dir())))
+            lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(self.dest)))
         self.open_btn.hide()
         self.close_btn = QPushButton("Mégse")
         self.close_btn.clicked.connect(self.remove)
@@ -1780,7 +1842,7 @@ class LocalCard(QFrame):
                 names = ", ".join(os.path.basename(p) for p in self.results[:5])
                 if len(self.results) > 5:
                     names += f" … (+{len(self.results) - 5})"
-                self.status.setText("✅ Megérkezett a Letöltések mappába.")
+                self.status.setText(f"✅ Megérkezett ide: {short_path(self.dest)}")
                 self.detail.setText(names)
                 self.open_btn.show()
                 self.ctrl.notify("Fájl megérkezett", names)
@@ -1892,7 +1954,7 @@ class NearbyPage(QWidget):
         btns.addStretch(1)
         lay.addLayout(btns)
         tip = QLabel("Tipp: a fájlokat közvetlenül egy eszközre is ráhúzhatod a listában. "
-                     "A kapott fájlok a Letöltések mappába kerülnek.")
+                     "A kapott fájlok mentési helye a Beállításokban (Ctrl+,) állítható.")
         tip.setWordWrap(True)
         tip.setStyleSheet("color: palette(placeholder-text);")
         lay.addWidget(tip)
@@ -2062,6 +2124,12 @@ class MainWindow(QMainWindow):
         col.addWidget(self.nearby_btn)
         col.addStretch(1)
 
+        self.gear_btn = SideButton(ctrl.gear_icon, "Beállítások  (Ctrl+,)", parent=side)
+        self.gear_btn.setCheckable(False)
+        self.gear_btn.setIconSize(QSize(26, 26))
+        self.gear_btn.clicked.connect(lambda: ctrl.show_settings(self.current_tab()))
+        col.addWidget(self.gear_btn, 0, Qt.AlignmentFlag.AlignHCenter)
+
         line = QFrame(central)
         line.setFrameShape(QFrame.Shape.VLine)
         line.setFrameShadow(QFrame.Shadow.Sunken)
@@ -2088,7 +2156,7 @@ class MainWindow(QMainWindow):
         sc(["Ctrl+R", "F5"], self.reload)
         sc(["Ctrl+Q"], ctrl.quit)
         sc(["F1"], ctrl.show_about)
-        sc(["Ctrl+,"], ctrl.show_settings)
+        sc(["Ctrl+,"], lambda: ctrl.show_settings(self.current_tab()))
         sc(["Ctrl++", "Ctrl+="], lambda: self.zoom(0.1))
         sc(["Ctrl+-"], lambda: self.zoom(-0.1))
         sc(["Ctrl+0"], lambda: self.zoom(None))
@@ -2103,18 +2171,17 @@ class MainWindow(QMainWindow):
         want_nearby = self.ctrl.opt("show_nearby", True)
         self.remote_btn.setVisible(want_remote)
         self.nearby_btn.setVisible(want_nearby)
-        extra = want_remote or want_nearby
-        many = len(self.ctrl.services) > 1
-        for svc in self.ctrl.services:
-            svc.button.setVisible(many or extra)
-        self.sep.setVisible(extra)
-        show = many or extra
-        self.side.setVisible(show)
-        self.side_line.setVisible(show)
+        # A sáv mindig látszik: alul ott a fogaskerék (beállítások).
+        self.sep.setVisible(want_remote or want_nearby)
         idx = self.stack.currentIndex()
         if ((idx == self.remote_index and not want_remote)
                 or (idx == self.nearby_index and not want_nearby)):
             self.select(0)
+
+    def current_tab(self) -> str:
+        """Melyik beállításfül illik az éppen nyitott oldalhoz."""
+        i = self.stack.currentIndex()
+        return {self.remote_index: "remote", self.nearby_index: "nearby"}.get(i, "messenger")
 
     def current_service(self):
         i = self.stack.currentIndex()
@@ -2167,15 +2234,29 @@ class MainWindow(QMainWindow):
 
 # ================================================================ beállítások
 class SettingsDialog(QDialog):
-    def __init__(self, ctrl, parent=None):
+    TABS = ("general", "messenger", "remote", "nearby")
+
+    def __init__(self, ctrl, parent=None, tab: str = None):
         super().__init__(parent)
         self.ctrl = ctrl
         self.setWindowTitle(f"Beállítások – {APP_NAME}")
         self.setWindowIcon(ctrl.app_icon)
+        self.setMinimumWidth(560)
         lay = QVBoxLayout(self)
         has_tray = ctrl.tray is not None
         no_tray_tip = "A rendszeren nem érhető el tálca (óra melletti ikonok)."
+        self.tabs = QTabWidget()
+        lay.addWidget(self.tabs, 1)
 
+        def new_tab(icon, title):
+            w = QWidget()
+            v = QVBoxLayout(w)
+            v.setContentsMargins(12, 12, 12, 12)
+            self.tabs.addTab(w, icon, title)
+            return v
+
+        # ---------------------------------------------------- Általános
+        t = new_tab(QIcon.fromTheme("configure", ctrl.gear_icon), "Általános")
         box = QGroupBox("Indítás")
         v = QVBoxLayout(box)
         self.autostart = QCheckBox("Induljon el bejelentkezéskor")
@@ -2186,7 +2267,7 @@ class SettingsDialog(QDialog):
         self.hidden.setEnabled(self.autostart.isChecked() and has_tray)
         v.addWidget(self.autostart)
         v.addWidget(self.hidden)
-        lay.addWidget(box)
+        t.addWidget(box)
 
         box = QGroupBox("Ablak")
         v = QVBoxLayout(box)
@@ -2196,6 +2277,48 @@ class SettingsDialog(QDialog):
         if not has_tray:
             self.close_to_tray.setToolTip(no_tray_tip)
         v.addWidget(self.close_to_tray)
+        self.badge = QCheckBox("Olvasatlan üzenetek száma a tálcaikonon")
+        self.badge.setChecked(ctrl.opt("badge", True))
+        self.badge.setEnabled(has_tray)
+        v.addWidget(self.badge)
+        t.addWidget(box)
+
+        box = QGroupBox("Kapott fájlok helye")
+        v = QVBoxLayout(box)
+        note = QLabel("Ide kerül minden kapott fájl: közeli és távoli küldés, Messenger-letöltések.")
+        note.setWordWrap(True)
+        v.addWidget(note)
+        row = QHBoxLayout()
+        self.save_dir = QLineEdit(save_dir())
+        self.save_dir.setReadOnly(True)
+        row.addWidget(self.save_dir, 1)
+        browse = QPushButton("Tallózás…")
+        browse.clicked.connect(self._browse_dir)
+        row.addWidget(browse)
+        reset = QPushButton("Letöltések")
+        reset.setToolTip("Vissza az alapértelmezett Letöltések mappára")
+        reset.clicked.connect(lambda: self.save_dir.setText(downloads_dir()))
+        row.addWidget(reset)
+        v.addLayout(row)
+        t.addWidget(box)
+        t.addStretch(1)
+
+        # ---------------------------------------------------- Messenger
+        names = " / ".join(s.name for s in ctrl.services) or "Messenger"
+        t = new_tab(ctrl.services[0].icon if ctrl.services else QIcon(), names)
+        box = QGroupBox("Értesítések")
+        v = QVBoxLayout(box)
+        self.notify = QCheckBox("Asztali értesítés új üzenetnél")
+        self.preview = QCheckBox("Látszódjon a feladó és az üzenet szövege")
+        self.notify.setChecked(ctrl.opt("notifications", True))
+        self.preview.setChecked(ctrl.opt("notif_preview", True))
+        self.notify.toggled.connect(self.preview.setEnabled)
+        self.preview.setEnabled(self.notify.isChecked())
+        v.addWidget(self.notify)
+        v.addWidget(self.preview)
+        t.addWidget(box)
+        box = QGroupBox("Megjelenés")
+        v = QVBoxLayout(box)
         row = QHBoxLayout()
         row.addWidget(QLabel("Alapértelmezett nagyítás:"))
         self.zoom = QSpinBox()
@@ -2206,33 +2329,37 @@ class SettingsDialog(QDialog):
         row.addWidget(self.zoom)
         row.addStretch(1)
         v.addLayout(row)
-        lay.addWidget(box)
+        tip = QLabel("Menet közben: Ctrl + / Ctrl − / Ctrl 0")
+        tip.setStyleSheet("color: palette(placeholder-text);")
+        v.addWidget(tip)
+        t.addWidget(box)
+        t.addStretch(1)
 
-        box = QGroupBox("Értesítések")
+        # ---------------------------------------------------- Távoli küldés
+        t = new_tab(ctrl.remote_icon, "Távoli küldés")
+        box = QGroupBox("Távoli küldés (Magic Wormhole)")
         v = QVBoxLayout(box)
-        self.notify = QCheckBox("Asztali értesítés új üzenetnél")
-        self.preview = QCheckBox("Látszódjon a feladó és az üzenet szövege")
-        self.badge = QCheckBox("Olvasatlan üzenetek száma a tálcaikonon")
-        self.notify.setChecked(ctrl.opt("notifications", True))
-        self.preview.setChecked(ctrl.opt("notif_preview", True))
-        self.badge.setChecked(ctrl.opt("badge", True))
-        self.notify.toggled.connect(self.preview.setEnabled)
-        self.preview.setEnabled(self.notify.isChecked())
-        self.badge.setEnabled(has_tray)
-        for w in (self.notify, self.preview, self.badge):
-            v.addWidget(w)
-        lay.addWidget(box)
-
-        box = QGroupBox("Fájlküldés")
-        v = QVBoxLayout(box)
-        self.show_remote = QCheckBox("🌍 Távoli küldés ikon (Wormhole, kóddal, bárhová)")
+        self.show_remote = QCheckBox("🌍 Távoli küldés ikon a bal oldali sávban")
         self.show_remote.setChecked(ctrl.opt("show_remote", True))
         v.addWidget(self.show_remote)
+        info = QLabel("Fájl vagy mappa bárhová, interneten keresztül, kóddal. "
+                      "A másik gépen is Kapocs (vagy más Wormhole program) kell.")
+        info.setWordWrap(True)
+        info.setStyleSheet("color: palette(placeholder-text);")
+        v.addWidget(info)
         if not find_wormhole():
-            w = QLabel("   ⚠ hiányzik a magic-wormhole csomag: " + wormhole_install_hint())
+            w = QLabel("⚠ hiányzik a magic-wormhole csomag: " + wormhole_install_hint())
+            w.setWordWrap(True)
             w.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             v.addWidget(w)
-        self.show_nearby = QCheckBox("📡 Közeli eszközök ikon (LocalSend-kompatibilis, közös wifin)\n"
+        t.addWidget(box)
+        t.addStretch(1)
+
+        # ---------------------------------------------------- Közeli eszközök
+        t = new_tab(ctrl.nearby_icon, "Közeli eszközök")
+        box = QGroupBox("Közeli eszközök (LocalSend-kompatibilis)")
+        v = QVBoxLayout(box)
+        self.show_nearby = QCheckBox("📡 Közeli eszközök ikon a bal oldali sávban\n"
                                      "    – ha be van kapcsolva, a háttérben fogadja is a küldéseket")
         self.show_nearby.setChecked(ctrl.opt("show_nearby", True))
         v.addWidget(self.show_nearby)
@@ -2241,7 +2368,35 @@ class SettingsDialog(QDialog):
         self.alias.setMaxLength(40)
         form.addRow("Ez a gép ezen a néven látszik:", self.alias)
         v.addLayout(form)
-        lay.addWidget(box)
+        t.addWidget(box)
+
+        box = QGroupBox("Megbízható eszközök – ezektől kérdés nélkül fogadja a fájlokat")
+        v = QVBoxLayout(box)
+        self.trusted = dict(ctrl.trusted_devices())
+        self.trusted_list = QListWidget()
+        self.trusted_list.setMinimumHeight(80)
+        for fp, name in self.trusted.items():
+            it = QListWidgetItem(name)
+            it.setData(Qt.ItemDataRole.UserRole, fp)
+            it.setToolTip("Ujjlenyomat: " + fp)
+            self.trusted_list.addItem(it)
+        v.addWidget(self.trusted_list)
+        row = QHBoxLayout()
+        hint = QLabel("Új eszközt a fájlfogadáskor jelölhetsz meg („mindig fogadd el”).")
+        hint.setWordWrap(True)
+        hint.setStyleSheet("color: palette(placeholder-text);")
+        row.addWidget(hint, 1)
+        self.untrust_btn = QPushButton("Eltávolítás")
+        self.untrust_btn.clicked.connect(self._untrust)
+        self.untrust_btn.setEnabled(False)
+        self.trusted_list.itemSelectionChanged.connect(
+            lambda: self.untrust_btn.setEnabled(self.trusted_list.currentItem() is not None))
+        row.addWidget(self.untrust_btn)
+        v.addLayout(row)
+        t.addWidget(box, 1)
+
+        if tab in self.TABS:
+            self.tabs.setCurrentIndex(self.TABS.index(tab))
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
                                    | QDialogButtonBox.StandardButton.Cancel)
@@ -2251,8 +2406,24 @@ class SettingsDialog(QDialog):
         buttons.rejected.connect(self.reject)
         lay.addWidget(buttons)
 
+    def _browse_dir(self):
+        d = QFileDialog.getExistingDirectory(self, "Hova kerüljenek a kapott fájlok?",
+                                             self.save_dir.text() or downloads_dir())
+        if d:
+            self.save_dir.setText(d)
+
+    def _untrust(self):
+        it = self.trusted_list.currentItem()
+        if it is not None:
+            self.trusted.pop(it.data(Qt.ItemDataRole.UserRole), None)
+            self.trusted_list.takeItem(self.trusted_list.row(it))
+
     def save(self):
         st = self.ctrl.settings
+        d = os.path.normpath(self.save_dir.text().strip() or downloads_dir())
+        st.setValue("save/dir", "" if d == os.path.normpath(downloads_dir()) else d)
+        self.ctrl.save_dir_changed()
+        self.ctrl.set_trusted_devices(self.trusted)
         st.setValue("opt/start_hidden", self.hidden.isChecked())
         st.setValue("opt/close_to_tray", self.close_to_tray.isChecked())
         st.setValue("opt/notifications", self.notify.isChecked())
@@ -2313,6 +2484,7 @@ class Controller:
         self.app_icon = load_app_icon()
         self.remote_icon = draw_remote_icon()
         self.nearby_icon = draw_nearby_icon()
+        self.gear_icon = draw_gear_icon()
 
         self.tray = None
         if QSystemTrayIcon.isSystemTrayAvailable():
@@ -2364,6 +2536,7 @@ class Controller:
         b.sig_recv_started.connect(self.on_ls_recv_started)
         b.sig_recv_progress.connect(self.on_ls_recv_progress)
         b.sig_recv_done.connect(self.on_ls_recv_done)
+        b.sig_trust_added.connect(self.on_ls_trust_added)
 
         self.window = MainWindow(self)
         if self.opt("show_nearby", True):
@@ -2431,7 +2604,7 @@ class Controller:
 
     # --- böngészős letöltések
     def on_download(self, dl: QWebEngineDownloadRequest):
-        dl.setDownloadDirectory(downloads_dir())
+        dl.setDownloadDirectory(save_dir())
         dl.accept()
 
         def done():
@@ -2499,7 +2672,8 @@ class Controller:
     def start_nearby(self):
         if self.ls_core is not None:
             return
-        self.ls_core = LocalSendCore(self.ls_alias(), downloads_dir(), DATA_DIR, self.ls_bridge)
+        self.ls_core = LocalSendCore(self.ls_alias(), save_dir(), DATA_DIR, self.ls_bridge)
+        self.ls_core.trusted = set(self.trusted_devices())
         self.ls_core.start()
         self.window.nearby_page.clear_devices()
         self.window.nearby_page.refresh()
@@ -2554,7 +2728,11 @@ class Controller:
         box.setText(f"<b>{req.sender.alias}</b> ({req.sender.describe()}) "
                     f"fájlt szeretne küldeni neked:")
         box.setInformativeText(f"{shown}\n\nÖsszesen: {len(names)} fájl, {human_size(req.total)}\n"
-                               "A fájlok a Letöltések mappába kerülnek.")
+                               f"Ide kerülnek: {short_path(save_dir())}")
+        trust = None
+        if req.verified:
+            trust = QCheckBox("Ettől az eszköztől mindig fogadd el, kérdés nélkül")
+            box.setCheckBox(trust)
         yes = box.addButton("Elfogadás", QMessageBox.ButtonRole.AcceptRole)
         box.addButton("Elutasítás", QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(yes)
@@ -2564,7 +2742,30 @@ class Controller:
         timer.start(LS_ACCEPT_TIMEOUT * 1000)
         box.exec()
         req.accepted = box.clickedButton() == yes
+        req.trust = req.accepted and trust is not None and trust.isChecked()
         req.event.set()
+
+    # --- megbízható eszközök: {ujjlenyomat: név}
+    def trusted_devices(self) -> dict:
+        try:
+            d = json.loads(str(self.settings.value("ls/trusted", "{}") or "{}"))
+            return {str(k).upper(): str(v) for k, v in d.items()} if isinstance(d, dict) else {}
+        except ValueError:
+            return {}
+
+    def set_trusted_devices(self, d: dict):
+        self.settings.setValue("ls/trusted", json.dumps(d, ensure_ascii=False))
+        if self.ls_core is not None:
+            self.ls_core.trusted = set(d)
+
+    def on_ls_trust_added(self, dev):
+        d = self.trusted_devices()
+        d[str(dev.fingerprint).upper()] = f"{dev.alias} ({dev.model or dev.type})"
+        self.set_trusted_devices(d)
+
+    def save_dir_changed(self):
+        if self.ls_core is not None:
+            self.ls_core.download_dir = save_dir()
 
     def on_ls_text(self, sender, text):
         self.notify("Üzenet érkezett", f"{sender.alias}: {text[:80]}")
@@ -2661,9 +2862,9 @@ class Controller:
                     f"Terminal=false\nStartupWMClass={APP_ID}\n"
                     "X-GNOME-Autostart-enabled=true\n")
 
-    def show_settings(self):
+    def show_settings(self, tab: str = None):
         parent = self._dialog_parent()
-        dlg = SettingsDialog(self, parent)
+        dlg = SettingsDialog(self, parent, tab)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             try:
                 dlg.save()

@@ -23,7 +23,15 @@ AZ ABLAK BAL SZÉLÉN HÁROM IKON VAN
 🌍 Távoli küldés: fájl vagy mappa bárhová, interneten keresztül is, kóddal.
 📡 Közeli eszközök: küldés és fogadás ugyanazon a wifin, kód nélkül (LocalSend-kompatibilis).
 
-A Beállításokban (Ctrl+,) bármelyik fájlküldő ikon elrejthető.
+BEÁLLÍTÁSOK: a bal oldali sáv alján lévő ⚙ fogaskerék (vagy Ctrl+,).
+Mindig annál a fülnél nyílik meg, amelyik oldalon éppen vagy. Fülek:
+ - Általános: indítás, tálca, és a kapott fájlok helye (Tallózás… / vissza a Letöltésekre).
+ - Messenger: értesítések, nagyítás.
+ - Távoli küldés: az ikon ki/be kapcsolása.
+ - Közeli eszközök: az ikon ki/be, a gép neve, és a megbízható eszközök listája
+   (innen veheted ki azokat, amiktől kérdés nélkül fogad).
+
+Ezen a gépen NEM kell külön LocalSend program: a Kapocs maga fogad. Ha mégis fut, zárd be.
 
 
 🌍 TÁVOLI KÜLDÉS (pl. ha a tesód máshol van)
@@ -51,7 +59,10 @@ Küldés:
 
 Fogadás:
  - Ha a Kapocs fut (akár csak a tálcán), a telefonod LocalSend appjában megjelenik a géped neve. Válaszd ki, és küldd el a fájlt.
- - A Kapocs megkérdezi, elfogadod-e. A fájl a Letöltések mappába kerül.
+ - A Kapocs megkérdezi, elfogadod-e. A fájl a mentési mappába kerül (alapból Letöltések).
+ - Ha a kérdésnél bepipálod a „mindig fogadd el” négyzetet, legközelebb ettől az eszköztől
+   kérdés nélkül jön a fájl. A Kapocs a telefon titkosító tanúsítványáról ismeri fel,
+   nem a nevéről, így más eszköz nem adhatja ki magát a te telefonodnak.
 
 Ha nem látják egymást az eszközök:
  - Ugyanazon a wifin vannak? (A vendég-wifi gyakran elszigeteli az eszközöket egymástól.)
