@@ -1,0 +1,9 @@
+1. Nyiss terminált abban a mappában. A Dolphin fájlkezelőben kattints jobb gombbal a mappa üres részére, és válaszd a „Terminál megnyitása itt” pontot.
+
+2. Futtasd a telepítőt:
+bash install.sh --autostart
+Add meg a jelszavadat, amikor kéri (gépelés közben nem látszik semmi, ez így normális), majd nyomj Entert. Ha a pacman megkérdezi, hogy folytatja-e, nyomj Entert vagy i-t.
+
+3. Indítsd el az alkalmazásmenüből: keresd meg a „Kapocs” nevet.
+
+4. Jelentkezz be a Messengerbe. Ezt csak egyszer kell megtenni, a program megjegyzi.
