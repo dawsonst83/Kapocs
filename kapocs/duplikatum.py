@@ -125,9 +125,117 @@ def trash_or_delete(paths, permanent=False):
     return ok, freed, errs
 
 
+# ---------------------------------------------------------------- előnézet
+THUMB_W, THUMB_H = 220, 150
+
+
+def thumb_cache_dir():
+    d = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "kapocs", "elonezet")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def load_thumb(path):
+    """Kicsinyített előnézet (QImage) – képnél a kép, videónál egy kocka az elejéről
+    (ffmpegthumbnailer vagy ffmpeg, ha van). None, ha nem készíthető."""
+    from PyQt6.QtGui import QImage, QImageReader
+    ext = os.path.splitext(path)[1].lower()
+    src = path
+    if ext in VIDEO_EXT:
+        try:
+            st = os.stat(path)
+        except OSError:
+            return None
+        key = _hashlib.blake2b(f"{path}|{st.st_mtime}|{st.st_size}".encode(), digest_size=12).hexdigest()
+        out = os.path.join(thumb_cache_dir(), key + ".png")
+        if not os.path.exists(out):
+            if shutil.which("ffmpegthumbnailer"):
+                cmd = ["ffmpegthumbnailer", "-i", path, "-o", out, "-s", str(THUMB_W * 2), "-t", "10%"]
+            elif shutil.which("ffmpeg"):
+                cmd = ["ffmpeg", "-loglevel", "error", "-ss", "3", "-i", path, "-frames:v", "1",
+                       "-vf", f"scale={THUMB_W * 2}:-1", "-y", out]
+            else:
+                return None
+            try:
+                subprocess.run(cmd, capture_output=True, timeout=30)
+            except (OSError, subprocess.SubprocessError):
+                return None
+            if not os.path.exists(out):
+                return None
+        src = out
+    r = QImageReader(src)
+    r.setAutoTransform(True)                         # a telefonos képek álló/fekvő iránya
+    sz = r.size()
+    if sz.isValid() and sz.width() > 0:
+        scale = min(THUMB_W * 2 / sz.width(), THUMB_H * 2 / sz.height(), 1.0)
+        r.setScaledSize(QSize(max(1, int(sz.width() * scale)), max(1, int(sz.height() * scale))))
+    img = r.read()
+    return None if img.isNull() else img
+
+
+class _Tile(QFrame):
+    """Egy példány előnézete: kép, alatta útvonal, méret, dátum és a jelölés.
+    Kattintás: megmarad ↔ törlésre; dupla kattintás: megnyitás."""
+
+    def __init__(self, card, item):
+        super().__init__()
+        self.card, self.item = card, item
+        self.path = item.data(0, Qt.ItemDataRole.UserRole)
+        self.setObjectName("tile")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(8, 8, 8, 8)
+        v.setSpacing(4)
+        self.img = QLabel("Előnézet…")
+        self.img.setFixedSize(THUMB_W, THUMB_H)
+        self.img.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.img.setStyleSheet("background: rgba(127,127,127,40); border-radius: 6px; color: #7A828A;")
+        v.addWidget(self.img)
+        self.cap = QLabel()
+        self.cap.setWordWrap(True)
+        self.cap.setFixedWidth(THUMB_W)
+        self.cap.setTextFormat(Qt.TextFormat.RichText)
+        v.addWidget(self.cap)
+        self.setToolTip(self.path + "\nKattintás: megmarad / törlésre · Dupla kattintás: megnyitás")
+        self.refresh()
+
+    def refresh(self):
+        import html as _h
+        dele = self.item.checkState(0) == Qt.CheckState.Checked
+        col, word = ("#C0392B", "törlésre") if dele else ("#1E8449", "megmarad")
+        self.setStyleSheet("QFrame#tile { border-radius: 10px; border: 2px solid %s; background: %s; }"
+                           % (col, "rgba(229,87,74,22)" if dele else "rgba(46,170,94,18)"))
+        d, n = os.path.split(self.path)
+        meta = f"{self.item.text(1)} · {self.item.text(2).split('  · ')[0]}"
+        self.cap.setText(f"<b>{_h.escape(n)}</b><br><span style='color:#6A727A'>{_h.escape(d)}</span>"
+                         f"<br>{meta}<br><b style='color:{col}'>{word}</b>")
+
+    def set_image(self, img):
+        from PyQt6.QtGui import QPixmap
+        if img is None:
+            ext = os.path.splitext(self.path)[1].lower()
+            self.img.setText("Nincs előnézet" + ("\n(telepítsd az ffmpegthumbnailer-t)"
+                                                 if ext in VIDEO_EXT else ""))
+            return
+        pm = QPixmap.fromImage(img).scaled(THUMB_W, THUMB_H, Qt.AspectRatioMode.KeepAspectRatio,
+                                           Qt.TransformationMode.SmoothTransformation)
+        self.img.setPixmap(pm)
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton:
+            st = self.item.checkState(0)
+            self.item.setCheckState(0, Qt.CheckState.Unchecked if st == Qt.CheckState.Checked
+                                    else Qt.CheckState.Checked)
+        super().mouseReleaseEvent(e)
+
+    def mouseDoubleClickEvent(self, e):
+        QDesktopServices.openUrl(QUrl.fromLocalFile(self.path))
+
+
 class _DupBridge(QObject):
     progress = pyqtSignal(str, int, int)
     done = pyqtSignal(list)
+    thumb = pyqtSignal(int, str, object)            # (kérés-sorszám, útvonal, QImage vagy None)
 
 
 class DupCard(HCard):
@@ -140,6 +248,8 @@ class DupCard(HCard):
         self.bridge = _DupBridge()
         self.bridge.progress.connect(self._progress)
         self.bridge.done.connect(self._done)
+        self.bridge.thumb.connect(self._thumb_ready)
+        self.tiles, self.preview_gen = [], 0
         hint = QLabel("Add meg, hol keressen: egy mappát vagy egy egész meghajtót. "
                       "A fájlokat tartalom szerint hasonlítja össze, így az átnevezett másolatokat is megtalálja.")
         hint.setProperty("muted", True)
@@ -186,7 +296,7 @@ class DupCard(HCard):
 
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels(["Fájl", "Méret", "Módosítva"])
-        self.tree.setMinimumHeight(260)
+        self.tree.setMinimumHeight(170)
         self.tree.setAlternatingRowColors(True)
         self.tree.header().setStretchLastSection(False)
         self.tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
@@ -199,8 +309,25 @@ class DupCard(HCard):
             "QTreeWidget::indicator:checked { border: 1.5px solid #C0392B; background: #E5574A; }")
         self.tree.itemChanged.connect(lambda *_: self._update_sel())
         self.tree.itemDoubleClicked.connect(self._open_item)
+        self.tree.currentItemChanged.connect(lambda cur, _prev: self.show_preview(cur))
         self.tree.hide()
         self.lay.addWidget(self.tree)
+
+        # előnézet: a kijelölt csoport összes példánya egymás mellett
+        self.prev_scroll = QScrollArea()
+        self.prev_scroll.setWidgetResizable(True)
+        self.prev_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.prev_scroll.setMinimumHeight(THUMB_H + 160)
+        self.prev_scroll.setMaximumHeight(2 * (THUMB_H + 140))
+        self.prev_scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        self.prev_body = QWidget()
+        self.prev_col = QVBoxLayout(self.prev_body)
+        self.prev_col.setContentsMargins(0, 4, 0, 4)
+        self.prev_col.setSpacing(12)
+        self.blocks = {}                                 # csoport (fa-elem) -> előnézet-sor
+        self.prev_scroll.setWidget(self.prev_body)
+        self.prev_scroll.hide()
+        self.lay.addWidget(self.prev_scroll)
 
         row = QHBoxLayout()
         self.sel = QLabel("")
@@ -252,6 +379,8 @@ class DupCard(HCard):
         self.tree.clear()
         self.tree.hide()
         self.actions.hide()
+        self.preview_gen += 1
+        self.prev_scroll.hide()
         self.go.setEnabled(False)
         self.stop_btn.show()
         self.bar.setValue(0)
@@ -325,9 +454,86 @@ class DupCard(HCard):
         self.tree.blockSignals(False)
         self.tree.show()
         self.actions.show()
+        self.build_gallery()
         self.status.setText(f"{len(groups)} csoport – {human_size(waste)} foglalnak a fölösleges példányok. "
                             "Mindegyikből a legrégebbi marad meg (nincs bepipálva); ezt átállíthatod.")
         self._update_sel()
+
+    # --- előnézet: a találatok után kattintás nélkül, csoportonként egy sorban
+    GALLERY_MAX = 60                                     # ennyi csoport előnézete készül el magától
+
+    def build_gallery(self):
+        while self.prev_col.count():
+            it = self.prev_col.takeAt(0)
+            if it.widget():
+                it.widget().deleteLater()
+        self.blocks, self.tiles = {}, []
+        self.preview_gen += 1
+        n = self.tree.topLevelItemCount()
+        for i in range(min(n, self.GALLERY_MAX)):
+            self._add_block(self.tree.topLevelItem(i))
+        self.prev_col.addStretch(1)
+        self.prev_scroll.setVisible(n > 0)
+        self._load([t.path for t in self.tiles])
+
+    def _add_block(self, top, at=None):
+        box = QWidget()
+        v = QVBoxLayout(box)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(4)
+        head = QLabel(f"<b>{top.text(0)}</b> · {top.text(1)}")
+        head.setTextFormat(Qt.TextFormat.RichText)
+        v.addWidget(head)
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        new = [_Tile(self, top.child(j)) for j in range(top.childCount())]
+        for t in new:
+            row.addWidget(t)
+        row.addStretch(1)
+        v.addLayout(row)
+        if at is None:
+            self.prev_col.addWidget(box)
+        else:
+            self.prev_col.insertWidget(at, box)
+        self.blocks[id(top)] = box
+        self.tiles += new
+        return new
+
+    def show_preview(self, item):
+        """A listában kijelölt csoporthoz görget (ha még nincs előnézete, elkészíti)."""
+        if item is None:
+            return
+        top = item.parent() or item
+        box = self.blocks.get(id(top))
+        if box is None:
+            new = self._add_block(top, at=0)
+            box = self.blocks[id(top)]
+            self._load([t.path for t in new])
+        QTimer.singleShot(0, lambda: self.prev_scroll.ensureWidgetVisible(box, 0, 0))
+
+    def _load(self, paths):
+        gen = self.preview_gen
+
+        def work():
+            for p in paths:
+                if gen != self.preview_gen:
+                    return                               # közben új keresés vagy törlés jött
+                try:
+                    img = load_thumb(p)
+                except Exception:                        # noqa: BLE001
+                    img = None
+                self._emit(self.bridge.thumb, gen, p, img)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _thumb_ready(self, gen, path, img):
+        if gen != self.preview_gen:
+            return
+        for t in self.tiles:
+            if t.path == path:
+                try:
+                    t.set_image(img)
+                except RuntimeError:
+                    pass
 
     def _checked(self):
         out = []
@@ -358,6 +564,11 @@ class DupCard(HCard):
                 ch.setText(2, mt + ("  · törlésre" if ch.checkState(0) == Qt.CheckState.Checked
                                     else "  · megmarad"))
         self.tree.blockSignals(False)
+        for t in self.tiles:
+            try:
+                t.refresh()
+            except RuntimeError:
+                pass
         paths = self._checked()
         size = sum(os.path.getsize(p) for p in paths if os.path.exists(p))
         self.sel.setText(f"Kijelölve: {len(paths)} fájl, {human_size(size)}")
@@ -395,6 +606,7 @@ class DupCard(HCard):
                     top.removeChild(top.child(j))
             if top.childCount() < 2:
                 self.tree.takeTopLevelItem(i)
+        self.build_gallery()
         where = "véglegesen törölve" if permanent else "a Kukában"
         self.status.setText(f"✅ {ok} fájl {where} ({human_size(freed)})."
                             + (f"\n⚠ {len(errs)} nem sikerült: " + "; ".join(errs[:3]) if errs else ""))
