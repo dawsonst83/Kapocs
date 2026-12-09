@@ -221,10 +221,13 @@ class SideButton(QToolButton):
 
 
 def confirm(parent, text: str) -> bool:
-    ans = QMessageBox.question(parent, APP_NAME, text,
-                               QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                               QMessageBox.StandardButton.No)
-    return ans == QMessageBox.StandardButton.Yes
+    """Igen/Nem kérdés magyar gombokkal; alapból a Nem van kiválasztva."""
+    box = QMessageBox(QMessageBox.Icon.Question, APP_NAME, text,
+                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, parent)
+    box.button(QMessageBox.StandardButton.Yes).setText("Igen")
+    box.button(QMessageBox.StandardButton.No).setText("Nem")
+    box.setDefaultButton(QMessageBox.StandardButton.No)
+    return box.exec() == QMessageBox.StandardButton.Yes
 
 
 # ---------------------------------------------------------------- saját hátterek

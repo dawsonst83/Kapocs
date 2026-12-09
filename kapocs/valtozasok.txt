@@ -1,6 +1,7 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
 ## 1.9.3
+- Kezdőlap, jobb felső sarok: Zárolás, Kijelentkezés, Újraindítás és Leállítás ikon – mindegyik rákérdez, mielőtt bármit csinálna. A kérdőablakok gombjai magyarul: Igen / Nem.
 - Új 🧹 Tisztítás: a bal sávban saját oldal, a Kezdőlapon kártya. Megméri, mennyi hely szabadítható fel, és egy kattintással takarít: programok gyorsítótára, bélyegképek, Kuka, régi letöltések (alapból nincs bejelölve), valamint a rendszerben régi csomagverziók, árva csomagok (alapból nincs bejelölve) és régi naplók – ehhez egyszer jelszót kér.
 - Vékony, áttetsző görgetősávok a fájl- és listanézetekben.
 - Fájlkezelő: kicsúszó mappafa a jobb szélen („Mappák” fül). Egérrávitelre kicsúszik, az aktuális mappa ki van jelölve, kattintásra oda ugrik. A 📌 gombbal rögzíthető: ilyenkor nyitva marad, és a fájlok mellé kerül. Kikapcsolható: Beállítások → Általános.

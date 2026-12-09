@@ -378,6 +378,45 @@ def update_command() -> str:
     return "; ".join(parts) or "echo 'Ismeretlen csomagkezelő'"
 
 
+# ---------------------------------------------------------------- zárolás, kijelentkezés, újraindítás, leállítás
+def _dbus_call(service, path, iface, method, *args) -> bool:
+    """Munkamenet-buszos hívás; igaz, ha a szolgáltatás válaszolt (nem hiba jött vissza)."""
+    try:
+        from PyQt6.QtDBus import QDBusConnection, QDBusInterface, QDBusMessage
+    except ImportError:
+        return False
+    i = QDBusInterface(service, path, iface, QDBusConnection.sessionBus())
+    if not i.isValid():
+        return False
+    i.setTimeout(3000)
+    return i.call(method, *args).type() != QDBusMessage.MessageType.ErrorMessage
+
+
+def _detached(cmd) -> bool:
+    if not shutil.which(cmd[0]):
+        return False
+    r = QProcess.startDetached(cmd[0], cmd[1:])
+    return bool(r[0] if isinstance(r, tuple) else r)
+
+
+def power_action(action: str) -> bool:
+    """lock / logout / reboot / shutdown. KDE-ben a Plasma saját útját használja (rendben
+    elmenti a munkamenetet), máshol a systemd/loginctl parancsait."""
+    if action == "lock":
+        return (_dbus_call("org.freedesktop.ScreenSaver", "/ScreenSaver", "org.freedesktop.ScreenSaver", "Lock")
+                or _detached(["loginctl", "lock-session"]))
+    kde = {"logout": "logout", "reboot": "logoutAndReboot", "shutdown": "logoutAndShutdown"}[action]
+    if _dbus_call("org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown", kde):          # Plasma 6
+        return True
+    old = {"logout": (0, 0, 0), "reboot": (0, 1, 0), "shutdown": (0, 2, 0)}[action]     # Plasma 5
+    if _dbus_call("org.kde.ksmserver", "/KSMServer", "org.kde.KSMServerInterface", "logout", *old):
+        return True
+    if action == "logout":
+        sid = os.environ.get("XDG_SESSION_ID", "")
+        return bool(sid) and _detached(["loginctl", "terminate-session", sid])
+    return _detached(["systemctl", "reboot" if action == "reboot" else "poweroff"])
+
+
 def open_terminal(command: str) -> bool:
     """Terminál nyitása a megadott paranccsal (Konsole, GNOME Terminal, … ami van)."""
     script = f"{command}; echo; read -rp 'Kész. Enter a bezáráshoz… '"

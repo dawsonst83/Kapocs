@@ -735,10 +735,34 @@ class HomePage(QWidget):
         drow.addStretch(1)
         col.addLayout(drow)
         head.addLayout(col, 1)
+        # jobb felső sarok: zárolás / kijelentkezés / újraindítás / leállítás, alatta a felirat
+        rcol = QVBoxLayout()
+        rcol.setSpacing(6)
+        prow = QHBoxLayout()
+        prow.setSpacing(4)
+        prow.addStretch(1)
+        for icon, tip, action in (("lock", "Zárolás", "lock"), ("log-out", "Kijelentkezés", "logout"),
+                                  ("rotate-cw", "Újraindítás", "reboot"), ("power", "Leállítás", "shutdown")):
+            b = QToolButton()
+            b.setIcon(lucide_icon(icon, "#50565E" if not is_dark() else "#C9D3DA", 40))
+            b.setIconSize(QSize(18, 18))
+            b.setFixedSize(32, 32)
+            b.setToolTip(tip)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            hover = ("stop:0 #F2A7B4, stop:1 #E07088" if action == "shutdown"
+                     else "stop:0 #EEB04A, stop:1 #E07D2C")
+            b.setStyleSheet("QToolButton { border: 0; border-radius: 8px; background: transparent; }"
+                            "QToolButton:hover { background: qlineargradient(x1:0, y1:0, x2:1, y2:1, "
+                            + hover + "); }")
+            b.clicked.connect(lambda _=False, a=action: self._power(a))
+            prow.addWidget(b)
+        rcol.addLayout(prow)
+        rcol.addStretch(1)
         self.host = QLabel("Created by Pezo")
         self.host.setProperty("muted", True)
         self.host.setToolTip(f"Gép: {socket.gethostname().split('.')[0]}")
-        head.addWidget(self.host, 0, Qt.AlignmentFlag.AlignBottom)
+        rcol.addWidget(self.host, 0, Qt.AlignmentFlag.AlignRight)
+        head.addLayout(rcol)
         lay.addLayout(head)
 
         # --- időjárás (bal fele) és naptár (jobb fele)
@@ -1372,6 +1396,20 @@ class HomePage(QWidget):
         for i, w in enumerate(self.days):
             days = data.get("days") or []
             w.set(days[i] if i < len(days) else None, i == 0)
+
+    # --- gép: zárolás, kijelentkezés, újraindítás, leállítás
+    POWER_ASK = {
+        "lock": "Tényleg zárolod a képernyőt?",
+        "logout": "Tényleg kijelentkezel?\nA nem mentett munkák elveszhetnek.",
+        "reboot": "Tényleg újraindítod a gépet?\nA nem mentett munkák elveszhetnek.",
+        "shutdown": "Tényleg leállítod a gépet?\nA nem mentett munkák elveszhetnek.",
+    }
+
+    def _power(self, action):
+        if not confirm(self.window(), self.POWER_ASK[action]):
+            return
+        if not power_action(action):
+            QMessageBox.warning(self.window(), APP_NAME, "Ezt most nem sikerült végrehajtani.")
 
     # --- tisztítás kártya
     def attach_cleaner(self, cleaner):
