@@ -647,6 +647,7 @@ class Controller:
             self._forced = True
             self.app.setStyle("Fusion")
             self.app.setPalette(dark_palette() if dark else self.app.style().standardPalette())
+        self.app.setStyleSheet(button_qss(dark))         # türkiz gombok mindenhol
         if hasattr(self, "window"):
             self.window.apply_glass()
 

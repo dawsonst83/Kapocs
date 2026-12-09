@@ -103,6 +103,26 @@ SIDE_ICON_COL = 44          # a sáv ikonoszlopának szélessége (összecsukva 
 SIDE_HOVER = ("#EEB04A", "#E07D2C")   # az egér alatti gomb háttere: narancs színátmenet
 
 
+def button_qss(dark: bool) -> str:
+    """Türkiz gombok az egész programban (a QPushButton-ökre; az ikon-/eszközgombok maradnak).
+    Sötét módban mélyebb árnyalat."""
+    if dark:
+        a, b, hi_a, hi_b, lo_a, lo_b = "#2A9C8F", "#17788A", "#33AFA1", "#1C889B", "#22857A", "#126575"
+    else:
+        a, b, hi_a, hi_b, lo_a, lo_b = "#3FC1B0", "#1E9BA8", "#55CDBD", "#2AACB8", "#33A898", "#17838F"
+    grad = "qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 %s, stop:1 %s)"
+    return (
+        "QPushButton { background: %s; color: #FFFFFF; border: 1px solid rgba(0,0,0,40);"
+        " border-radius: 7px; padding: 5px 14px; min-height: 18px; }" % (grad % (a, b))
+        + "QPushButton:hover { background: %s; }" % (grad % (hi_a, hi_b))
+        + "QPushButton:pressed, QPushButton:checked { background: %s; }" % (grad % (lo_a, lo_b))
+        + "QPushButton:focus { border: 1px solid %s; }" % ("#9FE8DD" if dark else "#0F6E6E")
+        + "QPushButton:disabled { background: %s; color: %s; border: 1px solid rgba(0,0,0,20); }"
+        % (("#3A4A4C", "#8A9A9C") if dark else ("#BFE3DE", "#F4FBFA"))
+        + "QPushButton:flat { background: transparent; border: 0; color: palette(text); }"
+    )
+
+
 def side_label(tooltip: str) -> str:
     """A kicsúszó sávban látszó név a buboréksúgó első részéből."""
     first = (tooltip or "").split("\n")[0]
