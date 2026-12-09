@@ -13,6 +13,7 @@ from PyQt6.QtNetwork import (QNetworkAccessManager, QNetworkRequest, QNetworkRep
 
 DL_STORE = os.path.join(DATA_DIR, "letoltesek.json")
 MAX_PARALLEL = 3                       # ennyi letöltés fut egyszerre, a többi sorban áll
+SPENT_LINK_HTTP = (403, 404, 410)       # Firefoxból átvett linknél: valószínűleg elhasználódott
 RETRY_DELAYS = (5, 15, 30, 60, 120)    # hálózati hiba után ennyi mp múlva próbálja újra
 BUSY_DELAYS = (60, 300, 900, 1800, 3600)   # túlterhelt szerver / elfogyott forgalmi keret: ritkábban
 TEMPORARY_HTTP = {408, 425, 429, 500, 502, 503, 504, 509, 520, 521, 522, 523, 524}  # átmeneti hibák
@@ -343,6 +344,9 @@ class Download(QObject):
                 self.error = f"{http_error_text(status)}. A Folytatás gombbal később újrapróbálhatod."
             else:
                 self.error = http_error_text(status)
+                if self.source == "firefox" and self.done == 0 and status in SPENT_LINK_HTTP:
+                    self.error += (". Ha a link egyszer használatos volt, a Firefox már felhasználta: "
+                                   "kapcsold ki a Kapocs letöltőt a Firefoxban, és töltsd le újra")
             self.state = "error"
             self.ended = time.time()
             self.mgr.item_done(self)

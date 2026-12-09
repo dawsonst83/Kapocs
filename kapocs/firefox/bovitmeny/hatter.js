@@ -5,6 +5,24 @@
 const HOST = "kapocs";
 const ignoreOnce = new Set();      // a Firefoxnak visszaadott linkek: ezeket nem vesszük át újra
 let enabled = true;
+const requestFlags = new RequestFlags();   // szabalyok.js
+
+// A letöltés kérésének figyelése: amit a Kapocs nem tudna újra elkérni, azt megjelöljük.
+const WATCH = {urls: ["<all_urls>"], types: ["main_frame", "sub_frame", "other"]};
+browser.webRequest.onBeforeRequest.addListener(d => {
+  if (d.method && d.method.toUpperCase() !== "GET") requestFlags.mark(d.requestId, d.url, "post");
+}, WATCH);
+browser.webRequest.onBeforeSendHeaders.addListener(d => {
+  if ((d.requestHeaders || []).some(h => h.name.toLowerCase() === "authorization")) {
+    requestFlags.mark(d.requestId, d.url, "auth");
+  }
+}, WATCH, ["requestHeaders"]);
+browser.webRequest.onAuthRequired.addListener(d => {
+  requestFlags.mark(d.requestId, d.url, "auth");
+}, WATCH);
+browser.webRequest.onBeforeRedirect.addListener(d => {
+  requestFlags.redirect(d.requestId, d.url, d.redirectUrl);
+}, WATCH);
 
 function refreshButton() {
   browser.browserAction.setBadgeText({text: enabled ? "" : "KI"});
@@ -62,6 +80,11 @@ browser.downloads.onCreated.addListener(async item => {
   if (!enabled || item.incognito || !isWeb(item.url)) return;
   if (ignoreOnce.delete(item.url)) return;
   if (item.state !== "in_progress") return;
+  const reason = keepInFirefox(item, requestFlags.forUrl(item.url));
+  if (reason) {
+    console.info("Kapocs letöltő: a Firefoxnál marad –", reason, item.url);
+    return;
+  }
   try {
     await browser.downloads.cancel(item.id);
   } catch (e) {

@@ -1,5 +1,8 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 2.0.1
+- Letöltések: a Kapocs letöltő Firefox-bővítmény (1.1.0) a Firefoxnál hagyja azokat a letöltéseket, amelyeket a Kapocs nem tudna újra elkérni: a fájltárhelyek egyszer használatos linkjeit (Rapidgator, Nitroflare, Katfile, 1fichier, Keep2Share és társaik), az űrlappal indított letöltéseket (pl. banki kivonat), a HTTPS-ről HTTP-re irányító linkeket és a fejlécben bejelentkezést kérőket. Eddig ezek 404-gyel vagy 403-mal elakadtak. Ha egy listán kívüli oldalon mégis így járna, a hibaüzenet elmondja, mi a teendő.
+
 ## 2.0.0
 - Megnyitáskor a Kapocs szétcsúszva indul: a kép csíkokra tépve jelenik meg, és pár másodperc alatt rángatózva összeáll, gépi effekthanggal. Kattintásra vagy billentyűre azonnal összeáll. Kikapcsolható (a hang külön is): Beállítások → Általános → Megjelenés.
 - Letöltések: ha a szerver átmenetileg nem ad ki fájlt (pl. HTTP 509 – elfogyott a forgalmi kerete, 429 – túl sok kérés, 503 – túlterhelt), a Kapocs már nem adja fel, hanem magától újrapróbálja (1 perc, 5 perc, 15 perc, fél óra, 1 óra múlva, vagy amikor a szerver kéri), és ott folytatja, ahol abbamaradt. A hibaüzenet is érthetőbb.

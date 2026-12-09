@@ -2,7 +2,9 @@
 import io
 import json
 import os
+import shutil
 import struct
+import subprocess
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -170,6 +172,32 @@ def test_http_hiba(app, tmp, server):
     assert _wait(app, lambda: d.state == "error")
     assert "404" in d.error
     assert not [n for n in os.listdir(tmp) if n.endswith(".part")]
+
+
+def test_firefoxbol_jott_elhasznalt_link(app, tmp, server):
+    m = _mgr(tmp)
+    d = m.add(server + "/nincs.bin", folder=tmp, source="firefox")
+    assert _wait(app, lambda: d.state == "error")
+    assert "404" in d.error and "egyszer használatos" in d.error
+    d2 = m.add(server + "/nincs2.bin", folder=tmp)          # kézzel beillesztett: nincs Firefoxos tanács
+    assert _wait(app, lambda: d2.state == "error")
+    assert "Firefox" not in d2.error
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="nincs Node.js")
+def test_bovitmeny_szabalyai():
+    from kapocs.letoltes import FIREFOX_DIR
+    script = os.path.join(os.path.dirname(__file__), "bovitmeny_szabalyok.js")
+    lib = os.path.join(FIREFOX_DIR, "bovitmeny", "szabalyok.js")
+    r = subprocess.run(["node", script, lib], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_bovitmeny_szabalyai_betoltodnek():
+    from kapocs.letoltes import FIREFOX_DIR
+    man = json.load(open(os.path.join(FIREFOX_DIR, "bovitmeny", "manifest.json"), encoding="utf-8"))
+    assert man["background"]["scripts"] == ["szabalyok.js", "hatter.js"]
+    assert "webRequest" in man["permissions"]
 
 
 def test_rossz_link(app, tmp):
