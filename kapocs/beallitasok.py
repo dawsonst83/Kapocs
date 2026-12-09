@@ -110,6 +110,9 @@ class SettingsDialog(QDialog):
 
         box = QGroupBox("Ablak")
         v = QVBoxLayout(box)
+        self.side_expand = QCheckBox("Kicsúszó bal sáv: egérrávitelre a nevek is látszanak")
+        self.side_expand.setChecked(ctrl.opt("side_expand", True))
+        v.addWidget(self.side_expand)
         self.close_to_tray = QCheckBox("A bezárás gomb a tálcára tegye (ne lépjen ki)")
         self.close_to_tray.setChecked(ctrl.opt("close_to_tray", True))
         self.close_to_tray.setEnabled(has_tray)
@@ -597,6 +600,7 @@ class SettingsDialog(QDialog):
         st.setValue("weather/city", city)
         st.setValue("opt/start_hidden", self.hidden.isChecked())
         st.setValue("opt/close_to_tray", self.close_to_tray.isChecked())
+        st.setValue("opt/side_expand", self.side_expand.isChecked())
         st.setValue("opt/notifications", self.notify.isChecked())
         st.setValue("opt/notif_preview", self.preview.isChecked())
         st.setValue("opt/badge", self.badge.isChecked())

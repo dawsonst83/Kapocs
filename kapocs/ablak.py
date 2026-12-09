@@ -15,6 +15,10 @@ from .telefon import *  # noqa: F401,F403
 
 from PyQt6.QtGui import QRadialGradient as _QRadialGradient
 from PyQt6.QtCore import QPointF as _QPointF
+from PyQt6.QtCore import QVariantAnimation, QEasingCurve, QEvent
+
+SIDE_NARROW = 58        # a bal sáv szélessége (csak ikonok)
+SIDE_WIDE = 230         # kicsúszva (ikon + név)
 
 
 # ================================================================ üveg háttér
@@ -144,11 +148,14 @@ class GlassCentral(QWidget):
 
 
 def glass_qss(dark: bool) -> str:
+    # kicsúszott sáv: majdnem átlátszatlan, hogy a mögötte lévő oldal ne zavarja a neveket
+    wide = ('QWidget#side[wide="true"] { background: rgba(%s); border-right: 1px solid rgba(%s); }'
+            % (("22,26,32,255", "255,255,255,30") if dark else ("246,250,251,255", "0,0,0,35")))
     if dark:
-        return ("QWidget#side { background: rgba(10,13,17,110); }"
+        return ("QWidget#side { background: rgba(10,13,17,110); }" + wide +
                 "QListWidget, QTreeView, QListView { background: rgba(24,28,34,190); border-radius: 8px; }"
                 "QFrame#card { background: rgba(24,28,34,150); }")
-    return ("QWidget#side { background: rgba(255,255,255,95); }"
+    return ("QWidget#side { background: rgba(255,255,255,95); }" + wide +
             "QListWidget, QTreeView, QListView { background: rgba(255,255,255,170); border-radius: 8px; }"
             "QFrame#card { background: rgba(255,255,255,120); }")
 
@@ -171,7 +178,13 @@ class MainWindow(QMainWindow):
         side = QWidget(central)
         side.setObjectName("side")
         side.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        side.setFixedWidth(58)
+        side.setAutoFillBackground(True)
+        side.setProperty("wide", False)
+        # A sáv nincs az elrendezésben: a tartalom fölött lebeg, így kicsúszáskor
+        # nem tolja el az oldalt. A helyét egy ugyanilyen széles üres elem tartja.
+        side.resize(SIDE_NARROW, 600)
+        side_space = QWidget(central)
+        side_space.setFixedWidth(SIDE_NARROW)
         col = QVBoxLayout(side)
         col.setContentsMargins(7, 10, 7, 10)
         col.setSpacing(8)
@@ -258,17 +271,29 @@ class MainWindow(QMainWindow):
         self.gear_btn.setCheckable(False)
         self.gear_btn.setIconSize(QSize(26, 26))
         self.gear_btn.clicked.connect(lambda: ctrl.show_settings(self.current_tab()))
-        col.addWidget(self.gear_btn, 0, Qt.AlignmentFlag.AlignHCenter)
+        col.addWidget(self.gear_btn)
 
         line = QFrame(central)
         line.setFrameShape(QFrame.Shape.VLine)
         line.setFrameShadow(QFrame.Shadow.Sunken)
 
-        self.side, self.side_line = side, line
-        row.addWidget(side)
+        self.side, self.side_line, self.side_space = side, line, side_space
+        row.addWidget(side_space)
         row.addWidget(line)
         row.addWidget(self.stack, 1)
         self.setCentralWidget(central)
+        side.raise_()
+
+        # kicsúszó sáv: egérrávitelre kinyílik (kis késéssel), elhagyva visszacsúszik
+        self.side_anim = QVariantAnimation(self)
+        self.side_anim.setDuration(190)
+        self.side_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.side_anim.valueChanged.connect(lambda v: self._set_side_width(int(v)))
+        self.side_open_timer = QTimer(self, singleShot=True, interval=260)
+        self.side_open_timer.timeout.connect(lambda: self._slide_side(True))
+        self.side_close_timer = QTimer(self, singleShot=True, interval=140)
+        self.side_close_timer.timeout.connect(lambda: self._slide_side(False))
+        side.installEventFilter(self)
 
         self.lock_screen = LockScreen(ctrl, central)
         self.lock_screen.hide()
@@ -361,7 +386,8 @@ class MainWindow(QMainWindow):
         self.drive_ids.clear()
         for n, d in enumerate(drives):
             btn = SideButton(drive_icon_for(d), d.describe(), on_drop=lambda paths, d=d: self._drop_on_drive(d, paths),
-                             parent=self.drive_box)
+                             parent=self.drive_box, label=f"{d.label}  {d.path}")
+            btn.setFixedWidth(self.side.width() - 14)
             self.group.addButton(btn, 1000 + n)
             self.drive_col.addWidget(btn)
             self.drive_ids[1000 + n] = d
@@ -399,8 +425,42 @@ class MainWindow(QMainWindow):
         return self.ctrl.services[i] if 0 <= i < len(self.ctrl.services) else None
 
     # --- zárolás
+    # --- kicsúszó bal sáv
+    def eventFilter(self, obj, event):
+        if obj is self.side and self.ctrl.opt("side_expand", True):
+            t = event.type()
+            if t == QEvent.Type.Enter:
+                self.side_close_timer.stop()
+                if self.side.width() < SIDE_WIDE:
+                    self.side_open_timer.start()
+            elif t == QEvent.Type.Leave:
+                self.side_open_timer.stop()
+                self.side_close_timer.start()
+        return super().eventFilter(obj, event)
+
+    def _slide_side(self, wide: bool):
+        if wide and not self.side.underMouse():
+            return                                   # közben már elment az egér
+        self.side_anim.stop()
+        self.side_anim.setStartValue(self.side.width())
+        self.side_anim.setEndValue(SIDE_WIDE if wide else SIDE_NARROW)
+        self.side_anim.start()
+
+    def _set_side_width(self, w: int):
+        wide = w > SIDE_NARROW
+        if self.side.property("wide") != wide:
+            self.side.setProperty("wide", wide)
+            self.side.style().unpolish(self.side)
+            self.side.style().polish(self.side)
+        self.side.setGeometry(0, 0, w, self.central.height())
+        for b in self.side.findChildren(SideButton):
+            b.setFixedWidth(w - 14)
+
     def set_locked(self, locked: bool):
-        for w in (self.side, self.stack):
+        if locked:
+            self.side_anim.stop()
+            self._set_side_width(SIDE_NARROW)
+        for w in (self.side, self.side_space, self.stack):
             w.setVisible(not locked)
         self.side_line.setVisible(not locked and not self.ctrl.opt("glass", True))
         if locked:
@@ -412,10 +472,12 @@ class MainWindow(QMainWindow):
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
+        self.side.setGeometry(0, 0, self.side.width(), self.central.height())
         self._fit_lock()
 
     def showEvent(self, e):
         super().showEvent(e)
+        self.side.setGeometry(0, 0, self.side.width(), self.central.height())
         self._fit_lock()
 
     def _fit_lock(self):

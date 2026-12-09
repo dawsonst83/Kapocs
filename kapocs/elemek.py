@@ -96,30 +96,104 @@ class CardList(QScrollArea):
         return out
 
 
-class SideButton(QToolButton):
-    """Bal sávos ikon. Ha `on_drop` meg van adva, fájlt is lehet rá húzni."""
+from PyQt6.QtGui import QLinearGradient, QFontMetrics, QPalette  # noqa: E402
+from PyQt6.QtCore import QRect, QRectF  # noqa: E402
 
-    def __init__(self, icon: QIcon, tooltip: str, on_drop=None, parent=None):
+SIDE_ICON_COL = 44          # a sáv ikonoszlopának szélessége (összecsukva ennyi a gomb)
+SIDE_HOVER = ("#EEB04A", "#E07D2C")   # az egér alatti gomb háttere: narancs színátmenet
+
+
+def side_label(tooltip: str) -> str:
+    """A kicsúszó sávban látszó név a buboréksúgó első részéből."""
+    first = (tooltip or "").split("\n")[0]
+    return first.split("  (")[0].split(" – ")[0].strip()
+
+
+class SideButton(QToolButton):
+    """Bal sávos ikon. Ha `on_drop` meg van adva, fájlt is lehet rá húzni.
+    Saját rajzolás: egér alatt narancs háttér; ha a sáv kicsúszott, az ikon mellett a név."""
+
+    def __init__(self, icon: QIcon, tooltip: str, on_drop=None, parent=None, label=None):
         super().__init__(parent)
         self.on_drop = on_drop
+        self.label = label
+        self._drag = False
         self.setCheckable(True)
         self.setAutoRaise(True)
         self.setIcon(icon)
         self.setIconSize(QSize(32, 32))
-        self.setFixedSize(44, 44)
+        self.setFixedSize(SIDE_ICON_COL, 44)
         self.setToolTip(tooltip)
         self.setAcceptDrops(on_drop is not None)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def text_label(self) -> str:
+        return self.label or side_label(self.toolTip())
+
+    def enterEvent(self, e):
+        super().enterEvent(e)
+        self.update()
+
+    def leaveEvent(self, e):
+        super().leaveEvent(e)
+        self.update()
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        hot = (self.underMouse() or self._drag) and self.isEnabled()
+        if hot:
+            g = QLinearGradient(r.topLeft(), r.bottomRight())
+            a, b = QColor(SIDE_HOVER[0]), QColor(SIDE_HOVER[1])
+            if self.isDown():
+                a, b = a.darker(112), b.darker(112)
+            g.setColorAt(0, a)
+            g.setColorAt(1, b)
+            p.setBrush(g)
+        elif self.isChecked():
+            p.setBrush(QColor(255, 255, 255, 46) if is_dark() else QColor(0, 0, 0, 30))
+        else:
+            p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.drawRoundedRect(r, 9, 9)
+        isz = self.iconSize().width()
+        off = (SIDE_ICON_COL - isz) // 2
+        self.icon().paint(p, QRect(off, (self.height() - isz) // 2, isz, isz))
+        # név: csak ha a gomb szélesebb az ikonoszlopnál (kicsúszott sáv)
+        room = self.width() - SIDE_ICON_COL - 10
+        if room > 12:
+            col = QColor("#FFFFFF") if hot else self.palette().color(QPalette.ColorRole.WindowText)
+            col.setAlphaF(min(1.0, room / 90))           # becsúszás közben fokozatosan jelenik meg
+            p.setPen(col)
+            f = QFont(self.font())
+            f.setPointSizeF(f.pointSizeF() * 1.05)
+            if hot or self.isChecked():
+                f.setWeight(QFont.Weight.DemiBold)
+            p.setFont(f)
+            text = QFontMetrics(f).elidedText(self.text_label(), Qt.TextElideMode.ElideRight, room)
+            p.drawText(QRect(SIDE_ICON_COL + 2, 0, room, self.height()),
+                       Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
+        p.end()
 
     def dragEnterEvent(self, event):
         if self.on_drop and local_paths_from_mime(event.mimeData()):
             event.acceptProposedAction()
+            self._drag = True
+            self.update()
         else:
             event.ignore()
 
     def dragMoveEvent(self, event):
         self.dragEnterEvent(event)
 
+    def dragLeaveEvent(self, event):
+        self._drag = False
+        self.update()
+
     def dropEvent(self, event):
+        self._drag = False
+        self.update()
         paths = local_paths_from_mime(event.mimeData())
         if paths and self.on_drop:
             event.acceptProposedAction()
