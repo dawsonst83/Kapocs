@@ -16,6 +16,7 @@ class _Handler(BaseHTTPRequestHandler):
     cut_after = None                      # ennyi bájt után bontja a kapcsolatot (egyszer)
     no_range = False
     slow = False
+    hold = None                           # threading.Event: 256 KB után megáll, amíg a teszt el nem engedi
     seen = []
 
     def log_message(self, *a):
@@ -48,9 +49,15 @@ class _Handler(BaseHTTPRequestHandler):
             self.connection.shutdown(2)
             return
         if cls.slow:
-            for i in range(0, len(body), 32768):
-                self.wfile.write(body[i:i + 32768])
-                time.sleep(0.02)
+            try:
+                for i in range(0, len(body), 32768):
+                    if i >= 262144 and cls.hold is not None:
+                        cls.hold.wait(15)             # nem időzítésen múlik: a teszt dönti el, mikor menjen tovább
+                    self.wfile.write(body[i:i + 32768])
+                    self.wfile.flush()
+                    time.sleep(0.002)
+            except (BrokenPipeError, ConnectionResetError):
+                pass                                  # a kliens közben megszakította (szünet / kilépés)
             return
         self.wfile.write(body)
 
@@ -58,10 +65,13 @@ class _Handler(BaseHTTPRequestHandler):
 @pytest.fixture
 def server():
     _Handler.cut_after, _Handler.no_range, _Handler.slow, _Handler.seen = None, False, False, []
+    _Handler.hold = None
     srv = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     th = threading.Thread(target=srv.serve_forever, daemon=True)
     th.start()
     yield f"http://127.0.0.1:{srv.server_address[1]}"
+    if _Handler.hold is not None:
+        _Handler.hold.set()                           # a várakozó kiszolgáló-szálak se ragadjanak bent
     srv.shutdown()
 
 
@@ -111,14 +121,16 @@ def test_folytatas_megszakadas_utan(app, tmp, server, monkeypatch):
 
 def test_szunet_mentes_es_ujrainditas_utan(app, tmp, server):
     from kapocs.letoltes import DownloadManager
-    _Handler.slow = True
+    _Handler.slow, _Handler.hold = True, threading.Event()
     m = _mgr(tmp)
     d = m.add(server + "/nagy.bin", folder=tmp)
     assert _wait(app, lambda: d.done > 100_000)
+    assert d.state == "running"                   # a szerver itt vár: biztosan nem ért még véget
     m.shutdown()                                  # „kilépés” futás közben
     saved = json.load(open(os.path.join(tmp, "dl.json")))
     assert saved[0]["state"] == "queued" and 0 < saved[0]["done"] < len(DATA)
     _Handler.slow = False
+    _Handler.hold.set()
     m2 = DownloadManager(store=os.path.join(tmp, "dl.json"))     # „újraindítás”: magától folytatja
     d2 = m2.items[0]
     assert _wait(app, lambda: d2.state == "done"), d2.error
@@ -127,13 +139,15 @@ def test_szunet_mentes_es_ujrainditas_utan(app, tmp, server):
 
 
 def test_szunet_es_folytatas(app, tmp, server):
-    _Handler.slow = True
+    _Handler.slow, _Handler.hold = True, threading.Event()
     m = _mgr(tmp)
     d = m.add(server + "/lassu.bin", folder=tmp)
     assert _wait(app, lambda: d.done > 100_000)
+    assert d.state == "running"
     d.pause()
     assert d.state == "paused" and d.reply is None
     _Handler.slow = False
+    _Handler.hold.set()
     d.resume_()
     assert _wait(app, lambda: d.state == "done"), d.error
     assert open(d.path, "rb").read() == DATA

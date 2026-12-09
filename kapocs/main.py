@@ -668,6 +668,8 @@ class Controller:
                 self.show_window()
 
     def show_window(self, index=None):
+        first = not getattr(self, "_intro_done", False)
+        self._intro_done = True
         if not getattr(self, "_changes_shown", False) and not self.locked:
             self._changes_shown = True
             QTimer.singleShot(700, self.show_changes_if_updated)
@@ -678,6 +680,9 @@ class Controller:
             self.window.windowState() & ~Qt.WindowState.WindowMinimized)
         self.window.raise_()
         self.window.activateWindow()
+        if first and not self.locked and self.opt("intro", True) and not os.environ.get("KAPOCS_NO_INTRO"):
+            from .intro import Szetcsuszas          # 🎬 megnyitáskor: szétcsúszva indul, és összeáll
+            Szetcsuszas.play(self.window, self.window.central, sound=self.opt("intro_sound", True))
 
     def _busy_cards(self):
         cards = self.window.remote_page.cards.cards() + self.window.nearby_page.cards.cards()

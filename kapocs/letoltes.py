@@ -14,6 +14,10 @@ from PyQt6.QtNetwork import (QNetworkAccessManager, QNetworkRequest, QNetworkRep
 DL_STORE = os.path.join(DATA_DIR, "letoltesek.json")
 MAX_PARALLEL = 3                       # ennyi letöltés fut egyszerre, a többi sorban áll
 RETRY_DELAYS = (5, 15, 30, 60, 120)    # hálózati hiba után ennyi mp múlva próbálja újra
+BUSY_DELAYS = (60, 300, 900, 1800, 3600)   # túlterhelt szerver / elfogyott forgalmi keret: ritkábban
+TEMPORARY_HTTP = {408, 425, 429, 500, 502, 503, 504, 509, 520, 521, 522, 523, 524}  # átmeneti hibák
+BUSY_HTTP = {429, 503, 509}            # ezeknél a szerver kifejezetten azt kéri, hogy várjunk
+MAX_RETRY_AFTER = 6 * 3600             # a szerver kérte várakozás felső határa (mp)
 KEEP_FINISHED = 60                     # ennyi kész/hibás letöltés marad a listán
 NATIVE_HOST = "kapocs"                 # a Firefox natív üzenet-gazda neve
 EXTENSION_ID = "kapocs-letolto@pezo"   # a Firefox-bővítmény azonosítója
@@ -314,6 +318,7 @@ class Download(QObject):
         status = self._status_of(r)
         err = r.error()
         err_text = r.errorString()
+        retry_after = parse_retry_after(bytes(r.rawHeader(b"Retry-After")).decode("latin-1", "ignore"))
         r.deleteLater()
         self.speed = 0.0
         if self.state == "paused":
@@ -328,8 +333,17 @@ class Download(QObject):
         if status >= 400:
             if status == 416 and self.total and self.done >= self.total:
                 return self._complete()
+            if status in TEMPORARY_HTTP:
+                delays = BUSY_DELAYS if status in BUSY_HTTP else RETRY_DELAYS
+                if self.retries < len(delays):
+                    delay = retry_after if retry_after is not None else delays[self.retries]
+                    self.retries += 1
+                    self._wait_retry(f"{http_error_text(status)} – újrapróbálja {delay_text(delay)} múlva.", delay)
+                    return
+                self.error = f"{http_error_text(status)}. A Folytatás gombbal később újrapróbálhatod."
+            else:
+                self.error = http_error_text(status)
             self.state = "error"
-            self.error = http_error_text(status)
             self.ended = time.time()
             self.mgr.item_done(self)
             return
@@ -337,11 +351,8 @@ class Download(QObject):
             if self.retries < len(RETRY_DELAYS):
                 delay = RETRY_DELAYS[self.retries]
                 self.retries += 1
-                self.state = "waiting"
-                self.error = f"Megszakadt ({network_error_text(err, err_text)}) – újrapróbálja {delay} mp múlva."
-                self._retry_timer.start(int(delay * 1000))
-                self.mgr.save_soon()
-                self._emit(True)
+                self._wait_retry(f"Megszakadt ({network_error_text(err, err_text)}) – "
+                                 f"újrapróbálja {delay_text(delay)} múlva.", delay)
                 return
             self.state = "error"
             self.error = (f"Megszakadt: {network_error_text(err, err_text)}. "
@@ -350,6 +361,12 @@ class Download(QObject):
             self.mgr.item_done(self)
             return
         self._complete()
+
+    def _wait_retry(self, msg, delay):
+        self.state, self.error = "waiting", msg
+        self._retry_timer.start(max(1, int(delay * 1000)))
+        self.mgr.save_soon()
+        self._emit(True)
 
     @staticmethod
     def _status_of(r):
@@ -435,9 +452,39 @@ class Download(QObject):
 
 def http_error_text(status: int) -> str:
     known = {401: "be kell jelentkezni", 403: "a szerver megtagadta (lejárt link?)",
-             404: "a fájl nem található", 410: "a fájl már nem elérhető", 429: "túl sok kérés",
-             500: "szerverhiba", 502: "szerverhiba", 503: "a szerver nem elérhető"}
+             404: "a fájl nem található", 408: "a szerver nem várt tovább", 410: "a fájl már nem elérhető",
+             429: "túl sok kérés", 500: "szerverhiba", 502: "szerverhiba", 503: "a szerver nem elérhető",
+             504: "a szerver nem válaszolt időben",
+             509: "a szerver forgalmi kerete elfogyott (ez nem a te hibád, később újra megy)",
+             520: "szerverhiba", 521: "a szerver nem elérhető", 522: "a szerver nem válaszolt időben",
+             523: "a szerver nem elérhető", 524: "a szerver nem válaszolt időben"}
     return f"HTTP {status}: {known.get(status, 'hiba')}"
+
+
+def parse_retry_after(value, now=None):
+    """A Retry-After fejléc (másodperc vagy HTTP-dátum) → várakozás mp-ben, vagy None."""
+    value = (value or "").strip()
+    if not value:
+        return None
+    if value.isdigit():
+        secs = float(value)
+    else:
+        try:
+            from email.utils import parsedate_to_datetime
+            secs = parsedate_to_datetime(value).timestamp() - (time.time() if now is None else now)
+        except (TypeError, ValueError, IndexError, OverflowError):
+            return None
+    return float(min(max(secs, 1), MAX_RETRY_AFTER))
+
+
+def delay_text(secs) -> str:
+    secs = int(round(secs))
+    if secs < 90:
+        return f"{secs} mp"
+    if secs < 3600:
+        return f"{round(secs / 60)} perc"
+    h = secs / 3600
+    return f"{h:.1f}".rstrip("0").rstrip(".").replace(".", ",") + " óra"
 
 
 def network_error_text(err, text: str) -> str:

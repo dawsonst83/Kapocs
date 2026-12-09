@@ -1,5 +1,9 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 2.0.0
+- Megnyitáskor a Kapocs szétcsúszva indul: a kép csíkokra tépve jelenik meg, és pár másodperc alatt rángatózva összeáll, gépi effekthanggal. Kattintásra vagy billentyűre azonnal összeáll. Kikapcsolható (a hang külön is): Beállítások → Általános → Megjelenés.
+- Letöltések: ha a szerver átmenetileg nem ad ki fájlt (pl. HTTP 509 – elfogyott a forgalmi kerete, 429 – túl sok kérés, 503 – túlterhelt), a Kapocs már nem adja fel, hanem magától újrapróbálja (1 perc, 5 perc, 15 perc, fél óra, 1 óra múlva, vagy amikor a szerver kéri), és ott folytatja, ahol abbamaradt. A hibaüzenet is érthetőbb.
+
 ## 1.9.9
 - Kezdőlap testreszabása: jobb felül a rács-ikonnal szerkesztés módba vált – a kártyák egérrel áthúzhatók, a sarkukban a méret (Kicsi, Közepes, Fél, Nagy, Teljes szélesség) és az elrejtés gombja van. A „Rejtett kártyák” menüből visszahozhatók, az „Alaphelyzet” visszaállítja az eredeti elrendezést. A Kapocs megjegyzi.
 

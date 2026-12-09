@@ -48,9 +48,13 @@ def test_beallitas_es_kiiras(app):
     st.clear()
 
 
-def test_nvidia_nelkul_nincs_hiba():
-    from kapocs.rendszer import _NvmlFan
-    f = _NvmlFan()                      # itt nincs NVIDIA-meghajtó: csendben „nem elérhető”
+def test_nvidia_nelkul_nincs_hiba(monkeypatch):
+    import kapocs.rendszer as R
+
+    def nincs(*a, **k):
+        raise OSError("libnvidia-ml.so.1: cannot open shared object file")
+    monkeypatch.setattr(R._ctypes, "CDLL", nincs)   # NVIDIA-meghajtó nélküli gépet utánoz (bárhol fut)
+    f = R._NvmlFan()                    # csendben „nem elérhető”, nincs kivétel
     assert f.ok is False and f.rpm() is None
 
 
