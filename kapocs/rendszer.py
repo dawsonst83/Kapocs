@@ -378,6 +378,109 @@ def update_command() -> str:
     return "; ".join(parts) or "echo 'Ismeretlen csomagkezelő'"
 
 
+# ---------------------------------------------------------------- külső eszközök akkuja
+SYSFS_PS = "/sys/class/power_supply"
+# UPower eszköztípusok → ikon (5 egér, 6 billentyűzet, 8 telefon, 10 tablet, 12 kontroller, 17/18/19/21 hang)
+UPOWER_KIND = {5: "mouse", 6: "keyboard", 8: "smartphone", 10: "tablet", 12: "gamepad-2",
+               17: "headphones", 18: "headphones", 19: "headphones", 21: "headphones"}
+_LEVELS = {"full": 100, "high": 80, "normal": 55, "low": 20, "critical": 5}
+
+
+def guess_kind(name: str) -> str:
+    """Az ikon a névből, ha a rendszer nem mondja meg (pl. Logitech: „MX Keys S”, „MX Master 3S”)."""
+    n = name.lower()
+    if re.search(r"keys|keyboard|billenty|\bk\d{3}\b|craft", n):
+        return "keyboard"
+    if re.search(r"mouse|master|anywhere|trackball|ergo m|\b[mg]\d{3}\b|lift|pebble|mx vertical", n):
+        return "mouse"
+    if re.search(r"head|buds|airpods|wh-|wf-|earbud|fülhallgató|fejhallgató|jbl|bose", n):
+        return "headphones"
+    if re.search(r"controller|gamepad|dualsense|dualshock|xbox|joy-?con|8bitdo", n):
+        return "gamepad-2"
+    return "bluetooth"
+
+
+def _upower_devices():
+    """UPower (ugyanez a KDE akkujelzőjének forrása): None, ha nem érhető el."""
+    try:
+        from PyQt6.QtDBus import QDBusConnection, QDBusInterface, QDBusMessage
+    except ImportError:
+        return None
+    bus = QDBusConnection.systemBus()
+    if not bus.isConnected():
+        return None
+    up = QDBusInterface("org.freedesktop.UPower", "/org/freedesktop/UPower", "org.freedesktop.UPower", bus)
+    if not up.isValid():
+        return None
+    up.setTimeout(1500)
+    msg = up.call("EnumerateDevices")
+    if msg.type() == QDBusMessage.MessageType.ErrorMessage or not msg.arguments():
+        return None
+    out = []
+    for obj in msg.arguments()[0] or []:
+        path = obj.path() if hasattr(obj, "path") else str(obj)
+        pr = QDBusInterface("org.freedesktop.UPower", path, "org.freedesktop.DBus.Properties", bus)
+        pr.setTimeout(1500)
+        r = pr.call("GetAll", "org.freedesktop.UPower.Device")
+        if r.type() == QDBusMessage.MessageType.ErrorMessage or not r.arguments():
+            continue
+        d = {str(k): (v.variant() if hasattr(v, "variant") else v) for k, v in dict(r.arguments()[0]).items()}
+        typ = int(d.get("Type") or 0)
+        if d.get("PowerSupply") or typ in (0, 1, 2, 3, 4) or not d.get("IsPresent", True):
+            continue                                  # a gép saját akkuja / tápja / szünetmentes nem kell
+        name = str(d.get("Model") or "").strip() or str(d.get("Vendor") or "").strip() or "Eszköz"
+        pct = d.get("Percentage")
+        state = int(d.get("State") or 0)
+        out.append(dict(name=name, kind=UPOWER_KIND.get(typ) or guess_kind(name),
+                        pct=int(round(float(pct))) if pct is not None else None,
+                        charging=state == 1, full=state == 4))
+    return out
+
+
+def _sysfs_devices():
+    """Tartalék: a kernel saját listája (a Logitech adó-vevős eszközök is itt vannak)."""
+    out = []
+    try:
+        names = sorted(os.listdir(SYSFS_PS))
+    except OSError:
+        return out
+
+    def rd(base, f):
+        try:
+            with open(os.path.join(base, f), encoding="utf-8", errors="replace") as fh:
+                return fh.read().strip()
+        except OSError:
+            return ""
+    for n in names:
+        base = os.path.join(SYSFS_PS, n)
+        if rd(base, "scope").lower() != "device":
+            continue                                  # a gép saját akkuja „System”
+        if rd(base, "present") == "0" or rd(base, "online") == "0":
+            continue
+        cap = rd(base, "capacity")
+        pct = int(cap) if cap.isdigit() else _LEVELS.get(rd(base, "capacity_level").lower())
+        name = rd(base, "model_name") or n
+        status = rd(base, "status").lower()
+        out.append(dict(name=name, kind=guess_kind(name), pct=pct,
+                        charging=status == "charging", full=status == "full"))
+    return out
+
+
+def peripheral_batteries() -> list:
+    """A csatlakozott külső eszközök (egér, billentyűzet, fejhallgató, kontroller…) akkuja.
+    Elem: dict(name, kind, pct, charging, full). Névre egyszer szerepel minden eszköz."""
+    devs = _upower_devices()
+    if devs is None:
+        devs = _sysfs_devices()
+    seen, out = set(), []
+    for d in devs:
+        if d["pct"] is None or d["name"].lower() in seen:
+            continue
+        seen.add(d["name"].lower())
+        out.append(d)
+    return out
+
+
 # ---------------------------------------------------------------- zárolás, kijelentkezés, újraindítás, leállítás
 def _dbus_call(service, path, iface, method, *args) -> bool:
     """Munkamenet-buszos hívás; igaz, ha a szolgáltatás válaszolt (nem hiba jött vissza)."""

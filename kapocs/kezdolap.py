@@ -6,6 +6,7 @@ from .kdeconnect import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 
 import pwd as _pwd
+import html as _html
 from PyQt6.QtCore import QRectF as _QRectF, QPointF as _QPointF
 from PyQt6.QtWidgets import QGridLayout, QSizePolicy, QDateEdit, QTimeEdit
 from PyQt6.QtCore import QDate as _QDate, QTime as _QTime
@@ -49,6 +50,8 @@ def home_style(glass: bool, dark: bool = None) -> str:
         amber, red = "#B7791F", "#C0392B"
     return (f"QFrame#hcard {{ background: {bg}; border: 1px solid {border}; border-radius: 14px; }}"
             "QFrame#hcard QLabel { background: transparent; }"
+            f"QFrame#pchip {{ background: {bg}; border: 1px solid {border}; border-radius: 12px; }}"
+            "QFrame#pchip QLabel { background: transparent; }"
             f'QLabel[muted="true"] {{ color: {muted}; }}'
             f'QLabel[big="blue"] {{ color: {blue}; }} QLabel[big="green"] {{ color: {green}; }}'
             f'QLabel[big="pink"] {{ color: {pink}; }}'
@@ -199,6 +202,57 @@ class PhoneStatus(QWidget):
         if self.did:
             self.kdc.dismiss(self.did, nid)
             self.note_sig = None
+
+
+class PeriphChip(QFrame):
+    """Egy külső eszköz (egér, billentyűzet, fejhallgató…) a Kezdőlap felső sorában:
+    ikon, név, százalék (színes) és kis akkucsík."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("pchip")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        h = QHBoxLayout(self)
+        h.setContentsMargins(10, 6, 12, 6)
+        h.setSpacing(8)
+        self.icon = QLabel()
+        h.addWidget(self.icon)
+        v = QVBoxLayout()
+        v.setSpacing(3)
+        self.text = QLabel()
+        self.text.setTextFormat(Qt.TextFormat.RichText)
+        v.addWidget(self.text)
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 100)
+        self.bar.setTextVisible(False)
+        self.bar.setFixedHeight(5)
+        self.bar.setMinimumWidth(70)
+        v.addWidget(self.bar)
+        h.addLayout(v)
+        self.kind = None
+        self.compact = False
+
+    def set(self, d, compact=False):
+        if d["kind"] != self.kind:
+            self.kind = d["kind"]
+            pm = lucide_pixmap(d["kind"], 20, "#C9D3DA" if is_dark() else "#3B4350", 2)
+            if pm is not None:
+                self.icon.setPixmap(pm)
+        pct = d["pct"]
+        col = BATTERY_COLORS[battery_level(pct)]
+        extra = " ⚡" if d.get("charging") else ""
+        name = "" if compact else f"<b>{_html.escape(d['name'])}</b>&nbsp; "
+        self.text.setText(f"{name}<span style='color:{col}'><b>{pct}%</b></span>{extra}")
+        self.bar.setValue(pct)
+        if compact != self.compact:
+            self.compact = compact
+            self.bar.setMinimumWidth(30 if compact else 70)
+            self.bar.setMaximumWidth(30 if compact else 16777215)
+            self.layout().setContentsMargins(*((8, 5, 8, 5) if compact else (10, 6, 12, 6)))
+        self.bar.setStyleSheet(
+            "QProgressBar { border: 0; border-radius: 2px; background: rgba(127,127,127,55); }"
+            f"QProgressBar::chunk {{ border-radius: 2px; background: {col}; }}")
+        self.setToolTip(f"{d['name']}: {pct}%" + (" – tölt" if d.get("charging") else ""))
 
 
 class Sparkline(QWidget):
@@ -735,6 +789,16 @@ class HomePage(QWidget):
         drow.addStretch(1)
         col.addLayout(drow)
         head.addLayout(col, 1)
+        # középen: a csatlakozott külső eszközök akkuja (egér, billentyűzet, fejhallgató…)
+        self.periph_row = QHBoxLayout()
+        self.periph_row.setSpacing(8)
+        head.addLayout(self.periph_row)
+        head.addStretch(1)
+        self.periph_chips = {}
+        self.periph_timer = QTimer(self)
+        self.periph_timer.timeout.connect(self.refresh_periph)
+        self.periph_timer.start(60000)
+        QTimer.singleShot(1500, self.refresh_periph)
         # jobb felső sarok: zárolás / kijelentkezés / újraindítás / leállítás, alatta a felirat
         rcol = QVBoxLayout()
         rcol.setSpacing(6)
@@ -1074,6 +1138,13 @@ class HomePage(QWidget):
             grid.setColumnStretch(c, 1 if c < cols else 0)
 
     def _reflow(self):
+        n = len(getattr(self, "periph_last", []))
+        compact = self.width() < 1100 or n > 3
+        for d in getattr(self, "periph_last", []):
+            if d["name"] in self.periph_chips:
+                chip = self.periph_chips[d["name"]]
+                chip.set(d, compact)
+                chip.setVisible(self.width() > 640 + 110 * n)       # nagyon keskeny ablakban elrejti
         self._place(self.top_grid, [self.weather, self.c_cal], 520)
         self.weather.setMinimumHeight(300)
         self.c_cal.setMinimumHeight(300)
@@ -1396,6 +1467,35 @@ class HomePage(QWidget):
         for i, w in enumerate(self.days):
             days = data.get("days") or []
             w.set(days[i] if i < len(days) else None, i == 0)
+
+    # --- külső eszközök akkuja
+    def refresh_periph(self):
+        try:
+            devs = peripheral_batteries()
+        except Exception:                                   # noqa: BLE001 – a Kezdőlap ettől ne álljon le
+            devs = []
+        self.periph_last = devs
+        names = [d["name"] for d in devs]
+        for n in list(self.periph_chips):
+            if n not in names:
+                self.periph_chips.pop(n).deleteLater()
+        compact = self.width() < 1100 or len(devs) > 3
+        for d in devs:
+            chip = self.periph_chips.get(d["name"])
+            if chip is None:
+                chip = self.periph_chips[d["name"]] = PeriphChip()
+                self.periph_row.addWidget(chip, 0, Qt.AlignmentFlag.AlignVCenter)
+            chip.set(d, compact)
+            chip.setVisible(self.width() > 640 + 110 * len(devs))
+            # lemerülőben: egyszer szól (újra, ha közben fel lett töltve)
+            key = "periph:" + d["name"]
+            if d["pct"] <= 15 and not d.get("charging"):
+                if key not in _LOW_WARNED:
+                    _LOW_WARNED.add(key)
+                    self.ctrl._notify(f"{d['name']}: {d['pct']}%", "Lemerülőben az akku – tedd töltőre!",
+                                      self.ctrl.app_icon, 8000)
+            elif d["pct"] > 20 or d.get("charging"):
+                _LOW_WARNED.discard(key)
 
     # --- gép: zárolás, kijelentkezés, újraindítás, leállítás
     POWER_ASK = {
