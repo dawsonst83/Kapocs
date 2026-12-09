@@ -4,6 +4,7 @@ szabadulna fel; a rendszer-tisztítás egyetlen jelszókéréssel (pkexec) fut. 
 és a bal sáv Tisztítás oldala is ezt használja."""
 from .kezdolap import *  # noqa: F401,F403
 from .rendszer import *  # noqa: F401,F403
+from .duplikatum import *  # noqa: F401,F403
 
 DOWNLOADS_DAYS = 90          # ennél régebbi letöltések (alapból nincs bejelölve)
 JOURNAL_KEEP = "2weeks"      # a rendszernaplóból ennyi marad
@@ -149,6 +150,11 @@ def measure() -> list:
         items.append(dict(key="aptcache", group="system", name="Csomag-gyorsítótár",
                           desc="Letöltött .deb csomagok a /var/cache/apt/archives-ben",
                           size=dir_usage("/var/cache/apt/archives"), default=True))
+        rm = re.findall(r"^Remv (\S+)", _run(["apt-get", "-s", "autoremove"]), re.M)
+        items.append(dict(key="autoremove", group="system", name=f"Nem használt csomagok ({len(rm)} db)",
+                          desc=("Függőségként települtek, már semmi sem kell nekik: "
+                                + ", ".join(rm[:8]) + (" …" if len(rm) > 8 else "")) if rm
+                          else "Nincs ilyen csomag.", size=None, default=False, detail=rm))
     if shutil.which("journalctl"):
         items.append(dict(key="journal", group="system", name="Régi rendszernaplók",
                           desc=f"A 2 hétnél régebbi naplók törlése (most összesen {human_size(journal_usage())})",
@@ -201,6 +207,8 @@ def system_script(keys, detail) -> str:
         cmds.append(f"pacman -Rns --noconfirm {names}")
     if "aptcache" in keys:
         cmds.append("apt-get clean")
+    if "autoremove" in keys and detail.get("autoremove"):
+        cmds.append("DEBIAN_FRONTEND=noninteractive apt-get -y autoremove")
     if "journal" in keys:
         cmds.append(f"journalctl --vacuum-time={JOURNAL_KEEP}")
     return "; ".join(cmds)
@@ -337,6 +345,8 @@ class CleanPage(QWidget):
         self.sys_card = HCard("Rendszer – jelszót kér", "hard-drive")
         self.lay.addWidget(self.home_card)
         self.lay.addWidget(self.sys_card)
+        self.dup = DupCard(ctrl)
+        self.lay.addWidget(self.dup)
         self.lay.addStretch(1)
         self.setStyleSheet(home_style(ctrl.opt("glass", True)))
         cleaner.measured.connect(self.fill)

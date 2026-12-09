@@ -1,6 +1,8 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
 ## 1.9.3
+- Tisztítás → Duplikált fájlok: egy megadott mappában vagy egész meghajtón megkeresi az azonos képeket, videókat (vagy bármilyen fájlt) tartalom szerint – az átnevezett másolatokat is. Mindegyikből a legrégebbi marad meg; a többi a Kukába tehető (vagy véglegesen törölhető).
+- Ubuntu / Linux Mint: a Tisztításban a nem használt csomagok (apt autoremove) is; Cinnamonon is működik a zárolás és a kijelentkezés.
 - Kezdőlap felső sora: a csatlakozott egér, billentyűzet, fejhallgató, kontroller akkuja (pl. MX Keys S 45%) színes csíkkal; 15% alatt értesít. Ugyanonnan olvas, mint a KDE akkujelzője (UPower).
 - Kezdőlap, jobb felső sarok: Zárolás, Kijelentkezés, Újraindítás és Leállítás ikon – mindegyik rákérdez, mielőtt bármit csinálna. A kérdőablakok gombjai magyarul: Igen / Nem.
 - Új 🧹 Tisztítás: a bal sávban saját oldal, a Kezdőlapon kártya. Megméri, mennyi hely szabadítható fel, és egy kattintással takarít: programok gyorsítótára, bélyegképek, Kuka, régi letöltések (alapból nincs bejelölve), valamint a rendszerben régi csomagverziók, árva csomagok (alapból nincs bejelölve) és régi naplók – ehhez egyszer jelszót kér.

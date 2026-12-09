@@ -507,6 +507,8 @@ def power_action(action: str) -> bool:
     elmenti a munkamenetet), máshol a systemd/loginctl parancsait."""
     if action == "lock":
         return (_dbus_call("org.freedesktop.ScreenSaver", "/ScreenSaver", "org.freedesktop.ScreenSaver", "Lock")
+                or _dbus_call("org.cinnamon.ScreenSaver", "/org/cinnamon/ScreenSaver",
+                              "org.cinnamon.ScreenSaver", "Lock", "")
                 or _detached(["loginctl", "lock-session"]))
     kde = {"logout": "logout", "reboot": "logoutAndReboot", "shutdown": "logoutAndShutdown"}[action]
     if _dbus_call("org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown", kde):          # Plasma 6
@@ -514,7 +516,12 @@ def power_action(action: str) -> bool:
     old = {"logout": (0, 0, 0), "reboot": (0, 1, 0), "shutdown": (0, 2, 0)}[action]     # Plasma 5
     if _dbus_call("org.kde.ksmserver", "/KSMServer", "org.kde.KSMServerInterface", "logout", *old):
         return True
-    if action == "logout":
+    if action == "logout":                                       # Cinnamon (Mint), GNOME, MATE, Xfce
+        for cmd in (["cinnamon-session-quit", "--logout", "--no-prompt"],
+                    ["gnome-session-quit", "--logout", "--no-prompt"],
+                    ["mate-session-save", "--logout"], ["xfce4-session-logout", "--logout"]):
+            if _detached(cmd):
+                return True
         sid = os.environ.get("XDG_SESSION_ID", "")
         return bool(sid) and _detached(["loginctl", "terminate-session", sid])
     return _detached(["systemctl", "reboot" if action == "reboot" else "poweroff"])
