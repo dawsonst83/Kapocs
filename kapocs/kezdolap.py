@@ -16,6 +16,7 @@ from .kezdolap_elemek import *  # noqa: F401,F403
 from .kezdolap_naptar import *  # noqa: F401,F403
 from .kezdolap_lemezek import *  # noqa: F401,F403
 from .kezdolap_programok import *  # noqa: F401,F403
+from .kezdolap_racs import *  # noqa: F401,F403
 from .folyamatok import ProcessSampler, LoadWatcher  # noqa: F401
 from PyQt6.QtWidgets import QBoxLayout  # noqa: E402
 
@@ -110,6 +111,18 @@ class HomePage(QWidget):
                             + hover + "); }")
             b.clicked.connect(lambda _=False, a=action: self._power(a))
             prow.addWidget(b)
+        self.edit_btn = QToolButton()
+        self.edit_btn.setIcon(lucide_icon("layout-grid", "#50565E" if not is_dark() else "#C9D3DA", 40))
+        self.edit_btn.setIconSize(QSize(18, 18))
+        self.edit_btn.setFixedSize(32, 32)
+        self.edit_btn.setCheckable(True)
+        self.edit_btn.setToolTip("A Kezdőlap testreszabása: kártyák áthúzása, mérete, elrejtése")
+        self.edit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.edit_btn.setStyleSheet("QToolButton { border: 0; border-radius: 8px; background: transparent; }"
+                                    "QToolButton:hover, QToolButton:checked { background: qlineargradient("
+                                    "x1:0, y1:0, x2:1, y2:1, stop:0 #93C5FD, stop:1 #3B82F6); }")
+        self.edit_btn.toggled.connect(self.set_editing)
+        prow.insertWidget(1, self.edit_btn)
         rcol.addLayout(prow)
         rcol.addStretch(1)
         self.host = QLabel("Created by Pezo")
@@ -118,6 +131,31 @@ class HomePage(QWidget):
         rcol.addWidget(self.host, 0, Qt.AlignmentFlag.AlignRight)
         head.addLayout(rcol)
         lay.addLayout(head)
+
+        # szerkesztés módban: tájékoztató sáv a rejtett kártyákkal és az alaphelyzettel
+        self.edit_bar = QFrame()
+        self.edit_bar.setObjectName("editbar")
+        self.edit_bar.setStyleSheet("QFrame#editbar { background: rgba(37,99,235,0.10); "
+                                    "border: 1px solid rgba(37,99,235,0.45); border-radius: 10px; }")
+        eb = QHBoxLayout(self.edit_bar)
+        eb.setContentsMargins(12, 6, 8, 6)
+        tip = QLabel("✥  Fogd meg és húzd a kártyákat a helyükre. A kártya sarkában: méret és elrejtés.")
+        tip.setWordWrap(True)
+        eb.addWidget(tip, 1)
+        self.hidden_btn = QToolButton()
+        self.hidden_btn.setText("Rejtett kártyák")
+        self.hidden_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.hidden_btn.setMenu(QMenu(self.hidden_btn))
+        self.hidden_btn.menu().aboutToShow.connect(self._fill_hidden)
+        eb.addWidget(self.hidden_btn)
+        reset = QPushButton("Alaphelyzet")
+        reset.setToolTip("Az eredeti elrendezés visszaállítása")
+        reset.clicked.connect(self._dash_reset)
+        eb.addWidget(reset)
+        done = QPushButton("Kész")
+        done.clicked.connect(lambda: self.edit_btn.setChecked(False))
+        eb.addWidget(done)
+        self.edit_bar.hide()
 
         # --- időjárás (bal fele) és naptár (jobb fele)
         self.weather = HCard()
@@ -185,9 +223,6 @@ class HomePage(QWidget):
         crow.addLayout(rcol, 4)
         self.c_cal.lay.addLayout(crow, 1)
 
-        self.top_grid = QGridLayout()
-        self.top_grid.setSpacing(14)
-        lay.addLayout(self.top_grid)
         self.cal_fetcher = CalendarFetcher(ctrl.settings, self)
         self.cal_fetcher.done.connect(self._cal_done)
         self.cal_events = self.cal_fetcher.cached()
@@ -237,9 +272,6 @@ class HomePage(QWidget):
 
         self.hw_cards = [self.c_cpu] + ([self.c_gpu] if self.gpu.vendor else []) + [self.c_mem, self.c_net]
         self.c_gpu.setVisible(bool(self.gpu.vendor))
-        self.hw_grid = QGridLayout()
-        self.hw_grid.setSpacing(14)
-        lay.addLayout(self.hw_grid)
 
         # --- programok (mint a Mission Center „Alkalmazások” listája)
         self.proc_feed = ProcFeed(gpu=bool(self.gpu.vendor), parent=self)
@@ -247,16 +279,11 @@ class HomePage(QWidget):
         self.load_sampler = ProcessSampler(gpu=False)      # percenkénti figyeléshez (háttérben is)
         self.load_watch = LoadWatcher(cores=1.0, minutes=3)
 
-        # --- tárolók: széles ablakban a Programok mellett (40% | 60%, 2 oszlopban), keskenyben alatta
-        self.mid_row = QBoxLayout(QBoxLayout.Direction.LeftToRight)
-        self.mid_row.setSpacing(14)
-        self.mid_row.addWidget(self.c_procs, 40)
+        # --- tárolók (a meghajtókártyák saját rácsban; a Programok mellett alapból)
         self.disk_box = QWidget()
         self.disk_grid = QGridLayout(self.disk_box)
         self.disk_grid.setContentsMargins(0, 0, 0, 0)
         self.disk_grid.setSpacing(14)
-        self.mid_row.addWidget(self.disk_box, 60)
-        lay.addLayout(self.mid_row)
         self.disk_cards = []
 
         # --- alsó sor: előzmények, eszközök, Messenger
@@ -359,9 +386,30 @@ class HomePage(QWidget):
         cb.addStretch(1)
         self.c_clean.lay.addLayout(cb)
 
-        self.low_grid = QGridLayout()
-        self.low_grid.setSpacing(14)
-        lay.addLayout(self.low_grid)
+        # „Legutóbbi átvitelek” és „Telefonom” egy helyen (ha van telefon, az látszik)
+        self.hist_slot = QWidget()
+        hs = QVBoxLayout(self.hist_slot)
+        hs.setContentsMargins(0, 0, 0, 0)
+        hs.addWidget(self.c_hist)
+        hs.addWidget(self.c_phone)
+
+        # --- a testreszabható rács (sorrend, méret, elrejtés: Szerkesztés gomb a jobb felső sarokban)
+        hw = 3 if self.gpu.vendor else 4
+        self.dash_defaults = {"weather": 6, "calendar": 6, "cpu": hw, "gpu": 3, "mem": hw, "net": hw,
+                              "programs": 5, "disks": 7, "history": 3, "devices": 3, "updates": 3, "clean": 3}
+        self.dash = DashWidget(ctrl.settings, {
+            "weather": (self.weather, "Időjárás"), "calendar": (self.c_cal, "Naptár"),
+            "cpu": (self.c_cpu, "Processzor"), "gpu": (self.c_gpu, "Videókártya"),
+            "mem": (self.c_mem, "Memória"), "net": (self.c_net, "Hálózat"),
+            "programs": (self.c_procs, "Programok"), "disks": (self.disk_box, "Meghajtók"),
+            "history": (self.hist_slot, "Átvitelek / Telefonom"), "devices": (self.c_devs, "Elérhető eszközök"),
+            "updates": (self.c_upd, "Rendszerfrissítések"), "clean": (self.c_clean, "Tisztítás")},
+            self.dash_defaults)
+        if not self.gpu.vendor:
+            self.dash.extra_hidden.add("gpu")
+        self.dash.changed.connect(self._dash_changed)
+        lay.addWidget(self.edit_bar)
+        lay.addWidget(self.dash)
         lay.addStretch(1)
 
         self.setStyleSheet(home_style(ctrl.opt("glass", True)))
@@ -468,28 +516,27 @@ class HomePage(QWidget):
                 chip = self.periph_chips[d["name"]]
                 chip.set(d, compact)
                 chip.setVisible(self.width() > 640 + 110 * n)       # nagyon keskeny ablakban elrejti
-        self._place(self.top_grid, [self.weather, self.c_cal], 520)
         self.weather.setMinimumHeight(300)
         self.c_cal.setMinimumHeight(300)
-        self._place(self.hw_grid, self.hw_cards, 230)
-        side = self.width() >= MID_SIDE_BY_SIDE
-        self.mid_row.setDirection(QBoxLayout.Direction.LeftToRight if side
-                                  else QBoxLayout.Direction.TopToBottom)
-        self.mid_row.setStretch(0, 40 if side else 0)
-        self.mid_row.setStretch(1, 60 if side else 0)
-        self.c_procs.set_fill(side)                 # mellette: a meghajtók magasságáig nyúlik
+        (self.c_hist if self.phone_id else self.c_phone).hide()
+        (self.c_phone if self.phone_id else self.c_hist).show()
+        width = self.width()
+        self.dash.place(width)
+        # a meghajtók a saját helyükön oszlopokban (a hely szélessége szerint)
+        pos = self.dash.row_of("disks")
+        span = pos[2] if pos else 12
+        avail = (width - 52) * span // 12
+        dcols = max(1, min(len(self.disk_cards) or 1, avail // 290))
+        self._place_cols(self.disk_grid, self.disk_cards, dcols)
+        # a Programok, ha egy sorban van a meghajtókkal: legalább két meghajtósor magas, és kinyúlik
+        prog = self.dash.row_of("programs")
+        side = bool(pos and prog and pos[0] == prog[0] and prog[2] < 12)
+        self.c_procs.set_fill(side)
         if side:
-            self._place_cols(self.disk_grid, self.disk_cards, 2)
-            # legalább két meghajtósor magas (akkor is, ha csak 1-2 meghajtó van)
             dh = max([dc.sizeHint().height() for dc in self.disk_cards] or [140])
             self.c_procs.setMinimumHeight(2 * dh + self.disk_grid.spacing())
         else:
             self.c_procs.setMinimumHeight(0)
-            self._place(self.disk_grid, self.disk_cards, 280)
-        first = self.c_phone if self.phone_id else self.c_hist
-        (self.c_hist if self.phone_id else self.c_phone).hide()
-        first.show()
-        self._place(self.low_grid, [first, self.c_devs, self.c_upd, self.c_clean], 280)
         wide = self.weather.width() > 470
         for i, d in enumerate(self.days):
             d.setVisible(wide or i < 5)
@@ -497,6 +544,34 @@ class HomePage(QWidget):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self._reflow()
+
+    # --- testreszabás (szerkesztés mód)
+    def set_editing(self, on: bool):
+        self.edit_bar.setVisible(on)
+        self.dash.set_editing(on)
+        if self.edit_btn.isChecked() != on:
+            self.edit_btn.setChecked(on)
+
+    def _dash_changed(self):
+        self._reflow()
+        if self.dash.editing:
+            self.dash.set_editing(True)              # az új / visszahozott kártyák is kapjanak réteget
+
+    def _dash_reset(self):
+        if confirm(self.window(), "Visszaállítod a Kezdőlap eredeti elrendezését?\n"
+                                  "(sorrend, méretek, és a rejtett kártyák is visszajönnek)"):
+            self.dash.reset()
+
+    def _fill_hidden(self):
+        m = self.hidden_btn.menu()
+        m.clear()
+        ids = self.dash.hidden_ids()
+        if not ids:
+            a = m.addAction("Nincs rejtett kártya")
+            a.setEnabled(False)
+            return
+        for cid in ids:
+            m.addAction(f"Visszahozás: {self.dash.cards[cid][1]}", lambda c=cid: self.dash.show_card(c))
 
     def showEvent(self, e):
         super().showEvent(e)

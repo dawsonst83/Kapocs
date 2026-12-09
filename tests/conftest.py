@@ -28,3 +28,19 @@ def app():
 @pytest.fixture
 def tmp(tmp_path):
     return str(tmp_path)
+
+
+@pytest.fixture
+def ctrl_home(app):
+    """A főablak Kezdőlapja (egy Controllerrel; a próbák között megosztva)."""
+    import kapocs.main as M
+    if not hasattr(ctrl_home, "c"):
+        from kapocs.common import QSettings, APP_ID
+        QSettings(APP_ID, APP_ID).setValue("opt/show_nearby", False)
+        ctrl_home.c = M.Controller(app)
+        ctrl_home.c.window.resize(1600, 1000)
+        ctrl_home.c.window.show()
+    w = ctrl_home.c.window
+    w.select(w.home_index)
+    app.processEvents()
+    return w.home_page, app

@@ -1,5 +1,8 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 1.9.9
+- Kezdőlap testreszabása: jobb felül a rács-ikonnal szerkesztés módba vált – a kártyák egérrel áthúzhatók, a sarkukban a méret (Kicsi, Közepes, Fél, Nagy, Teljes szélesség) és az elrejtés gombja van. A „Rejtett kártyák” menüből visszahozhatók, az „Alaphelyzet” visszaállítja az eredeti elrendezést. A Kapocs megjegyzi.
+
 ## 1.9.8
 - Kezdőlap felső sora: a KDE Connecttel párosított telefon és tablet akkuja is megjelenik a billentyűzet és az egér mellett (15% alatt értesít).
 

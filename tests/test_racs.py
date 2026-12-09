@@ -1,0 +1,52 @@
+"""Kezdőlap testreszabás: rács-elhelyezés, sorrend, méret, elrejtés, alaphelyzet."""
+
+
+def test_elhelyezes_sorokba():
+    from kapocs.kezdolap_racs import pack
+    items = [("a", 6), ("b", 6), ("c", 3), ("d", 3), ("e", 3), ("f", 3), ("g", 5), ("h", 7), ("i", 8), ("j", 6)]
+    got = pack(items, 1600)
+    assert got[:2] == [("a", 0, 0, 6), ("b", 0, 6, 6)]
+    assert [g[1] for g in got[2:6]] == [1, 1, 1, 1]
+    assert got[6:8] == [("g", 2, 0, 5), ("h", 2, 5, 7)]
+    assert got[8] == ("i", 3, 0, 8) and got[9] == ("j", 4, 0, 6)      # a 6-os már nem fér a 8-as mellé
+    mid = pack([("x", 3), ("y", 3), ("z", 8)], 1000)                   # közepes ablak: legalább fél
+    assert [g[3] for g in mid] == [6, 6, 12]
+    assert all(g[3] == 12 for g in pack(items, 700))                   # keskeny: mind teljes
+
+
+def test_athelyezes():
+    from kapocs.kezdolap_racs import move_card
+    o = ["a", "b", "c", "d"]
+    assert move_card(o, "d", "a", after=False) == ["d", "a", "b", "c"]
+    assert move_card(o, "a", "c", after=True) == ["b", "c", "a", "d"]
+    assert move_card(o, "b", "b", after=True) == o
+
+
+def test_mentett_elrendezes_uj_kartyaval(app):
+    from kapocs.common import QSettings
+    from kapocs.kezdolap_racs import load_layout, save_layout
+    st = QSettings("kapocs-teszt-racs", "x")
+    st.clear()
+    save_layout(st, dict(order=["b", "a", "regi"], span={"a": 12}, hidden=["b"]))
+    lay = load_layout(st, {"a": 6, "b": 6, "uj": 3})
+    assert lay["order"] == ["b", "a", "uj"]                # a régi (már nem létező) kimarad, az új a végére
+    assert lay["span"] == {"a": 12, "b": 6, "uj": 3} and lay["hidden"] == ["b"]
+    st.clear()
+
+
+def test_kezdolap_szerkesztes(ctrl_home):
+    h, app = ctrl_home
+    h.edit_btn.setChecked(True)
+    app.processEvents()
+    assert not h.edit_bar.isHidden() and h.dash.overlays
+    h.dash.resize_card("cpu", 12)
+    assert h.dash.row_of("cpu")[2] in (12,)
+    h.dash.hide_card("clean")
+    assert h.c_clean.isHidden() and "clean" in h.dash.hidden_ids()
+    h.dash.show_card("clean")
+    assert not h.c_clean.isHidden()
+    h.dash.reset()
+    assert h.dash.layout_data["span"]["cpu"] == h.dash_defaults["cpu"]
+    h.edit_btn.setChecked(False)
+    app.processEvents()
+    assert h.edit_bar.isHidden() and not h.dash.overlays
