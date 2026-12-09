@@ -2,19 +2,9 @@
 import pytest
 
 
-@pytest.fixture(scope="module")
-def ctrl(app):
-    from kapocs.common import QSettings, APP_ID
-    st = QSettings(APP_ID, APP_ID)
-    st.setValue("opt/show_nearby", False)
-    st.setValue("weather/city", "Budapest")
-    from kapocs.main import Controller
-    c = Controller(app)
-    c.window.resize(1200, 800)
-    c.window.show()
-    app.processEvents()
-    yield c
-    c.window.hide()
+@pytest.fixture
+def ctrl(shared_ctrl):
+    return shared_ctrl                 # egy közös főablak a teljes futáshoz (conftest.py)
 
 
 def test_fooldal_es_oldalak(ctrl, app):
