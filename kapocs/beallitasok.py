@@ -537,6 +537,17 @@ class SettingsDialog(QDialog):
         self.files_trash = QCheckBox("A Del gomb a kukába tegye (kikapcsolva: végleges törlés, rákérdezéssel)")
         self.files_trash.setChecked(ctrl.opt("files_trash", False))
         v.addWidget(self.files_trash)
+        self.files_thumbs = QCheckBox("Előképek a fájlkezelőben: képeknél a kép, videóknál egy kocka a filmből")
+        self.files_thumbs.setChecked(ctrl.opt("files_thumbs", True))
+        v.addWidget(self.files_thumbs)
+        if video_tool_missing():
+            w = QLabel("A videók előképéhez kell az ffmpegthumbnailer: "
+                       + ("sudo apt install ffmpegthumbnailer" if shutil.which("apt-get")
+                          else "sudo pacman -S ffmpegthumbnailer"))
+            w.setWordWrap(True)
+            w.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            w.setStyleSheet("color: palette(placeholder-text);")
+            v.addWidget(w)
         t.addWidget(box)
 
         # ---------------------------------------------------- Névjegy
@@ -681,6 +692,7 @@ class SettingsDialog(QDialog):
                 if self.drive_list.item(i).checkState() == Qt.CheckState.Checked]
         st.setValue("files/drives", json.dumps(keys, ensure_ascii=False))
         st.setValue("opt/files_trash", self.files_trash.isChecked())
+        st.setValue("opt/files_thumbs", self.files_thumbs.isChecked())
         st.setValue("opt/gdrive", self.gdrive.isChecked())
         gdrive_reset()
         st.setValue("files/letters", json.dumps(self.letters, ensure_ascii=False))

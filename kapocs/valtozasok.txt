@@ -4,6 +4,7 @@ Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mu
 - Kezdőlap → új Programok kártya (mint a Mission Center): a legtöbbet használó programok CPU-, memória-, lemez- és GPU-használata; jobb klikkel bezárhatók vagy kényszerítve leállíthatók; a „Mind…” gomb a teljes, rendezhető listát nyitja meg. A Python-szkripteket néven nevezi (pl. „turing-smart-screen-python (main.py)”).
 - Értesítés, ha egy program 3 perce folyamatosan legalább egy processzormagot leterhel.
 - Kezdőlap felső sora: a Logitech-eszközök (pl. MX Keys S, MX Master 3S) akkuja Bolt vevővel is látszik – ha a rendszer nem látja őket, a Solaarból olvassa.
+- Fájlkezelő: előképek – képeknél a kép, videóknál egy kocka a filmből (lejátszás-jellel) az ikon helyett. Amit a Dolphin/Nemo már elkészített, azt azonnal mutatja; a többit a háttérben készíti. Kikapcsolható: Beállítások → Meghajtók.
 - Fájlkezelő: másolásnál és másik meghajtóra áthelyezésnél is látszik a százalék, a folyamatjelző, a sebesség és a hátralévő idő; a Mégse gombbal megszakítható (a félkész fájl törlődik, az eredeti megmarad).
 - Kezdőlap → Processzor: a terhelés mellett a pillanatnyi órajel is (pl. 12% · 4,2 GHz), a magok átlaga.
 - Firefox-bővítmény: az aláírt változat a Kapocs mellé került – a Letöltések oldalon egy kattintással telepíthető.

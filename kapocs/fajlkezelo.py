@@ -13,6 +13,7 @@ from PyQt6.QtGui import QTextLayout, QTextOption, QPalette  # noqa: E402
 from PyQt6.QtCore import QPointF, QRect  # noqa: E402
 from .meghajtok import *  # noqa: F401,F403
 from .archivum import *  # noqa: F401,F403
+from .elokep import ThumbLoader, kind_of, video_tool_missing  # noqa: F401
 
 NAME_LINES = 3  # ennyi sorban fér ki a fájlnév az ikonnézetben
 
@@ -310,8 +311,28 @@ class FileOps(QObject):
 
 
 class HuFileModel(QFileSystemModel):
-    """Magyar oszlopfejlécek és méretek."""
+    """Magyar oszlopfejlécek és méretek; képeknél és videóknál előkép az ikon helyett."""
     HEADERS = ("Név", "Méret", "Típus", "Módosítva")
+
+    def set_thumbs(self, loader):
+        """Előképek be (ThumbLoader) vagy ki (None)."""
+        old = getattr(self, "thumbs", None)
+        if old is loader:
+            return
+        if old is not None:
+            try:
+                old.ready.disconnect(self._thumb_ready)
+            except TypeError:
+                pass
+        self.thumbs = loader
+        if loader is not None:
+            loader.ready.connect(self._thumb_ready)
+        self.layoutChanged.emit()
+
+    def _thumb_ready(self, path):
+        idx = self.index(path)
+        if idx.isValid():
+            self.dataChanged.emit(idx, idx, [Qt.ItemDataRole.DecorationRole])
 
     def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
         if (orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole
@@ -328,6 +349,13 @@ class HuFileModel(QFileSystemModel):
             ic = super().data(index, role)
             if isinstance(ic, QIcon) and not ic.isNull() and ic.availableSizes():
                 return ic
+            th = getattr(self, "thumbs", None)
+            if th is not None and not self.isDir(index):
+                p = self.filePath(index)
+                if kind_of(p):
+                    t = th.get(p)                       # kész előkép, vagy most kezdi el (háttérben)
+                    if t is not None:
+                        return t
             if not hasattr(self, "_fallback"):
                 st = QApplication.style()
                 self._fallback = (QIcon.fromTheme("folder", st.standardIcon(QStyle.StandardPixmap.SP_DirIcon)),
@@ -632,6 +660,8 @@ class FilesPage(QWidget):
         lay.addLayout(bar)
 
         self.model = HuFileModel(self)
+        self.thumb_loader = ThumbLoader(parent=self)
+        self.apply_thumbs_opt()
         self.model.setReadOnly(True)
         self.model.setNameFilterDisables(False)
         self._apply_hidden()
@@ -756,6 +786,10 @@ class FilesPage(QWidget):
     # --- navigáció
     def current(self) -> str:
         return self.model.rootPath() or os.path.expanduser("~")
+
+    def apply_thumbs_opt(self):
+        """Beállítások → Meghajtók: előképek képeknél és videóknál (alapból be)."""
+        self.model.set_thumbs(self.thumb_loader if self.ctrl.opt("files_thumbs", True) else None)
 
     def apply_tree_opt(self):
         on = self.ctrl.opt("files_tree", True)
