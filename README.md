@@ -14,7 +14,6 @@ A Kapocs egy kis asztali program KDE-re (és más Linux-asztalokra): egy helyen 
 - **📡 Közeli eszközök** – küldés és fogadás a közös wifin lévő telefonokkal és gépekkel, kód nélkül. Kompatibilis a [LocalSend](https://localsend.org/) appal (Android, iPhone, Windows, Mac). A saját eszközeidtől kérdés nélkül is fogadhat – a felismerés a titkosító tanúsítványuk alapján történik, így nem hamisítható.
 - **🟦 Fájlkezelő** – minden meghajtó saját betűs ikont kap (pendrive is); ikon- és listanézet, küldés jobb klikkel, vágólap közösen a Dolphinnal.
 - **📅 Naptár** – a Kezdőlapon a hónap a hetek számával és a közelgő emlékeztetők; a Google Naptár olvasható a titkos iCal-címével, saját emlékeztetők és értesítések.
-- **🌈 RGB világítás** – OpenRGB-vel: „színsöprés” effekt, ami az első LED-től végigfut a kiválasztott ventilátorokon, RAM-on, videókártyán (az OpenRGB-ben kell: SDK Server → Start Server).
 - **🧹 Tisztítás** – megmutatja, mennyi hely szabadítható fel (gyorsítótár, Kuka, régi csomagverziók, árva csomagok, régi naplók), és egy kattintással takarít; a rendszerhez egyszer kér jelszót.
 - **🌙 Sötét mód** – követi a KDE témáját, vagy állandóan világos/sötét.
 - **📋 Vágólap megosztása** – egy kattintással a telefonra; a saját eszközödről érkező szöveg egyenesen a vágólapra kerül.
