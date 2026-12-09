@@ -525,8 +525,52 @@ def guess_kind(name: str) -> str:
     return "bluetooth"
 
 
+def _upower_entry(d: dict):
+    """Egy UPower-eszköz tulajdonságaiból a kártya adata; None, ha nem kell (a gép saját akkuja stb.)."""
+    typ = int(d.get("Type") or 0)
+    if d.get("PowerSupply") or typ in (0, 1, 2, 3, 4) or not d.get("IsPresent", True):
+        return None                                   # a gép saját akkuja / tápja / szünetmentes nem kell
+    name = str(d.get("Model") or "").strip() or str(d.get("Vendor") or "").strip() or "Eszköz"
+    pct = d.get("Percentage")
+    state = int(d.get("State") or 0)
+    return dict(name=name, kind=UPOWER_KIND.get(typ) or guess_kind(name),
+                pct=int(round(float(pct))) if pct is not None else None,
+                charging=state == 1, full=state == 4)
+
+
+def _upower_busctl():
+    """UPower a `busctl --json` kimenetéből (ugyanígy olvassa a lemezállapotot is) – None, ha nem megy."""
+    from .lemezallapot import _busctl, _val
+    lst = _busctl("call", "org.freedesktop.UPower", "/org/freedesktop/UPower",
+                  "org.freedesktop.UPower", "EnumerateDevices", timeout=4)
+    if not lst:
+        return None
+    try:
+        paths = _val(lst["data"][0])
+    except (KeyError, IndexError, TypeError):
+        return None
+    out = []
+    for path in paths or []:
+        r = _busctl("call", "org.freedesktop.UPower", str(path), "org.freedesktop.DBus.Properties",
+                    "GetAll", "s", "org.freedesktop.UPower.Device", timeout=4)
+        try:
+            props = {k: _val(v) for k, v in _val(r["data"][0]).items()} if r else None
+        except (KeyError, IndexError, TypeError, AttributeError):
+            props = None
+        e = _upower_entry(props) if props else None
+        if e:
+            out.append(e)
+    return out
+
+
 def _upower_devices():
     """UPower (ugyanez a KDE akkujelzőjének forrása): None, ha nem érhető el."""
+    try:
+        via_busctl = _upower_busctl()
+    except Exception:                                 # noqa: BLE001
+        via_busctl = None
+    if via_busctl is not None:
+        return via_busctl
     try:
         from PyQt6.QtDBus import QDBusConnection, QDBusInterface, QDBusMessage
     except ImportError:
@@ -549,16 +593,14 @@ def _upower_devices():
         r = pr.call("GetAll", "org.freedesktop.UPower.Device")
         if r.type() == QDBusMessage.MessageType.ErrorMessage or not r.arguments():
             continue
-        d = {str(k): (v.variant() if hasattr(v, "variant") else v) for k, v in dict(r.arguments()[0]).items()}
-        typ = int(d.get("Type") or 0)
-        if d.get("PowerSupply") or typ in (0, 1, 2, 3, 4) or not d.get("IsPresent", True):
-            continue                                  # a gép saját akkuja / tápja / szünetmentes nem kell
-        name = str(d.get("Model") or "").strip() or str(d.get("Vendor") or "").strip() or "Eszköz"
-        pct = d.get("Percentage")
-        state = int(d.get("State") or 0)
-        out.append(dict(name=name, kind=UPOWER_KIND.get(typ) or guess_kind(name),
-                        pct=int(round(float(pct))) if pct is not None else None,
-                        charging=state == 1, full=state == 4))
+        try:
+            d = {str(k): (v.variant() if hasattr(v, "variant") else v)
+                 for k, v in dict(r.arguments()[0]).items()}
+        except (TypeError, ValueError):
+            continue
+        e = _upower_entry(d)
+        if e:
+            out.append(e)
     return out
 
 
@@ -594,9 +636,12 @@ def _sysfs_devices():
 def peripheral_batteries() -> list:
     """A csatlakozott külső eszközök (egér, billentyűzet, fejhallgató, kontroller…) akkuja.
     Elem: dict(name, kind, pct, charging, full). Névre egyszer szerepel minden eszköz."""
-    devs = _upower_devices()
-    if devs is None:
-        devs = _sysfs_devices()
+    try:
+        devs = _upower_devices()
+    except Exception:                                 # noqa: BLE001
+        devs = None
+    if not devs:
+        devs = _sysfs_devices()                       # tartalék: a kernel listája (Logitech adó-vevő is)
     seen, out = set(), []
     for d in devs:
         if d["pct"] is None or d["name"].lower() in seen:

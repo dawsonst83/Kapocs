@@ -64,3 +64,34 @@ def test_processzor_orajel(tmp):
     assert cpu_freq(tmp) == 3.0
     assert fmt_ghz(3.0) == "3,0 GHz"
     assert cpu_freq(os.path.join(tmp, "nincs")) is None
+
+
+def test_eszkozok_akkuja_busctl(monkeypatch):
+    """A Logitech-eszközök akkuja a UPowerből (busctl --json), ahogy a KDE akkujelzője is látja."""
+    import kapocs.lemezallapot as L
+    from kapocs.rendszer import peripheral_batteries
+
+    def v(t, d):
+        return {"type": t, "data": d}
+    devs = {
+        "/org/freedesktop/UPower/devices/battery_BAT0": {"Type": v("u", 2), "PowerSupply": v("b", True),
+                                                          "Model": v("s", "Laptop"), "Percentage": v("d", 80.0)},
+        "/org/freedesktop/UPower/devices/keyboard_hidpp_1": {"Type": v("u", 6), "PowerSupply": v("b", False),
+                                                             "IsPresent": v("b", True), "Model": v("s", "MX Keys S"),
+                                                             "Percentage": v("d", 45.0), "State": v("u", 2)},
+        "/org/freedesktop/UPower/devices/mouse_hidpp_2": {"Type": v("u", 5), "PowerSupply": v("b", False),
+                                                          "IsPresent": v("b", True), "Model": v("s", "MX Master 3S"),
+                                                          "Percentage": v("d", 100.0), "State": v("u", 4)},
+    }
+
+    def busctl(*args, timeout=8):
+        if "EnumerateDevices" in args:
+            return {"type": "ao", "data": [list(devs)]}
+        if "GetAll" in args:
+            return {"type": "a{sv}", "data": [devs[args[2]]]}
+        return None
+    monkeypatch.setattr(L, "_busctl", busctl)
+    got = {d["name"]: d for d in peripheral_batteries()}
+    assert set(got) == {"MX Keys S", "MX Master 3S"}
+    assert got["MX Keys S"]["pct"] == 45 and got["MX Keys S"]["kind"] == "keyboard"
+    assert got["MX Master 3S"]["full"] and got["MX Master 3S"]["kind"] == "mouse"
