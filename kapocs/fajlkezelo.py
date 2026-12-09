@@ -6,6 +6,98 @@ from .localsend import *  # noqa: F401,F403
 from .tavoli import *  # noqa: F401,F403
 from .kozeli import *  # noqa: F401,F403
 
+
+
+from PyQt6.QtWidgets import QStyledItemDelegate, QStyle, QStyleOptionViewItem  # noqa: E402
+from PyQt6.QtGui import QTextLayout, QTextOption, QPalette  # noqa: E402
+from PyQt6.QtCore import QPointF, QRect  # noqa: E402
+
+NAME_LINES = 3  # ennyi sorban fér ki a fájlnév az ikonnézetben
+
+
+class IconNameDelegate(QStyledItemDelegate):
+    """Ikonnézet: a fájlnév több sorba törve (szóköz nélkül is),
+    és csak az utolsó sor rövidül középen, hogy a vége (pl. .part1.rar) látsszon."""
+
+    def sizeHint(self, option, index):
+        # a rácsot a FilesPage._set_icon_size adja meg; az elem töltse ki a cellát
+        view = self.parent()
+        if isinstance(view, QListView) and view.gridSize().isValid():
+            return view.gridSize() - QSize(4, 4)
+        return super().sizeHint(option, index)
+
+    def _lines(self, text, fm, width):
+        # aláhúzás, kötőjel és pont után is törhet a sor (mint a Dolphinban)
+        zw = "\u200b"
+        text = re.sub(r"([_\-.])", r"\1" + zw, text)
+        opt = QTextOption()
+        opt.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        layout = QTextLayout(text)
+        layout.setTextOption(opt)
+        layout.beginLayout()
+        lines = []
+        while True:
+            line = layout.createLine()
+            if not line.isValid():
+                break
+            line.setLineWidth(width)
+            lines.append((line.textStart(), line.textLength()))
+        layout.endLayout()
+        out = [text[a:a + n] for a, n in lines]
+        if len(out) > NAME_LINES:
+            rest = text[lines[NAME_LINES - 1][0]:]
+            out = out[:NAME_LINES - 1] + [
+                fm.elidedText(rest, Qt.TextElideMode.ElideMiddle, width)]
+        return [t.replace(zw, "").rstrip() for t in out]
+
+    def paint(self, painter, option, index):
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        style = opt.widget.style() if opt.widget else QApplication.style()
+        painter.save()
+        style.drawPrimitive(QStyle.PrimitiveElement.PE_PanelItemViewItem, opt, painter, opt.widget)
+        r = opt.rect
+        isz = opt.decorationSize
+        top = r.top() + 4
+        mode = QIcon.Mode.Selected if opt.state & QStyle.StateFlag.State_Selected else QIcon.Mode.Normal
+        opt.icon.paint(painter, QRect(r.left() + (r.width() - isz.width()) // 2, top,
+                                      isz.width(), isz.height()),
+                       Qt.AlignmentFlag.AlignCenter, mode)
+        fm = opt.fontMetrics
+        width = r.width() - 8
+        y = top + isz.height() + 4
+        role = (QPalette.ColorRole.HighlightedText if opt.state & QStyle.StateFlag.State_Selected
+                else QPalette.ColorRole.Text)
+        painter.setPen(opt.palette.color(role))
+        painter.setFont(opt.font)
+        for t in self._lines(opt.text or "", fm, width):
+            painter.drawText(QRect(r.left() + 4, y, width, fm.height()),
+                             Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, t)
+            y += fm.height()
+        painter.restore()
+
+
+def ask_name(parent, title, label, text, stem_only=False):
+    """Névbekérő ablak, ami elég széles a hosszú fájlnevekhez is.
+    stem_only: csak a nevet jelöli ki, a kiterjesztést nem (mint a Dolphin)."""
+    dlg = QInputDialog(parent)
+    dlg.setWindowTitle(title)
+    dlg.setLabelText(label)
+    dlg.setTextValue(text)
+    width = max(480, min(900, dlg.fontMetrics().horizontalAdvance(text) + 140))
+    dlg.resize(width, dlg.sizeHint().height())
+    if stem_only:
+        stem = len(text)
+        if text.lower().endswith((".tar.gz", ".tar.xz", ".tar.bz2", ".tar.zst")):
+            stem = len(text) - len(text.rsplit(".", 2)[1]) - len(text.rsplit(".", 1)[1]) - 2
+        elif "." in text.lstrip("."):
+            stem = text.rfind(".")
+        edit = dlg.findChild(QLineEdit)
+        if edit is not None:
+            QTimer.singleShot(0, lambda: edit.setSelection(0, stem))
+    ok = dlg.exec() == QInputDialog.DialogCode.Accepted
+    return dlg.textValue(), ok
+
 # ---------------------------------------------------------------- meghajtók
 _SKIP_FS = {"tmpfs", "devtmpfs", "overlay", "squashfs", "proc", "sysfs", "efivarfs", "ramfs",
             "autofs", "devpts", "cgroup", "cgroup2", "securityfs", "pstore", "bpf", "tracefs",
@@ -497,6 +589,7 @@ class FilesPage(QWidget):
         self.icons.setMovement(QListView.Movement.Static)
         self.icons.setWordWrap(True)
         self.icons.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+        self.icons.setItemDelegate(IconNameDelegate(self.icons))
         self.icons.setUniformItemSizes(True)
         self.icons.setSpacing(6)
         self.icons.viewport().installEventFilter(self)
@@ -560,7 +653,8 @@ class FilesPage(QWidget):
     def _set_icon_size(self, px):
         px = max(32, min(192, px))
         self.icons.setIconSize(QSize(px, px))
-        self.icons.setGridSize(QSize(px + 64, px + 48))
+        lines = self.icons.fontMetrics().height() * NAME_LINES
+        self.icons.setGridSize(QSize(px + 72, px + lines + 16))
         self.ctrl.settings.setValue("files/icon_size", px)
 
     def eventFilter(self, obj, event):
@@ -702,8 +796,7 @@ class FilesPage(QWidget):
 
     # --- műveletek
     def new_folder(self):
-        name, ok = QInputDialog.getText(self.window(), "Új mappa", "Az új mappa neve:",
-                                        QLineEdit.EchoMode.Normal, "Új mappa")
+        name, ok = ask_name(self.window(), "Új mappa", "Az új mappa neve:", "Új mappa")
         name = name.strip() if ok else ""
         if not name:
             return
@@ -718,8 +811,8 @@ class FilesPage(QWidget):
         if len(sel) != 1:
             return
         old = sel[0]
-        name, ok = QInputDialog.getText(self.window(), "Átnevezés", "Új név:",
-                                        QLineEdit.EchoMode.Normal, os.path.basename(old))
+        name, ok = ask_name(self.window(), "Átnevezés", "Új név:", os.path.basename(old),
+                            stem_only=os.path.isfile(old))
         name = name.strip() if ok else ""
         if not name or name == os.path.basename(old):
             return
@@ -832,8 +925,7 @@ class FilesPage(QWidget):
         ext = ".zip" if fmt == "zip" else ".tar.gz"
         default = (os.path.splitext(os.path.basename(sel[0]))[0] if os.path.isfile(sel[0])
                    else os.path.basename(os.path.normpath(sel[0]))) if len(sel) == 1 else "Archívum"
-        name, ok = QInputDialog.getText(self.window(), "Tömörítés", "Az archívum neve:",
-                                        QLineEdit.EchoMode.Normal, default)
+        name, ok = ask_name(self.window(), "Tömörítés", "Az archívum neve:", default)
         name = name.strip().replace("/", "-") if ok else ""
         if not name:
             return

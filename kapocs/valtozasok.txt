@@ -1,5 +1,9 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 1.9.3
+- Fájlkezelő: a hosszú fájlnevek az ikonnézetben 3 sorba törnek (mint a Dolphinban), és csak középen rövidülnek, így a vége (pl. .part1.rar) mindig látszik.
+- Az Átnevezés ablak szélesebb, és csak a nevet jelöli ki, a kiterjesztést nem. Az Új mappa és a Tömörítés ablak is szélesebb.
+
 ## 1.9.2
 - Wifis tabletnél nem jelenik meg üres térerő-sáv, és a tablet saját ikont kap.
 
