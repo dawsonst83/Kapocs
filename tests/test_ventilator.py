@@ -52,3 +52,15 @@ def test_nvidia_nelkul_nincs_hiba():
     from kapocs.rendszer import _NvmlFan
     f = _NvmlFan()                      # itt nincs NVIDIA-meghajtó: csendben „nem elérhető”
     assert f.ok is False and f.rpm() is None
+
+
+def test_processzor_orajel(tmp):
+    from kapocs.rendszer import cpu_freq, fmt_ghz
+    for i, khz in enumerate((4800000, 4200000, 1200000, 1800000)):
+        d = os.path.join(tmp, f"cpu{i}", "cpufreq")
+        os.makedirs(d)
+        open(os.path.join(d, "scaling_cur_freq"), "w").write(f"{khz}\n")
+    os.makedirs(os.path.join(tmp, "cpufreq"))                 # nem mag: kimarad
+    assert cpu_freq(tmp) == 3.0
+    assert fmt_ghz(3.0) == "3,0 GHz"
+    assert cpu_freq(os.path.join(tmp, "nincs")) is None

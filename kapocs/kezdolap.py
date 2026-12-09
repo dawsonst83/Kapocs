@@ -478,7 +478,10 @@ class HomePage(QWidget):
         c = self.cpu.sample()
         if c is not None:
             self.cpu_line.push(c)
-            self.cpu_big.setText(f"{c:.0f}%")
+            ghz = cpu_freq()
+            extra = (f" <span style='font-size:14px;font-weight:400'>· {fmt_ghz(ghz)}</span>"
+                     if ghz else "")
+            self.cpu_big.setText(f"{c:.0f}%{extra}")
         t = cpu_temp()
         self.c_cpu.side.setText(f"{t:.0f} °C" if t else "")
         fans = board_fans()

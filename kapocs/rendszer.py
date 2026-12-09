@@ -32,6 +32,20 @@ def cpu_model() -> str:
     return "Processzor"
 
 
+def cpu_freq(root: str = "/sys/devices/system/cpu"):
+    """A processzor pillanatnyi órajele GHz-ben: a magok átlaga (None, ha nem olvasható)."""
+    vals = []
+    for f in _glob.glob(os.path.join(root, "cpu[0-9]*", "cpufreq", "scaling_cur_freq")):
+        v = _read_int(f)
+        if v:
+            vals.append(v)
+    return round(sum(vals) / len(vals) / 1e6, 1) if vals else None
+
+
+def fmt_ghz(ghz) -> str:
+    return f"{ghz:.1f} GHz".replace(".", ",")
+
+
 class CpuMeter:
     """A /proc/stat két leolvasása közti különbségből számol terhelést (%)."""
     def __init__(self):

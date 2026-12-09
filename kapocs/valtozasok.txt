@@ -1,5 +1,9 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 1.9.5
+- Kezdőlap → Processzor: a terhelés mellett a pillanatnyi órajel is (pl. 12% · 4,2 GHz), a magok átlaga.
+- Firefox-bővítmény: az aláírt változat a Kapocs mellé került – a Letöltések oldalon egy kattintással telepíthető.
+
 ## 1.9.4
 - Új ⬇ Letöltések: saját ikon a bal sávban (Ctrl+Shift+D). A Kapocs letöltő Firefox-bővítménnyel a Firefox letöltései a Kapocsba kerülnek; linket kézzel is beilleszthetsz, vagy ráhúzhatod. Szünet és folytatás; ha megszakad a kapcsolat, magától újrapróbálja, és ott folytatja, ahol abbamaradt – a Kapocs újraindítása után is. A kész letöltés megnyitható, vagy egy kattintással a telefonra küldhető.
 - Letöltések: ellenőrzőösszeg (SHA256 stb.) – a ⋯ gombbal megadható, a letöltés végén ellenőrzi; ha nem egyezik, piros figyelmeztetés és értesítés.
