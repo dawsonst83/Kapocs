@@ -323,8 +323,8 @@ class SettingsDialog(QDialog):
         self.check_updates = QCheckBox("Rendszerfrissítések ellenőrzése (kétóránként, a dátum mellett látszik)")
         self.check_updates.setChecked(ctrl.opt("check_updates", True))
         v.addWidget(self.check_updates)
-        self.alerts = QCheckBox("Értesítés, ha egy meghajtón 10% alá csökken a szabad hely,\n"
-                                "vagy egy NVMe 70 °C fölé melegszik")
+        self.alerts = QCheckBox("Értesítés, ha egy meghajtón 10% alá csökken a szabad hely, egy NVMe 70 °C\n"
+                                "fölé melegszik, egy lemez romlik, vagy egy program percekig sok processzort használ")
         self.alerts.setChecked(ctrl.opt("alerts", True))
         v.addWidget(self.alerts)
         t.addWidget(box)

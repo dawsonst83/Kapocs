@@ -15,6 +15,8 @@ from datetime import date as _dt_date, timedelta as _dt_td
 from .kezdolap_elemek import *  # noqa: F401,F403
 from .kezdolap_naptar import *  # noqa: F401,F403
 from .kezdolap_lemezek import *  # noqa: F401,F403
+from .kezdolap_programok import *  # noqa: F401,F403
+from .folyamatok import ProcessSampler, LoadWatcher  # noqa: F401
 
 
 class HomePage(QWidget):
@@ -235,6 +237,13 @@ class HomePage(QWidget):
         self.hw_grid = QGridLayout()
         self.hw_grid.setSpacing(14)
         lay.addLayout(self.hw_grid)
+
+        # --- programok (mint a Mission Center „Alkalmazások” listája)
+        self.proc_feed = ProcFeed(gpu=bool(self.gpu.vendor), parent=self)
+        self.c_procs = ProgramsCard(self, self.proc_feed, show_gpu=bool(self.gpu.vendor))
+        lay.addWidget(self.c_procs)
+        self.load_sampler = ProcessSampler(gpu=False)      # percenkénti figyeléshez (háttérben is)
+        self.load_watch = LoadWatcher(cores=1.0, minutes=3)
 
         # --- tárolók
         self.disk_grid = QGridLayout()
@@ -536,6 +545,7 @@ class HomePage(QWidget):
         for dc in self.disk_cards:
             dc.refresh(temps)
         self.refresh_devices()
+        self.proc_feed.request()
 
     def rebuild_disks(self, force=False):
         drives = [d for d in mounted_drives() if d.key != HOME_KEY]
@@ -990,6 +1000,18 @@ class HomePage(QWidget):
         if changed:
             st.setValue("health/notified", json.dumps(seen))
 
+    def alert_load(self):
+        """Ha egy program percek óta sok processzort használ (pl. egy beragadt szkript), egyszer szól."""
+        try:
+            apps = self.load_sampler.sample()
+        except Exception:
+            return
+        for a in self.load_watch.feed(apps):
+            self.ctrl._notify("Egy program sokat terhel",
+                              f"{a['name']}: már {self.load_watch.minutes} perce kb. {a['cores']:.1f} "
+                              "processzormagot használ. A Kezdőlap Programok kártyáján jobb klikkel bezárhatod.",
+                              self.ctrl.app_icon, 12000)
+
     # --- figyelmeztetések (asztali értesítés)
     def check_alerts(self):
         if not self.ctrl.opt("alerts", True):
@@ -1011,6 +1033,7 @@ class HomePage(QWidget):
                                   self.ctrl.app_icon, 8000)
             elif not low:
                 self.alerted.discard(key)
+        self.alert_load()
         for ctrl_name, (t, model) in temps.items():
             key = f"temp:{ctrl_name}"
             if t >= 70 and key not in self.alerted:
