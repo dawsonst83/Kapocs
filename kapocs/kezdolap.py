@@ -942,6 +942,32 @@ class HomePage(QWidget):
         brow.addStretch(1)
         self.c_upd.lay.addLayout(brow)
 
+        # tisztítás kártya (a mérést a főablak Cleaner-e adja: attach_cleaner)
+        self.cleaner = None
+        self.c_clean = HCard("Tisztítás", "trash-2")
+        crow = QHBoxLayout()
+        self.clean_big = big_label("green")
+        self.clean_big.setText("…")
+        crow.addWidget(self.clean_big)
+        hint = self._muted("felszabadítható")
+        crow.addWidget(hint, 0, Qt.AlignmentFlag.AlignBottom)
+        crow.addStretch(1)
+        self.c_clean.lay.addLayout(crow)
+        self.clean_info = self._muted("Mérés…")
+        self.clean_info.setWordWrap(True)
+        self.c_clean.lay.addWidget(self.clean_info)
+        self.c_clean.lay.addStretch(1)
+        cb = QHBoxLayout()
+        self.clean_go = QPushButton("Tisztítás…")
+        self.clean_go.setToolTip("A Részletekben bejelölt (alapból javasolt) tételek törlése, kérdés után")
+        self.clean_go.clicked.connect(self._quick_clean)
+        cb.addWidget(self.clean_go)
+        more = QPushButton("Részletek")
+        more.clicked.connect(lambda: ctrl.show_window(ctrl.window.clean_index))
+        cb.addWidget(more)
+        cb.addStretch(1)
+        self.c_clean.lay.addLayout(cb)
+
         self.low_grid = QGridLayout()
         self.low_grid.setSpacing(14)
         lay.addLayout(self.low_grid)
@@ -1032,7 +1058,7 @@ class HomePage(QWidget):
         first = self.c_phone if self.phone_id else self.c_hist
         (self.c_hist if self.phone_id else self.c_phone).hide()
         first.show()
-        self._place(self.low_grid, [first, self.c_devs, self.c_upd], 280)
+        self._place(self.low_grid, [first, self.c_devs, self.c_upd, self.c_clean], 280)
         wide = self.weather.width() > 470
         for i, d in enumerate(self.days):
             d.setVisible(wide or i < 5)
@@ -1346,6 +1372,31 @@ class HomePage(QWidget):
         for i, w in enumerate(self.days):
             days = data.get("days") or []
             w.set(days[i] if i < len(days) else None, i == 0)
+
+    # --- tisztítás kártya
+    def attach_cleaner(self, cleaner):
+        self.cleaner = cleaner
+        cleaner.measured.connect(self._clean_measured)
+        cleaner.cleaned.connect(lambda freed, err: self.clean_info.setText(
+            f"✅ {human_size(freed)} szabadult fel." + (f" ⚠ {err}" if err and err != "nopkexec" else "")))
+
+    def _clean_measured(self, items):
+        page = getattr(self.ctrl.window, "clean_page", None)
+        keys = page.keys() if page is not None and page.checks else {i["key"] for i in items if i["default"]}
+        self.clean_big.setText(human_size(self.cleaner.total(keys)))
+        top = sorted((i for i in items if i["key"] in keys and i["size"]), key=lambda i: -i["size"])[:3]
+        self.clean_info.setText(" · ".join(f"{i['name']} {human_size(i['size'])}" for i in top)
+                                or "Nincs mit takarítani. ✨")
+
+    def _quick_clean(self):
+        page = getattr(self.ctrl.window, "clean_page", None)
+        if page is None or self.cleaner is None:
+            return
+        if not self.cleaner.items:
+            self.cleaner.measure()
+            return
+        keys = page.keys() if page.checks else {i["key"] for i in self.cleaner.items if i["default"]}
+        page.run(keys)
 
     # --- rendszerfrissítések
     def check_updates(self):

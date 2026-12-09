@@ -12,6 +12,7 @@ from .idojaras import *  # noqa: F401,F403
 from .kezdolap import *  # noqa: F401,F403
 from .zar import *  # noqa: F401,F403
 from .telefon import *  # noqa: F401,F403
+from .tisztitas import *  # noqa: F401,F403
 
 from PyQt6.QtGui import QRadialGradient as _QRadialGradient
 from PyQt6.QtCore import QPointF as _QPointF
@@ -273,10 +274,24 @@ class MainWindow(QMainWindow):
                                     on_drop=self._drop_on_phone, parent=side)
         self.group.addButton(self.phone_btn, self.phone_index)
         col.addWidget(self.phone_btn)
+
+        # tisztítás (saját mappa + rendszer)
+        self.cleaner = Cleaner(self)
+        self.clean_page = CleanPage(ctrl, self.cleaner)
+        self.clean_index = self.stack.addWidget(self.clean_page)
+        self.clean_btn = SideButton(mac_tile_icon("trash-2", "#14B8A6"),
+                                    "Tisztítás – gyorsítótár, Kuka, régi csomagok", parent=side)
+        self.group.addButton(self.clean_btn, self.clean_index)
+        col.addWidget(self.clean_btn)
         col.addStretch(1)
 
         self.home_page = HomePage(ctrl)
         self.home_index = self.stack.addWidget(self.home_page)
+        self.home_page.attach_cleaner(self.cleaner)
+        QTimer.singleShot(15000, self.cleaner.measure)          # induláskor (kicsit később) mér
+        self.clean_timer = QTimer(self)
+        self.clean_timer.timeout.connect(self.cleaner.measure)
+        self.clean_timer.start(3 * 3600 * 1000)                  # és 3 óránként újra
         self.group.addButton(self.home_btn, self.home_index)
 
         self.gear_btn = SideButton(ctrl.gear_icon, "Beállítások  (Ctrl+,)", parent=side)
@@ -366,7 +381,7 @@ class MainWindow(QMainWindow):
         """Melyik beállításfül illik az éppen nyitott oldalhoz."""
         i = self.stack.currentIndex()
         return {self.remote_index: "remote", self.nearby_index: "nearby",
-                self.files_index: "drives", self.home_index: "home",
+                self.files_index: "drives", self.home_index: "home", self.clean_index: "general",
                 self.phone_index: "nearby"}.get(i, "messenger")
 
     def apply_glass(self):
@@ -379,6 +394,7 @@ class MainWindow(QMainWindow):
         self.lock_screen.apply_look()
         self.home_page.apply_style(on)
         self.phone_page.apply_style(on)
+        self.clean_page.apply_style(on)
         self.side_line.setVisible(not on)
 
     def rebuild_drives(self, force=False):
@@ -513,7 +529,7 @@ class MainWindow(QMainWindow):
             self.settings.setValue("last", self.files_index)
             self.settings.setValue("files/last_drive", d.key)
             return
-        valid = list(range(len(self.ctrl.services))) + [self.home_index, self.phone_index]
+        valid = list(range(len(self.ctrl.services))) + [self.home_index, self.phone_index, self.clean_index]
         if self.ctrl.opt("show_remote", True):
             valid.append(self.remote_index)
         if self.ctrl.opt("show_nearby", True):
