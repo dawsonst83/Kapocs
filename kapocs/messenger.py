@@ -4,9 +4,11 @@ from .elemek import *  # noqa: F401,F403
 
 # ================================================================ szolgáltatás (Messenger)
 class Service:
-    def __init__(self, key, name, url, domains, color):
+    def __init__(self, key, name, url, domains, color, letter=None):
         self.key, self.name, self.url, self.domains = key, name, url, domains
-        self.icon = mac_tile_icon("message-circle", color, fallback=lambda: draw_service_icon(color))
+        # saját színes csempe: a Messenger buborékkal, a többi a kezdőbetűjével
+        self.icon = (mac_tile_icon(None, color, letter=letter) if letter else
+                     mac_tile_icon("message-circle", color, fallback=lambda: draw_service_icon(color)))
         self.count = 0
         self.profile = None
         self.view = None
@@ -18,6 +20,50 @@ class Service:
 
     def is_external(self, url: QUrl) -> bool:
         return redirect_target(url) is not None or not self.allowed(url)
+
+
+# ================================================================ Viber (csak asztali program van)
+VIBER_COLOR = "#7360F2"
+
+
+def viber_command():
+    """A gépre telepített Viber indító parancsa, vagy None."""
+    for c in ("viber", "Viber"):
+        if shutil.which(c):
+            return [shutil.which(c)]
+    for p in ("/opt/viber/Viber", "/usr/bin/viber"):
+        if os.access(p, os.X_OK):
+            return [p]
+    if shutil.which("flatpak"):
+        try:
+            r = subprocess.run(["flatpak", "info", "com.viber.Viber"], capture_output=True, timeout=5)
+            if r.returncode == 0:
+                return ["flatpak", "run", "com.viber.Viber"]
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return None
+
+
+def viber_install_hint() -> str:
+    lines = ["A Vibernek nincs webes változata, ezért külön programként kell telepíteni:", ""]
+    lines.append("• Flatpakkal (minden rendszeren):\n    flatpak install flathub com.viber.Viber")
+    if shutil.which("apt-get"):
+        lines.append("• Ubuntu / Linux Mint: a viber.com-ról letöltött .deb csomag:\n"
+                     "    sudo apt install ./viber.deb")
+    if shutil.which("pacman"):
+        lines.append("• CachyOS: Flatpakkal (fent), vagy az AUR-ból:  paru -S viber")
+    lines.append("\nTelepítés után a Kapocs bal sávjában lévő Viber ikon elindítja.")
+    return "\n".join(lines)
+
+
+def launch_viber(parent=None) -> bool:
+    cmd = viber_command()
+    if cmd:
+        r = QProcess.startDetached(cmd[0], cmd[1:])
+        if r[0] if isinstance(r, tuple) else r:
+            return True
+    QMessageBox.information(parent, "Viber", viber_install_hint())
+    return False
 
 
 class Page(QWebEnginePage):

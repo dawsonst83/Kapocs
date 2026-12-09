@@ -1,6 +1,8 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
 ## 1.9.3
+- Beállítások → Üzenetküldés (a Messenger fül helyett): kiválaszthatod, melyik csevegő kerüljön a bal sávba – Messenger, WhatsApp, Telegram, Google Üzenetek (a telefon SMS-ei), Discord, Instagram, Teams, Slack. A Viber gombja a gépre telepített Vibert indítja (webes változata nincs).
+- Beállítások → Fájlküldés: a Távoli küldés és a Közeli eszközök beállításai egy fülön.
 - Tisztítás → Duplikált fájlok: egy megadott mappában vagy egész meghajtón megkeresi az azonos képeket, videókat (vagy bármilyen fájlt) tartalom szerint – az átnevezett másolatokat is. Mindegyikből a legrégebbi marad meg; a többi a Kukába tehető (vagy véglegesen törölhető). A találatok után rögtön megjelenik minden példány előnézete egymás mellett (videóknál egy kocka); kattintással átállítható, mi maradjon.
 - Ubuntu / Linux Mint: a Tisztításban a nem használt csomagok (apt autoremove) is; Cinnamonon is működik a zárolás és a kijelentkezés.
 - Kezdőlap felső sora: a csatlakozott egér, billentyűzet, fejhallgató, kontroller akkuja (pl. MX Keys S 45%) színes csíkkal; 15% alatt értesít. Ugyanonnan olvas, mint a KDE akkujelzője (UPower).

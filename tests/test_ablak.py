@@ -27,14 +27,27 @@ def test_fooldal_es_oldalak(ctrl, app):
     assert w.current_tab() == "home"
 
 
-@pytest.mark.parametrize("tab", ["general", "home", "messenger", "remote", "nearby", "drives", "about"])
+@pytest.mark.parametrize("tab", ["general", "home", "messaging", "send", "drives", "about",
+                                 "messenger", "remote", "nearby"])          # a régi nevek is működnek
 def test_beallitasok_fulek(ctrl, app, tab):
     from kapocs.beallitasok import SettingsDialog
     d = SettingsDialog(ctrl, None, tab)
     d.show()
     app.processEvents()
-    assert d.tabs.currentIndex() == SettingsDialog.TABS.index(tab)
+    assert d.tabs.currentIndex() == SettingsDialog.TABS.index(SettingsDialog.TAB_ALIASES.get(tab, tab))
     d.reject()
+
+
+def test_csevegok_kivalasztasa():
+    from kapocs.common import QSettings, enabled_services, enabled_service_keys
+    import tempfile, os
+    st = QSettings(os.path.join(tempfile.mkdtemp(), "x.ini"), QSettings.Format.IniFormat)
+    assert enabled_service_keys(st) == ["messenger"]                     # alapból csak a Messenger
+    st.setValue("services/enabled", "whatsapp,nincsilyen,messenger")
+    names = [d["name"] for d in enabled_services(st)]
+    assert names == ["Messenger", "WhatsApp"]                             # a katalógus sorrendjében
+    st.setValue("services/enabled", "")
+    assert enabled_services(st) == []
 
 
 def test_sotet_es_vilagos_mod(ctrl, app):

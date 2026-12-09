@@ -41,7 +41,7 @@ class Controller:
         self.pages, self.pending, self.popups = set(), set(), set()
         self.last_notification = None
         self.settings = QSettings(APP_ID, APP_ID)
-        self.services = [Service(**d) for d in SERVICES]
+        self.services = [Service(**d) for d in enabled_services(self.settings)]
         self.ls_core = None
         self.ls_bridge = LSBridge()
         self.recv_cards = {}             # LocalSend munkamenet-azonosító -> kártya

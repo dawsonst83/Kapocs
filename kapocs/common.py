@@ -59,13 +59,51 @@ DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~
 
 # Szolgáltatások: a "domains" listán kívüli linkek a rendes böngészőben nyílnak meg,
 # és csak ezek az oldalak kaphatnak értesítési / mikrofon / kamera engedélyt.
-SERVICES = [
-    dict(key="messenger", name="Messenger",
-         url="https://www.facebook.com/messages/",
-         domains=("facebook.com", "messenger.com"),
-         color="#0a7cff"),
-    # További szolgáltatás ide vehető fel ugyanígy; mindegyik kap egy ikont a bal sávon.
+# Csevegők, amelyek a Kapocs ablakában futnak (webes változatuk van). Beállítások → Üzenetküldés:
+# amelyik be van kapcsolva, saját ikont kap a bal sávban, saját tartós bejelentkezéssel.
+SERVICE_CATALOG = [
+    dict(key="messenger", name="Messenger", url="https://www.facebook.com/messages/",
+         domains=("facebook.com", "messenger.com", "fbcdn.net"), color="#0a7cff",
+         desc="Facebook Messenger"),
+    dict(key="whatsapp", name="WhatsApp", url="https://web.whatsapp.com/",
+         domains=("whatsapp.com", "whatsapp.net"), color="#1FA855", letter="W",
+         desc="Párosítás: a telefonon WhatsApp → Társított eszközök → QR-kód"),
+    dict(key="telegram", name="Telegram", url="https://web.telegram.org/a/",
+         domains=("telegram.org", "t.me"), color="#229ED9", letter="T",
+         desc="Bejelentkezés QR-kóddal vagy telefonszámmal"),
+    dict(key="gmessages", name="Google Üzenetek", url="https://messages.google.com/web/",
+         domains=("messages.google.com", "google.com", "gstatic.com"), color="#1A73E8", letter="G",
+         desc="Az androidos telefonod SMS-ei: olvasás és válasz (telefonon: Üzenetek → Eszközpárosítás)"),
+    dict(key="discord", name="Discord", url="https://discord.com/app",
+         domains=("discord.com", "discordapp.com", "discord.gg", "discordapp.net"), color="#5865F2",
+         letter="D", desc="Szerverek, csoportok, hanghívás"),
+    dict(key="instagram", name="Instagram", url="https://www.instagram.com/direct/inbox/",
+         domains=("instagram.com", "cdninstagram.com"), color="#D6336C", letter="I",
+         desc="Instagram üzenetek (Direct)"),
+    dict(key="teams", name="Teams", url="https://teams.microsoft.com/",
+         domains=("microsoft.com", "microsoftonline.com", "live.com", "office.com", "skype.com"),
+         color="#5B5FC7", letter="Te", desc="Microsoft Teams (munkahelyi vagy otthoni fiók)"),
+    dict(key="slack", name="Slack", url="https://app.slack.com/client",
+         domains=("slack.com", "slack-edge.com"), color="#4A154B", letter="S",
+         desc="Munkahelyi csevegő"),
 ]
+DEFAULT_SERVICES = ("messenger",)
+
+
+def enabled_service_keys(settings) -> list:
+    raw = settings.value("services/enabled", None)
+    keys = (str(raw).split(",") if raw is not None else list(DEFAULT_SERVICES))
+    known = {d["key"] for d in SERVICE_CATALOG}
+    return [k for k in keys if k in known]
+
+
+def enabled_services(settings) -> list:
+    """A bekapcsolt csevegők a katalógus sorrendjében (a Service() paramétereivel)."""
+    on = set(enabled_service_keys(settings))
+    return [{k: v for k, v in d.items() if k != "desc"} for d in SERVICE_CATALOG if d["key"] in on]
+
+
+SERVICES = [{k: v for k, v in d.items() if k != "desc"} for d in SERVICE_CATALOG[:1]]  # régi név
 
 PERMISSION_NAMES = ("Notifications", "MediaAudioCapture", "MediaVideoCapture",
                     "MediaAudioVideoCapture", "DesktopVideoCapture",

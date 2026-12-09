@@ -228,6 +228,14 @@ class MainWindow(QMainWindow):
             svc.view = view
             self.stack.addWidget(view)
 
+        # Viber: nincs webes változata, a gombja a telepített programot indítja
+        self.viber_btn = SideButton(mac_tile_icon(None, VIBER_COLOR, letter="V"),
+                                    "Viber – elindítja a gépre telepített Vibert", parent=side)
+        self.viber_btn.setCheckable(False)
+        self.viber_btn.clicked.connect(lambda: launch_viber(self))
+        self.viber_btn.setVisible(ctrl.opt("viber", False))
+        col.addWidget(self.viber_btn)
+
         sep = QFrame(side)
         sep.setFrameShape(QFrame.Shape.HLine)
         sep.setFrameShadow(QFrame.Shadow.Sunken)
@@ -368,6 +376,7 @@ class MainWindow(QMainWindow):
         want_nearby = self.ctrl.opt("show_nearby", True)
         self.remote_btn.setVisible(want_remote)
         self.nearby_btn.setVisible(want_nearby)
+        self.viber_btn.setVisible(self.ctrl.opt("viber", False))
         # A sáv mindig látszik: alul ott a fogaskerék (beállítások).
         self.sep.setVisible(want_remote or want_nearby)
         self.rebuild_drives(force=True)
@@ -380,9 +389,9 @@ class MainWindow(QMainWindow):
     def current_tab(self) -> str:
         """Melyik beállításfül illik az éppen nyitott oldalhoz."""
         i = self.stack.currentIndex()
-        return {self.remote_index: "remote", self.nearby_index: "nearby",
+        return {self.remote_index: "send", self.nearby_index: "send",
                 self.files_index: "drives", self.home_index: "home", self.clean_index: "general",
-                self.phone_index: "nearby"}.get(i, "messenger")
+                self.phone_index: "send"}.get(i, "messaging")
 
     def apply_glass(self):
         on = self.ctrl.opt("glass", True)

@@ -9,6 +9,7 @@ from .localsend import *  # noqa: F401,F403
 from .tavoli import *  # noqa: F401,F403
 from .kozeli import *  # noqa: F401,F403
 from .fajlkezelo import *  # noqa: F401,F403
+from PyQt6.QtWidgets import QGridLayout
 
 # ---------------------------------------------------------------- mentés / visszatöltés
 _SKIP_KEYS = ("geometry", "last", "lock/", "weather/last", "weather/geo/", "files/last/",
@@ -48,7 +49,8 @@ def import_settings(st, path: str) -> int:
 
 # ================================================================ beállítások
 class SettingsDialog(QDialog):
-    TABS = ("general", "home", "messenger", "remote", "nearby", "drives", "about")
+    TABS = ("general", "home", "messaging", "send", "drives", "about")
+    TAB_ALIASES = {"messenger": "messaging", "remote": "send", "nearby": "send"}   # régi nevek
 
     def __init__(self, ctrl, parent=None, tab: str = None):
         super().__init__(parent)
@@ -292,9 +294,52 @@ class SettingsDialog(QDialog):
         t.addWidget(box)
         t.addStretch(1)
 
-        # ---------------------------------------------------- Messenger
-        names = " / ".join(s.name for s in ctrl.services) or "Messenger"
-        t = new_tab(ctrl.services[0].icon if ctrl.services else QIcon(), names)
+        # ---------------------------------------------------- Üzenetküldés
+        t = new_tab(mac_tile_icon("message-circle", "#0a7cff"), "Üzenetküldés")
+        box = QGroupBox("Csevegők a bal oldali sávban")
+        v = QVBoxLayout(box)
+        tip = QLabel("Amelyiket bekapcsolod, saját ikont kap a bal sávban, és a Kapocs ablakában fut, "
+                     "saját (megmaradó) bejelentkezéssel. A változás a Kapocs újraindítása után látszik.")
+        tip.setWordWrap(True)
+        tip.setStyleSheet("color: palette(placeholder-text);")
+        v.addWidget(tip)
+        on = set(enabled_service_keys(ctrl.settings))
+        self.svc_checks = {}
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(18)
+        grid.setVerticalSpacing(2)
+        for i, d in enumerate(SERVICE_CATALOG):
+            cb = QCheckBox(d["name"])
+            cb.setIcon(mac_tile_icon("message-circle", d["color"]) if not d.get("letter")
+                       else mac_tile_icon(None, d["color"], letter=d["letter"]))
+            cb.setChecked(d["key"] in on)
+            cb.setToolTip(d.get("desc", ""))
+            self.svc_checks[d["key"]] = cb
+            desc = QLabel(d.get("desc", ""))
+            desc.setWordWrap(True)
+            desc.setStyleSheet("color: palette(placeholder-text);")
+            grid.addWidget(cb, i, 0)
+            grid.addWidget(desc, i, 1)
+        grid.setColumnStretch(1, 1)
+        v.addLayout(grid)
+        # Viber: csak asztali program van, ezért külön
+        self.viber = QCheckBox("Viber")
+        self.viber.setIcon(mac_tile_icon(None, VIBER_COLOR, letter="V"))
+        self.viber.setChecked(ctrl.opt("viber", False))
+        vrow = QHBoxLayout()
+        vrow.addWidget(self.viber)
+        vinfo = QLabel(("✓ telepítve – a bal sáv ikonja elindítja" if viber_command() else
+                        "nincs webes változata: a gépre telepített Vibert indítja (még nincs telepítve)"))
+        vinfo.setWordWrap(True)
+        vinfo.setStyleSheet("color: palette(placeholder-text);")
+        vrow.addWidget(vinfo, 1)
+        if not viber_command():
+            how = QPushButton("Hogyan telepítsem?")
+            how.clicked.connect(lambda: QMessageBox.information(self, "Viber", viber_install_hint()))
+            vrow.addWidget(how)
+        v.addLayout(vrow)
+        t.addWidget(box)
+
         box = QGroupBox("Értesítések")
         v = QVBoxLayout(box)
         self.notify = QCheckBox("Asztali értesítés új üzenetnél")
@@ -324,8 +369,8 @@ class SettingsDialog(QDialog):
         t.addWidget(box)
         t.addStretch(1)
 
-        # ---------------------------------------------------- Távoli küldés
-        t = new_tab(ctrl.remote_icon, "Távoli küldés")
+        # ---------------------------------------------------- Fájlküldés (távoli + közeli)
+        t = new_tab(ctrl.remote_icon, "Fájlküldés")
         box = QGroupBox("Távoli küldés (Magic Wormhole)")
         v = QVBoxLayout(box)
         self.show_remote = QCheckBox("🌍 Távoli küldés ikon a bal oldali sávban")
@@ -342,10 +387,7 @@ class SettingsDialog(QDialog):
             w.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             v.addWidget(w)
         t.addWidget(box)
-        t.addStretch(1)
 
-        # ---------------------------------------------------- Közeli eszközök
-        t = new_tab(ctrl.nearby_icon, "Közeli eszközök")
         box = QGroupBox("Közeli eszközök (LocalSend-kompatibilis)")
         v = QVBoxLayout(box)
         self.show_nearby = QCheckBox("📡 Közeli eszközök ikon a bal oldali sávban\n"
@@ -458,6 +500,7 @@ class SettingsDialog(QDialog):
         t.addLayout(brow)
         t.addStretch(1)
 
+        tab = self.TAB_ALIASES.get(tab, tab)
         if tab in self.TABS:
             self.tabs.setCurrentIndex(self.TABS.index(tab))
 
@@ -608,6 +651,10 @@ class SettingsDialog(QDialog):
         st.setValue("opt/notifications", self.notify.isChecked())
         st.setValue("opt/notif_preview", self.preview.isChecked())
         st.setValue("opt/badge", self.badge.isChecked())
+        keys = [k for k, cb in self.svc_checks.items() if cb.isChecked()]
+        svc_changed = keys != enabled_service_keys(st)
+        st.setValue("services/enabled", ",".join(keys))
+        st.setValue("opt/viber", self.viber.isChecked())
         st.setValue("opt/show_remote", self.show_remote.isChecked())
         st.setValue("opt/show_nearby", self.show_nearby.isChecked())
         st.setValue("opt/clip_auto", self.clip_auto.isChecked())
@@ -642,6 +689,12 @@ class SettingsDialog(QDialog):
                 svc.view.setZoomFactor(new_zoom)
                 st.setValue(f"zoom/{svc.key}", new_zoom)
         self.ctrl.set_autostart(self.autostart.isChecked(), self.hidden.isChecked())
+        if svc_changed:
+            # a csevegők listája induláskor épül fel: újraindítás kell hozzá
+            if confirm(self, "A bal sáv csevegői a Kapocs újraindítása után változnak.\n"
+                             "Újraindítod most?"):
+                restart_app()
+                QTimer.singleShot(200, self.ctrl.quit)
 
 
 # a többi modul innen importál mindent (az aláhúzásos neveket is)
