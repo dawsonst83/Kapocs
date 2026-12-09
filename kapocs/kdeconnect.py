@@ -14,6 +14,7 @@ def _ok(msg) -> bool:
     return msg.type() != QDBusMessage.MessageType.ErrorMessage
 
 SERVICE = "org.kde.kdeconnect"
+NOTIF_IF = "org.kde.kdeconnect.device.notifications.notification"
 BASE = "/modules/kdeconnect"
 
 
@@ -69,6 +70,20 @@ class KDEConnect:
             v = v.variant()
         return v
 
+    def _all(self, path, iface) -> dict:
+        """Egy objektum összes D-Bus-tulajdonsága egyetlen hívással."""
+        if not self.bus:
+            return {}
+        props = QDBusInterface(SERVICE, path, "org.freedesktop.DBus.Properties", self.bus)
+        props.setTimeout(1500)
+        msg = props.call("GetAll", iface)
+        if not _ok(msg) or not msg.arguments():
+            return {}
+        out = {}
+        for k, v in dict(msg.arguments()[0]).items():
+            out[str(k)] = v.variant() if hasattr(v, "variant") else v
+        return out
+
     def devices(self) -> list:
         """A párosított és elérhető eszközök adatai."""
         if not self.available():
@@ -88,8 +103,21 @@ class KDEConnect:
             notes = self._call(p + "/notifications", "org.kde.kdeconnect.device.notifications",
                                "activeNotifications")
             d["notifications"] = len(notes) if isinstance(notes, (list, tuple)) else None
+            d["notes"] = []
+            for nid in list(notes or [])[-6:][::-1]:            # a legújabbak elöl
+                pr = self._all(f"{p}/notifications/{nid}", NOTIF_IF)
+                if not pr:
+                    continue
+                d["notes"].append(dict(id=str(nid), app=str(pr.get("appName") or ""),
+                                       title=str(pr.get("title") or ""),
+                                       text=str(pr.get("text") or pr.get("ticker") or ""),
+                                       dismissable=bool(pr.get("dismissable", True))))
             out.append(d)
         return out
+
+    def dismiss(self, did, nid):
+        """Egy értesítés eltüntetése a telefonon."""
+        self._call(f"{BASE}/devices/{did}/notifications/{nid}", NOTIF_IF, "dismiss")
 
     def ring(self, did):
         self._call(f"{BASE}/devices/{did}/findmyphone", "org.kde.kdeconnect.device.findmyphone", "ring")
@@ -101,6 +129,24 @@ class KDEConnect:
         for path in paths:
             self._call(f"{BASE}/devices/{did}/share", "org.kde.kdeconnect.device.share",
                        "shareUrl", QUrl.fromLocalFile(path).toString())
+
+
+def battery_level(charge) -> str:
+    """Az akku színe: green (50% fölött), amber (16–50%), red (15% és alatta)."""
+    if not isinstance(charge, int) or charge < 0:
+        return "green"
+    return "green" if charge > 50 else "amber" if charge > 15 else "red"
+
+
+def network_text(d) -> str:
+    """„5G ▂▄▆_ (3/4)”, vagy üres, ha nincs mobilhálózat (pl. wifis tablet)."""
+    sig = d.get("signal")
+    net = str(d.get("net") or "")
+    has_mobile = net and net.lower() not in ("unknown", "none", "no signal")
+    if not (isinstance(sig, int) and sig >= 0 and (has_mobile or sig > 0)):
+        return ""
+    bars = "▂▄▆█"
+    return f"{net or 'Mobilhálózat'}  " + "".join(bars[i] if i < sig else "·" for i in range(4)) + f"  ({sig}/4)"
 
 
 def kdc_summary(d) -> str:

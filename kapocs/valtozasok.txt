@@ -1,6 +1,7 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
 ## 1.9.3
+- Telefon: az akku színe a töltöttségtől függ (zöld / sárga / piros), töltéscsík, „tölt / nem tölt”, és 15% alatt figyelmeztetés (asztali értesítés is). Látszik a mobilhálózat (4G/5G) és a térerő, valamint a legutóbbi értesítések tartalma, ✕-szel eltüntethetők. A Kezdőlapon és a Telefon oldalon is.
 - Kicsúszó bal sáv: ha az egeret a sávra viszed, kicsúszik, és az ikonok mellett a nevük is látszik; az egér alatti sor narancs hátteret kap. Kikapcsolható: Beállítások → Általános.
 - Fájlkezelő: a hosszú fájlnevek az ikonnézetben 3 sorba törnek (mint a Dolphinban), és csak középen rövidülnek, így a vége (pl. .part1.rar) mindig látszik.
 - Kibontásnál és tömörítésnél az alsó sávban százalék és folyamatjelző mutatja, hol tart (darabolt RAR/7z-nél is).

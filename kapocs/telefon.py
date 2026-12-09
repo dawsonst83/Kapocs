@@ -11,12 +11,8 @@ class PhoneCard(HCard):
     def __init__(self, page, d, parent=None):
         super().__init__(d["name"], "tablet" if d.get("type") == "tablet" else "smartphone", parent)
         self.page, self.did = page, d["id"]
-        self.big = big_label("green")
-        self.lay.addWidget(self.big)
-        self.info = QLabel()
-        self.info.setProperty("muted", True)
-        self.info.setWordWrap(True)
-        self.lay.addWidget(self.info)
+        self.status = PhoneStatus(page.kdc, 5)
+        self.lay.addWidget(self.status)
         row = QHBoxLayout()
         for text, fn in (("🔔 Csörgetés", lambda: page.kdc.ring(self.did)),
                          ("Fájl küldése…", self.send_files),
@@ -29,13 +25,7 @@ class PhoneCard(HCard):
         self.set(d)
 
     def set(self, d):
-        ch = d.get("charge")
-        self.big.setText((f"{ch}%" if isinstance(ch, int) and ch >= 0 else "–")
-                         + (" <span style='font-size:14px;font-weight:400'>tölt</span>" if d.get("charging") else ""))
-        summ = kdc_summary(d)
-        if isinstance(ch, int) and ch >= 0 and " · " in summ:
-            summ = summ.split(" · ", 1)[1]                    # az akku már fent nagyban látszik
-        self.info.setText(summ or "Csatlakozva")
+        self.status.set(d)
 
     def send_files(self):
         paths, _ = QFileDialog.getOpenFileNames(self.window(), "Fájlok küldése KDE Connecttel",

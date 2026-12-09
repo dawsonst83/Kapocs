@@ -41,15 +41,19 @@ def home_style(glass: bool, dark: bool = None) -> str:
         bg = "rgba(28,33,40,175)" if glass else "palette(base)"
         border = "rgba(255,255,255,40)"
         muted, blue, green, pink, warn = "#AEB6C0", "#6CB8F0", "#5FD38D", "#F27BB8", "#F0A060"
+        amber, red = "#F0C05A", "#F07070"
     else:
         bg = "rgba(255,255,255,150)" if glass else "palette(base)"
         border = "rgba(255,255,255,200)" if glass else "rgba(0,0,0,30)"
         muted, blue, green, pink, warn = "#50565E", "#1D6FA5", "#1E8449", "#B03A7A", "#C0571F"
+        amber, red = "#B7791F", "#C0392B"
     return (f"QFrame#hcard {{ background: {bg}; border: 1px solid {border}; border-radius: 14px; }}"
             "QFrame#hcard QLabel { background: transparent; }"
             f'QLabel[muted="true"] {{ color: {muted}; }}'
             f'QLabel[big="blue"] {{ color: {blue}; }} QLabel[big="green"] {{ color: {green}; }}'
             f'QLabel[big="pink"] {{ color: {pink}; }}'
+            f'QLabel[big="amber"] {{ color: {amber}; }} QLabel[big="red"] {{ color: {red}; }}'
+            f'QLabel[warn="true"] {{ color: {red}; font-weight: 600; }}'
             f"QPushButton#upd {{ border: 0; padding: 0; text-align: left; color: {muted}; background: transparent; }}"
             f'QPushButton#upd[warn="true"] {{ color: {warn}; }}'
             "QPushButton#upd:hover { text-decoration: underline; }")
@@ -77,6 +81,124 @@ class HCard(QFrame):
             self.side.setProperty("muted", True)
             head.addWidget(self.side)
             self.lay.addLayout(head)
+
+
+BATTERY_COLORS = {"green": "#2EAA5E", "amber": "#E0A030", "red": "#D9453A"}
+_LOW_WARNED = set()          # melyik eszközre szóltunk már, hogy lemerülőben van
+
+
+class PhoneStatus(QWidget):
+    """A KDE Connect-eszköz állapota: akku (színes szint, töltés, figyelmeztetés),
+    mobilhálózat és térerő, a legutóbbi értesítések (✕-szel eltüntethetők).
+    A Kezdőlapon és a Telefon oldalon is ez látszik."""
+
+    def __init__(self, kdc, max_notes=5, notify=None, parent=None):
+        super().__init__(parent)
+        self.kdc, self.max_notes, self.notify = kdc, max_notes, notify
+        self.did, self.note_sig = None, None
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(4)
+        top = QHBoxLayout()
+        self.big = big_label("green")
+        top.addWidget(self.big)
+        self.charging = QLabel()
+        self.charging.setProperty("muted", True)
+        top.addWidget(self.charging, 0, Qt.AlignmentFlag.AlignBottom)
+        top.addStretch(1)
+        lay.addLayout(top)
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 100)
+        self.bar.setTextVisible(False)
+        self.bar.setFixedHeight(6)
+        lay.addWidget(self.bar)
+        self.warn = QLabel("⚠ Lemerülőben – tedd töltőre!")
+        self.warn.setProperty("warn", True)
+        self.warn.hide()
+        lay.addWidget(self.warn)
+        self.net = QLabel()
+        self.net.setProperty("muted", True)
+        lay.addWidget(self.net)
+        self.notes_head = QLabel()
+        self.notes_head.setProperty("muted", True)
+        lay.addWidget(self.notes_head)
+        self.notes_box = QVBoxLayout()
+        self.notes_box.setSpacing(2)
+        lay.addLayout(self.notes_box)
+
+    def set(self, d):
+        self.did = d["id"]
+        ch = d.get("charge")
+        has = isinstance(ch, int) and ch >= 0
+        level = battery_level(ch)
+        self.big.setText(f"{ch}%" if has else "Csatlakozva")
+        if self.big.property("big") != level:
+            self.big.setProperty("big", level)
+            self.big.style().unpolish(self.big)
+            self.big.style().polish(self.big)
+        self.charging.setText("⚡ tölt" if d.get("charging") else ("" if not has else "nem tölt"))
+        self.bar.setVisible(has)
+        self.bar.setValue(ch if has else 0)
+        self.bar.setStyleSheet(
+            "QProgressBar { border: 0; border-radius: 3px; background: rgba(127,127,127,55); }"
+            f"QProgressBar::chunk {{ border-radius: 3px; background: {BATTERY_COLORS[level]}; }}")
+        low = has and ch <= 15 and not d.get("charging")
+        self.warn.setVisible(low)
+        if low and self.did not in _LOW_WARNED:
+            _LOW_WARNED.add(self.did)
+            if self.notify:
+                self.notify(f"{d.get('name', 'Telefon')}: {ch}%", "Lemerülőben az akku – tedd töltőre!")
+        elif has and (ch > 20 or d.get("charging")):
+            _LOW_WARNED.discard(self.did)
+        net = network_text(d)
+        self.net.setText("📶 " + net if net else "")
+        self.net.setVisible(bool(net))
+        self._set_notes(d)
+
+    def _set_notes(self, d):
+        notes = (d.get("notes") or [])[: self.max_notes]
+        n = d.get("notifications")
+        sig = (n, [(x["id"], x["title"], x["text"]) for x in notes])
+        if sig == self.note_sig:
+            return
+        self.note_sig = sig
+        self.notes_head.setText("" if n is None else
+                                (f"🔔 {n} értesítés" if n else "nincs értesítés"))
+        self.notes_head.setVisible(n is not None)
+        while self.notes_box.count():
+            it = self.notes_box.takeAt(0)
+            if it.layout():
+                while it.layout().count():
+                    w = it.layout().takeAt(0).widget()
+                    if w:
+                        w.deleteLater()
+            elif it.widget():
+                it.widget().deleteLater()
+        for x in notes:
+            row = QHBoxLayout()
+            row.setSpacing(4)
+            lbl = QLabel()
+            lbl.setTextFormat(Qt.TextFormat.PlainText)
+            body = " – ".join(t for t in (x["title"], x["text"]) if t)
+            full = f"{x['app']}: {body}" if x["app"] else body
+            lbl.setText(full)
+            lbl.setToolTip(full)
+            lbl.setMinimumWidth(40)
+            lbl.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+            row.addWidget(lbl, 1)
+            if x["dismissable"]:
+                b = QToolButton()
+                b.setText("✕")
+                b.setAutoRaise(True)
+                b.setToolTip("Eltüntetés a telefonon")
+                b.clicked.connect(lambda _=False, nid=x["id"]: self._dismiss(nid))
+                row.addWidget(b)
+            self.notes_box.addLayout(row)
+
+    def _dismiss(self, nid):
+        if self.did:
+            self.kdc.dismiss(self.did, nid)
+            self.note_sig = None
 
 
 class Sparkline(QWidget):
@@ -763,11 +885,9 @@ class HomePage(QWidget):
 
         # csatlakozott telefon/tablet (KDE Connect): a „Legutóbbi átvitelek” helyén jelenik meg
         self.c_phone = HCard("Telefonom", "smartphone")
-        self.phone_big = big_label("green")
-        self.c_phone.lay.addWidget(self.phone_big)
-        self.phone_info = self._muted("")
-        self.phone_info.setWordWrap(True)
-        self.c_phone.lay.addWidget(self.phone_info)
+        self.phone_status = PhoneStatus(
+            ctrl.kdc, 3, notify=lambda t, b: ctrl._notify(t, b, ctrl.app_icon, 8000))
+        self.c_phone.lay.addWidget(self.phone_status)
         self.c_phone.lay.addStretch(1)
         prow = QHBoxLayout()
         self.ring_btn = QPushButton("🔔 Csörgetés")
@@ -1036,12 +1156,7 @@ class HomePage(QWidget):
             ic = self.c_phone.lay.itemAt(0).layout().itemAt(0).widget()
             if isinstance(ic, QLabel):
                 ic.setPixmap(pm)
-        ch = d.get("charge")
-        self.phone_big.setText((f"{ch}%" if isinstance(ch, int) and ch >= 0 else "Csatlakozva")
-                               + (" <span style='font-size:14px;font-weight:400'>tölt</span>"
-                                  if d.get("charging") else ""))
-        summ = kdc_summary(d)
-        self.phone_info.setText(summ.split(" · ", 1)[1] if isinstance(ch, int) and " · " in summ else summ)
+        self.phone_status.set(d)
         if not had:
             self._reflow()
 
