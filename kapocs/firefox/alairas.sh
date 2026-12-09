@@ -19,12 +19,19 @@ if [[ -z "${AMO_JWT_ISSUER:-}" || -z "${AMO_JWT_SECRET:-}" ]]; then
     echo
 fi
 
-npx --yes web-ext@latest sign \
+# A kibocsátó „user:12345:67” alakú; ha a „user:” lemaradt a másolásból, pótoljuk.
+AMO_JWT_ISSUER="${AMO_JWT_ISSUER// /}"
+[[ "$AMO_JWT_ISSUER" == user:* ]] || AMO_JWT_ISSUER="user:$AMO_JWT_ISSUER"
+
+# A kulcs környezeti változóban megy át, NEM a parancssorban: így az npm/npx
+# nem írja ki a képernyőre (és nem kerül a folyamatlistába sem).
+export WEB_EXT_API_KEY="$AMO_JWT_ISSUER"
+export WEB_EXT_API_SECRET="$AMO_JWT_SECRET"
+unset AMO_JWT_SECRET
+npx --yes --loglevel=error web-ext@latest sign \
     --source-dir bovitmeny \
     --artifacts-dir . \
-    --channel unlisted \
-    --api-key "$AMO_JWT_ISSUER" \
-    --api-secret "$AMO_JWT_SECRET"
+    --channel unlisted
 
 xpi=$(ls -t ./*.xpi 2>/dev/null | head -1)
 if [[ -z "$xpi" ]]; then
