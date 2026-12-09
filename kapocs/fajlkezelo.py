@@ -107,9 +107,20 @@ class FileOps(QObject):
     sig_percent = pyqtSignal(int)      # 0–100: a folyamatjelző értéke; -1: nincs (elrejtés)
     sig_done = pyqtSignal(str)
     sig_password = pyqtSignal(str, str, bool, bool)   # (archívum, célmappa, saját mappa?, hibás volt?)
+    sig_cancellable = pyqtSignal(bool)                 # a „Mégse” gomb látszódjon-e (másolás közben)
+
+    CHUNK = 4 * 1024 * 1024
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._cancel = threading.Event()
 
     def run(self, paths, dest, move):
+        self._cancel.clear()
         threading.Thread(target=self._work, args=(list(paths), dest, move), daemon=True).start()
+
+    def cancel(self):
+        self._cancel.set()
 
     def compress(self, paths, target, fmt):
         def work():
@@ -165,29 +176,137 @@ class FileOps(QObject):
         except RuntimeError:
             pass
 
+    # --- másolás / áthelyezés, százalékkal, sebességgel, megszakíthatóan
+    @staticmethod
+    def _size(path) -> int:
+        try:
+            if os.path.islink(path) or not os.path.isdir(path):
+                return os.lstat(path).st_size if not os.path.islink(path) else 0
+        except OSError:
+            return 0
+        total = 0
+        for root, _dirs, files in os.walk(path):
+            for f in files:
+                fp = os.path.join(root, f)
+                try:
+                    if not os.path.islink(fp):
+                        total += os.lstat(fp).st_size
+                except OSError:
+                    pass
+        return total
+
+    @staticmethod
+    def _same_fs(a, b) -> bool:
+        try:
+            return os.lstat(a).st_dev == os.stat(b).st_dev
+        except OSError:
+            return False
+
+    def _tick(self, verb, name):
+        now = time.monotonic()
+        if now - self._last < 0.25 and self._done_b < self._total:
+            return
+        self._last = now
+        pct = int(self._done_b * 100 / self._total) if self._total else 100
+        el = now - self._t0
+        speed = self._done_b / el if el > 0.5 else 0
+        parts = [f"{verb}… {pct}%"]
+        if speed:
+            parts.append(f"{human_size(speed)}/s")
+            parts.append(f"még {human_time((self._total - self._done_b) / speed)}")
+        parts.append(name)
+        self._emit(self.sig_progress, " – ".join(parts))
+        self._emit(self.sig_percent, pct)
+
+    def _copy_file(self, src, dst, verb):
+        """Egy fájl másolása darabonként (a haladás és a Mégse miatt); megszakításkor a félkész törlődik."""
+        if os.path.islink(src):
+            os.symlink(os.readlink(src), dst)
+            return
+        name = os.path.basename(src)
+        try:
+            with open(src, "rb") as fi, open(dst, "xb") as fo:
+                while True:
+                    if self._cancel.is_set():
+                        raise InterruptedError
+                    b = fi.read(self.CHUNK)
+                    if not b:
+                        break
+                    fo.write(b)
+                    self._done_b += len(b)
+                    self._tick(verb, name)
+            shutil.copystat(src, dst)
+        except BaseException:
+            try:
+                os.remove(dst)
+            except OSError:
+                pass
+            raise
+
+    def _copy_tree(self, src, dst, verb):
+        os.makedirs(dst)
+        for entry in os.scandir(src):
+            s, d = entry.path, os.path.join(dst, entry.name)
+            if entry.is_dir(follow_symlinks=False):
+                self._copy_tree(s, d, verb)
+            else:
+                self._copy_file(s, d, verb)
+        shutil.copystat(src, dst)
+
     def _work(self, paths, dest, move):
         verb = "Áthelyezés" if move else "Másolás"
-        errors = 0
-        for n, src in enumerate(paths, 1):
-            self._emit(self.sig_progress, f"{verb}… ({n}/{len(paths)}) {os.path.basename(src)}")
+        errors, cancelled = 0, False
+        dest_n = os.path.normpath(dest)
+        # ugyanazon a meghajtón az áthelyezés csak átnevezés (azonnali) – az nem számít a méretbe
+        jobs = []
+        for src in paths:
+            src_n = os.path.normpath(src)
+            if dest_n == src_n or dest_n.startswith(src_n + os.sep):
+                errors += 1                     # mappát önmagába nem lehet
+                continue
+            if move and os.path.dirname(src_n) == dest_n:
+                continue                        # ugyanoda áthelyezés: nincs teendő
+            rename = move and self._same_fs(src_n, dest_n)
+            jobs.append((src_n, rename))
+        self._total = sum(self._size(s) for s, rename in jobs if not rename) or 0
+        self._done_b, self._t0, self._last = 0, time.monotonic(), 0.0
+        self._emit(self.sig_cancellable, bool(self._total))
+        if self._total:
+            self._emit(self.sig_percent, 0)
+        for n, (src_n, rename) in enumerate(jobs, 1):
+            if self._cancel.is_set():
+                cancelled = True
+                break
+            name = os.path.basename(src_n)
+            if not self._total:
+                self._emit(self.sig_progress, f"{verb}… ({n}/{len(jobs)}) {name}")
+            target = unique_path(dest, name)
             try:
-                src_n = os.path.normpath(src)
-                if os.path.normpath(dest) == src_n or os.path.normpath(dest).startswith(src_n + os.sep):
-                    errors += 1                 # mappát önmagába nem lehet
-                    continue
-                target = unique_path(dest, os.path.basename(src_n))
-                if move and os.path.dirname(src_n) == os.path.normpath(dest):
-                    continue                    # ugyanoda áthelyezés: nincs teendő
-                if move:
-                    shutil.move(src_n, target)
+                if rename:
+                    os.rename(src_n, target)
                 elif os.path.isdir(src_n) and not os.path.islink(src_n):
-                    shutil.copytree(src_n, target, symlinks=True)
+                    try:
+                        self._copy_tree(src_n, target, verb)
+                    except BaseException:
+                        shutil.rmtree(target, ignore_errors=True)     # félkész mappa ne maradjon
+                        raise
+                    if move:
+                        shutil.rmtree(src_n)
                 else:
-                    shutil.copy2(src_n, target, follow_symlinks=False)
+                    self._copy_file(src_n, target, verb)
+                    if move:
+                        os.remove(src_n)
+            except InterruptedError:
+                cancelled = True
+                break
             except (OSError, shutil.Error):
                 errors += 1
-        self._emit(self.sig_done, f"⚠ {verb}: {errors} elem nem sikerült." if errors
-                   else f"✅ {verb} kész ({len(paths)} elem).")
+        self._emit(self.sig_cancellable, False)
+        if cancelled:
+            self._emit(self.sig_done, f"⛔ {verb} megszakítva – a félkész fájl törölve, az eredeti megmaradt.")
+        else:
+            self._emit(self.sig_done, f"⚠ {verb}: {errors} elem nem sikerült." if errors
+                       else f"✅ {verb} kész ({len(jobs)} elem).")
 
 
 class HuFileModel(QFileSystemModel):
@@ -438,6 +557,7 @@ class FilesPage(QWidget):
         self.ops.sig_done.connect(self._ops_done)
         self.ops.sig_percent.connect(self._set_percent)
         self.ops.sig_password.connect(self._ask_archive_password)
+        self.ops.sig_cancellable.connect(lambda on: self.stop_btn.setVisible(on))
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 14, 16, 10)
@@ -574,6 +694,11 @@ class FilesPage(QWidget):
         status_row.setContentsMargins(0, 0, 0, 0)
         status_row.addWidget(self.status, 1)
         status_row.addWidget(self.bar)
+        self.stop_btn = QPushButton("Mégse")
+        self.stop_btn.setToolTip("A másolás/áthelyezés leállítása (a félkész fájl törlődik, az eredeti megmarad)")
+        self.stop_btn.clicked.connect(self.ops.cancel)
+        self.stop_btn.hide()
+        status_row.addWidget(self.stop_btn)
         lay.addLayout(status_row)
 
         def key(keys, fn):

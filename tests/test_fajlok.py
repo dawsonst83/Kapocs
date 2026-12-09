@@ -54,3 +54,85 @@ def test_jelszavas_7z(app, tmp):
             extract_archive(arc, os.path.join(tmp, "k1"), pw)
     extract_archive(arc, os.path.join(tmp, "k2"), "titok")
     assert os.path.isfile(os.path.join(tmp, "k2", "Projekt", "a.txt"))
+
+
+def _ops_run(app, ops, paths, dest, move, cancel_at=None):
+    import time as _t
+    done, pcts, texts = [], [], []
+    ops.sig_done.connect(done.append)
+    ops.sig_percent.connect(pcts.append)
+    ops.sig_progress.connect(texts.append)
+    if cancel_at is not None:                      # a másolószálban, determinisztikusan „nyomja meg” a Mégsét
+        orig = ops._tick
+
+        def tick(verb, name):
+            orig(verb, name)
+            if ops._total and ops._done_b * 100 >= cancel_at * ops._total:
+                ops.cancel()
+        ops._tick = tick
+    ops.run(paths, dest, move)
+    end = _t.time() + 20
+    while not done and _t.time() < end:
+        app.processEvents()
+        _t.sleep(0.01)
+    return done, pcts, texts
+
+
+def test_masolas_szazalekkal(app, tmp):
+    from kapocs.fajlkezelo import FileOps
+    src = os.path.join(tmp, "forras")
+    os.makedirs(os.path.join(src, "al"))
+    open(os.path.join(src, "nagy.bin"), "wb").write(os.urandom(9 * 1024 * 1024))
+    open(os.path.join(src, "al", "kicsi.txt"), "w").write("szia")
+    dest = os.path.join(tmp, "cel")
+    os.makedirs(dest)
+    ops = FileOps()
+    ops.CHUNK = 1024 * 1024
+    done, pcts, texts = _ops_run(app, ops, [src], dest, False)
+    assert done and done[0].startswith("✅")
+    assert pcts and pcts[-1] == 100 and 0 in pcts
+    assert any("Másolás… " in t and "%" in t for t in texts)
+    assert open(os.path.join(dest, "forras", "al", "kicsi.txt")).read() == "szia"
+    assert os.path.getsize(os.path.join(dest, "forras", "nagy.bin")) == 9 * 1024 * 1024
+
+
+def test_masolas_megszakitasa(app, tmp, monkeypatch):
+    from kapocs.fajlkezelo import FileOps
+    monkeypatch.setattr(FileOps, "_same_fs", staticmethod(lambda a, b: False))   # pl. a NAS-ra
+    f = os.path.join(tmp, "film.mkv")
+    open(f, "wb").write(os.urandom(12 * 1024 * 1024))
+    dest = os.path.join(tmp, "cel")
+    os.makedirs(dest)
+    ops = FileOps()
+    ops.CHUNK = 512 * 1024
+    done, pcts, _ = _ops_run(app, ops, [f], dest, True, cancel_at=20)   # áthelyezés közben Mégse
+    assert done and done[0].startswith("⛔")
+    assert os.path.exists(f)                       # az eredeti megmaradt
+    assert os.listdir(dest) == []                  # félkész fájl nem maradt
+
+
+def test_athelyezes_masik_meghajtora(app, tmp, monkeypatch):
+    from kapocs.fajlkezelo import FileOps
+    monkeypatch.setattr(FileOps, "_same_fs", staticmethod(lambda a, b: False))   # mintha másik lemez lenne
+    src = os.path.join(tmp, "mappa")
+    os.makedirs(src)
+    open(os.path.join(src, "a.txt"), "w").write("x" * 5000)
+    dest = os.path.join(tmp, "cel")
+    os.makedirs(dest)
+    done, pcts, _ = _ops_run(app, FileOps(), [src], dest, True)
+    assert done[0].startswith("✅") and pcts[-1] == 100
+    assert not os.path.exists(src) and open(os.path.join(dest, "mappa", "a.txt")).read() == "x" * 5000
+
+
+def test_athelyezes_ugyanazon_a_meghajton_azonnali(app, tmp):
+    from kapocs.fajlkezelo import FileOps
+    f = os.path.join(tmp, "a.txt")
+    open(f, "w").write("x")
+    dest = os.path.join(tmp, "cel")
+    os.makedirs(dest)
+    cancellable = []
+    ops = FileOps()
+    ops.sig_cancellable.connect(cancellable.append)
+    done, pcts, _ = _ops_run(app, ops, [f], dest, True)
+    assert done[0].startswith("✅") and os.path.exists(os.path.join(dest, "a.txt"))
+    assert cancellable == [False, False] and pcts == []      # átnevezés: nincs csík, nincs Mégse
