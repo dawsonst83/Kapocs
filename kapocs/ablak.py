@@ -13,6 +13,7 @@ from .kezdolap import *  # noqa: F401,F403
 from .zar import *  # noqa: F401,F403
 from .telefon import *  # noqa: F401,F403
 from .tisztitas import *  # noqa: F401,F403
+from .rgb import *  # noqa: F401,F403
 
 from PyQt6.QtGui import QRadialGradient as _QRadialGradient
 from PyQt6.QtCore import QPointF as _QPointF
@@ -296,6 +297,10 @@ class MainWindow(QMainWindow):
         self.home_page = HomePage(ctrl)
         self.home_index = self.stack.addWidget(self.home_page)
         self.home_page.attach_cleaner(self.cleaner)
+        # RGB világítás (OpenRGB): kártya a Kezdőlapon, ha az OpenRGB telepítve van
+        self.rgb = RgbEffect(ctrl.settings, self)
+        if shutil.which("openrgb") or ctrl.settings.value("rgb/order"):
+            self.home_page.c_rgb = RgbCard(ctrl, self.rgb)
         QTimer.singleShot(15000, self.cleaner.measure)          # induláskor (kicsit később) mér
         self.clean_timer = QTimer(self)
         self.clean_timer.timeout.connect(self.cleaner.measure)

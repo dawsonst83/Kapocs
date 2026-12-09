@@ -746,6 +746,7 @@ class Controller:
         restart_app()
         self.quitting = True
         self.window.settings.setValue("geometry", self.window.saveGeometry())
+        self.stop_rgb()
         self.app.quit()
 
     def rollback_update(self):
@@ -760,6 +761,13 @@ class Controller:
                                 "Általános), hogy ne frissüljön vissza rögtön. A Kapocs újraindul.")
         self._restart_if_idle()
 
+    def stop_rgb(self):
+        """Kilépéskor az RGB-effekt leáll, és visszatölti a megszokott OpenRGB-profilt."""
+        fx = getattr(self.window, "rgb", None)
+        if fx is not None and fx.running():
+            fx.stop()
+            fx.thread.join(1.5)
+
     def quit(self):
         if self.quitting:
             return
@@ -769,6 +777,7 @@ class Controller:
             return
         self.quitting = True
         self.window.settings.setValue("geometry", self.window.saveGeometry())
+        self.stop_rgb()
         self.app.quit()
 
     def shutdown(self):

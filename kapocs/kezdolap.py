@@ -1032,6 +1032,7 @@ class HomePage(QWidget):
 
         # tisztítás kártya (a mérést a főablak Cleaner-e adja: attach_cleaner)
         self.cleaner = None
+        self.c_rgb = None                                # RGB világítás (a főablak adja, ha van OpenRGB)
         self.c_clean = HCard("Tisztítás", "trash-2")
         crow = QHBoxLayout()
         self.clean_big = big_label("green")
@@ -1153,7 +1154,8 @@ class HomePage(QWidget):
         first = self.c_phone if self.phone_id else self.c_hist
         (self.c_hist if self.phone_id else self.c_phone).hide()
         first.show()
-        self._place(self.low_grid, [first, self.c_devs, self.c_upd, self.c_clean], 280)
+        self._place(self.low_grid, [first, self.c_devs, self.c_upd, self.c_clean]
+                    + ([self.c_rgb] if self.c_rgb is not None else []), 280)
         wide = self.weather.width() > 470
         for i, d in enumerate(self.days):
             d.setVisible(wide or i < 5)
