@@ -5,6 +5,7 @@ from .messenger import *  # noqa: F401,F403
 from .localsend import *  # noqa: F401,F403
 from .tavoli import *  # noqa: F401,F403
 from .kozeli import *  # noqa: F401,F403
+from .halozati import network_mounts, parse_mounts, reconnect as reconnect_network, STATUS as NET_STATUS  # noqa
 
 
 
@@ -25,9 +26,15 @@ HOME_KEY = "~"
 
 class Drive:
     """Egy meghajtó (vagy a saját mappa) a bal sávhoz és a fájlkezelőhöz."""
-    def __init__(self, key, path, label, mounted=True, total=0, free=0, cloud=False):
+    def __init__(self, key, path, label, mounted=True, total=0, free=0, cloud=False, network="", online=True):
         self.key, self.path, self.label, self.mounted = key, path, label, mounted
         self.total, self.free, self.cloud = total, free, cloud
+        self.network, self.online = network, online      # hálózati meghajtó (NAS): a szerver, és elérhető-e
+
+    @property
+    def usable(self) -> bool:
+        """Csatolva van és elérhető – csak ilyenkor szabad a tartalmát / foglaltságát lekérdezni."""
+        return self.mounted and self.online
 
     @property
     def letter(self) -> str:
@@ -40,6 +47,9 @@ class Drive:
         return "?"
 
     def describe(self) -> str:
+        if self.network and not self.usable:
+            why = "nem elérhető" if not self.online else "nincs csatolva"
+            return f"{self.label} – {why} ({self.network}) – kattints az újracsatoláshoz"
         if not self.mounted:
             return f"{self.label} – nincs csatolva ({self.path})"
         if self.cloud:
@@ -59,7 +69,10 @@ def drive_letters() -> dict:
 
 
 def mounted_drives() -> list:
-    """A csatolt, valódi meghajtók (rendszer és külsők); a btrfs-alkötetek egybe számítva."""
+    """A csatolt, valódi meghajtók (rendszer és külsők); a btrfs-alkötetek egybe számítva.
+    A hálózati meghajtókat (NAS) csak akkor kérdezi le, ha a szerverük elérhető – különben „nem
+    elérhető” állapotban adja vissza (így egy kikapcsolt NAS nem akasztja meg a Kapocsot); az
+    fstab-ban beállított, de épp nem csatolt hálózati meghajtók is benne vannak (mounted=False)."""
     from PyQt6.QtCore import QStorageInfo
     home = os.path.expanduser("~")
     try:
@@ -68,16 +81,17 @@ def mounted_drives() -> list:
     except OSError:
         home_total = home_free = 0
     out = [Drive(HOME_KEY, home, "Saját mappa", True, home_total, home_free)]
+    try:
+        nets = {n["path"]: n for n in network_mounts()}
+    except Exception:
+        nets = {}
     seen = {}
-    for st in QStorageInfo.mountedVolumes():
-        try:
-            if not (st.isValid() and st.isReady()):
-                continue
-            root = st.rootPath()
-            fs = bytes(st.fileSystemType()).decode(errors="ignore")
-            dev = bytes(st.device()).decode(errors="ignore")
-        except Exception:
-            continue
+    try:
+        with open("/proc/mounts", encoding="utf-8", errors="replace") as f:
+            mounts = parse_mounts(f.read())
+    except OSError:
+        mounts = []
+    for dev, root, fs, _opts in mounts:
         if fs in _SKIP_FS or fs.startswith("fuse.") and "gvfs" in fs:
             continue
         if root != "/" and root.startswith(_SKIP_PREFIX):
@@ -85,15 +99,35 @@ def mounted_drives() -> list:
         prev = seen.get(dev)
         if prev is not None and len(prev.path) <= len(root):
             continue                       # ugyanaz az eszköz rövidebb úton már megvan
-        name = (st.name() or "").strip()
-        label = ("Rendszer" if root == "/" else name or os.path.basename(root.rstrip("/")) or root)
-        d = Drive(root, root, label, True, st.bytesTotal(), st.bytesAvailable())
+        net = nets.get(root)
+        base = os.path.basename(root.rstrip("/")) or root
+        if net is not None and not net["online"]:
+            d = Drive(root, root, base, True, network=net["host"], online=False)
+        else:
+            st = QStorageInfo(root)
+            try:
+                if not (st.isValid() and st.isReady()):
+                    continue
+                name = (st.name() or "").strip()
+                total, free = st.bytesTotal(), st.bytesAvailable()
+            except Exception:
+                continue
+            label = "Rendszer" if root == "/" else (base if net else name or base)
+            d = Drive(root, root, label, True, total, free, network=net["host"] if net else "")
         if prev is not None:
             out.remove(prev)
         seen[dev] = d
         out.append(d)
+    for path, net in nets.items():          # beállított, de most nem csatolt NAS-mappák
+        if not net["mounted"]:
+            out.append(Drive(path, path, os.path.basename(path.rstrip("/")) or path, False,
+                             network=net["host"], online=net["online"]))
     return out
 
+
+def usable_drives() -> list:
+    """Csak a csatolt és elérhető meghajtók (aminek a foglaltsága / tartalma lekérdezhető)."""
+    return [d for d in mounted_drives() if d.usable]
 
 
 # ---------------------------------------------------------------- Google Drive (KDE)
@@ -184,13 +218,16 @@ def fuse_cloud_drives() -> list:
     """Az rclone-nal / google-drive-ocamlfuse-zal csatolt felhő-mappák (pl. ~/GoogleDrive)."""
     from PyQt6.QtCore import QStorageInfo
     out = []
-    for st in QStorageInfo.mountedVolumes():
-        try:
-            fs = bytes(st.fileSystemType()).decode(errors="ignore")
-            if fs not in _FUSE_CLOUD or not st.isValid():
-                continue
-            root = st.rootPath()
-        except Exception:
+    try:
+        with open("/proc/mounts", encoding="utf-8", errors="replace") as f:
+            mounts = parse_mounts(f.read())
+    except OSError:
+        mounts = []
+    for _dev, root, fs, _o in mounts:            # (a többi – pl. egy kikapcsolt NAS – nem érdekes itt)
+        if fs not in _FUSE_CLOUD:
+            continue
+        st = QStorageInfo(root)
+        if not st.isValid():
             continue
         name = os.path.basename(root.rstrip("/")) or root
         google = "google" in name.lower() or "gdrive" in name.lower() or "ocamlfuse" in fs
@@ -250,7 +287,24 @@ def drive_icon_for(drive: Drive) -> QIcon:
     if drive.key == HOME_KEY:
         return mac_tile_icon("folder", "#E8437F",
                              fallback=lambda: draw_drive_icon("H", drive_color(drive.key), home=True))
-    return mac_tile_icon(None, drive_color(drive.key), letter=drive.letter)
+    icon = mac_tile_icon(None, drive_color(drive.key), letter=drive.letter)
+    if not drive.usable:                                 # nem elérhető NAS: szürke ikon
+        icon = QIcon(icon.pixmap(64, 64, QIcon.Mode.Disabled))
+    return icon
+
+
+class ReconnectJob(QObject):
+    """Hálózati meghajtó újracsatolása a háttérben (a jelszót a rendszer grafikusan kéri)."""
+    done = pyqtSignal(str)                               # hibaszöveg, vagy '' ha sikerült
+
+    def start(self, drive: Drive):
+        def work():
+            err = reconnect_network(drive.path, drive.mounted)
+            try:
+                self.done.emit(err)
+            except RuntimeError:
+                pass
+        threading.Thread(target=work, daemon=True).start()
 
 
 # a többi modul innen importál mindent (az aláhúzásos neveket is)

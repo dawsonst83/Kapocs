@@ -176,8 +176,8 @@ class SettingsDialog(QDialog):
         self.img_row = QWidget()
         self.img_row.setLayout(row)
         v.addWidget(self.img_row)
-        self.preview = QLabel()
-        v.addWidget(self.preview)
+        self.bg_preview = QLabel()
+        v.addWidget(self.bg_preview)
         self.bg_combo.currentIndexChanged.connect(self._bg_changed)
         self.glass.toggled.connect(lambda on: (self.bg_combo.setEnabled(on), self.img_row.setEnabled(on)))
         self._bg_changed()
@@ -646,10 +646,10 @@ class SettingsDialog(QDialog):
         m, n = self.bg_combo.currentData()
         self.img_row.setVisible(m == "image")
         if m == "theme":
-            self.preview.setPixmap(theme_preview(n, 320, 90))
-            self.preview.show()
+            self.bg_preview.setPixmap(theme_preview(n, 320, 90))
+            self.bg_preview.show()
         else:
-            self.preview.hide()
+            self.bg_preview.hide()
 
     def _browse_image(self):
         f, _ = QFileDialog.getOpenFileName(self, "Háttérkép az üveg hatáshoz",

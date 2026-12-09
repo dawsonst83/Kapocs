@@ -216,7 +216,7 @@ class WebCompanion:
         sd = save_dir()
         if os.path.isdir(sd) and sd != os.path.expanduser("~"):
             out.append((f"Kapott fájlok ({short_path(sd)})", sd))
-        for d in mounted_drives():
+        for d in usable_drives():
             if d.key in chosen and d.key != HOME_KEY:
                 out.append((d.label, d.path))
         return out
@@ -253,7 +253,7 @@ class WebCompanion:
                 events.append(dict(day=lbl, time="" if e.get("allday") else f"{e['start']:%H:%M}",
                                    title=e.get("title", ""), local=e.get("src") == "local"))
         drives = []
-        for d in mounted_drives():
+        for d in usable_drives():
             try:
                 sv = os.statvfs(d.path)
             except OSError:

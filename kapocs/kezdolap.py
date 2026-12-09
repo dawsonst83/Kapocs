@@ -583,7 +583,7 @@ class HomePage(QWidget):
 
     def rebuild_disks(self, force=False):
         drives = [d for d in mounted_drives() if d.key != HOME_KEY]
-        sig = [(d.key, d.label) for d in drives]
+        sig = [(d.key, d.label, d.usable) for d in drives]
         if sig == self.disk_sig and not force:
             return
         self.disk_sig = sig
@@ -1066,7 +1066,7 @@ class HomePage(QWidget):
         if not self.ctrl.opt("alerts", True):
             return
         temps = nvme_temps()
-        for d in mounted_drives():
+        for d in usable_drives():
             try:
                 st = os.statvfs(d.path)
             except OSError:

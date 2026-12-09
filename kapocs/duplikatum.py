@@ -349,7 +349,7 @@ class DupCard(HCard):
     def _fill_drives(self):
         self.drive.clear()
         self.drive.addItem("Meghajtó…", "")
-        for d in mounted_drives():
+        for d in usable_drives():
             self.drive.addItem(f"{d.label}  ({d.path})", d.path)
 
     def _pick_drive(self, i):

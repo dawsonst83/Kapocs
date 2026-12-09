@@ -18,7 +18,7 @@ class DiskCard(HCard):
     def __init__(self, page, drive, parent=None):
         super().__init__(parent=parent)
         self.page, self.drive = page, drive
-        self.dev = drive_device(drive.path)
+        self.dev = None if drive.network else drive_device(drive.path)
         row = QHBoxLayout()
         row.setSpacing(14)
         self.donut = Donut(drive_color(drive.key))
@@ -40,7 +40,8 @@ class DiskCard(HCard):
             b.clicked.connect(self.eject)
             head.addWidget(b)
         col.addLayout(head)
-        self.model = QLabel(drive_model(self.dev) or drive.path)
+        self.model = QLabel(f"Hálózati meghajtó · {drive.network}" if drive.network
+                            else drive_model(self.dev) or drive.path)
         self.model.setProperty("muted", True)
         col.addWidget(self.model)
         self.free = QLabel()
@@ -57,9 +58,22 @@ class DiskCard(HCard):
         self.setToolTip(f"{drive.path}\nKattints a megnyitáshoz a fájlkezelőben.")
 
     def mousePressEvent(self, e):
+        if not self.drive.usable:
+            self.page.ctrl.window.reconnect_drive(self.drive)
+            return
         self.page.open_drive(self.drive)
 
     def refresh(self, temps):
+        if not self.drive.usable:                       # kikapcsolt NAS: nem kérdezzük (elakadna)
+            self.donut.set(0, "#9AA0A6")
+            self.free.setText("⚠ Nem elérhető" if not self.drive.online else "⚠ Nincs csatolva")
+            self.free.setStyleSheet("color: #DC2626;")
+            self.temp.setText("Kattints az újracsatoláshoz")
+            self.health.hide()
+            self.setToolTip(f"{self.drive.path}\nA NAS ({self.drive.network}) most nem érhető el.")
+            self.pct, self.free_frac, self.temp_c = 0, 1, None
+            return
+        self.free.setStyleSheet("")
         try:
             st = os.statvfs(self.drive.path)
         except OSError:

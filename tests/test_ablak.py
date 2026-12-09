@@ -126,3 +126,28 @@ def test_uj_verzio_a_kezdolapon(ctrl, app):
     ctrl.update_peek = True
     ctrl.on_update_result("latest", "1.9.4", "")
     assert not h.app_upd.isVisibleTo(h)
+
+
+def test_nem_elerheto_nas_kartya(ctrl, app):
+    from kapocs.meghajtok import Drive, drive_icon_for
+    from kapocs.kezdolap_lemezek import DiskCard
+    d = Drive("/mnt/nas", "/mnt/nas", "nas", False, network="192.168.50.8", online=False)
+    card = DiskCard(ctrl.window.home_page, d)
+    card.refresh({})
+    assert card.free.text() == "⚠ Nem elérhető" and "újracsatolás" in card.temp.text()
+    assert "192.168.50.8" in card.model.text()
+    assert not drive_icon_for(d).isNull()
+
+
+def test_hatter_temak_valasztasa(ctrl, app):
+    """Minden háttér kiválasztható és menthető (régen a téma előnézete összeakadt egy pipával)."""
+    from kapocs.beallitasok import SettingsDialog
+    from kapocs.elemek import BG_THEMES
+    d = SettingsDialog(ctrl, None, "general")
+    for i in range(d.bg_combo.count()):
+        d.bg_combo.setCurrentIndex(i)
+        app.processEvents()
+    for name in BG_THEMES:
+        d.bg_combo.setCurrentIndex(d.bg_combo.findText(name))
+        assert not d.bg_preview.pixmap().isNull()
+    d.reject()

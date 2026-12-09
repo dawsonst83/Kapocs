@@ -427,7 +427,7 @@ class MainWindow(QMainWindow):
         drives = [d for d in mounted_drives() if d.key in wanted] if wanted else []
         keys = {d.key for d in drives}
         drives += [c for c in cloud_drives() if c.key not in keys]   # Google Drive, ha be van kapcsolva
-        sig = [(d.key, d.label) for d in drives]
+        sig = [(d.key, d.label, d.usable) for d in drives]
         if sig == self.drive_sig and not force:
             return
         self.drive_sig = sig
@@ -452,6 +452,34 @@ class MainWindow(QMainWindow):
         self.sep2.setVisible(bool(drives))
         if cur_key is not None and not any(d.key == cur_key for d in drives):
             self.select(self.home_index)     # a megnyitott meghajtót kihúzták
+
+    def reconnect_drive(self, d):
+        """Nem elérhető hálózati meghajtó (NAS): újracsatolás kérdés és jelszó után."""
+        if getattr(self, "_reconnecting", False):
+            return
+        why = ("nem válaszol – lehet, hogy ki van kapcsolva, vagy nincs hálózat" if not d.online
+               else "nincs csatolva")
+        if not confirm(self, f"{d.label} ({d.network}) {why}.\n\nMegpróbáljam újracsatolni? "
+                             "A rendszer kéri a jelszavad."):
+            return
+        self._reconnecting = True
+        job = ReconnectJob(self)
+        job.done.connect(lambda err, d=d, job=job: self._reconnected(d, err, job))
+        job.start(d)
+
+    def _reconnected(self, d, err, job):
+        self._reconnecting = False
+        job.deleteLater()
+        if err:
+            QMessageBox.warning(self, APP_NAME, f"{d.label}: nem sikerült csatolni.\n\n{err}\n\n"
+                                "Nézd meg, be van-e kapcsolva a NAS, és ugyanazon a hálózaton van-e a gép.")
+        self.rebuild_drives(force=True)
+        self.home_page.rebuild_disks(force=True)
+        if not err:
+            for i, dd in self.drive_ids.items():
+                if dd.key == d.key and dd.usable:
+                    self.select(i)
+                    break
 
     def _drop_on_phone(self, paths):
         """A Telefon ikonra húzott fájlok: KDE Connecttel a telefonra (ha egy van, egyből)."""
@@ -545,6 +573,14 @@ class MainWindow(QMainWindow):
             return
         if index in self.drive_ids:
             d = self.drive_ids[index]
+            if not d.usable:                 # kikapcsolt / elérhetetlen NAS: újracsatolás
+                btn = self.group.button(index)
+                if btn is not None:
+                    self.group.setExclusive(False)
+                    btn.setChecked(False)
+                    self.group.setExclusive(True)
+                self.reconnect_drive(d)
+                return
             fp = self.files_page
             if self.stack.currentIndex() == self.files_index and fp.drive and fp.drive.key == d.key:
                 fp.go(d.path)                # ugyanarra az ikonra kattintva: a meghajtó gyökere

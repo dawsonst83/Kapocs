@@ -91,6 +91,15 @@ Icon=kapocs
 Terminal=false
 Categories=Network;InstantMessaging;Chat;FileTransfer;
 StartupWMClass=kapocs
+Actions=kepernyokep;kepernyokep-terulet;
+
+[Desktop Action kepernyokep]
+Name=Képernyőkép a telefonra
+Exec=$BIN --kepernyokep
+
+[Desktop Action kepernyokep-terulet]
+Name=Képernyőkép a telefonra (terület)
+Exec=$BIN --kepernyokep-terulet
 EOF
 
 echo "==> Dolphin: jobb klikk → Küldés Kapoccsal"

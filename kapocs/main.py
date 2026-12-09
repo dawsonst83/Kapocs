@@ -16,6 +16,7 @@ from .kdeconnect import *  # noqa: F401,F403
 from .web import *  # noqa: F401,F403
 from .telefon import *  # noqa: F401,F403
 from .letoltes import *  # noqa: F401,F403
+from .kepernyokep import ShotJob  # noqa: F401
 from .ablak import *  # noqa: F401,F403
 
 def dark_palette():
@@ -106,6 +107,9 @@ class Controller:
             menu.addAction(self.tray_nearby)
             self.tray_clip = menu.addMenu(self.nearby_icon, "Vágólap küldése")
             self.tray_clip.aboutToShow.connect(self._fill_clip_menu)
+            shot = menu.addMenu(self.phone_icon, "Képernyőkép a telefonra")
+            shot.addAction("Teljes képernyő", lambda: self.screenshot_to_phone(False))
+            shot.addAction("Terület kijelölése…", lambda: self.screenshot_to_phone(True))
             menu.addSeparator()
             self.tray_lock = QAction("Zárolás", menu)
             self.tray_lock.triggered.connect(lambda: (self.lock(), self.window.hide()))
@@ -464,8 +468,46 @@ class Controller:
         elif cmd == "send-nearby" and paths:
             self.show_window(self.window.nearby_index)
             self._send_nearby_pick(paths, tries=0)
+        elif cmd in ("screenshot", "screenshot-region"):
+            self.screenshot_to_phone(cmd == "screenshot-region")
         else:
             self.show_window()
+
+    # --- képernyőkép a telefonra (tálcamenü, Telefon oldal, vagy gyorsbillentyű: kapocs --kepernyokep)
+    def screenshot_to_phone(self, region=False):
+        if getattr(self, "_shot_busy", False):
+            return
+        self._shot_busy = True
+        job = ShotJob(self.app)
+        job.done.connect(lambda path, err, job=job: self._shot_done(path, err, job))
+        QTimer.singleShot(400, lambda: job.start(region))    # a menü/ablak előbb tűnjön el
+
+    def _shot_done(self, path, err, job):
+        self._shot_busy = False
+        job.deleteLater()
+        if not path:
+            if err:
+                self._notify("Képernyőkép", err, self.phone_icon, 6000)
+            return
+        name = os.path.basename(path)
+        devs = self.kdc.devices()
+        if len(devs) > 1:
+            names = [d["name"] for d in devs]
+            choice, ok = QInputDialog.getItem(self._dialog_parent(), APP_NAME, "Melyik eszközre küldjem?",
+                                              names, 0, False)
+            devs = [devs[names.index(choice)]] if ok else []
+            if not ok:
+                self._notify("Képernyőkép elmentve", short_path(path), self.phone_icon, 5000)
+                return
+        if devs:
+            self.kdc.share(devs[0]["id"], [path])
+            record_transfer("kozeli", "out", name, devs[0]["name"], path)
+            self._notify("Képernyőkép elküldve", f"{devs[0]['name']} – {name}", self.phone_icon, 4000)
+        elif self.ls_core is not None:
+            self.handle_command("send-nearby", [path])        # LocalSend: eszköz választása
+        else:
+            self._notify("Képernyőkép elmentve", f"{short_path(path)} – nincs csatlakozott telefon "
+                         "(KDE Connect vagy Közeli eszközök).", self.phone_icon, 8000)
 
     def _send_nearby_pick(self, paths, tries):
         """Eszköz választása a Dolphinból küldött fájlokhoz (frissen indulva pár mp-et vár)."""
@@ -874,7 +916,12 @@ def parse_command(data: bytes):
 
 
 def command_from_argv(argv):
-    """--send-nearby / --send-remote fájlokkal (a Dolphin jobb klikkes menüjéből)."""
+    """--send-nearby / --send-remote fájlokkal (a Dolphin jobb klikkes menüjéből);
+    --kepernyokep / --kepernyokep-terulet: képernyőkép a telefonra (gyorsbillentyűhöz)."""
+    if "--kepernyokep-terulet" in argv:
+        return "screenshot-region", []
+    if "--kepernyokep" in argv:
+        return "screenshot", []
     for flag, cmd in (("--send-nearby", "send-nearby"), ("--send-remote", "send-remote")):
         if flag in argv:
             paths = [os.path.abspath(a) for a in argv[argv.index(flag) + 1:] if not a.startswith("--")]

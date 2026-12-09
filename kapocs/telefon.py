@@ -74,6 +74,19 @@ class PhonePage(QWidget):
         self.kdc_hint.lay.addWidget(b, 0, Qt.AlignmentFlag.AlignLeft)
         lay.addWidget(self.kdc_hint)
 
+        # --- képernyőkép a telefonra
+        shot = QHBoxLayout()
+        sb = QPushButton("📸  Képernyőkép a telefonra")
+        sb.setToolTip("A teljes képernyőről készít képet, és elküldi a telefonra (KDE Connect / Közeli eszközök).\n"
+                      "Gyorsbillentyűhöz:  kapocs --kepernyokep   (területhez: --kepernyokep-terulet)")
+        sb.clicked.connect(lambda: ctrl.screenshot_to_phone(False))
+        shot.addWidget(sb)
+        rb = QPushButton("Terület kijelölése…")
+        rb.clicked.connect(lambda: ctrl.screenshot_to_phone(True))
+        shot.addWidget(rb)
+        shot.addStretch(1)
+        lay.addLayout(shot)
+
         # --- webes társoldal
         lay.addWidget(QLabel("<b>Kapocs a telefon böngészőjében</b>"))
         self.web_card = HCard()
