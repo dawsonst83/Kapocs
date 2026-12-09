@@ -344,6 +344,7 @@ class MainWindow(QMainWindow):
         # A sáv mindig látszik: alul ott a fogaskerék (beállítások).
         self.sep.setVisible(want_remote or want_nearby)
         self.rebuild_drives(force=True)
+        self.files_page.apply_tree_opt()
         idx = self.stack.currentIndex()
         if ((idx == self.remote_index and not want_remote)
                 or (idx == self.nearby_index and not want_nearby)):

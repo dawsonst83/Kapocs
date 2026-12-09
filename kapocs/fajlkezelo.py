@@ -516,6 +516,150 @@ def move_to_trash(path: str) -> bool:
     return False
 
 
+
+from PyQt6.QtCore import QVariantAnimation as _QVA, QEasingCurve as _QEC, QDir as _QDir  # noqa: E402
+
+
+class _TreeHandle(QWidget):
+    """A jobb szélen álló keskeny fül: mappa-ikon és függőleges „Mappák” felirat."""
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        dark = is_dark()
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(255, 255, 255, 30) if dark else QColor(0, 0, 0, 14))
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(2, 2, -2, -2), 6, 6)
+        pm = lucide_pixmap("folder-open", 14, "#9FE8DD" if dark else "#17838F", 2)
+        if pm is not None:
+            p.drawPixmap((self.width() - 14) // 2, 10, pm)
+        p.setPen(QColor("#C9D3DA") if dark else QColor("#50565E"))
+        p.translate(self.width() / 2 + 4, 34)
+        p.rotate(90)
+        p.drawText(0, 0, "Mappák")
+        p.end()
+
+
+class FolderTreePanel(QFrame):
+    """Kicsúszó mappafa a fájlkezelő jobb szélén: egérrávitelre balra kicsúszik,
+    az aktuális mappa ki van jelölve, kattintásra oda ugrik; az egér elvitelére visszacsúszik."""
+    NARROW, WIDE = 22, 330
+
+    def __init__(self, page):
+        super().__init__(page)
+        self.page = page
+        self.setObjectName("ftree")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        h = QHBoxLayout(self)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(0)
+        self.handle = _TreeHandle(self)
+        self.handle.setFixedWidth(self.NARROW)
+        h.addWidget(self.handle)
+        self.dmodel = QFileSystemModel(self)
+        self.dmodel.setFilter(_QDir.Filter.AllDirs | _QDir.Filter.NoDotAndDotDot)
+        self.tree = QTreeView(self)
+        self.tree.setModel(self.dmodel)
+        for c in (1, 2, 3):
+            self.tree.hideColumn(c)
+        self.tree.setHeaderHidden(True)
+        self.tree.setAnimated(True)
+        self.tree.setUniformRowHeights(True)
+        self.tree.setFrameShape(QFrame.Shape.NoFrame)
+        self.tree.setMouseTracking(True)
+        self.tree.clicked.connect(self._clicked)
+        self.tree.hide()
+        h.addWidget(self.tree, 1)
+        self.root = None
+        self.anim = _QVA(self)
+        self.anim.setDuration(190)
+        self.anim.setEasingCurve(_QEC.Type.OutCubic)
+        self.anim.valueChanged.connect(lambda v: self._set_width(int(v)))
+        self.open_timer = QTimer(self, singleShot=True, interval=250)
+        self.open_timer.timeout.connect(lambda: self._slide(True))
+        self.close_timer = QTimer(self, singleShot=True, interval=300)
+        self.close_timer.timeout.connect(lambda: self._slide(False))
+        self._w = self.NARROW
+        self._style()
+
+    def _style(self):
+        dark = is_dark()
+        bg, border, text = (("#1B2027", "rgba(255,255,255,35)", "#E6EAEE") if dark
+                            else ("#F6FAFB", "rgba(0,0,0,40)", "#1D2B33"))
+        self.setStyleSheet(
+            f"QFrame#ftree {{ background: {bg}; border: 1px solid {border};"
+            " border-top-left-radius: 10px; border-bottom-left-radius: 10px; }"
+            f"QTreeView {{ background: transparent; color: {text}; padding: 4px; outline: 0; }}"
+            "QTreeView::item { padding: 3px 2px; border-radius: 5px; }"
+            "QTreeView::item:hover { background: qlineargradient(x1:0, y1:0, x2:1, y2:1,"
+            " stop:0 #EEB04A, stop:1 #E07D2C); color: #FFFFFF; }"
+            "QTreeView::item:selected { background: qlineargradient(x1:0, y1:0, x2:1, y2:1,"
+            " stop:0 #3FC1B0, stop:1 #1E9BA8); color: #FFFFFF; }"
+            "QScrollBar:vertical, QScrollBar:horizontal { background: transparent; border: 0;"
+            " width: 9px; height: 9px; margin: 2px; }"
+            f"QScrollBar::handle {{ background: {'rgba(255,255,255,70)' if dark else 'rgba(0,0,0,55)'};"
+            " border-radius: 4px; min-height: 28px; min-width: 28px; }"
+            "QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }"
+            "QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }")
+
+    # --- elhelyezés a fájlnézet jobb szélén
+    def place(self):
+        v = self.page.views.geometry()
+        self.setGeometry(v.right() + 1 - self._w, v.top(), self._w, v.height())
+        self.raise_()
+
+    def _set_width(self, w):
+        self._w = w
+        self.tree.setVisible(w > self.NARROW + 20)
+        self.place()
+
+    def _slide(self, wide):
+        if wide and not self.underMouse():
+            return
+        if wide:
+            self._style()
+            self.sync(self.page.current())
+        self.anim.stop()
+        self.anim.setStartValue(self._w)
+        self.anim.setEndValue(self.WIDE if wide else self.NARROW)
+        self.anim.start()
+
+    def enterEvent(self, e):
+        super().enterEvent(e)
+        self.close_timer.stop()
+        if self._w < self.WIDE:
+            self.open_timer.start()
+
+    def leaveEvent(self, e):
+        super().leaveEvent(e)
+        self.open_timer.stop()
+        self.close_timer.start()
+
+    # --- tartalom
+    def set_root(self, path):
+        path = os.path.normpath(path or "/")
+        if path == self.root:
+            return
+        self.root = path
+        self.tree.setRootIndex(self.dmodel.setRootPath(path))
+
+    def set_hidden(self, on):
+        f = _QDir.Filter.AllDirs | _QDir.Filter.NoDotAndDotDot
+        self.dmodel.setFilter(f | _QDir.Filter.Hidden if on else f)
+
+    def sync(self, path):
+        """Az aktuális mappa kijelölése a fában (a szülők kinyílnak)."""
+        idx = self.dmodel.index(path)
+        if idx.isValid():
+            self.tree.setCurrentIndex(idx)
+            self.tree.scrollTo(idx, QAbstractItemView.ScrollHint.PositionAtCenter)
+
+    def _clicked(self, idx):
+        path = self.dmodel.filePath(idx)
+        if path and os.path.normpath(path) != self.page.current():
+            self.page.go(path)
+
+
 class FilesPage(QWidget):
     """Egyszerű fájlkezelő: böngészés, megnyitás, küldés, másolás, átnevezés, kuka."""
 
@@ -648,6 +792,10 @@ class FilesPage(QWidget):
         self.views.addWidget(self.tree)
         self.views.addWidget(self.icons)
         lay.addWidget(self.views, 1)
+        # kicsúszó mappafa a jobb szélen; a nézetek jobbról helyet hagynak a fülének
+        self.ftree = FolderTreePanel(self)
+        self.ftree.set_hidden(self.b_hidden.isChecked())
+        self.apply_tree_opt()
         self.view = self.tree
 
         self.status = QLabel()
@@ -720,10 +868,25 @@ class FilesPage(QWidget):
     def current(self) -> str:
         return self.model.rootPath() or os.path.expanduser("~")
 
+    def apply_tree_opt(self):
+        on = self.ctrl.opt("files_tree", True)
+        self.ftree.setVisible(on)
+        self.views.setContentsMargins(0, 0, FolderTreePanel.NARROW + 4 if on else 0, 0)
+        QTimer.singleShot(0, self.ftree.place)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        QTimer.singleShot(0, self.ftree.place)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        QTimer.singleShot(0, self.ftree.place)
+
     def open_drive(self, drive: Drive, path: str = None):
         self.drive = drive
         self.title.setText(f"<b>{drive.label}</b>")
         target = path if path and os.path.isdir(path) and self._inside(path) else drive.path
+        self.ftree.set_root(drive.path)
         self.history.clear()
         self.future.clear()
         self.go(target, remember=False)
@@ -752,6 +915,7 @@ class FilesPage(QWidget):
             v.setRootIndex(idx)
             v.scrollToTop()
         self.path.setText(path)
+        self.ftree.sync(path)
         self.view.setFocus()
         self._update_nav()
         self._update_status()
@@ -809,6 +973,8 @@ class FilesPage(QWidget):
         if self.b_hidden.isChecked():
             flt |= F.Hidden
         self.model.setFilter(flt)
+        if hasattr(self, "ftree"):
+            self.ftree.set_hidden(self.b_hidden.isChecked())
 
     def _toggle_hidden(self, on):
         self.ctrl.settings.setValue("opt/files_hidden", on)
