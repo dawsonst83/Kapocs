@@ -333,3 +333,29 @@ def test_ellenorzoosszeg_kartya(app, tmp, server):
     app.processEvents()
     card = page.cards_by_id[d.id]
     assert card.check.text().startswith("✖ SHA256 NEM egyezik")
+
+
+def test_egyszerre_futo_letoltesek_szama(app, tmp):
+    from kapocs.common import QSettings, APP_ID
+    from kapocs.letoltes import PARALLEL_KEY, DownloadManager
+    m = _mgr(tmp)
+    m.set_max_parallel(5)
+    assert m.max_parallel == 5 and int(QSettings(APP_ID, APP_ID).value(PARALLEL_KEY)) == 5
+    m.set_max_parallel(99)
+    assert m.max_parallel == 10
+    m.set_max_parallel("x")
+    assert m.max_parallel == 3
+    m.set_max_parallel(2)
+    assert DownloadManager(store=os.path.join(tmp, "dl2.json"), autostart=False).max_parallel == 2
+    m.set_max_parallel(3)
+
+
+def test_kezi_link_neve():
+    from kapocs.letoltes import DownloadsPage
+    f = DownloadsPage.custom_name
+    assert f("", "film.mkv") == ""                    # üres: automatikus név
+    assert f("film.mkv", "film.mkv") == ""            # változatlan: automatikus név
+    assert f("Lara Croft", "13892eb9.mkv") == "Lara Croft.mkv"   # a kiterjesztést pótolja
+    assert f("Lara Croft.mp4", "13892eb9.mkv") == "Lara Croft.mp4"
+    assert f("al/mappa/nev.zip", "x") == "nev.zip"    # mappát nem engedünk
+    assert f("Valami", "13892eb9cec35") == "Valami"

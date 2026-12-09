@@ -12,7 +12,9 @@ from PyQt6.QtNetwork import (QNetworkAccessManager, QNetworkRequest, QNetworkRep
                              QNetworkCookie, QNetworkCookieJar)
 
 DL_STORE = os.path.join(DATA_DIR, "letoltesek.json")
-MAX_PARALLEL = 3                       # ennyi letöltés fut egyszerre, a többi sorban áll
+MAX_PARALLEL = 3                       # alapból ennyi letöltés fut egyszerre, a többi sorban áll
+PARALLEL_RANGE = (1, 10)               # a Letöltések oldalon ennyi között állítható
+PARALLEL_KEY = "downloads/parallel"    # a beállítás kulcsa
 SPENT_LINK_HTTP = (403, 404, 410)       # Firefoxból átvett linknél: valószínűleg elhasználódott
 RETRY_DELAYS = (5, 15, 30, 60, 120)    # hálózati hiba után ennyi mp múlva próbálja újra
 BUSY_DELAYS = (60, 300, 900, 1800, 3600)   # túlterhelt szerver / elfogyott forgalmi keret: ritkábban
@@ -518,6 +520,7 @@ class DownloadManager(QObject):
         self.items = []                  # a legújabb elöl
         self.reserved = set()
         self.closing = False
+        self.max_parallel = self._clamp_parallel(QSettings(APP_ID, APP_ID).value(PARALLEL_KEY, MAX_PARALLEL))
         self._save_timer = QTimer(self, singleShot=True, interval=1500)
         self._save_timer.timeout.connect(self.save)
         self._tick = QTimer(self, interval=5000)        # futás közben 5 mp-enként menti a helyzetet
@@ -621,10 +624,25 @@ class DownloadManager(QObject):
     def active(self) -> list:
         return [d for d in self.items if d.active]
 
+    @staticmethod
+    def _clamp_parallel(value) -> int:
+        try:
+            n = int(value)
+        except (TypeError, ValueError):
+            n = MAX_PARALLEL
+        return max(PARALLEL_RANGE[0], min(PARALLEL_RANGE[1], n))
+
+    def set_max_parallel(self, value):
+        """Egyszerre futó letöltések száma. Növelésnél azonnal indulnak a sorban állók; csökkentésnél
+        a már futók befejeződnek, csak újak nem indulnak, amíg a szám a korlát fölött van."""
+        self.max_parallel = self._clamp_parallel(value)
+        QSettings(APP_ID, APP_ID).setValue(PARALLEL_KEY, self.max_parallel)
+        self.schedule()
+
     def schedule(self):
         if self.closing:
             return
-        free = MAX_PARALLEL - len(self.running())
+        free = self.max_parallel - len(self.running())
         for d in reversed(self.items):                 # a legrégebbi sorban álló indul előbb
             if free <= 0:
                 break
@@ -993,6 +1011,15 @@ class DownloadsPage(QWidget):
         lay.addWidget(self.ff_box)
 
         tools = QHBoxLayout()
+        tools.addWidget(QLabel("Egyszerre:"))
+        self.parallel = QSpinBox()
+        self.parallel.setRange(*PARALLEL_RANGE)
+        self.parallel.setSuffix(" letöltés")
+        self.parallel.setToolTip("Ennyi letöltés fut egyszerre, a többi sorban áll, amíg sorra nem kerül.")
+        self.parallel.setValue(mgr.max_parallel)
+        self.parallel.valueChanged.connect(mgr.set_max_parallel)
+        tools.addWidget(self.parallel)
+        tools.addSpacing(12)
         self.summary = QLabel()
         self.summary.setStyleSheet("color: palette(placeholder-text);")
         tools.addWidget(self.summary, 1)
@@ -1033,12 +1060,40 @@ class DownloadsPage(QWidget):
         if xpi and not QProcess.startDetached("firefox", [xpi]):
             QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(xpi)))
 
+    def _ask_name(self, url: str):
+        """Megkérdezi, milyen néven mentse. None: mégse; "": a szerver/link szerinti automatikus név."""
+        guess = name_from_url(url)
+        text, ok = QInputDialog.getText(
+            self, "Letöltés neve",
+            "Milyen néven mentsem?\n(Ha nem írod át, vagy üresen hagyod, a szerver által küldött nevet kapja.)",
+            QLineEdit.EchoMode.Normal, guess)
+        if not ok:
+            return None
+        return self.custom_name(text, guess)
+
+    @staticmethod
+    def custom_name(text: str, guess: str) -> str:
+        """A beírt név; ha változatlan vagy üres: "" (automatikus). A lefelejtett kiterjesztést pótolja."""
+        name = safe_name(text)
+        if not name or name == guess:
+            return ""
+        ext = os.path.splitext(guess)[1]
+        if ext and not os.path.splitext(name)[1]:
+            name += ext
+        return name
+
     def _add_link(self, url=None):
         url = (url if isinstance(url, str) else self.link.text()).strip()
         if not url:
             return
+        if not valid_url(url):
+            QMessageBox.information(self, APP_NAME, "Csak http:// vagy https:// link tölthető le.")
+            return
+        name = self._ask_name(url)
+        if name is None:
+            return
         try:
-            self.mgr.add(url, source="kézi")
+            self.mgr.add(url, name=name, source="kézi")
         except ValueError as e:
             QMessageBox.information(self, APP_NAME, str(e))
             return

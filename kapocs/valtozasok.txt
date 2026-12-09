@@ -1,5 +1,9 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 2.0.2
+- Letöltések: a Letöltések oldalon az „Egyszerre” mezőben beállítható, hány letöltés fusson egyszerre (1–10, alapból 3); a többi sorban áll. Lassú, letöltésenként korlátozott szervereknél több párhuzamos letöltéssel összesen gyorsabb. A Kapocs megjegyzi.
+- Letöltések: kézzel beillesztett vagy ráhúzott linknél a Kapocs megkérdezi, milyen néven mentse. Ha nem írod át vagy üresen hagyod, a szerver által küldött nevet kapja; a lefelejtett kiterjesztést (.mkv, .zip…) pótolja. Mégse: nem tölti le.
+
 ## 2.0.1
 - Letöltések: a Kapocs letöltő Firefox-bővítmény (1.1.0) a Firefoxnál hagyja azokat a letöltéseket, amelyeket a Kapocs nem tudna újra elkérni: a fájltárhelyek egyszer használatos linkjeit (Rapidgator, Nitroflare, Katfile, 1fichier, Keep2Share és társaik), az űrlappal indított letöltéseket (pl. banki kivonat), a HTTPS-ről HTTP-re irányító linkeket és a fejlécben bejelentkezést kérőket. Eddig ezek 404-gyel vagy 403-mal elakadtak. Ha egy listán kívüli oldalon mégis így járna, a hibaüzenet elmondja, mi a teendő.
 
