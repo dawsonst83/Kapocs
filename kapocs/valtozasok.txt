@@ -1,5 +1,8 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 1.9.8
+- Kezdőlap felső sora: a KDE Connecttel párosított telefon és tablet akkuja is megjelenik a billentyűzet és az egér mellett (15% alatt értesít).
+
 ## 1.9.7
 - Hálózati meghajtók (NAS): ha a NAS ki van kapcsolva vagy nincs hálózat, a Kapocs nem akad meg rajta, hanem szürke ikonnal és „Nem elérhető” felirattal jelzi; rákattintva újracsatolja (a jelszót a rendszer kéri). A beállított, de épp nem csatolt NAS-mappák is megjelennek.
 - Képernyőkép a telefonra: a tálcamenüből, a Telefon oldalról, vagy gyorsbillentyűvel (KDE: Rendszerbeállítások → Billentyűparancsok → Kapocs → „Képernyőkép a telefonra”; Cinnamon: egyéni gyorsbillentyű a  kapocs --kepernyokep  paranccsal). Teljes képernyő vagy kijelölt terület; a kép a Képek/Képernyőképek mappába is elmentődik.

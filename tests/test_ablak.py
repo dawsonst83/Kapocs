@@ -151,3 +151,17 @@ def test_hatter_temak_valasztasa(ctrl, app):
         d.bg_combo.setCurrentIndex(d.bg_combo.findText(name))
         assert not d.bg_preview.pixmap().isNull()
     d.reject()
+
+
+def test_telefon_akkuja_a_felso_sorban(ctrl, app, monkeypatch):
+    """A KDE Connecttel párosított telefon / tablet is chipet kap a billentyűzet és az egér mellett."""
+    h = ctrl.window.home_page
+    monkeypatch.setattr(ctrl.kdc, "devices", lambda: [
+        dict(id="a", name="Pixel 8", type="smartphone", charge=76, charging=False),
+        dict(id="b", name="Galaxy Tab", type="tablet", charge=12, charging=True),
+        dict(id="c", name="Óra", type="smartphone", charge=-1, charging=False)])
+    h._periph_done([dict(name="MX Keys S", kind="keyboard", pct=45, charging=False, full=False)])
+    names = {d["name"]: d for d in h.periph_last}
+    assert set(names) == {"MX Keys S", "Pixel 8", "Galaxy Tab"}
+    assert names["Pixel 8"]["kind"] == "smartphone" and names["Galaxy Tab"]["kind"] == "tablet"
+    assert "Pixel 8" in h.periph_chips

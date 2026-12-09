@@ -818,6 +818,22 @@ class HomePage(QWidget):
             w.set(days[i] if i < len(days) else None, i == 0)
 
     # --- külső eszközök akkuja
+    def _kdc_batteries(self, have) -> list:
+        """A KDE Connecttel párosított telefon / tablet akkuja (a fő szálon: D-Bus)."""
+        out = []
+        try:
+            devs = self.ctrl.kdc.devices()
+        except Exception:                                   # noqa: BLE001
+            return out
+        for d in devs:
+            pct = d.get("charge")
+            if not isinstance(pct, int) or pct < 0 or d.get("name") in have:
+                continue
+            kind = "tablet" if "tablet" in str(d.get("type", "")).lower() else "smartphone"
+            out.append(dict(name=d.get("name") or "Telefon", kind=kind, pct=pct,
+                            charging=bool(d.get("charging")), full=pct >= 100 and bool(d.get("charging"))))
+        return out
+
     def refresh_periph(self):
         """Háttérszálon kérdez (a Solaar akár pár másodperc is lehet), az eredmény a _periph_done-ba megy."""
         if getattr(self, "periph_busy", False):
@@ -837,7 +853,7 @@ class HomePage(QWidget):
 
     def _periph_done(self, devs):
         self.periph_busy = False
-        devs = devs or []
+        devs = list(devs or []) + self._kdc_batteries([d["name"] for d in devs or []])
         self.periph_last = devs
         names = [d["name"] for d in devs]
         for n in list(self.periph_chips):
