@@ -5,9 +5,10 @@ from .elemek import *  # noqa: F401,F403
 from .kezdolap_elemek import *  # noqa: F401,F403
 from .folyamatok import ProcessSampler, terminate, fmt_rate, NCPU  # noqa: F401
 
-from PyQt6.QtWidgets import QTreeWidget, QTreeWidgetItem, QHeaderView, QDialog  # noqa: E402
+from PyQt6.QtWidgets import QTreeWidget, QTreeWidgetItem, QHeaderView, QDialog, QSizePolicy  # noqa: E402
 
-TOP_N = 5
+TOP_N = 5                # egymás alatti elrendezésben
+MAX_ROWS = 25            # a meghajtók mellett: ennyi sor kerül a listába (görgethető)
 COLS = ("Program", "CPU", "Memória", "Lemez", "GPU")
 
 
@@ -96,8 +97,15 @@ def fill_item(it: QTreeWidgetItem, a: dict):
                      f"Lemez: olvas {fmt_rate(a['read'])}, ír {fmt_rate(a['write'])}{vram}")
 
 
+class _Tree(QTreeWidget):
+    """Kicsi az alapmérete: a magasságot a kártya elrendezése adja (a meghajtók mellett kinyúlik)."""
+
+    def sizeHint(self):
+        return QSize(420, 28 + 26 * 3)
+
+
 def make_tree(parent=None, show_gpu=True) -> QTreeWidget:
-    t = QTreeWidget(parent)
+    t = _Tree(parent)
     t.setColumnCount(len(COLS))
     t.setHeaderLabels(list(COLS))
     t.setRootIsDecorated(False)
@@ -159,10 +167,11 @@ class ProgramsCard(HCard):
         self.side.setText("a legtöbbet használók")
         self.tree = make_tree(self, show_gpu)
         self.tree.setSortingEnabled(False)
+        self.fill = False
         self.tree.setFixedHeight(28 + 26 * TOP_N)
         self.tree.customContextMenuRequested.connect(
             lambda pos: tree_menu(self.tree, pos, self._notify))
-        self.lay.addWidget(self.tree)
+        self.lay.addWidget(self.tree, 1)                 # a többlet magasság a listáé
         row = QHBoxLayout()
         hint = QLabel("Jobb klikk egy programon: bezárás.")
         hint.setProperty("muted", True)
@@ -177,8 +186,26 @@ class ProgramsCard(HCard):
     def _notify(self, title, body):
         self.page.ctrl._notify(title, body, self.page.ctrl.app_icon, 5000)
 
+    def set_fill(self, fill: bool):
+        """fill: a kártya kitölti a rendelkezésre álló magasságot (a meghajtók mellett), és annyi
+        programot mutat, amennyi kifér; különben 5 sor, rögzített magassággal."""
+        if fill == self.fill:
+            return
+        self.fill = fill
+        if fill:
+            self.tree.setMinimumHeight(28 + 26 * 3)
+            self.tree.setMaximumHeight(16777215)
+            self.tree.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        else:
+            self.tree.setFixedHeight(28 + 26 * TOP_N)
+            self.tree.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.update_list(self.feed.apps)
+
+    def rows(self) -> int:
+        return MAX_ROWS if self.fill else TOP_N
+
     def update_list(self, apps):
-        top = apps[:TOP_N]
+        top = apps[:self.rows()]
         while self.tree.topLevelItemCount() > len(top):
             self.tree.takeTopLevelItem(self.tree.topLevelItemCount() - 1)
         for i, a in enumerate(top):

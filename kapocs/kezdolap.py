@@ -17,6 +17,9 @@ from .kezdolap_naptar import *  # noqa: F401,F403
 from .kezdolap_lemezek import *  # noqa: F401,F403
 from .kezdolap_programok import *  # noqa: F401,F403
 from .folyamatok import ProcessSampler, LoadWatcher  # noqa: F401
+from PyQt6.QtWidgets import QBoxLayout  # noqa: E402
+
+MID_SIDE_BY_SIDE = 1150          # ennél szélesebb ablakban a Programok a meghajtók mellett van
 
 
 class HomePage(QWidget):
@@ -241,14 +244,19 @@ class HomePage(QWidget):
         # --- programok (mint a Mission Center „Alkalmazások” listája)
         self.proc_feed = ProcFeed(gpu=bool(self.gpu.vendor), parent=self)
         self.c_procs = ProgramsCard(self, self.proc_feed, show_gpu=bool(self.gpu.vendor))
-        lay.addWidget(self.c_procs)
         self.load_sampler = ProcessSampler(gpu=False)      # percenkénti figyeléshez (háttérben is)
         self.load_watch = LoadWatcher(cores=1.0, minutes=3)
 
-        # --- tárolók
-        self.disk_grid = QGridLayout()
+        # --- tárolók: széles ablakban a Programok mellett (40% | 60%, 2 oszlopban), keskenyben alatta
+        self.mid_row = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        self.mid_row.setSpacing(14)
+        self.mid_row.addWidget(self.c_procs, 40)
+        self.disk_box = QWidget()
+        self.disk_grid = QGridLayout(self.disk_box)
+        self.disk_grid.setContentsMargins(0, 0, 0, 0)
         self.disk_grid.setSpacing(14)
-        lay.addLayout(self.disk_grid)
+        self.mid_row.addWidget(self.disk_box, 60)
+        lay.addLayout(self.mid_row)
         self.disk_cards = []
 
         # --- alsó sor: előzmények, eszközök, Messenger
@@ -430,9 +438,22 @@ class HomePage(QWidget):
         self.upd.style().unpolish(self.upd)
         self.upd.style().polish(self.upd)
 
+    def _place_cols(self, grid, widgets, cols):
+        while grid.count():
+            grid.takeAt(0)
+        for i, w in enumerate(widgets):
+            grid.addWidget(w, i // cols, i % cols)
+        for c in range(8):
+            grid.setColumnStretch(c, 1 if c < cols else 0)
+        rows = (len(widgets) + cols - 1) // cols
+        for r in range(12):                          # a kártyák felülre kerülnek, alattuk üres hely
+            grid.setRowStretch(r, 1 if r == rows else 0)
+
     def _place(self, grid, widgets, min_w):
         while grid.count():
             grid.takeAt(0)
+        for r in range(12):
+            grid.setRowStretch(r, 0)
         cols = max(1, min(len(widgets), (self.width() - 52 + 14) // (min_w + 14))) if widgets else 1
         for i, w in enumerate(widgets):
             grid.addWidget(w, i // cols, i % cols)
@@ -451,7 +472,20 @@ class HomePage(QWidget):
         self.weather.setMinimumHeight(300)
         self.c_cal.setMinimumHeight(300)
         self._place(self.hw_grid, self.hw_cards, 230)
-        self._place(self.disk_grid, self.disk_cards, 280)
+        side = self.width() >= MID_SIDE_BY_SIDE
+        self.mid_row.setDirection(QBoxLayout.Direction.LeftToRight if side
+                                  else QBoxLayout.Direction.TopToBottom)
+        self.mid_row.setStretch(0, 40 if side else 0)
+        self.mid_row.setStretch(1, 60 if side else 0)
+        self.c_procs.set_fill(side)                 # mellette: a meghajtók magasságáig nyúlik
+        if side:
+            self._place_cols(self.disk_grid, self.disk_cards, 2)
+            # legalább két meghajtósor magas (akkor is, ha csak 1-2 meghajtó van)
+            dh = max([dc.sizeHint().height() for dc in self.disk_cards] or [140])
+            self.c_procs.setMinimumHeight(2 * dh + self.disk_grid.spacing())
+        else:
+            self.c_procs.setMinimumHeight(0)
+            self._place(self.disk_grid, self.disk_cards, 280)
         first = self.c_phone if self.phone_id else self.c_hist
         (self.c_hist if self.phone_id else self.c_phone).hide()
         first.show()
