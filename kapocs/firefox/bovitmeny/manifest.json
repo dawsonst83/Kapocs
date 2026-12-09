@@ -1,0 +1,34 @@
+{
+  "manifest_version": 2,
+  "name": "Kapocs letöltő",
+  "version": "1.0.0",
+  "description": "A Firefox letöltéseit a Kapocs letöltéskezelőjének adja át (szünet, folytatás megszakadás után).",
+  "icons": {
+    "48": "ikon.svg",
+    "96": "ikon.svg"
+  },
+  "permissions": [
+    "downloads",
+    "nativeMessaging",
+    "cookies",
+    "storage",
+    "menus",
+    "<all_urls>"
+  ],
+  "background": {
+    "scripts": ["hatter.js"]
+  },
+  "browser_action": {
+    "default_icon": "ikon.svg",
+    "default_title": "Kapocs letöltő"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "kapocs-letolto@pezo",
+      "strict_min_version": "142.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    }
+  }
+}

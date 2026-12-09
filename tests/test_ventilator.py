@@ -1,0 +1,54 @@
+"""Ventilátorok: alaplapi csatlakozók a /sys/class/hwmon alól, alapértelmezett párosítás, kiírás."""
+import os
+
+
+def _chip(root, n, name, fans, labels=None):
+    d = os.path.join(root, f"hwmon{n}")
+    os.makedirs(d)
+    open(os.path.join(d, "name"), "w").write(name + "\n")
+    for i, rpm in fans.items():
+        open(os.path.join(d, f"fan{i}_input"), "w").write(f"{rpm}\n")
+    for i, lbl in (labels or {}).items():
+        open(os.path.join(d, f"fan{i}_label"), "w").write(lbl + "\n")
+
+
+def test_alaplapi_ventilatorok(tmp):
+    from kapocs.rendszer import board_fans, guess_cpu_fan
+    _chip(tmp, 0, "acpi_fan", {1: 0})
+    _chip(tmp, 5, "it8696_a0060607", {1: 874, 2: 866, 3: 0, 10: 5, 5: 1979})
+    _chip(tmp, 9, "amdgpu", {1: 1500})                       # a videókártyáé nem alaplapi
+    fans = board_fans(tmp)
+    assert [f["key"] for f in fans] == ["it8696_a0060607/fan1", "it8696_a0060607/fan2", "it8696_a0060607/fan3",
+                                         "it8696_a0060607/fan5", "it8696_a0060607/fan10"]
+    assert fans[0]["rpm"] == 874 and fans[0]["label"] == "fan1"
+    assert guess_cpu_fan(fans) == "it8696_a0060607/fan1"
+
+
+def test_cpu_felirat_elonyben(tmp):
+    from kapocs.rendszer import board_fans, guess_cpu_fan
+    _chip(tmp, 1, "nct6799", {1: 700, 2: 1200}, labels={2: "CPU_FAN"})
+    assert guess_cpu_fan(board_fans(tmp)) == "nct6799/fan2"
+
+
+def test_beallitas_es_kiiras(app):
+    from kapocs.common import QSettings
+    from kapocs.rendszer import fan_choice, rpm_text
+    st = QSettings("kapocs-teszt-ventilator", "x")
+    st.clear()
+    fans = [dict(key="c/fan1", label="fan1", rpm=874), dict(key="c/fan2", label="fan2", rpm=866),
+            dict(key="c/fan3", label="fan3", rpm=0), dict(key="c/fan5", label="fan5", rpm=1979)]
+    cpu, case = fan_choice(st, fans)
+    assert cpu == "c/fan1" and case == ["c/fan2", "c/fan5"]          # ami forog, és nem a CPU-é
+    st.setValue("fans/cpu", "-")
+    st.setValue("fans/case", '["c/fan5"]')
+    assert fan_choice(st, fans) == ("-", ["c/fan5"])
+    assert rpm_text([874]) == "RPM: 874"
+    assert rpm_text([866, 1979]) == "RPM: 866 / 1 979"
+    assert rpm_text([None]) == ""
+    st.clear()
+
+
+def test_nvidia_nelkul_nincs_hiba():
+    from kapocs.rendszer import _NvmlFan
+    f = _NvmlFan()                      # itt nincs NVIDIA-meghajtó: csendben „nem elérhető”
+    assert f.ok is False and f.rpm() is None

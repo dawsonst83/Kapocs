@@ -2,6 +2,8 @@
 from .frissites import *  # noqa: F401,F403
 from .zar import *  # noqa: F401,F403
 from .naptar import HU_HOLIDAYS  # noqa: F401
+from .rendszer import board_fans, fan_choice, fmt_rpm  # noqa: F401
+from PyQt6.QtWidgets import QComboBox  # noqa: E402
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .messenger import *  # noqa: F401,F403
@@ -183,7 +185,8 @@ class SettingsDialog(QDialog):
 
         box = QGroupBox(f"Frissítés – jelenlegi verzió: {APP_VERSION}")
         v = QVBoxLayout(box)
-        self.auto_update = QCheckBox("Frissüljön magától a legújabb verzióra (a GitHubról, indításkor)")
+        self.auto_update = QCheckBox("Frissüljön magától a legújabb verzióra (a GitHubról, csak induláskor –\n"
+                                     "    menet közben csak az „Ellenőrzés most” gombbal, hogy ne szakadjon meg semmi)")
         self.auto_update.setChecked(ctrl.opt("auto_update", True))
         v.addWidget(self.auto_update)
         row = QHBoxLayout()
@@ -280,6 +283,39 @@ class SettingsDialog(QDialog):
         row.addWidget(self.cal_notify)
         row.addStretch(1)
         v.addLayout(row)
+        t.addWidget(box)
+
+        box = QGroupBox("Ventilátorok – fordulatszám (RPM) a Kezdőlap kártyáin")
+        v = QVBoxLayout(box)
+        self.fans = board_fans()
+        cpu_key, case_keys = fan_choice(ctrl.settings, self.fans)
+        form = QFormLayout()
+        self.fan_cpu = QComboBox()
+        self.fan_cpu.addItem("ne írja ki", "-")
+        for f in self.fans:
+            self.fan_cpu.addItem(f"{f['label']} – most {fmt_rpm(f['rpm'])} RPM  ({f['chip']})", f["key"])
+        i = self.fan_cpu.findData(cpu_key)
+        self.fan_cpu.setCurrentIndex(i if i >= 0 else 0)
+        form.addRow("Processzor ventilátora:", self.fan_cpu)
+        v.addLayout(form)
+        v.addWidget(QLabel("A ház ventilátorai (a Memória kártyán):"))
+        self.fan_case = QListWidget()
+        self.fan_case.setMaximumHeight(130)
+        for f in self.fans:
+            it = QListWidgetItem(f"{f['label']} – most {fmt_rpm(f['rpm'])} RPM  ({f['chip']})")
+            it.setData(Qt.ItemDataRole.UserRole, f["key"])
+            it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            it.setCheckState(Qt.CheckState.Checked if f["key"] in case_keys else Qt.CheckState.Unchecked)
+            self.fan_case.addItem(it)
+        v.addWidget(self.fan_case)
+        hint = QLabel("A Linux a csatlakozókat csak sorszámmal ismeri (fan1, fan2…): a mostani fordulatszámból "
+                      "látszik, melyik melyik (a 0 RPM-es csatlakozón nincs ventilátor). A videókártyáét "
+                      "a Kapocs magától olvassa." if self.fans else
+                      "Nem látok alaplapi ventilátort. Lehet, hogy a szenzorchip meghajtója nincs betöltve "
+                      "(pl. it87 / nct6775).")
+        hint.setWordWrap(True)
+        hint.setStyleSheet("color: palette(placeholder-text);")
+        v.addWidget(hint)
         t.addWidget(box)
 
         box = QGroupBox("Ellenőrzések és figyelmeztetések")
@@ -388,6 +424,19 @@ class SettingsDialog(QDialog):
             v.addWidget(w)
         t.addWidget(box)
 
+        box = QGroupBox("Letöltések (Firefox-bővítmény)")
+        v = QVBoxLayout(box)
+        self.show_downloads = QCheckBox("⬇ Letöltések ikon a bal oldali sávban")
+        self.show_downloads.setChecked(ctrl.opt("show_downloads", True))
+        v.addWidget(self.show_downloads)
+        info = QLabel("A Kapocs letöltő Firefox-bővítménnyel a letöltések a Kapocsba kerülnek; "
+                      "megszakadás vagy újraindítás után ott folytatódnak, ahol abbamaradtak. "
+                      "A bővítmény a Firefox eszköztárán egy kattintással ki-be kapcsolható.")
+        info.setWordWrap(True)
+        info.setStyleSheet("color: palette(placeholder-text);")
+        v.addWidget(info)
+        t.addWidget(box)
+
         box = QGroupBox("Közeli eszközök (LocalSend-kompatibilis)")
         v = QVBoxLayout(box)
         self.show_nearby = QCheckBox("📡 Közeli eszközök ikon a bal oldali sávban\n"
@@ -468,6 +517,21 @@ class SettingsDialog(QDialog):
         hint.setStyleSheet("color: palette(placeholder-text);")
         v.addWidget(hint)
         t.addWidget(box, 1)
+        box = QGroupBox("Google Drive")
+        v = QVBoxLayout(box)
+        self.gdrive = QCheckBox("Google Drive megjelenítése a bal sávban")
+        self.gdrive.setChecked(ctrl.opt("gdrive", False))
+        v.addWidget(self.gdrive)
+        ghint = QLabel("A Rendszerbeállítások → Online fiókok alatt hozzáadott Google-fiók Drive-ja "
+                       "saját G ikont kap, és a fájlkezelőben böngészhető (ehhez a kio-gdrive és a "
+                       "kio-fuse csomag kell). Az rclone-nal csatolt mappát (pl. ~/GoogleDrive) is "
+                       "felismeri." + ("" if kio_fuse_installed() else
+                       "<br><b>A kio-fuse nincs telepítve:</b> <code>sudo pacman -S kio-fuse</code>"))
+        ghint.setTextFormat(Qt.TextFormat.RichText)
+        ghint.setWordWrap(True)
+        ghint.setStyleSheet("color: palette(placeholder-text);")
+        v.addWidget(ghint)
+        t.addWidget(box)
         box = QGroupBox("Törlés a fájlkezelőben")
         v = QVBoxLayout(box)
         self.files_trash = QCheckBox("A Del gomb a kukába tegye (kikapcsolva: végleges törlés, rákérdezéssel)")
@@ -617,6 +681,8 @@ class SettingsDialog(QDialog):
                 if self.drive_list.item(i).checkState() == Qt.CheckState.Checked]
         st.setValue("files/drives", json.dumps(keys, ensure_ascii=False))
         st.setValue("opt/files_trash", self.files_trash.isChecked())
+        st.setValue("opt/gdrive", self.gdrive.isChecked())
+        gdrive_reset()
         st.setValue("files/letters", json.dumps(self.letters, ensure_ascii=False))
         st.setValue("opt/glass", self.glass.isChecked())
         st.setValue("look/mode", self.look.currentData())
@@ -633,6 +699,10 @@ class SettingsDialog(QDialog):
         st.setValue("opt/start_home", self.start_home.isChecked())
         st.setValue("home/name", self.home_name.text().strip())
         st.setValue("opt/check_updates", self.check_updates.isChecked())
+        st.setValue("fans/cpu", self.fan_cpu.currentData() or "-")
+        st.setValue("fans/case", json.dumps([self.fan_case.item(i).data(Qt.ItemDataRole.UserRole)
+                                             for i in range(self.fan_case.count())
+                                             if self.fan_case.item(i).checkState() == Qt.CheckState.Checked]))
         st.setValue("opt/alerts", self.alerts.isChecked())
         urls = [u.strip() for u in self.ics.toPlainText().splitlines() if u.strip()]
         if self.holidays.isChecked():
@@ -657,6 +727,7 @@ class SettingsDialog(QDialog):
         st.setValue("opt/viber", self.viber.isChecked())
         st.setValue("opt/show_remote", self.show_remote.isChecked())
         st.setValue("opt/show_nearby", self.show_nearby.isChecked())
+        st.setValue("opt/show_downloads", self.show_downloads.isChecked())
         st.setValue("opt/clip_auto", self.clip_auto.isChecked())
         alias = self.alias.text().strip()
         if alias and alias != self.ctrl.ls_alias():

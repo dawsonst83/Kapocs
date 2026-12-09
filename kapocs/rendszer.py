@@ -74,6 +74,105 @@ def cpu_temp():
 
 
 # ---------------------------------------------------------------- memória
+# ---------------------------------------------------------------- ventilátorok
+import ctypes as _ctypes  # noqa: E402
+_NOT_BOARD_FANS = ("acpi_fan", "amdgpu", "nouveau", "radeon")   # nem alaplapi (vagy nincs fordulatszám)
+
+
+def board_fans(root: str = "/sys/class/hwmon") -> list:
+    """Az alaplap ventilátor-csatlakozói: [{'key': 'it8696_a0060607/fan1', 'label': 'fan1',
+    'rpm': 874}, …]. A kulcs a chip nevéből és a sorszámból áll, így újraindítás után is ugyanaz."""
+    out = []
+    for d in sorted(_glob.glob(os.path.join(root, "hwmon*"))):
+        chip = _read(os.path.join(d, "name"))
+        if not chip or chip in _NOT_BOARD_FANS:
+            continue
+        files = _glob.glob(os.path.join(d, "fan*_input"))
+        for f in sorted(files, key=lambda x: int(re.search(r"fan(\d+)_input", x).group(1))):
+            n = re.search(r"fan(\d+)_input", f).group(1)
+            rpm = _read_int(f)
+            if rpm is None:
+                continue
+            label = _read(os.path.join(d, f"fan{n}_label")) or f"fan{n}"
+            out.append(dict(key=f"{chip}/fan{n}", label=label, rpm=rpm, chip=chip))
+    return out
+
+
+def guess_cpu_fan(fans) -> str:
+    """Melyik a CPU-ventilátor, ha még nincs beállítva: a „CPU” feliratú, különben a fan1."""
+    for f in fans:
+        if "cpu" in f["label"].lower():
+            return f["key"]
+    for f in fans:
+        if f["key"].endswith("/fan1"):
+            return f["key"]
+    return ""
+
+
+def fan_choice(settings, fans):
+    """(CPU-ventilátor kulcsa, [ház-ventilátorok kulcsai]) a Beállításokból; alapból:
+    CPU = a „CPU” feliratú vagy a fan1, ház = a többi, ami épp forog. '-' = ne írja ki."""
+    cpu = settings.value("fans/cpu", None)
+    cpu = guess_cpu_fan(fans) if cpu is None else str(cpu)
+    try:
+        case = json.loads(str(settings.value("fans/case", "") or "null"))
+    except ValueError:
+        case = None
+    if not isinstance(case, list):
+        case = [f["key"] for f in fans if f["key"] != cpu and f["rpm"]]
+    return cpu, [str(k) for k in case]
+
+
+def fmt_rpm(n) -> str:
+    return f"{int(n):,}".replace(",", " ")
+
+
+def rpm_text(values) -> str:
+    """„RPM: 874” vagy több ventilátornál „RPM: 874 / 866”."""
+    vals = [v for v in values if v is not None]
+    return ("RPM: " + " / ".join(fmt_rpm(v) for v in vals)) if vals else ""
+
+
+class _NvmlFan:
+    """Az NVIDIA-kártya ventilátorának fordulatszáma az NVML-ből (a meghajtó része), ctypes-szal.
+    Az nvidia-smi csak %-ot ad; ha a meghajtó túl régi a fordulatszámhoz, None-t ad."""
+
+    class _Info(_ctypes.Structure):
+        _fields_ = [("version", _ctypes.c_uint), ("fan", _ctypes.c_uint), ("speed", _ctypes.c_uint)]
+
+    def __init__(self):
+        ctypes = _ctypes
+        self.ok, self.lib, self.dev, self.fans = False, None, None, 0
+        try:
+            self.lib = ctypes.CDLL("libnvidia-ml.so.1")
+            if self.lib.nvmlInit_v2() != 0:
+                return
+            dev = ctypes.c_void_p()
+            if self.lib.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(dev)) != 0:
+                return
+            n = ctypes.c_uint(0)
+            if self.lib.nvmlDeviceGetNumFans(dev, ctypes.byref(n)) != 0 or not n.value:
+                return
+            if not hasattr(self.lib, "nvmlDeviceGetFanSpeedRPM"):
+                return
+            self.dev, self.fans = dev, n.value
+            self.ok = self.rpm() is not None
+        except (OSError, AttributeError):
+            self.ok = False
+
+    def rpm(self):
+        ctypes = _ctypes
+        if self.dev is None:
+            return None
+        vals = []
+        for i in range(self.fans):
+            info = self._Info(ctypes.sizeof(self._Info) | (1 << 24), i, 0)
+            if self.lib.nvmlDeviceGetFanSpeedRPM(self.dev, ctypes.byref(info)) != 0:
+                return None
+            vals.append(info.speed)
+        return max(vals) if vals else None
+
+
 def ram_temps() -> list:
     """A memóriamodulok hőfoka (°C), modulonként. DDR5: spd5118, DDR4 (ha van rajta hőmérő): jc42.
     Üres lista, ha a rendszer nem adja (pl. nincs betöltve a kernelmodul)."""
@@ -216,6 +315,7 @@ class GpuMeter:
                 except (OSError, subprocess.SubprocessError):
                     pass
         self.load_label = "terhelés" if self.vendor != "Intel" else "órajel"
+        self._nvml = None
 
     def _hwmon_temp(self):
         if not self.dev:
@@ -227,8 +327,10 @@ class GpuMeter:
         return None
 
     def sample(self):
-        out = dict(load=None, temp=None, vram_used=None, vram_total=None)
+        out = dict(load=None, temp=None, vram_used=None, vram_total=None, fan_rpm=None, fan_pct=None)
         if self.vendor == "AMD":
+            for f in _glob.glob(os.path.join(self.dev or "", "hwmon", "hwmon*", "fan1_input")):
+                out["fan_rpm"] = _read_int(f)
             out["load"] = _read_int(os.path.join(self.dev, "gpu_busy_percent"))
             out["vram_used"] = _read_int(os.path.join(self.dev, "mem_info_vram_used"))
             out["vram_total"] = _read_int(os.path.join(self.dev, "mem_info_vram_total"))
@@ -236,15 +338,24 @@ class GpuMeter:
         elif self.vendor == "NVIDIA" and shutil.which("nvidia-smi"):
             try:
                 r = subprocess.run(
-                    ["nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu,memory.used,memory.total,name",
-                     "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=3)
+                    ["nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu,memory.used,memory.total,"
+                     "fan.speed,name", "--format=csv,noheader,nounits"],
+                    capture_output=True, text=True, timeout=3)
                 p = [x.strip() for x in r.stdout.splitlines()[0].split(",")]
                 out.update(load=float(p[0]), temp=float(p[1]),
                            vram_used=float(p[2]) * 1048576, vram_total=float(p[3]) * 1048576)
-                if self.name in (None, "NVIDIA grafika") and len(p) > 4:
-                    self.name = p[4]
+                try:
+                    out["fan_pct"] = float(p[4])
+                except (IndexError, ValueError):
+                    pass                                    # passzív hűtés: [N/A]
+                if self.name in (None, "NVIDIA grafika") and len(p) > 5:
+                    self.name = p[5]
             except (OSError, subprocess.SubprocessError, IndexError, ValueError):
                 pass
+            if self._nvml is None:
+                self._nvml = _NvmlFan()
+            if self._nvml.ok:
+                out["fan_rpm"] = self._nvml.rpm()
         elif self.vendor == "Intel":
             # Az Intel nem ad terhelést root nélkül: a pillanatnyi órajel a legnagyobbhoz képest
             card = os.path.dirname(self.dev)

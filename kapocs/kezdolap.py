@@ -4,6 +4,7 @@ from .idojaras import *  # noqa: F401,F403
 from .naptar import *  # noqa: F401,F403
 from .kdeconnect import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
+from .lemezallapot import nvme_health, detail_text, GOOD, WARN, BAD  # noqa: F401
 
 import pwd as _pwd
 import html as _html
@@ -11,736 +12,9 @@ from PyQt6.QtCore import QRectF as _QRectF, QPointF as _QPointF
 from PyQt6.QtWidgets import QGridLayout, QSizePolicy, QDateEdit, QTimeEdit
 from PyQt6.QtCore import QDate as _QDate, QTime as _QTime
 from datetime import date as _dt_date, timedelta as _dt_td
-
-HU_DAYS = ("hétfő", "kedd", "szerda", "csütörtök", "péntek", "szombat", "vasárnap")
-HU_MONTHS = ("január", "február", "március", "április", "május", "június", "július",
-             "augusztus", "szeptember", "október", "november", "december")
-HISTORY_LEN = 60                     # ennyi mérés látszik a grafikonokon (2 mp-enként = 2 perc)
-MUTED = "color: #50565E;"          # (régi; a színeket már a home_style adja)
-
-
-def user_first_name() -> str:
-    try:
-        gecos = _pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0].strip()
-        if gecos:
-            return gecos.split()[0]
-    except (KeyError, IndexError):
-        pass
-    return os.environ.get("USER", "")
-
-
-def greeting(hour: int) -> str:
-    return ("Jó reggelt" if 5 <= hour < 10 else "Szép napot" if hour < 18 and hour >= 10
-            else "Jó estét" if 18 <= hour < 23 else "Jó éjszakát")
-
-
-def home_style(glass: bool, dark: bool = None) -> str:
-    """A Kezdőlap teljes színezése egy helyen (világos / sötét, üveg / sima)."""
-    if dark is None:
-        dark = is_dark()
-    if dark:
-        bg = "rgba(28,33,40,175)" if glass else "palette(base)"
-        border = "rgba(255,255,255,40)"
-        muted, blue, green, pink, warn = "#AEB6C0", "#6CB8F0", "#5FD38D", "#F27BB8", "#F0A060"
-        amber, red = "#F0C05A", "#F07070"
-    else:
-        bg = "rgba(255,255,255,150)" if glass else "palette(base)"
-        border = "rgba(255,255,255,200)" if glass else "rgba(0,0,0,30)"
-        muted, blue, green, pink, warn = "#50565E", "#1D6FA5", "#1E8449", "#B03A7A", "#C0571F"
-        amber, red = "#B7791F", "#C0392B"
-    return (f"QFrame#hcard {{ background: {bg}; border: 1px solid {border}; border-radius: 14px; }}"
-            "QFrame#hcard QLabel { background: transparent; }"
-            f"QFrame#pchip {{ background: {bg}; border: 1px solid {border}; border-radius: 12px; }}"
-            "QFrame#pchip QLabel { background: transparent; }"
-            f'QLabel[muted="true"] {{ color: {muted}; }}'
-            f'QLabel[big="blue"] {{ color: {blue}; }} QLabel[big="green"] {{ color: {green}; }}'
-            f'QLabel[big="pink"] {{ color: {pink}; }}'
-            f'QLabel[big="amber"] {{ color: {amber}; }} QLabel[big="red"] {{ color: {red}; }}'
-            f'QLabel[warn="true"] {{ color: {red}; font-weight: 600; }}'
-            f"QPushButton#upd {{ border: 0; padding: 0; text-align: left; color: {muted}; background: transparent; }}"
-            f'QPushButton#upd[warn="true"] {{ color: {warn}; }}'
-            "QPushButton#upd:hover { text-decoration: underline; }")
-
-
-class HCard(QFrame):
-    def __init__(self, title: str = None, icon: str = None, parent=None):
-        super().__init__(parent)
-        self.setObjectName("hcard")
-        self.lay = QVBoxLayout(self)
-        self.lay.setContentsMargins(16, 14, 16, 14)
-        self.lay.setSpacing(4)
-        if title:
-            head = QHBoxLayout()
-            head.setSpacing(8)
-            if icon:
-                ic = QLabel()
-                pm = lucide_pixmap(icon, 18, "#5D6166", 2)
-                if pm is not None:
-                    ic.setPixmap(pm)
-                head.addWidget(ic)
-            self.title = QLabel(f"<b>{title}</b>")
-            head.addWidget(self.title, 1)
-            self.side = QLabel()
-            self.side.setProperty("muted", True)
-            head.addWidget(self.side)
-            self.lay.addLayout(head)
-
-
-BATTERY_COLORS = {"green": "#2EAA5E", "amber": "#E0A030", "red": "#D9453A"}
-_LOW_WARNED = set()          # melyik eszközre szóltunk már, hogy lemerülőben van
-
-
-class PhoneStatus(QWidget):
-    """A KDE Connect-eszköz állapota: akku (színes szint, töltés, figyelmeztetés),
-    mobilhálózat és térerő, a legutóbbi értesítések (✕-szel eltüntethetők).
-    A Kezdőlapon és a Telefon oldalon is ez látszik."""
-
-    def __init__(self, kdc, max_notes=5, notify=None, parent=None):
-        super().__init__(parent)
-        self.kdc, self.max_notes, self.notify = kdc, max_notes, notify
-        self.did, self.note_sig = None, None
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(4)
-        top = QHBoxLayout()
-        self.big = big_label("green")
-        top.addWidget(self.big)
-        self.charging = QLabel()
-        self.charging.setProperty("muted", True)
-        top.addWidget(self.charging, 0, Qt.AlignmentFlag.AlignBottom)
-        top.addStretch(1)
-        lay.addLayout(top)
-        self.bar = QProgressBar()
-        self.bar.setRange(0, 100)
-        self.bar.setTextVisible(False)
-        self.bar.setFixedHeight(6)
-        lay.addWidget(self.bar)
-        self.warn = QLabel("⚠ Lemerülőben – tedd töltőre!")
-        self.warn.setProperty("warn", True)
-        self.warn.hide()
-        lay.addWidget(self.warn)
-        self.net = QLabel()
-        self.net.setProperty("muted", True)
-        lay.addWidget(self.net)
-        self.notes_head = QLabel()
-        self.notes_head.setProperty("muted", True)
-        lay.addWidget(self.notes_head)
-        self.notes_box = QVBoxLayout()
-        self.notes_box.setSpacing(2)
-        lay.addLayout(self.notes_box)
-
-    def set(self, d):
-        self.did = d["id"]
-        ch = d.get("charge")
-        has = isinstance(ch, int) and ch >= 0
-        level = battery_level(ch)
-        self.big.setText(f"{ch}%" if has else "Csatlakozva")
-        if self.big.property("big") != level:
-            self.big.setProperty("big", level)
-            self.big.style().unpolish(self.big)
-            self.big.style().polish(self.big)
-        self.charging.setText("⚡ tölt" if d.get("charging") else ("" if not has else "nem tölt"))
-        self.bar.setVisible(has)
-        self.bar.setValue(ch if has else 0)
-        self.bar.setStyleSheet(
-            "QProgressBar { border: 0; border-radius: 3px; background: rgba(127,127,127,55); }"
-            f"QProgressBar::chunk {{ border-radius: 3px; background: {BATTERY_COLORS[level]}; }}")
-        low = has and ch <= 15 and not d.get("charging")
-        self.warn.setVisible(low)
-        if low and self.did not in _LOW_WARNED:
-            _LOW_WARNED.add(self.did)
-            if self.notify:
-                self.notify(f"{d.get('name', 'Telefon')}: {ch}%", "Lemerülőben az akku – tedd töltőre!")
-        elif has and (ch > 20 or d.get("charging")):
-            _LOW_WARNED.discard(self.did)
-        net = network_text(d)
-        self.net.setText("📶 " + net if net else "")
-        self.net.setVisible(bool(net))
-        self._set_notes(d)
-
-    def _set_notes(self, d):
-        notes = (d.get("notes") or [])[: self.max_notes]
-        n = d.get("notifications")
-        sig = (n, [(x["id"], x["title"], x["text"]) for x in notes])
-        if sig == self.note_sig:
-            return
-        self.note_sig = sig
-        self.notes_head.setText("" if n is None else
-                                (f"🔔 {n} értesítés" if n else "nincs értesítés"))
-        self.notes_head.setVisible(n is not None)
-        while self.notes_box.count():
-            it = self.notes_box.takeAt(0)
-            if it.layout():
-                while it.layout().count():
-                    w = it.layout().takeAt(0).widget()
-                    if w:
-                        w.deleteLater()
-            elif it.widget():
-                it.widget().deleteLater()
-        for x in notes:
-            row = QHBoxLayout()
-            row.setSpacing(4)
-            lbl = QLabel()
-            lbl.setTextFormat(Qt.TextFormat.PlainText)
-            body = " – ".join(t for t in (x["title"], x["text"]) if t)
-            full = f"{x['app']}: {body}" if x["app"] else body
-            lbl.setText(full)
-            lbl.setToolTip(full)
-            lbl.setMinimumWidth(40)
-            lbl.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-            row.addWidget(lbl, 1)
-            if x["dismissable"]:
-                b = QToolButton()
-                b.setText("✕")
-                b.setAutoRaise(True)
-                b.setToolTip("Eltüntetés a telefonon")
-                b.clicked.connect(lambda _=False, nid=x["id"]: self._dismiss(nid))
-                row.addWidget(b)
-            self.notes_box.addLayout(row)
-
-    def _dismiss(self, nid):
-        if self.did:
-            self.kdc.dismiss(self.did, nid)
-            self.note_sig = None
-
-
-class PeriphChip(QFrame):
-    """Egy külső eszköz (egér, billentyűzet, fejhallgató…) a Kezdőlap felső sorában:
-    ikon, név, százalék (színes) és kis akkucsík."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setObjectName("pchip")
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        h = QHBoxLayout(self)
-        h.setContentsMargins(10, 6, 12, 6)
-        h.setSpacing(8)
-        self.icon = QLabel()
-        h.addWidget(self.icon)
-        v = QVBoxLayout()
-        v.setSpacing(3)
-        self.text = QLabel()
-        self.text.setTextFormat(Qt.TextFormat.RichText)
-        v.addWidget(self.text)
-        self.bar = QProgressBar()
-        self.bar.setRange(0, 100)
-        self.bar.setTextVisible(False)
-        self.bar.setFixedHeight(5)
-        self.bar.setMinimumWidth(70)
-        v.addWidget(self.bar)
-        h.addLayout(v)
-        self.kind = None
-        self.compact = False
-
-    def set(self, d, compact=False):
-        if d["kind"] != self.kind:
-            self.kind = d["kind"]
-            pm = lucide_pixmap(d["kind"], 20, "#C9D3DA" if is_dark() else "#3B4350", 2)
-            if pm is not None:
-                self.icon.setPixmap(pm)
-        pct = d["pct"]
-        col = BATTERY_COLORS[battery_level(pct)]
-        extra = " ⚡" if d.get("charging") else ""
-        name = "" if compact else f"<b>{_html.escape(d['name'])}</b>&nbsp; "
-        self.text.setText(f"{name}<span style='color:{col}'><b>{pct}%</b></span>{extra}")
-        self.bar.setValue(pct)
-        if compact != self.compact:
-            self.compact = compact
-            self.bar.setMinimumWidth(30 if compact else 70)
-            self.bar.setMaximumWidth(30 if compact else 16777215)
-            self.layout().setContentsMargins(*((8, 5, 8, 5) if compact else (10, 6, 12, 6)))
-        self.bar.setStyleSheet(
-            "QProgressBar { border: 0; border-radius: 2px; background: rgba(127,127,127,55); }"
-            f"QProgressBar::chunk {{ border-radius: 2px; background: {col}; }}")
-        self.setToolTip(f"{d['name']}: {pct}%" + (" – tölt" if d.get("charging") else ""))
-
-
-class Sparkline(QWidget):
-    """Kis vonalgrafikon kitöltéssel; az értékek 0..max között."""
-    def __init__(self, color: str, parent=None):
-        super().__init__(parent)
-        self.color = QColor(color)
-        self.values = deque(maxlen=HISTORY_LEN)
-        self.fixed_max = None
-        self.floor = 1e-9            # a skála legalább eddig ér (alacsony terhelésnél ráközelít)
-        self.setMinimumHeight(48)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.setFixedHeight(52)
-
-    def push(self, v):
-        self.values.append(max(0.0, float(v or 0)))
-        self.update()
-
-    def paintEvent(self, _e):
-        if len(self.values) < 2:
-            return
-        from PyQt6.QtGui import QPainterPath
-        from PyQt6.QtCore import QPointF
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        w, h = self.width(), self.height() - 2
-        mx = self.fixed_max or max(max(self.values) * 1.25, self.floor)
-        n = HISTORY_LEN - 1
-        off = HISTORY_LEN - len(self.values)
-        pts = [QPointF(w * (off + i) / n, 1 + h - h * min(v, mx) / mx) for i, v in enumerate(self.values)]
-        line = QPainterPath(pts[0])
-        for pt in pts[1:]:
-            line.lineTo(pt)
-        area = QPainterPath(line)
-        area.lineTo(QPointF(pts[-1].x(), h + 1))
-        area.lineTo(QPointF(pts[0].x(), h + 1))
-        fill = QColor(self.color)
-        fill.setAlpha(45)
-        p.fillPath(area, fill)
-        pen = QPen(self.color, 2)
-        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-        p.setPen(pen)
-        p.drawPath(line)
-        p.end()
-
-
-class Donut(QWidget):
-    def __init__(self, color: str, size: int = 84, parent=None):
-        super().__init__(parent)
-        self.color, self.pct = QColor(color), 0.0
-        self.setFixedSize(size, size)
-
-    def set(self, pct, color=None):
-        self.pct = max(0.0, min(100.0, pct))
-        if color:
-            self.color = QColor(color)
-        self.update()
-
-    def paintEvent(self, _e):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        s = self.width()
-        r = _QRectF(6, 6, s - 12, s - 12)
-        track = QPen(QColor(120, 130, 150, 45), 10)
-        p.setPen(track)
-        p.drawEllipse(r)
-        pen = QPen(self.color, 10)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        p.setPen(pen)
-        p.drawArc(r, 90 * 16, -int(360 * 16 * self.pct / 100))
-        f = self.font()
-        f.setBold(True)
-        f.setPixelSize(max(12, s // 5))
-        p.setFont(f)
-        p.setPen(self.palette().text().color())
-        p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, f"{round(self.pct)}%")
-        p.end()
-
-
-class MemBar(QWidget):
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.used = self.cache = 0.0
-        self.setFixedHeight(14)
-
-    def set(self, used_frac, cache_frac):
-        self.used, self.cache = used_frac, cache_frac
-        self.update()
-
-    def paintEvent(self, _e):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        w, h = self.width(), self.height()
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(120, 130, 150, 45))
-        p.drawRoundedRect(0, 0, w, h, h / 2, h / 2)
-        p.setClipRect(0, 0, w, h)
-        from PyQt6.QtGui import QPainterPath
-        clip = QPainterPath()
-        clip.addRoundedRect(_QRectF(0, 0, w, h), h / 2, h / 2)
-        p.setClipPath(clip)
-        p.setBrush(QColor("#2E86C1"))
-        p.drawRect(_QRectF(0, 0, w * self.used, h))
-        p.setBrush(QColor("#A9CCE3"))
-        p.drawRect(_QRectF(w * self.used, 0, w * self.cache, h))
-        p.end()
-
-
-def big_label(kind="blue") -> QLabel:
-    lbl = QLabel()
-    lbl.setTextFormat(Qt.TextFormat.RichText)
-    f = lbl.font()
-    f.setPixelSize(28)
-    f.setBold(True)
-    lbl.setFont(f)
-    lbl.setProperty("big", kind)
-    return lbl
-
-
-class DayWidget(QWidget):
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.d, self.today = None, False
-        self.setMinimumSize(46, 118)
-
-    def set(self, d, today):
-        self.d, self.today = d, today
-        self.setToolTip(d.get("desc", "") if d else "")
-        self.update()
-
-    def paintEvent(self, _e):
-        if not self.d:
-            return
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        w = self.width()
-        if self.today:
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(255, 255, 255, 30 if is_dark() else 150))
-            p.drawRoundedRect(_QRectF(2, 0, w - 4, self.height()), 10, 10)
-        txt = self.palette().text().color()
-        muted = self.palette().placeholderText().color()
-        f = self.font()
-        f.setPixelSize(13)
-        f.setBold(True)
-        p.setFont(f)
-        p.setPen(txt)
-        p.drawText(0, 4, w, 18, Qt.AlignmentFlag.AlignHCenter, self.d["name"])
-        draw_weather(p, (w - 36) / 2, 24, 36, self.d["kind"])
-        f.setBold(False)
-        f.setPixelSize(12)
-        p.setFont(f)
-        if self.d.get("rain") is not None:
-            p.setPen(QColor("#6CB8F0" if is_dark() else "#2471A3"))
-            p.drawText(0, 62, w, 16, Qt.AlignmentFlag.AlignHCenter, f"{self.d['rain']}% eső")
-        f.setBold(True)
-        f.setPixelSize(13)
-        p.setFont(f)
-        p.setPen(txt)
-        p.drawText(0, 80, w, 18, Qt.AlignmentFlag.AlignHCenter, fmt_temp(self.d.get("hi")))
-        f.setBold(False)
-        f.setPixelSize(12)
-        p.setFont(f)
-        p.setPen(muted)
-        p.drawText(0, 98, w, 16, Qt.AlignmentFlag.AlignHCenter, fmt_temp(self.d.get("lo")))
-        p.end()
-
-
-class DeviceChip(QToolButton):
-    """Egy közeli eszköz: kattintásra a Közeli eszközök oldal, ráhúzott fájlt azonnal küld."""
-    def __init__(self, ctrl, dev, parent=None):
-        super().__init__(parent)
-        self.ctrl, self.dev = ctrl, dev
-        self.setAcceptDrops(True)
-        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-        self.setIcon(mac_tile_icon("smartphone" if dev.type == "mobile" else "laptop",
-                                   "#8B5CF6" if dev.type == "mobile" else "#475569"))
-        self.setIconSize(QSize(40, 40))
-        self.setText(dev.alias if len(dev.alias) <= 16 else dev.alias[:15] + "…")
-        self.setToolTip(f"{dev.alias} – {dev.describe()}\nHúzz rá fájlt vagy mappát a küldéshez.\n"
-                        "Jobb klikk: vágólap küldése")
-        self.setAutoRaise(True)
-        self.setFixedWidth(104)
-        self.clicked.connect(lambda: ctrl.show_window(ctrl.window.nearby_index))
-        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.customContextMenuRequested.connect(self._menu)
-
-    def _menu(self, pos):
-        m = QMenu(self)
-        m.addAction("Vágólap küldése", lambda: self.ctrl.send_clipboard(self.dev))
-        m.addAction("Fájlok küldése…", self._pick_files)
-        m.exec(self.mapToGlobal(pos))
-
-    def _pick_files(self):
-        paths, _ = QFileDialog.getOpenFileNames(self.window(), f"Fájlok küldése: {self.dev.alias}",
-                                                os.path.expanduser("~"))
-        if paths:
-            self.ctrl.send_nearby(self.dev, paths)
-
-    def dragEnterEvent(self, e):
-        if local_paths_from_mime(e.mimeData()):
-            e.acceptProposedAction()
-
-    def dragMoveEvent(self, e):
-        self.dragEnterEvent(e)
-
-    def dropEvent(self, e):
-        paths = local_paths_from_mime(e.mimeData())
-        if paths:
-            e.acceptProposedAction()
-            self.ctrl.send_nearby(self.dev, paths)
-
-
-HU_MONTHS_CAP = [m.capitalize() for m in HU_MONTHS]
-HU_WD_SHORT = ("H", "K", "Sze", "Cs", "P", "Szo", "V")
-
-
-class MonthView(QWidget):
-    """Havi naptár: balra a hét száma, a mai nap kiemelve, eseményes napok alatt pötty."""
-    day_selected = pyqtSignal(object)
-    day_double = pyqtSignal(object)
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        today = _dt_date.today()
-        self.year, self.month, self.selected = today.year, today.month, today
-        self.marks = {}                     # dátum -> (google?, saját?)
-        self.setMinimumSize(270, 236)
-        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
-        self.setMouseTracking(True)
-
-    def set_marks(self, marks):
-        self.marks = marks
-        self.update()
-
-    def shift(self, delta):
-        m = self.month - 1 + delta
-        self.year, self.month = self.year + m // 12, m % 12 + 1
-        self.update()
-
-    def go_today(self):
-        t = _dt_date.today()
-        self.year, self.month, self.selected = t.year, t.month, t
-        self.update()
-        self.day_selected.emit(t)
-
-    def _grid(self):
-        w, h = self.width(), self.height()
-        head = 30
-        cols, rows = 8, 7                   # hét-oszlop + 7 nap; fejléc + 6 sor
-        cw = w / cols
-        ch = (h - head) / rows
-        return head, cw, ch
-
-    def _first(self):
-        first = _dt_date(self.year, self.month, 1)
-        return first - _dt_td(days=first.weekday())
-
-    def paintEvent(self, _e):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        head, cw, ch = self._grid()
-        pal = self.palette()
-        txt, muted = pal.text().color(), pal.placeholderText().color()
-        accent = QColor("#3D8BD9")
-        sunday = QColor("#E06C75" if is_dark() else "#C0392B")
-        f = self.font()
-        f.setPixelSize(14)
-        f.setBold(True)
-        p.setFont(f)
-        p.setPen(txt)
-        p.drawText(_QRectF(0, 0, self.width(), head), Qt.AlignmentFlag.AlignCenter,
-                   f"{self.year}. {HU_MONTHS[self.month - 1]}")
-        for i, ic in ((0, "chevron-left"), (1, "chevron-right")):
-            pm = lucide_pixmap(ic, 18, txt.name(), 2)
-            if pm is not None:
-                p.drawPixmap(int(6 if i == 0 else self.width() - 24), int(head / 2 - 9), pm)
-        f.setPixelSize(11)
-        p.setFont(f)
-        p.setPen(muted)
-        p.drawText(_QRectF(0, head, cw, ch), Qt.AlignmentFlag.AlignCenter, "hét")
-        for i, n in enumerate(HU_WD_SHORT):
-            p.setPen(sunday if i == 6 else muted)
-            p.drawText(_QRectF((i + 1) * cw, head, cw, ch), Qt.AlignmentFlag.AlignCenter, n)
-        today = _dt_date.today()
-        d = self._first()
-        for r in range(6):
-            y = head + (r + 1) * ch
-            f.setBold(False)
-            f.setPixelSize(11)
-            p.setFont(f)
-            p.setPen(muted)
-            p.drawText(_QRectF(0, y, cw, ch), Qt.AlignmentFlag.AlignCenter, str(d.isocalendar()[1]))
-            for c in range(7):
-                x = (c + 1) * cw
-                cell = _QRectF(x, y, cw, ch)
-                rad = min(cw, ch) * 0.42
-                center = cell.center()
-                other = d.month != self.month
-                if d == today:
-                    p.setPen(Qt.PenStyle.NoPen)
-                    p.setBrush(accent)
-                    p.drawEllipse(center, rad, rad)
-                elif d == self.selected:
-                    p.setPen(QPen(accent, 1.6))
-                    p.setBrush(Qt.BrushStyle.NoBrush)
-                    p.drawEllipse(center, rad, rad)
-                f.setPixelSize(13)
-                f.setBold(d == today)
-                p.setFont(f)
-                col = QColor("white") if d == today else (sunday if c == 6 else txt)
-                if other and d != today:
-                    col = QColor(col)
-                    col.setAlpha(90)
-                p.setPen(col)
-                p.drawText(cell, Qt.AlignmentFlag.AlignCenter, str(d.day))
-                mk = self.marks.get(d)
-                if mk:
-                    dots = [QColor("#3D8BD9") for _ in range(1 if mk[0] else 0)] + \
-                           [QColor("#E67E22") for _ in range(1 if mk[1] else 0)]
-                    if d == today:
-                        dots = [QColor("white")] * len(dots)
-                    for k, dc in enumerate(dots):
-                        p.setPen(Qt.PenStyle.NoPen)
-                        p.setBrush(dc)
-                        dx = (k - (len(dots) - 1) / 2) * 6
-                        p.drawEllipse(_QPointF(center.x() + dx, center.y() + rad * 0.72), 2.2, 2.2)
-                d += _dt_td(days=1)
-        p.end()
-
-    def _date_at(self, pos):
-        head, cw, ch = self._grid()
-        if pos.y() < head:
-            return "prev" if pos.x() < 40 else ("next" if pos.x() > self.width() - 40 else "today")
-        r = int((pos.y() - head) // ch) - 1
-        c = int(pos.x() // cw) - 1
-        if r < 0 or not (0 <= c < 7) or r > 5:
-            return None
-        return self._first() + _dt_td(days=r * 7 + c)
-
-    def mousePressEvent(self, e):
-        d = self._date_at(e.position())
-        if d == "prev":
-            self.shift(-1)
-        elif d == "next":
-            self.shift(1)
-        elif d == "today":
-            self.go_today()
-        elif d is not None:
-            self.selected = d
-            if d.month != self.month:
-                self.year, self.month = d.year, d.month
-            self.update()
-            self.day_selected.emit(d)
-
-    def mouseDoubleClickEvent(self, e):
-        d = self._date_at(e.position())
-        if isinstance(d, _dt_date):
-            self.day_double.emit(d)
-
-    def wheelEvent(self, e):
-        self.shift(-1 if e.angleDelta().y() > 0 else 1)
-
-
-class ReminderDialog(QDialog):
-    """Új saját emlékeztető (csak a Kapocsban; a Google Naptárba nem kerül át)."""
-    def __init__(self, day, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle(f"Új emlékeztető – {APP_NAME}")
-        form = QFormLayout(self)
-        self.title = QLineEdit()
-        self.title.setPlaceholderText("pl. Gyógyszer kiváltása")
-        form.addRow("Mi legyen?", self.title)
-        self.date = QDateEdit(_QDate(day.year, day.month, day.day))
-        self.date.setCalendarPopup(True)
-        self.date.setDisplayFormat("yyyy. MM. dd.")
-        form.addRow("Nap:", self.date)
-        self.allday = QCheckBox("Egész napos (nincs pontos idő)")
-        form.addRow(self.allday)
-        self.time = QTimeEdit(_QTime(9, 0))
-        self.time.setDisplayFormat("HH:mm")
-        form.addRow("Időpont:", self.time)
-        self.allday.toggled.connect(lambda on: self.time.setEnabled(not on))
-        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        bb.button(QDialogButtonBox.StandardButton.Ok).setText("Mentés")
-        bb.button(QDialogButtonBox.StandardButton.Cancel).setText("Mégse")
-        bb.accepted.connect(lambda: self.title.text().strip() and self.accept())
-        bb.rejected.connect(self.reject)
-        form.addRow(bb)
-
-    def event_data(self):
-        q = self.date.date()
-        d = _dt_date(q.year(), q.month(), q.day())
-        if self.allday.isChecked():
-            start = d
-        else:
-            t = self.time.time()
-            start = datetime(d.year, d.month, d.day, t.hour(), t.minute())
-        return dict(start=start, allday=self.allday.isChecked(), title=self.title.text().strip(),
-                    id=uuid.uuid4().hex[:12], src="local")
-
-
-def day_label(d) -> str:
-    today = _dt_date.today()
-    if d == today:
-        return "Ma"
-    if d == today + _dt_td(days=1):
-        return "Holnap"
-    return f"{HU_DAYS[d.weekday()].capitalize()}, {HU_MONTHS[d.month - 1][:3]}. {d.day}."
-
-
-class DiskCard(HCard):
-    def __init__(self, page, drive, parent=None):
-        super().__init__(parent=parent)
-        self.page, self.drive = page, drive
-        self.dev = drive_device(drive.path)
-        row = QHBoxLayout()
-        row.setSpacing(14)
-        self.donut = Donut(drive_color(drive.key))
-        row.addWidget(self.donut)
-        col = QVBoxLayout()
-        col.setSpacing(2)
-        head = QHBoxLayout()
-        icon = QLabel()
-        icon.setPixmap(drive_icon_for(drive).pixmap(22, 22))
-        head.addWidget(icon)
-        self.name = QLabel(f"<b>{drive.label}</b>")
-        head.addWidget(self.name, 1)
-        self.removable = is_removable(drive.path, self.dev)
-        if self.removable:
-            b = QToolButton()
-            b.setIcon(lucide_icon("eject", "#5D6166"))
-            b.setToolTip("Biztonságos kiadás")
-            b.setAutoRaise(True)
-            b.clicked.connect(self.eject)
-            head.addWidget(b)
-        col.addLayout(head)
-        self.model = QLabel(drive_model(self.dev) or drive.path)
-        self.model.setProperty("muted", True)
-        col.addWidget(self.model)
-        self.free = QLabel()
-        col.addWidget(self.free)
-        self.temp = QLabel()
-        self.temp.setProperty("muted", True)
-        col.addWidget(self.temp)
-        row.addLayout(col, 1)
-        self.lay.addLayout(row)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip(f"{drive.path}\nKattints a megnyitáshoz a fájlkezelőben.")
-
-    def mousePressEvent(self, e):
-        self.page.open_drive(self.drive)
-
-    def refresh(self, temps):
-        try:
-            st = os.statvfs(self.drive.path)
-        except OSError:
-            return
-        total, free = st.f_blocks * st.f_frsize, st.f_bavail * st.f_frsize
-        used = max(0, total - free)
-        pct = 100.0 * used / total if total else 0
-        self.donut.set(pct, "#E67E22" if pct >= 90 else drive_color(self.drive.key))
-        self.free.setText(f"{human_size(free)} szabad / {human_size(total)}")
-        m = re.search(r"(nvme\d+)", self.dev or "")
-        t = temps.get(m.group(1)) if m else None
-        kind = "NVMe" if m else ("USB / külső" if self.removable else "")
-        self.temp.setText(" · ".join(x for x in (kind, f"{t[0]:.0f} °C" if t else "") if x))
-        self.pct, self.free_frac, self.temp_c = pct, (free / total if total else 1), (t[0] if t else None)
-
-    def eject(self):
-        if not self.dev:
-            return
-        err = eject(self.dev)
-        if err:
-            QMessageBox.warning(self.window(), APP_NAME, err)
-        else:
-            self.page.ctrl.notify("Kiadva", f"{self.drive.label} biztonságosan eltávolítható.")
-            self.page.rebuild_disks(force=True)
-
-
-class _UpdBridge(QObject):
-    done = pyqtSignal(object, str)
-
-    def emit(self, pkgs, err):
-        try:
-            self.done.emit(pkgs, err)
-        except RuntimeError:
-            pass
+from .kezdolap_elemek import *  # noqa: F401,F403
+from .kezdolap_naptar import *  # noqa: F401,F403
+from .kezdolap_lemezek import *  # noqa: F401,F403
 
 
 class HomePage(QWidget):
@@ -749,6 +23,7 @@ class HomePage(QWidget):
         self.ctrl = ctrl
         self.cpu, self.net, self.gpu = CpuMeter(), NetMeter(), GpuMeter()
         self.alerted = set()
+        self.health = {}                 # NVMe-egészség: {'nvme0': {...}} (félóránként, háttérben)
         self.disk_sig = None
         self.dev_sig = None
 
@@ -786,6 +61,16 @@ class HomePage(QWidget):
         self.upd.setObjectName("upd")
         self.upd.clicked.connect(self.show_updates)
         drow.addWidget(self.upd)
+        # új Kapocs-verzió: a „rendszer naprakész” helyén (vagy a rendszerfrissítések mellett)
+        self.app_upd = QPushButton()
+        self.app_upd.setFlat(True)
+        self.app_upd.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.app_upd.setObjectName("upd")
+        self.app_upd.setProperty("warn", True)
+        self.app_upd.clicked.connect(self.install_app_update)
+        self.app_upd.hide()
+        self.app_version = None
+        drow.addWidget(self.app_upd)
         drow.addStretch(1)
         col.addLayout(drow)
         head.addLayout(col, 1)
@@ -906,7 +191,8 @@ class HomePage(QWidget):
 
         # --- gép
         self.c_cpu = HCard("Processzor", "cpu")
-        self.c_cpu.lay.addWidget(self._muted(cpu_model()))
+        self.cpu_name = self._muted(cpu_model())
+        self.c_cpu.lay.addWidget(self.cpu_name)
         self.cpu_big = big_label()
         self.c_cpu.lay.addWidget(self.cpu_big)
         self.cpu_line = Sparkline("#2E86C1")
@@ -1081,6 +367,13 @@ class HomePage(QWidget):
         self.u_timer.timeout.connect(self.check_updates)
         self.u_timer.start(2 * 60 * 60 * 1000)                # kétóránként
         QTimer.singleShot(8000, self.check_updates)           # induláskor kis késéssel
+        self.health_bridge = _HealthBridge()
+        self.health_bridge.done.connect(self._health_done)
+        self.health_busy = False
+        self.h_timer = QTimer(self)
+        self.h_timer.timeout.connect(self.check_health)
+        self.h_timer.start(30 * 60 * 1000)                     # lemezek egészsége: félóránként
+        QTimer.singleShot(20000, self.check_health)
         history_bus().changed.connect(self.refresh_history)
         self.cal_timer = QTimer(self)
         self.cal_timer.timeout.connect(self.cal_fetcher.fetch)
@@ -1188,6 +481,12 @@ class HomePage(QWidget):
             self.cpu_big.setText(f"{c:.0f}%")
         t = cpu_temp()
         self.c_cpu.side.setText(f"{t:.0f} °C" if t else "")
+        fans = board_fans()
+        by_key = {f["key"]: f["rpm"] for f in fans}
+        cpu_key, case_keys = fan_choice(self.ctrl.settings, fans)
+        cpu_rpm = rpm_text([by_key.get(cpu_key)])
+        self.cpu_name.setText(cpu_model() + (f"  ·  {cpu_rpm}" if cpu_rpm else ""))
+        case_rpm = rpm_text([by_key.get(k) for k in case_keys])
 
         if self.gpu.vendor:
             g = self.gpu.sample()
@@ -1199,15 +498,18 @@ class HomePage(QWidget):
             else:
                 self.gpu_big.setText("–")
             self.c_gpu.side.setText(f"{g['temp']:.0f} °C" if g["temp"] else "")
-            if self.gpu.name and self.gpu_name.text() != self.gpu.name:
-                self.gpu_name.setText(self.gpu.name)      # az nvidia-smi később adja meg a pontos nevet
+            fan = (rpm_text([g["fan_rpm"]]) if g.get("fan_rpm") is not None
+                   else f"ventilátor: {g['fan_pct']:.0f}%" if g.get("fan_pct") is not None else "")
+            name = self.gpu.name or "Videókártya"     # az nvidia-smi később adja meg a pontos nevet
+            self.gpu_name.setText(name + (f"  ·  {fan}" if fan else ""))
             if g["vram_total"]:
                 self.c_gpu.title.setToolTip(f"Videómemória: {human_size(g['vram_used'] or 0)} / "
                                             f"{human_size(g['vram_total'])}")
 
         total, used, cache = memory()
         if total:
-            self.mem_total.setText(f"{human_size(total)} összesen")
+            self.mem_total.setText(f"{human_size(total)} összesen" + (f"  ·  {case_rpm}" if case_rpm else ""))
+            self.mem_total.setToolTip("RPM: a ház ventilátorai (Beállítások → Kezdőlap)" if case_rpm else "")
             self.mem_big.setText(f"{human_size(used)}")
             rt = ram_temps()
             pct = f"{100 * used / total:.0f}%"
@@ -1598,6 +900,36 @@ class HomePage(QWidget):
             self._set_upd_warn(False)
             self.upd.setText("· a rendszer naprakész")
             self.upd.setToolTip("")
+        self._place_app_update()
+
+    # --- új Kapocs-verzió
+    def set_app_update(self, version):
+        """A vezérlő hívja: van új Kapocs-verzió (version), vagy nincs (None)."""
+        self.app_version = version or None
+        self._place_app_update()
+
+    def _place_app_update(self):
+        v = self.app_version
+        self.app_upd.setVisible(bool(v))
+        if v:
+            self.app_upd.setText(f"· új verzió {v} elérhető")
+            self.app_upd.setToolTip(f"Most: {APP_VERSION} → új: {v}. Kattints a telepítéshez.")
+        # ha a rendszer naprakész, annak a helyén csak az új Kapocs látszik
+        sys_ok = self.updates is not None and not self.updates and not self.upd_err
+        if self.ctrl.opt("check_updates", True):
+            self.upd.setVisible(not (v and sys_ok))
+
+    def install_app_update(self):
+        v = self.app_version
+        if not v:
+            return
+        extra = ""
+        if self.ctrl.downloads.active():
+            extra = "\nA folyamatban lévő letöltések az újraindítás után ott folytatódnak, ahol abbamaradtak."
+        if confirm(self.window(), f"Új Kapocs-verzió: {v} (most: {APP_VERSION}).\n\n"
+                                  f"Telepíted most? Utána a Kapocs újraindul.{extra}"):
+            self.app_upd.setText("· új Kapocs telepítése…")
+            self.ctrl.check_update_now(confirmed=True)
 
     def show_updates(self):
         """A dátum melletti feliratra kattintva: a Frissítések kártyára ugrik."""
@@ -1607,6 +939,53 @@ class HomePage(QWidget):
         sa = self.findChild(QScrollArea)
         if sa is not None:
             sa.ensureWidgetVisible(self.c_upd)
+
+    # --- lemezek egészsége (NVMe SMART, UDisks2-n át)
+    def check_health(self):
+        if self.health_busy:
+            return
+        self.health_busy = True
+
+        def work():
+            try:
+                data = nvme_health()
+            except Exception:
+                data = {}
+            self.health_bridge.emit(data)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _health_done(self, data):
+        self.health_busy = False
+        self.health = data or {}
+        temps = nvme_temps()
+        for dc in self.disk_cards:
+            dc.refresh(temps)
+        self.alert_health()
+
+    def alert_health(self):
+        """Egyszer szól, ha egy lemez állapota romlik (újra csak akkor, ha tovább romlik)."""
+        if not self.ctrl.opt("alerts", True):
+            return
+        st = self.ctrl.settings
+        try:
+            seen = json.loads(str(st.value("health/notified", "{}") or "{}"))
+        except ValueError:
+            seen = {}
+        rank = {GOOD: 0, WARN: 1, BAD: 2}
+        changed = False
+        for name, info in self.health.items():
+            lvl, serial = info.get("level"), info.get("serial") or name
+            if lvl not in rank:
+                continue
+            if rank[lvl] > rank.get(seen.get(serial), 0):
+                title = "Egy lemez cserére szorul" if lvl == BAD else "Figyelj egy lemezre"
+                self.ctrl._notify(title, f"{info.get('model') or name}: {info['short']}. "
+                                         "Ments róla időben!", self.ctrl.app_icon, 15000)
+            if seen.get(serial) != lvl:
+                seen[serial] = lvl
+                changed = True
+        if changed:
+            st.setValue("health/notified", json.dumps(seen))
 
     # --- figyelmeztetések (asztali értesítés)
     def check_alerts(self):

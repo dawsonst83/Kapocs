@@ -15,6 +15,7 @@ from .zar import *  # noqa: F401,F403
 from .kdeconnect import *  # noqa: F401,F403
 from .web import *  # noqa: F401,F403
 from .telefon import *  # noqa: F401,F403
+from .letoltes import *  # noqa: F401,F403
 from .ablak import *  # noqa: F401,F403
 
 def dark_palette():
@@ -72,6 +73,13 @@ class Controller:
         self.phone_icon = mac_tile_icon("smartphone", "#0EA5E9", fallback=lambda: draw_service_icon("#0EA5E9"))
         self.kdc = KDEConnect()
         self.web = WebCompanion(self, DATA_DIR)
+        # letöltéskezelő (a Firefox-bővítménytől vagy kézzel); a félbemaradtakat folytatja
+        self.downloads_icon = mac_tile_icon("download", "#6366F1")
+        self.downloads = DownloadManager(app)
+        self.downloads.completed.connect(self.on_download_done)
+        self.downloads.verified.connect(self.on_download_verified)
+        if not os.environ.get("KAPOCS_NO_FIREFOX_HOST"):     # a próbák ne írják át a valódit
+            install_firefox_host()
 
         self.tray = None
         if QSystemTrayIcon.isSystemTrayAvailable():
@@ -153,15 +161,19 @@ class Controller:
         if self.opt("show_nearby", True):
             self.start_nearby()
 
-        # önfrissítés a GitHubról: induláskor (10 mp múlva), majd 6 óránként
+        # önfrissítés a GitHubról
         self.updater = Updater()
         self.updater.sig_result.connect(self.on_update_result)
         self.update_manual = False
+        self.update_peek = False
         self.restart_pending = False
+        # Magától csak induláskor frissül (menet közben nem, hogy a letöltések ne szakadjanak meg).
+        # Menet közben 3 óránként csak megnézi, van-e új verzió, és a Kezdőlapon jelzi
+        # (a dátum melletti „a rendszer naprakész” helyén) – telepíteni onnan egy kattintás.
         QTimer.singleShot(10000, self.auto_update)
-        self.update_timer = QTimer()
-        self.update_timer.timeout.connect(self.auto_update)
-        self.update_timer.start(6 * 60 * 60 * 1000)
+        self.peek_timer = QTimer()
+        self.peek_timer.timeout.connect(self.peek_update)
+        self.peek_timer.start(3 * 60 * 60 * 1000)
 
     def _update_tray_menu(self):
         self.tray_clip.menuAction().setVisible(self.ls_core is not None)
@@ -234,6 +246,24 @@ class Controller:
             if dl.state() == QWebEngineDownloadRequest.DownloadState.DownloadCompleted:
                 self._notify("Letöltés kész", dl.downloadFileName(), self.app_icon, 4000)
         dl.isFinishedChanged.connect(done)
+
+    # --- letöltéskezelő
+    def handle_download(self, dl: dict):
+        try:
+            item = self.downloads.add(**dl)
+        except (ValueError, TypeError):
+            return
+        self._notify("Kapocs letölti", item.name or item.url, self.downloads_icon, 3000)
+
+    def on_download_done(self, item):
+        record_transfer("letoltes", "in", item.name, urlsplit(item.url).hostname or "", item.path)
+        self.last_notification = None
+        self._notify("Letöltés kész", item.name, self.downloads_icon, 5000)
+
+    def on_download_verified(self, item):
+        if item.verify == "bad":
+            self._notify("Sérült vagy hamis letöltés!", f"{item.name}: az ellenőrzőösszeg nem egyezik. "
+                         "Ne nyisd meg, töltsd le újra.", self.downloads_icon, 15000)
 
     # --- távoli küldés (Magic Wormhole)
     def _dialog_parent(self):
@@ -611,6 +641,10 @@ class Controller:
         cards = self.window.remote_page.cards.cards() + self.window.nearby_page.cards.cards()
         return [c for c in cards if c.running()]
 
+    def _busy(self) -> bool:
+        """Fut-e bármi, amit egy újraindítás megszakítana (átvitel vagy letöltés)."""
+        return bool(self._busy_cards() or self.downloads.active())
+
     # --- világos / sötét mód
     def system_is_dark(self) -> bool:
         hints = self.app.styleHints()
@@ -690,17 +724,50 @@ class Controller:
             self.update_manual = False
             self.updater.check(install=True)
 
-    def check_update_now(self):
+    def check_update_now(self, confirmed=False):
+        self.update_confirmed = confirmed
         self.update_manual = True
+        self.update_peek = False
         self.updater.check(install=True)
+
+    def peek_update(self):
+        """Csak megnézi, van-e új verzió (nem telepít); a Kezdőlap jelzi."""
+        if self.updater.busy or self.restart_pending:
+            return
+        self.update_peek = True
+        self.updater.check(install=False)
 
     def on_update_result(self, state, version, msg):
         manual, self.update_manual = self.update_manual, False
+        peek, self.update_peek = self.update_peek, False
+        home = self.window.home_page
+        if state == "available":
+            home.set_app_update(version)            # „új Kapocs: x.y.z” a Kezdőlapon
+        elif state in ("latest", "installed"):
+            home.set_app_update(None)
+        if peek:
+            return                                  # háttér-ellenőrzés: se ablak, se értesítés
         parent = self._dialog_parent()
         if state == "installed":
             self.restart_pending = True
-            self._notify("Kapocs frissítve", f"Új verzió: {version} – a Kapocs újraindul.",
-                         self.app_icon, 6000)
+            confirmed, self.update_confirmed = getattr(self, "update_confirmed", False), False
+            if confirmed and not self._busy_cards():
+                self._restart_now()                 # a Kezdőlapon már rábólintott
+                return
+            if manual and not self._busy_cards() and self.downloads.active():
+                n = len(self.downloads.active())
+                box = QMessageBox(parent)
+                box.setWindowTitle(APP_NAME)
+                box.setText(f"A Kapocs frissült ({version}), de {n} letöltés folyamatban van.\n\n"
+                            "Újraindítás most? A letöltések utána ott folytatódnak, ahol abbamaradtak.")
+                now = box.addButton("Újraindítás most", QMessageBox.ButtonRole.AcceptRole)
+                box.addButton("Ha végeztek a letöltések", QMessageBox.ButtonRole.RejectRole)
+                box.exec()
+                if box.clickedButton() == now:
+                    self._restart_now()
+                    return
+            self._notify("Kapocs frissítve", f"Új verzió: {version} – a Kapocs újraindul, "
+                         "amint nincs folyamatban átvitel vagy letöltés.", self.app_icon, 6000)
             self._restart_if_idle()
         elif state == "available":
             if manual:
@@ -738,10 +805,14 @@ class Controller:
         box.exec()
 
     def _restart_if_idle(self):
-        """Csak akkor indul újra, ha épp nincs fájlátvitel; különben percenként újrapróbálja."""
-        if self._busy_cards():
+        """Csak akkor indul újra, ha épp nincs fájlátvitel vagy letöltés; különben percenként
+        újrapróbálja."""
+        if self._busy():
             QTimer.singleShot(60000, self._restart_if_idle)
             return
+        self._restart_now()
+
+    def _restart_now(self):
         self.restart_pending = False
         restart_app()
         self.quitting = True
@@ -775,6 +846,7 @@ class Controller:
         """Az oldalakat a profilok előtt kell törölni, különben a QtWebEngine figyelmeztet."""
         if self.tray is not None:
             self.tray.hide()
+        self.downloads.shutdown()             # a félbemaradt letöltések a következő induláskor folytatódnak
         self.web.stop()
         for card in self.window.remote_page.cards.cards() + self.window.nearby_page.cards.cards():
             card.abort()
@@ -832,6 +904,8 @@ def main():
 
     QLocalServer.removeServer(APP_ID)
     server = QLocalServer()
+    # csak a saját felhasználó csatlakozhat (a socket 0700-as jogot kap)
+    server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
     server.listen(APP_ID)
 
     def on_connection():
@@ -844,7 +918,11 @@ def main():
             while conn.waitForReadyRead(100):
                 data += bytes(conn.readAll())
         conn.disconnectFromServer()
-        ctrl.handle_command(*parse_command(data or b"show"))
+        dl = parse_download_command(data)
+        if dl is not None:
+            ctrl.handle_download(dl)          # a Firefox-bővítménytől (kapocs/firefox_host.py)
+        else:
+            ctrl.handle_command(*parse_command(data or b"show"))
     server.newConnection.connect(on_connection)
 
     if cmd != "show":

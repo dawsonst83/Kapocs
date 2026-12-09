@@ -1,5 +1,14 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 1.9.4
+- Új ⬇ Letöltések: saját ikon a bal sávban (Ctrl+Shift+D). A Kapocs letöltő Firefox-bővítménnyel a Firefox letöltései a Kapocsba kerülnek; linket kézzel is beilleszthetsz, vagy ráhúzhatod. Szünet és folytatás; ha megszakad a kapcsolat, magától újrapróbálja, és ott folytatja, ahol abbamaradt – a Kapocs újraindítása után is. A kész letöltés megnyitható, vagy egy kattintással a telefonra küldhető.
+- Letöltések: ellenőrzőösszeg (SHA256 stb.) – a ⋯ gombbal megadható, a letöltés végén ellenőrzi; ha nem egyezik, piros figyelmeztetés és értesítés.
+- Kezdőlap → meghajtók: az NVMe-lemezek egészsége (hátralévő élettartam %, adathibák, üzemórák – a sorra állva). Ha egy lemez romlik, egyszer értesít. Jelszót nem kér (UDisks2).
+- Kezdőlap: a ventilátorok fordulatszáma (RPM) – a processzor és a videókártya neve mellett, a ház ventilátorai a Memória kártyán. Melyik csatlakozó melyik: Beállítások → Kezdőlap → Ventilátorok.
+- Kezdőlap: ha új Kapocs-verzió érhető el, a dátum mellett a „rendszer naprakész” helyén jelzi; rákattintva telepíti.
+- Az önfrissítés már csak induláskor fut magától; menet közben csak az „Ellenőrzés most” gombbal. Folyamatban lévő letöltés vagy átvitel alatt nem indul újra (kézi frissítésnél megkérdezi).
+- Google Drive a bal sávban (Beállítások → Meghajtók, alapból kikapcsolva): a KDE Online fiókokban beállított Google-fiók, vagy egy rclone-nal csatolt mappa.
+
 ## 1.9.3
 - Beállítások → Üzenetküldés (a Messenger fül helyett): kiválaszthatod, melyik csevegő kerüljön a bal sávba – Messenger, WhatsApp, Telegram, Google Üzenetek (a telefon SMS-ei), Discord, Instagram, Teams, Slack. A Viber gombja a gépre telepített Vibert indítja (webes változata nincs).
 - Beállítások → Fájlküldés: a Távoli küldés és a Közeli eszközök beállításai egy fülön.

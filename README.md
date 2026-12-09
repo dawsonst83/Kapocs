@@ -19,7 +19,9 @@ A Kapocs egy kis asztali program KDE-re (és más Linux-asztalokra): egy helyen 
 - **📋 Vágólap megosztása** – egy kattintással a telefonra; a saját eszközödről érkező szöveg egyenesen a vágólapra kerül.
 - **🐬 Dolphin** – jobb klikk → „Küldés Kapoccsal”.
 - **📱 Telefon és tablet** – KDE Connect (akku, értesítések, csörgetés), és a Kapocs a telefon böngészőjében is: Kezdőlap, a gép fájljai (le- és feltöltés), távirányító – QR-kóddal és PIN-nel párosítva, csak a házi wifin.
-- **🔄 Automatikus frissítés** – induláskor magától frissül a legújabb verzióra erről a tárolóról, de csak akkor, ha az automatikus próbák (GitHub Actions) zöldek; utána megmutatja, mi változott. A régi verzió egy gombbal visszaállítható.
+- **⬇ Letöltések** – a Firefox letöltései a Kapocs letöltő bővítménnyel a Kapocsba kerülnek: szünet, folytatás, és megszakadás (vagy újraindítás) után ott folytatja, ahol abbamaradt.
+- **☁ Google Drive** – választhatóan a bal sávban is (KDE Online fiókok vagy rclone).
+- **🔄 Automatikus frissítés** – induláskor (és csak akkor) magától frissül a legújabb verzióra erről a tárolóról, de csak akkor, ha az automatikus próbák (GitHub Actions) zöldek; utána megmutatja, mi változott. A régi verzió egy gombbal visszaállítható.
 
 ## Telepítés
 

@@ -7,13 +7,20 @@ Csak hivatalos Arch/CachyOS csomagokat használ:
 
 A bal oldali sáv:
   🏠 Kezdőlap        – idő, gépterhelés, tárolók, frissítések      → kezdolap.py
-                       (+ rendszer.py, idojaras.py)
+                       (+ kezdolap_elemek.py: stílus, kártyák, grafikonok;
+                          kezdolap_naptar.py: havi nézet, emlékeztetők;
+                          kezdolap_lemezek.py: meghajtókártyák;
+                          rendszer.py, idojaras.py, lemezallapot.py: NVMe-egészség)
   💬 Messenger       – a Facebook Messenger saját ablakban, tartós bejelentkezéssel,
                        értesítésekkel, olvasatlan-számlálóval      → messenger.py
   🌍 Távoli küldés   – Magic Wormhole: fájl/mappa bárhová, kóddal  → tavoli.py
   📡 Közeli eszközök – LocalSend-kompatibilis küldés/fogadás a közös wifin
                                                     → kozeli.py (+ localsend.py)
   🟦 Meghajtók       – betűs ikonok (S, K…), fájlkezelő              → fajlkezelo.py
+                       (+ meghajtok.py: felismerés, Google Drive;
+                          archivum.py: tömörítés, kibontás)
+  ⬇  Letöltések      – Firefox-bővítmény, szünet/folytatás, SHA256  → letoltes.py
+                       (+ firefox_host.py, firefox/: a bővítmény)
   ⚙  Beállítások     – fülekkel                                     → beallitasok.py
 
 A többi fájl:
@@ -23,8 +30,8 @@ A többi fájl:
   main.py     – a vezérlő (tálca, értesítések) és az indítás
 
 A modulok sorrendben épülnek egymásra (common → elemek → messenger → localsend →
-tavoli → kozeli → fajlkezelo → beallitasok → ablak → main): mindegyik csak a
-nála korábbiakat használja.
+tavoli → kozeli → meghajtok/archivum → fajlkezelo → beallitasok → letoltes →
+kezdolap_* → kezdolap → ablak → main): mindegyik csak a nála korábbiakat használja.
 
 Indítás a háttérben (pl. automatikus indításhoz):  kapocs --hidden
 """

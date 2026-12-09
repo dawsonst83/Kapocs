@@ -1,0 +1,293 @@
+"""Letöltéskezelő: letöltés, folytatás megszakadás után, fájlnevek, Firefox-gazda."""
+import io
+import json
+import os
+import struct
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+DATA = bytes(range(256)) * 4096          # 1 MB
+
+
+class _Handler(BaseHTTPRequestHandler):
+    cut_after = None                      # ennyi bájt után bontja a kapcsolatot (egyszer)
+    no_range = False
+    slow = False
+    seen = []
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        cls = type(self)
+        cls.seen.append(dict(path=self.path, range=self.headers.get("Range"),
+                             cookie=self.headers.get("Cookie"), referer=self.headers.get("Referer")))
+        if self.path.startswith("/nincs"):
+            self.send_error(404)
+            return
+        start = 0
+        rng = self.headers.get("Range")
+        if rng and not cls.no_range:
+            start = int(rng.split("=")[1].split("-")[0])
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes {start}-{len(DATA) - 1}/{len(DATA)}")
+        else:
+            self.send_response(200)
+        self.send_header("Content-Length", str(len(DATA) - start))
+        if self.path.startswith("/nevvel"):
+            self.send_header("Content-Disposition", "attachment; filename*=UTF-8''%C3%A1rv%C3%ADz%20t%C5%B1r%C5%91.bin")
+        self.end_headers()
+        body = DATA[start:]
+        if cls.cut_after is not None:
+            n, cls.cut_after = cls.cut_after, None
+            self.wfile.write(body[:n])
+            self.wfile.flush()
+            self.connection.shutdown(2)
+            return
+        if cls.slow:
+            for i in range(0, len(body), 32768):
+                self.wfile.write(body[i:i + 32768])
+                time.sleep(0.02)
+            return
+        self.wfile.write(body)
+
+
+@pytest.fixture
+def server():
+    _Handler.cut_after, _Handler.no_range, _Handler.slow, _Handler.seen = None, False, False, []
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    th = threading.Thread(target=srv.serve_forever, daemon=True)
+    th.start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+
+
+def _wait(app, cond, timeout=15):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        app.processEvents()
+        if cond():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def _mgr(tmp):
+    from kapocs.letoltes import DownloadManager
+    return DownloadManager(store=os.path.join(tmp, "dl.json"))
+
+
+def test_letoltes_es_nev(app, tmp, server):
+    m = _mgr(tmp)
+    d = m.add(server + "/nevvel/x?y=1", folder=tmp)
+    assert _wait(app, lambda: d.state == "done"), d.error
+    assert d.name == "árvíz tűrő.bin"
+    assert open(d.path, "rb").read() == DATA
+    assert not os.path.exists(d.path + ".part")
+    d2 = m.add(server + "/nevvel/x", folder=tmp)
+    assert _wait(app, lambda: d2.state == "done")
+    assert d2.name == "árvíz tűrő (1).bin"
+
+
+def test_folytatas_megszakadas_utan(app, tmp, server, monkeypatch):
+    import kapocs.letoltes as L
+    monkeypatch.setattr(L, "RETRY_DELAYS", (0.05,))
+    _Handler.cut_after = 300_000
+    m = _mgr(tmp)
+    d = m.add(server + "/fajl.bin", folder=tmp, referrer="https://pelda.hu/oldal",
+              cookies=[{"name": "sess", "value": "abc", "domain": "127.0.0.1", "path": "/",
+                        "hostOnly": True}])
+    assert _wait(app, lambda: d.state == "done"), d.error
+    assert open(d.path, "rb").read() == DATA
+    assert len(_Handler.seen) == 2
+    assert _Handler.seen[0]["range"] is None
+    assert _Handler.seen[1]["range"] == "bytes=300000-"      # ott folytatta, ahol abbamaradt
+    assert _Handler.seen[0]["cookie"] == "sess=abc"
+    assert _Handler.seen[0]["referer"] == "https://pelda.hu/oldal"
+
+
+def test_szunet_mentes_es_ujrainditas_utan(app, tmp, server):
+    from kapocs.letoltes import DownloadManager
+    _Handler.slow = True
+    m = _mgr(tmp)
+    d = m.add(server + "/nagy.bin", folder=tmp)
+    assert _wait(app, lambda: d.done > 100_000)
+    m.shutdown()                                  # „kilépés” futás közben
+    saved = json.load(open(os.path.join(tmp, "dl.json")))
+    assert saved[0]["state"] == "queued" and 0 < saved[0]["done"] < len(DATA)
+    _Handler.slow = False
+    m2 = DownloadManager(store=os.path.join(tmp, "dl.json"))     # „újraindítás”: magától folytatja
+    d2 = m2.items[0]
+    assert _wait(app, lambda: d2.state == "done"), d2.error
+    assert open(d2.path, "rb").read() == DATA
+    assert _Handler.seen[-1]["range"] is not None             # folytatta, nem elölről
+
+
+def test_szunet_es_folytatas(app, tmp, server):
+    _Handler.slow = True
+    m = _mgr(tmp)
+    d = m.add(server + "/lassu.bin", folder=tmp)
+    assert _wait(app, lambda: d.done > 100_000)
+    d.pause()
+    assert d.state == "paused" and d.reply is None
+    _Handler.slow = False
+    d.resume_()
+    assert _wait(app, lambda: d.state == "done"), d.error
+    assert open(d.path, "rb").read() == DATA
+
+
+def test_ha_a_szerver_nem_tud_folytatni(app, tmp, server, monkeypatch):
+    import kapocs.letoltes as L
+    monkeypatch.setattr(L, "RETRY_DELAYS", (0.05,))
+    _Handler.cut_after, _Handler.no_range = 200_000, True
+    m = _mgr(tmp)
+    d = m.add(server + "/f.bin", folder=tmp)
+    assert _wait(app, lambda: d.state == "done"), d.error
+    assert open(d.path, "rb").read() == DATA                 # elölről, de hibátlanul
+    assert "elölről" in d.note
+
+
+def test_http_hiba(app, tmp, server):
+    m = _mgr(tmp)
+    d = m.add(server + "/nincs.bin", folder=tmp)
+    assert _wait(app, lambda: d.state == "error")
+    assert "404" in d.error
+    assert not [n for n in os.listdir(tmp) if n.endswith(".part")]
+
+
+def test_rossz_link(app, tmp):
+    m = _mgr(tmp)
+    for bad in ("file:///etc/passwd", "javascript:alert(1)", "", "ftp://x/y"):
+        with pytest.raises(ValueError):
+            m.add(bad)
+
+
+def test_fajlnevek():
+    from kapocs.letoltes import filename_from_disposition, name_from_url, safe_name
+    assert filename_from_disposition('attachment; filename="a b.zip"') == "a b.zip"
+    assert filename_from_disposition("attachment; filename=../../evil.sh") == "evil.sh"
+    assert name_from_url("https://x.hu/mappa/k%C3%A9p.jpg?s=1") == "kép.jpg"
+    assert safe_name("..\\..\\x\n.txt") == "x.txt"
+
+
+def test_parancs_ertelmezese():
+    from kapocs.letoltes import parse_download_command
+    ok = parse_download_command(json.dumps({"cmd": "download", "dl": {
+        "url": "https://x.hu/a.zip", "filename": "../a.zip", "cookies": [{"name": "a"}, "rossz"]}}).encode())
+    assert ok["url"] == "https://x.hu/a.zip" and ok["name"] == "a.zip" and ok["cookies"] == [{"name": "a"}]
+    assert parse_download_command(b'{"cmd": "download", "dl": {"url": "file:///etc/passwd"}}') is None
+    assert parse_download_command(b'{"cmd": "show", "paths": []}') is None
+    assert parse_download_command(b"show") is None
+
+
+def test_firefox_gazda_uzenet():
+    from kapocs import firefox_host as H
+    buf = io.BytesIO()
+    H.write_message(buf, {"action": "download", "url": "https://x.hu/f"})
+    raw = buf.getvalue()
+    assert struct.unpack("@I", raw[:4])[0] == len(raw) - 4
+    assert H.read_message(io.BytesIO(raw)) == {"action": "download", "url": "https://x.hu/f"}
+    assert H.handle({"action": "ping"}) == {"ok": True}
+    assert H.handle({"action": "download", "url": "data:text/plain,x"})["ok"] is False
+    c = H.clean_download({"url": "https://x.hu/f", "folder": "relativ", "cookies": [{"name": "a", "domain": "x.hu", "extra": 1}]})
+    assert c["folder"] == "" and c["cookies"] == [{"name": "a", "value": None, "domain": "x.hu",
+                                                   "path": None, "secure": None, "hostOnly": None}]
+
+
+def test_firefox_gazda_bejegyzese(tmp):
+    from kapocs.letoltes import install_firefox_host, EXTENSION_ID
+    d = os.path.join(tmp, "nmh")
+    assert install_firefox_host(data_dir=tmp, dirs=[d]) == ""
+    man = json.load(open(os.path.join(d, "kapocs.json")))
+    assert man["name"] == "kapocs" and man["type"] == "stdio"
+    assert man["allowed_extensions"] == [EXTENSION_ID]
+    assert os.access(man["path"], os.X_OK)
+    mtime = os.path.getmtime(man["path"])
+    time.sleep(0.01)
+    install_firefox_host(data_dir=tmp, dirs=[d])            # változás nélkül nem ír újra
+    assert os.path.getmtime(man["path"]) == mtime
+
+
+def test_bovitmeny_azonosito_egyezik():
+    from kapocs.letoltes import EXTENSION_ID, FIREFOX_DIR
+    man = json.load(open(os.path.join(FIREFOX_DIR, "bovitmeny", "manifest.json"), encoding="utf-8"))
+    gecko = man["browser_specific_settings"]["gecko"]
+    assert gecko["id"] == EXTENSION_ID
+    assert gecko["data_collection_permissions"] == {"required": ["none"]}
+    assert "nativeMessaging" in man["permissions"]
+
+
+def test_letoltesi_mappa_csak_biztonsagos(tmp):
+    from kapocs.letoltes import safe_download_folder
+    ok = os.path.join(tmp, "Letöltések")
+    os.makedirs(ok)
+    assert safe_download_folder(ok) == os.path.realpath(ok)
+    hidden = os.path.join(tmp, ".config", "autostart")
+    os.makedirs(hidden)
+    assert safe_download_folder(hidden) == ""                 # rejtett mappa: soha
+    link = os.path.join(tmp, "ártatlan")
+    os.symlink(hidden, link)
+    assert safe_download_folder(link) == ""                   # linkkel sem csapható be
+    for bad in ("/etc", "/usr/bin", "/", "/run/user", "relativ/ut", "", os.path.join(tmp, "nincs-ilyen")):
+        assert safe_download_folder(bad) == "", bad
+
+
+def test_rossz_mappa_helyett_mentesi_mappa(app, tmp):
+    from kapocs.letoltes import save_dir
+    m = _mgr(tmp)
+    hidden = os.path.join(tmp, ".config", "autostart")
+    os.makedirs(hidden)
+    d = m.add("http://127.0.0.1:9/x.desktop", folder=hidden)
+    assert d.folder == save_dir()
+    m.remove(d)
+    assert d.name == "" or not d.name.startswith(".")
+
+
+def test_rejtett_fajlnev_nem_lesz_rejtett():
+    from kapocs.letoltes import safe_name
+    assert safe_name(".bashrc") == "bashrc"
+    assert safe_name("..profile") == "profile"
+
+
+def test_ellenorzoosszeg_ertelmezese():
+    from kapocs.letoltes import parse_checksum
+    h = "A" * 64
+    assert parse_checksum(h) == "sha256:" + "a" * 64
+    assert parse_checksum(f"sha256:{h}") == "sha256:" + "a" * 64
+    assert parse_checksum(f"{h.lower()}  ubuntu-24.04.iso") == "sha256:" + "a" * 64
+    assert parse_checksum("d41d8cd98f00b204e9800998ecf8427e") == "md5:d41d8cd98f00b204e9800998ecf8427e"
+    assert parse_checksum("b" * 128).startswith("sha512:")
+    assert parse_checksum("nem hash") == "" and parse_checksum("abc123") == ""
+
+
+def test_ellenorzes_a_vegen(app, tmp, server):
+    import hashlib
+    m = _mgr(tmp)
+    good = hashlib.sha256(DATA).hexdigest()
+    d = m.add(server + "/jo.bin", folder=tmp)
+    assert d.set_checksum(f"SHA256 ({good})")
+    assert _wait(app, lambda: d.verify in ("ok", "bad", "error")), d.state
+    assert d.verify == "ok"
+    seen = []
+    m.verified.connect(lambda it: seen.append(it.verify))
+    assert d.set_checksum("0" * 64)                       # rossz összeg: kész fájlnál azonnal ellenőriz
+    assert _wait(app, lambda: d.verify in ("bad", "ok", "error"))
+    assert d.verify == "bad" and seen == ["bad"]
+    m.save()
+    saved = json.load(open(os.path.join(tmp, "dl.json")))
+    assert saved[0]["checksum"] == "sha256:" + "0" * 64 and saved[0]["verify"] == "bad"
+
+
+def test_ellenorzoosszeg_kartya(app, tmp, server):
+    from kapocs.letoltes import DownloadsPage
+    m = _mgr(tmp)
+    page = DownloadsPage(None, m)
+    d = m.add(server + "/k.bin", folder=tmp)
+    d.set_checksum("1" * 64)
+    assert _wait(app, lambda: d.verify == "bad")
+    app.processEvents()
+    card = page.cards_by_id[d.id]
+    assert card.check.text().startswith("✖ SHA256 NEM egyezik")

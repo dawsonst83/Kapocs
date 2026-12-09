@@ -11,6 +11,7 @@ os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--no-sandbox --disable-gpu"
 os.environ["XDG_CONFIG_HOME"] = os.path.join(_TMP, "config")
 os.environ["XDG_DATA_HOME"] = os.path.join(_TMP, "data")
 os.environ["XDG_CACHE_HOME"] = os.path.join(_TMP, "cache")
+os.environ["KAPOCS_NO_FIREFOX_HOST"] = "1"          # a valódi Firefox-bejegyzéshez ne nyúljon
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # a Qt WebEngine-t a QApplication előtt kell betölteni (a programban is így van)

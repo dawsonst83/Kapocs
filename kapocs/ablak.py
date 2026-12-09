@@ -13,6 +13,7 @@ from .kezdolap import *  # noqa: F401,F403
 from .zar import *  # noqa: F401,F403
 from .telefon import *  # noqa: F401,F403
 from .tisztitas import *  # noqa: F401,F403
+from .letoltes import *  # noqa: F401,F403
 
 from PyQt6.QtGui import QRadialGradient as _QRadialGradient
 from PyQt6.QtCore import QPointF as _QPointF
@@ -260,6 +261,15 @@ class MainWindow(QMainWindow):
         self.group.addButton(self.nearby_btn, self.nearby_index)
         col.addWidget(self.nearby_btn)
 
+        # letöltések (Firefox-bővítmény, vagy bemásolt link)
+        self.downloads_page = DownloadsPage(ctrl, ctrl.downloads)
+        self.downloads_index = self.stack.addWidget(self.downloads_page)
+        self.downloads_btn = SideButton(
+            ctrl.downloads_icon, "Letöltések – a Firefoxból vagy bemásolt linkről; "
+            "megszakadás után folytatja  (Ctrl+Shift+D)", parent=side)
+        self.group.addButton(self.downloads_btn, self.downloads_index)
+        col.addWidget(self.downloads_btn)
+
         # meghajtók: betűs ikonok (Beállítások → Meghajtók fülön választhatók ki)
         self.files_page = FilesPage(ctrl)
         self.files_index = self.stack.addWidget(self.files_page)
@@ -368,22 +378,26 @@ class MainWindow(QMainWindow):
         sc(["Ctrl+Shift+K"], lambda: ctrl.send_path())
         sc(["Ctrl+Shift+F"], ctrl.show_remote_receive)
         sc(["Ctrl+Shift+L"], lambda: ctrl.show_window(self.nearby_index))
+        sc(["Ctrl+Shift+D"], lambda: ctrl.show_window(self.downloads_index))
         for i in range(n):
             sc([f"Ctrl+{i + 1}"], lambda i=i: self.select(i))
 
     def update_sidebar(self):
         want_remote = self.ctrl.opt("show_remote", True)
         want_nearby = self.ctrl.opt("show_nearby", True)
+        want_dl = self.ctrl.opt("show_downloads", True)
         self.remote_btn.setVisible(want_remote)
         self.nearby_btn.setVisible(want_nearby)
+        self.downloads_btn.setVisible(want_dl)
         self.viber_btn.setVisible(self.ctrl.opt("viber", False))
         # A sáv mindig látszik: alul ott a fogaskerék (beállítások).
-        self.sep.setVisible(want_remote or want_nearby)
+        self.sep.setVisible(want_remote or want_nearby or want_dl)
         self.rebuild_drives(force=True)
         self.files_page.apply_tree_opt()
         idx = self.stack.currentIndex()
         if ((idx == self.remote_index and not want_remote)
-                or (idx == self.nearby_index and not want_nearby)):
+                or (idx == self.nearby_index and not want_nearby)
+                or (idx == self.downloads_index and not want_dl)):
             self.select(self.home_index)
 
     def current_tab(self) -> str:
@@ -391,7 +405,7 @@ class MainWindow(QMainWindow):
         i = self.stack.currentIndex()
         return {self.remote_index: "send", self.nearby_index: "send",
                 self.files_index: "drives", self.home_index: "home", self.clean_index: "general",
-                self.phone_index: "send"}.get(i, "messaging")
+                self.phone_index: "send", self.downloads_index: "send"}.get(i, "messaging")
 
     def apply_glass(self):
         on = self.ctrl.opt("glass", True)
@@ -410,6 +424,8 @@ class MainWindow(QMainWindow):
         """A kiválasztott és éppen csatolt meghajtók gombjai a sávban."""
         wanted = self.ctrl.selected_drive_keys()
         drives = [d for d in mounted_drives() if d.key in wanted] if wanted else []
+        keys = {d.key for d in drives}
+        drives += [c for c in cloud_drives() if c.key not in keys]   # Google Drive, ha be van kapcsolva
         sig = [(d.key, d.label) for d in drives]
         if sig == self.drive_sig and not force:
             return
@@ -543,6 +559,8 @@ class MainWindow(QMainWindow):
             valid.append(self.remote_index)
         if self.ctrl.opt("show_nearby", True):
             valid.append(self.nearby_index)
+        if self.ctrl.opt("show_downloads", True):
+            valid.append(self.downloads_index)
         if index not in valid:
             index = self.home_index
         self.stack.setCurrentIndex(index)

@@ -19,12 +19,29 @@ def ctrl(app):
 
 def test_fooldal_es_oldalak(ctrl, app):
     w = ctrl.window
-    for idx in (w.home_index, w.remote_index, w.files_index):
+    for idx in (w.home_index, w.remote_index, w.files_index, w.downloads_index):
         w.select(idx)
         app.processEvents()
     w.select(w.home_index)
     ctrl.window.home_page.tick()
     assert w.current_tab() == "home"
+
+
+def test_letoltes_a_firefoxtol(ctrl, app, tmp):
+    """A gazda üzenete (helyi socketen) a Letöltések listájára kerül."""
+    from kapocs.letoltes import parse_download_command
+    import json
+    dl = parse_download_command(json.dumps({"cmd": "download", "dl": {
+        "url": "http://127.0.0.1:9/nincs.bin", "folder": tmp}}).encode())
+    n = len(ctrl.downloads.items)
+    ctrl.handle_download(dl)
+    assert len(ctrl.downloads.items) == n + 1
+    item = ctrl.downloads.items[0]
+    assert item.folder == tmp
+    assert item.id in ctrl.window.downloads_page.cards_by_id
+    ctrl.downloads.remove(item)
+    app.processEvents()
+    assert item.id not in ctrl.window.downloads_page.cards_by_id
 
 
 @pytest.mark.parametrize("tab", ["general", "home", "messaging", "send", "drives", "about",
@@ -87,3 +104,25 @@ def test_naptar_kartya(ctrl, app):
     assert any("Teszt emlékeztető" in t for t in texts) and "Holnap" in texts
     hp.month.shift(1); hp.month.shift(-1); hp.month.go_today()
     hp.check_reminders()
+
+
+def test_helyi_socket_csak_a_sajat_felhasznaloe():
+    import inspect
+    from kapocs import main
+    assert "UserAccessOption" in inspect.getsource(main.main)
+
+
+def test_uj_verzio_a_kezdolapon(ctrl, app):
+    """Új Kapocs-verziónál a „rendszer naprakész” helyén: „új verzió … elérhető”."""
+    h = ctrl.window.home_page
+    h._updates_done([], "")                      # a rendszer naprakész
+    assert not h.app_upd.isVisibleTo(h)
+    ctrl.update_peek = True
+    ctrl.on_update_result("available", "1.99", "")
+    assert h.app_upd.isVisibleTo(h) and h.app_upd.text() == "· új verzió 1.99 elérhető"
+    assert not h.upd.isVisibleTo(h)              # a „naprakész” helyén
+    h._updates_done(["firefox 1 -> 2"], "")      # ha rendszerfrissítés is van: mindkettő látszik
+    assert h.upd.isVisibleTo(h) and h.app_upd.isVisibleTo(h)
+    ctrl.update_peek = True
+    ctrl.on_update_result("latest", "1.9.4", "")
+    assert not h.app_upd.isVisibleTo(h)

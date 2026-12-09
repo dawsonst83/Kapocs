@@ -1,6 +1,6 @@
 Frissítés
 ----------------------
-cd <a Kapocs mappája> && bash install.sh --autostart
+cd /mnt/samsung/2026_Project/2026_Kapocs_by_pezo/ && bash install.sh --autostart
 
 
 TELEPÍTÉS ÉS FRISSÍTÉS
@@ -57,6 +57,10 @@ Mindig annál a fülnél nyílik meg, amelyik oldalon éppen vagy. Fülek:
  - Közeli eszközök: az ikon ki/be, a gép neve, és a megbízható eszközök listája
    (innen veheted ki azokat, amiktől kérdés nélkül fogad).
  - Meghajtók: melyik meghajtó kapjon betűs ikont a sávban.
+   Itt kapcsolható be a Google Drive is (alapból ki van kapcsolva): a KDE Rendszerbeállítások →
+   Online fiókok alatt hozzáadott Google-fiók Drive-ja G ikont kap a bal sávban, és a
+   fájlkezelőben böngészhető. Kell hozzá: sudo pacman -S kio-gdrive kio-fuse
+   Az rclone-nal csatolt mappát (pl. ~/GoogleDrive) is felismeri.
  - Névjegy: verzió, készítők, licenc, a felhasznált szabad szoftverek, gyorsbillentyűk,
    „Frissítés keresése” és „Megnyitás a GitHubon” gomb (F1-gyel is előjön).
 
@@ -243,3 +247,39 @@ KAPOCS A TELEFON BÖNGÉSZŐJÉBEN
  - Csak a házi hálózatról érhető el, csak PIN-nel párosított eszközről. 5 hibás PIN után vár.
    A párosított böngészők a Telefon oldalon láthatók és egyenként eltávolíthatók.
  - Port: 53318 (a telepítő ufw/firewalld esetén megnyitja a helyi hálózatnak).
+
+
+LETÖLTÉSEK (ÚJ AZ 1.9.4-BEN)
+----------------------------
+A bal sávban: ⬇ Letöltések (Ctrl+Shift+D). Ide kerülnek a Firefox letöltései, vagy ide
+illeszthetsz be (húzhatsz) egy linket.
+ - Szünet / Folytatás gomb. Ha megszakad a kapcsolat, magától újrapróbálja (5 mp, 15 mp, …),
+   és ott folytatja, ahol abbamaradt. Ha kilépsz vagy újraindul a gép, a következő
+   indításkor magától folytatja. (Ha a szerver nem engedi a folytatást, elölről kezdi, és szól.)
+ - A letöltés a Firefox által választott mappába megy (alapból a Letöltésekbe).
+ - Kész letöltés: Megnyitás, Mappa, a ⋯ gombbal küldés közeli eszközre vagy távolra.
+
+A FIREFOX-BŐVÍTMÉNY („Kapocs letöltő”) – egyszer kell beállítani
+ 1. A sima Firefox csak a Mozilla által aláírt bővítményt engedi tartósan. Az aláírás ingyenes,
+    és nem kerül nyilvános boltba („unlisted”): csak te kapod meg.
+ 2. API-kulcs: jelentkezz be a Firefox-fiókoddal itt:
+       https://addons.mozilla.org/developers/addon/api/key/
+    és kattints a „Generate new credentials” gombra (JWT kibocsátó + JWT titok).
+    A titkot senkinek ne add oda (Claude-nak se) – csak a terminálba írd be.
+ 3. Kell hozzá Node.js:  sudo pacman -S nodejs npm
+ 4. Aláírás (a Kapocs mappájában):  bash kapocs/firefox/alairas.sh
+    Bekéri a kulcsot, aláíratja (pár perc), és a Firefox felajánlja a telepítést → Hozzáadás.
+ 5. Töltsd fel a GitHubra a kapocs/firefox/ mappában keletkezett .xpi fájlt is, és futtasd
+    újra: bash install.sh – ezután a Letöltések oldalon a „Bővítmény telepítése a Firefoxba”
+    gomb is működik (pl. másik gépen).
+ - A Firefox eszköztárán a bővítmény ikonjával kapcsolod ki-be (KI felirat = a Firefox tölt le).
+ - Linken jobb klikk → „Letöltés Kapoccsal” akkor is működik, ha ki van kapcsolva.
+ - Privát ablak letöltéseit nem veszi át. Ha a Kapocs nem fut, a bővítmény elindítja;
+   ha valamiért nem érhető el, a letöltést visszaadja a Firefoxnak – nem vész el semmi.
+ - Új bővítményverzió aláírásakor előbb növeld a "version" számot itt:
+   kapocs/firefox/bovitmeny/manifest.json
+
+FRISSÍTÉS ÉS LETÖLTÉSEK
+ - A Kapocs magától csak induláskor frissül. Menet közben csak kézzel (Beállítások →
+   Általános → Ellenőrzés most). Amíg letöltés vagy átvitel fut, nem indul újra; kézi
+   frissítésnél megkérdezi, hogy most induljon-e újra (a letöltések utána folytatódnak).
