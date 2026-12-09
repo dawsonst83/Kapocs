@@ -633,6 +633,46 @@ def _sysfs_devices():
     return out
 
 
+SOLAAR_KIND = {"keyboard": "keyboard", "mouse": "mouse", "trackball": "mouse", "touchpad": "mouse",
+               "headset": "headphones", "gamepad": "gamepad-2"}
+
+
+def parse_solaar(text: str) -> list:
+    """A `solaar show` kimenete → eszközök akkuja. Eszközsor: „  1: MX Keys S”, alatta
+    „     Kind : keyboard” és „     Battery: 45%, BatteryStatus.DISCHARGING.”"""
+    out, dev = [], None
+    for ln in text.splitlines():
+        m = re.match(r"^  (\d+): (\S.*?)\s*$", ln)
+        if m:
+            dev = dict(name=m.group(2), kind=guess_kind(m.group(2)), pct=None, charging=False, full=False)
+            out.append(dev)
+            continue
+        if dev is None:
+            continue
+        m = re.match(r"^     Kind\s*:\s*(\w+)", ln)
+        if m:
+            dev["kind"] = SOLAAR_KIND.get(m.group(1).lower(), dev["kind"])
+            continue
+        m = re.match(r"^     Battery:\s*(\d+)%(?:,\s*BatteryStatus\.(\w+))?", ln)
+        if m:
+            st = (m.group(2) or "").upper()
+            dev.update(pct=int(m.group(1)), charging=st in ("RECHARGING", "SLOW_RECHARGE", "ALMOST_FULL"),
+                       full=st == "FULL")
+    return [d for d in out if d["pct"] is not None]
+
+
+def _solaar_devices():
+    """Logitech-eszközök a Solaaron át (ha a UPower nem látja őket, pl. Bolt vevővel). Lassú (1-3 mp),
+    ezért a Kezdőlap háttérszálon hívja."""
+    if not shutil.which("solaar"):
+        return []
+    try:
+        r = subprocess.run(["solaar", "show"], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return parse_solaar(r.stdout)
+
+
 def peripheral_batteries() -> list:
     """A csatlakozott külső eszközök (egér, billentyűzet, fejhallgató, kontroller…) akkuja.
     Elem: dict(name, kind, pct, charging, full). Névre egyszer szerepel minden eszköz."""
@@ -642,6 +682,8 @@ def peripheral_batteries() -> list:
         devs = None
     if not devs:
         devs = _sysfs_devices()                       # tartalék: a kernel listája (Logitech adó-vevő is)
+    if not devs:
+        devs = _solaar_devices()                      # végül: a Solaar (Logitech Bolt / Unifying)
     seen, out = set(), []
     for d in devs:
         if d["pct"] is None or d["name"].lower() in seen:

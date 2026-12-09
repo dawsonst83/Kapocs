@@ -95,3 +95,30 @@ def test_eszkozok_akkuja_busctl(monkeypatch):
     assert set(got) == {"MX Keys S", "MX Master 3S"}
     assert got["MX Keys S"]["pct"] == 45 and got["MX Keys S"]["kind"] == "keyboard"
     assert got["MX Master 3S"]["full"] and got["MX Master 3S"]["kind"] == "mouse"
+
+
+SOLAAR = """Bolt Receiver
+  Device path  : /dev/hidraw3
+  1: MX Keys S
+     Kind         : keyboard
+         8: UNIFIED BATTERY        {1004} V3
+            Battery: 45%, BatteryStatus.DISCHARGING.
+         9: REPROG CONTROLS V4     {1B04} V5
+         1: Brightness Up             , default: Brightness Up               => Brightness Up
+     Battery: 45%, BatteryStatus.DISCHARGING.
+  2: MX Master 3S
+     Kind         : mouse
+         8: UNIFIED BATTERY        {1004} V3
+            Battery: 100%, BatteryStatus.RECHARGING.
+     Battery: 100%, BatteryStatus.RECHARGING.
+  3: Régi egér
+     Kind         : mouse
+     Battery: N/A
+"""
+
+
+def test_solaar_kimenet():
+    from kapocs.rendszer import parse_solaar
+    got = parse_solaar(SOLAAR)
+    assert [(d["name"], d["kind"], d["pct"], d["charging"]) for d in got] == [
+        ("MX Keys S", "keyboard", 45, False), ("MX Master 3S", "mouse", 100, True)]

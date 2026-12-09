@@ -3,6 +3,7 @@ Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mu
 ## 1.9.5
 - Kezdőlap → új Programok kártya (mint a Mission Center): a legtöbbet használó programok CPU-, memória-, lemez- és GPU-használata; jobb klikkel bezárhatók vagy kényszerítve leállíthatók; a „Mind…” gomb a teljes, rendezhető listát nyitja meg. A Python-szkripteket néven nevezi (pl. „turing-smart-screen-python (main.py)”).
 - Értesítés, ha egy program 3 perce folyamatosan legalább egy processzormagot leterhel.
+- Kezdőlap felső sora: a Logitech-eszközök (pl. MX Keys S, MX Master 3S) akkuja Bolt vevővel is látszik – ha a rendszer nem látja őket, a Solaarból olvassa.
 - Kezdőlap → Processzor: a terhelés mellett a pillanatnyi órajel is (pl. 12% · 4,2 GHz), a magok átlaga.
 - Firefox-bővítmény: az aláírt változat a Kapocs mellé került – a Letöltések oldalon egy kattintással telepíthető.
 

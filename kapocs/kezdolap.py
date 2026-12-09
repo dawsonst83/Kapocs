@@ -785,10 +785,25 @@ class HomePage(QWidget):
 
     # --- külső eszközök akkuja
     def refresh_periph(self):
-        try:
-            devs = peripheral_batteries()
-        except Exception:                                   # noqa: BLE001 – a Kezdőlap ettől ne álljon le
-            devs = []
+        """Háttérszálon kérdez (a Solaar akár pár másodperc is lehet), az eredmény a _periph_done-ba megy."""
+        if getattr(self, "periph_busy", False):
+            return
+        self.periph_busy = True
+        if not hasattr(self, "periph_bridge"):
+            self.periph_bridge = _HealthBridge()
+            self.periph_bridge.done.connect(self._periph_done)
+
+        def work():
+            try:
+                devs = peripheral_batteries()
+            except Exception:                               # noqa: BLE001 – a Kezdőlap ettől ne álljon le
+                devs = []
+            self.periph_bridge.emit(devs)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _periph_done(self, devs):
+        self.periph_busy = False
+        devs = devs or []
         self.periph_last = devs
         names = [d["name"] for d in devs]
         for n in list(self.periph_chips):
