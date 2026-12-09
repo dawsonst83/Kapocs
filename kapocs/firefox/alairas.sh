@@ -22,8 +22,8 @@ fi
 # A kibocsátó „user:12345:67” alakú; ha a „user:” lemaradt a másolásból, pótoljuk.
 AMO_JWT_ISSUER="${AMO_JWT_ISSUER//[[:space:]]/}"
 AMO_JWT_SECRET="${AMO_JWT_SECRET//[[:space:]]/}"          # bemásoláskor becsúszott szóköz / sortörés
-echo "Kibocsátó: $AMO_JWT_ISSUER   (titok: ${#AMO_JWT_SECRET} karakter – a Mozilla titka 64 karakteres)"
 [[ "$AMO_JWT_ISSUER" == user:* ]] || AMO_JWT_ISSUER="user:$AMO_JWT_ISSUER"
+echo "Kibocsátó: $AMO_JWT_ISSUER   (titok: ${#AMO_JWT_SECRET} karakter – a Mozilla titka 64 karakteres)"
 
 # A kulcs környezeti változóban megy át, NEM a parancssorban: így az npm/npx
 # nem írja ki a képernyőre (és nem kerül a folyamatlistába sem).
