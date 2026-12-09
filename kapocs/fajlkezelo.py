@@ -294,7 +294,7 @@ def make_archive(paths, target, fmt, progress=None):
             os.remove(tmp)
 
 
-def extract_archive(path, dest, password=None):
+def extract_archive(path, dest, password=None, progress=None):
     """Kibontás a dest mappába. ZIP/TAR: Pythonnal, biztonságosan (semmi sem kerülhet a mappán
     kívülre); 7z/RAR és a többi: bsdtar-ral (a libarchive része, Archon mindig ott van)."""
     import zipfile
@@ -304,11 +304,18 @@ def extract_archive(path, dest, password=None):
     real_dest = os.path.realpath(dest)
     if low.endswith(".zip"):
         with zipfile.ZipFile(path) as z:
-            for info in z.infolist():
+            infos = z.infolist()
+            for info in infos:
                 target = os.path.realpath(os.path.join(dest, info.filename))
                 if not (target == real_dest or target.startswith(real_dest + os.sep)):
                     raise ValueError(f"veszélyes útvonal az archívumban: {info.filename}")
-            z.extractall(dest)
+            total = sum(i.file_size for i in infos) or 1
+            done = 0
+            for info in infos:
+                z.extract(info, dest)
+                done += info.file_size
+                if progress:
+                    progress(done * 100 // total)
         return
     if low.endswith((".tar", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz2")):
         with tarfile.open(path) as t:
@@ -321,10 +328,33 @@ def extract_archive(path, dest, password=None):
                         raise ValueError(f"veszélyes elem az archívumban: {m.name}")
                 t.extractall(dest)
         return
-    _extract_external(path, dest, password)
+    _extract_external(path, dest, password, progress)
 
 
-def _extract_external(path, dest, password):
+def _run_with_progress(cmd, progress):
+    """Lefuttatja a parancsot, és a kimenetéből kiolvasott „45%”-okat továbbadja.
+    (A 7z és az unrar a százalékot visszatörlő karakterekkel frissíti egy sorban.)"""
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         stdin=subprocess.DEVNULL)
+    chunks, tail, last = [], b"", -1
+    while True:
+        chunk = p.stdout.read1(4096)
+        if not chunk:
+            break
+        chunks.append(chunk)
+        if progress:
+            found = re.findall(rb"(\d{1,3})%", tail + chunk)
+            if found:
+                pct = int(found[-1])
+                if 0 <= pct <= 100 and pct != last:
+                    last = pct
+                    progress(pct)
+        tail = chunk[-8:]
+    p.wait()
+    return p.returncode, b"".join(chunks).decode("utf-8", errors="replace")
+
+
+def _extract_external(path, dest, password, progress=None):
     """7z/RAR (darabolt és jelszavas is): 7z → unrar → bsdtar, ami épp van.
     A jelszót csak ennek a futásnak adja át, sehová nem menti."""
     is_rar = ".rar" in path.lower()
@@ -332,7 +362,7 @@ def _extract_external(path, dest, password):
     sz = shutil.which("7z") or shutil.which("7za")
     if sz:
         # -p mindig megadva (üresen is), így a 7z nem áll meg jelszót kérni
-        attempts.append([sz, "x", "-y", f"-o{dest}", f"-p{password or ''}", path])
+        attempts.append([sz, "x", "-y", "-bsp1", f"-o{dest}", f"-p{password or ''}", path])
     if is_rar and shutil.which("unrar"):
         attempts.append(["unrar", "x", "-o+", f"-p{password}" if password else "-p-", path, dest + os.sep])
     if shutil.which("bsdtar") and not password:
@@ -341,9 +371,8 @@ def _extract_external(path, dest, password):
         raise ValueError("ehhez kell a 7zip csomag:  sudo pacman -S 7zip")
     last = ""
     for cmd in attempts:
-        r = subprocess.run(cmd, capture_output=True, text=True)
-        out = (r.stderr + r.stdout)
-        if r.returncode == 0:
+        code, out = _run_with_progress(cmd, progress)
+        if code == 0:
             return
         low = out.lower()
         if any(k in low for k in ("wrong password", "incorrect password", "enter password",
@@ -359,6 +388,7 @@ def _extract_external(path, dest, password):
 class FileOps(QObject):
     """Másolás/áthelyezés a háttérben, hogy a nagy fájloknál se fagyjon le az ablak."""
     sig_progress = pyqtSignal(str)
+    sig_percent = pyqtSignal(int)      # 0–100: a folyamatjelző értéke; -1: nincs (elrejtés)
     sig_done = pyqtSignal(str)
     sig_password = pyqtSignal(str, str, bool, bool)   # (archívum, célmappa, saját mappa?, hibás volt?)
 
@@ -369,8 +399,10 @@ class FileOps(QObject):
         def work():
             name = os.path.basename(target)
             try:
-                make_archive(paths, target, fmt,
-                             lambda i, n: self._emit(self.sig_progress, f"Tömörítés… {i}/{n} – {name}"))
+                def prog(i, n):
+                    self._emit(self.sig_progress, f"Tömörítés… {i * 100 // n}% – {name}")
+                    self._emit(self.sig_percent, i * 100 // n)
+                make_archive(paths, target, fmt, prog)
                 self._emit(self.sig_done, f"✅ Elkészült: {name} ({human_size(os.path.getsize(target))})")
             except (OSError, ValueError) as e:
                 self._emit(self.sig_done, f"⚠ A tömörítés nem sikerült: {e}")
@@ -383,11 +415,18 @@ class FileOps(QObject):
 
         def work():
             bad = 0
-            for a in firsts:
-                self._emit(self.sig_progress, f"Kibontás… {os.path.basename(a)}")
+            for n, a in enumerate(firsts, 1):
+                name = os.path.basename(a)
+                count = f" ({n}/{len(firsts)})" if len(firsts) > 1 else ""
+
+                def prog(pct, name=name, count=count):
+                    self._emit(self.sig_progress, f"Kibontás{count}… {pct}% – {name}")
+                    self._emit(self.sig_percent, pct)
+                self._emit(self.sig_progress, f"Kibontás{count}… {name}")
+                self._emit(self.sig_percent, 0)
                 dest = unique_path(folder, archive_stem(a)) if own_folder else folder
                 try:
-                    extract_archive(a, dest, password)
+                    extract_archive(a, dest, password, prog)
                 except PasswordNeeded:
                     if own_folder:
                         shutil.rmtree(dest, ignore_errors=True)     # félkész mappa ne maradjon
@@ -404,9 +443,9 @@ class FileOps(QObject):
                        else "✅ Kibontás kész.")
         threading.Thread(target=work, daemon=True).start()
 
-    def _emit(self, sig, text):
+    def _emit(self, sig, value):
         try:
-            sig.emit(text)
+            sig.emit(value)
         except RuntimeError:
             pass
 
@@ -489,6 +528,7 @@ class FilesPage(QWidget):
         self.ops = FileOps()
         self.ops.sig_progress.connect(self._set_status)
         self.ops.sig_done.connect(self._ops_done)
+        self.ops.sig_percent.connect(self._set_percent)
         self.ops.sig_password.connect(self._ask_archive_password)
 
         lay = QVBoxLayout(self)
@@ -612,7 +652,17 @@ class FilesPage(QWidget):
 
         self.status = QLabel()
         self.status.setStyleSheet("color: palette(placeholder-text);")
-        lay.addWidget(self.status)
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 100)
+        self.bar.setFixedWidth(220)
+        self.bar.setFixedHeight(16)
+        self.bar.setFormat("%p%")
+        self.bar.hide()
+        status_row = QHBoxLayout()
+        status_row.setContentsMargins(0, 0, 0, 0)
+        status_row.addWidget(self.status, 1)
+        status_row.addWidget(self.bar)
+        lay.addLayout(status_row)
 
         def key(keys, fn):
             for k in keys:
@@ -781,7 +831,15 @@ class FilesPage(QWidget):
     def _set_status(self, text):
         self.status.setText(text)
 
+    def _set_percent(self, pct):
+        if pct < 0:
+            self.bar.hide()
+        else:
+            self.bar.setValue(pct)
+            self.bar.show()
+
     def _ops_done(self, text):
+        self.bar.hide()
         self.status.setText(text)
         self._update_free()
         QTimer.singleShot(5000, self._update_status)
