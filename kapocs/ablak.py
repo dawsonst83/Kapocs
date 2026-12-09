@@ -151,6 +151,18 @@ def glass_qss(dark: bool) -> str:
     # kicsúszott sáv: majdnem átlátszatlan, hogy a mögötte lévő oldal ne zavarja a neveket
     wide = ('QWidget#side[wide="true"] { background: rgba(%s); border-right: 1px solid rgba(%s); }'
             % (("22,26,32,255", "255,255,255,30") if dark else ("246,250,251,255", "0,0,0,35")))
+    # vékony, áttetsző görgetősáv a lista- és fájlnézetekben (az üveghatáshoz illik)
+    handle = "rgba(255,255,255,70)" if dark else "rgba(0,0,0,55)"
+    wide += ("QAbstractItemView QScrollBar:vertical, QAbstractItemView QScrollBar:horizontal,"
+             " QScrollArea QScrollBar:vertical { background: transparent; border: 0;"
+             " width: 10px; height: 10px; margin: 2px; }"
+             "QAbstractItemView QScrollBar::handle, QScrollArea QScrollBar::handle"
+             " { background: %s; border-radius: 4px; min-height: 28px; min-width: 28px; }"
+             "QAbstractItemView QScrollBar::add-line, QAbstractItemView QScrollBar::sub-line,"
+             " QScrollArea QScrollBar::add-line, QScrollArea QScrollBar::sub-line { width: 0; height: 0; }"
+             "QAbstractItemView QScrollBar::add-page, QAbstractItemView QScrollBar::sub-page,"
+             " QScrollArea QScrollBar::add-page, QScrollArea QScrollBar::sub-page"
+             " { background: transparent; }" % handle)
     if dark:
         return ("QWidget#side { background: rgba(10,13,17,110); }" + wide +
                 "QListWidget, QTreeView, QListView { background: rgba(24,28,34,190); border-radius: 8px; }"

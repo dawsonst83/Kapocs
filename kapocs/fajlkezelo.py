@@ -568,8 +568,27 @@ class FolderTreePanel(QFrame):
         self.tree.setFrameShape(QFrame.Shape.NoFrame)
         self.tree.setMouseTracking(True)
         self.tree.clicked.connect(self._clicked)
-        self.tree.hide()
-        h.addWidget(self.tree, 1)
+        # a fa fölött: cím és rögzítő gomb
+        self.body = QWidget(self)
+        bl = QVBoxLayout(self.body)
+        bl.setContentsMargins(4, 4, 2, 2)
+        bl.setSpacing(2)
+        head = QHBoxLayout()
+        head.setContentsMargins(6, 0, 0, 0)
+        cap = QLabel("<b>Mappák</b>")
+        head.addWidget(cap)
+        head.addStretch(1)
+        self.pin = QToolButton(self.body)
+        self.pin.setText("📌")
+        self.pin.setCheckable(True)
+        self.pin.setAutoRaise(True)
+        self.pin.setToolTip("Rögzítés: a mappafa nyitva marad, a fájlok mellé kerülnek")
+        self.pin.toggled.connect(self._pin_toggled)
+        head.addWidget(self.pin)
+        bl.addLayout(head)
+        bl.addWidget(self.tree, 1)
+        self.body.hide()
+        h.addWidget(self.body, 1)
         self.root = None
         self.anim = _QVA(self)
         self.anim.setDuration(190)
@@ -580,6 +599,7 @@ class FolderTreePanel(QFrame):
         self.close_timer = QTimer(self, singleShot=True, interval=300)
         self.close_timer.timeout.connect(lambda: self._slide(False))
         self._w = self.NARROW
+        self.pinned = False
         self._style()
 
     def _style(self):
@@ -589,7 +609,11 @@ class FolderTreePanel(QFrame):
         self.setStyleSheet(
             f"QFrame#ftree {{ background: {bg}; border: 1px solid {border};"
             " border-top-left-radius: 10px; border-bottom-left-radius: 10px; }"
-            f"QTreeView {{ background: transparent; color: {text}; padding: 4px; outline: 0; }}"
+            f"QTreeView {{ background: transparent; color: {text}; padding: 2px; outline: 0; }}"
+            f"QLabel {{ color: {text}; background: transparent; }}"
+            "QToolButton { border-radius: 6px; padding: 2px 4px; }"
+            "QToolButton:checked { background: qlineargradient(x1:0, y1:0, x2:1, y2:1,"
+            " stop:0 #3FC1B0, stop:1 #1E9BA8); }"
             "QTreeView::item { padding: 3px 2px; border-radius: 5px; }"
             "QTreeView::item:hover { background: qlineargradient(x1:0, y1:0, x2:1, y2:1,"
             " stop:0 #EEB04A, stop:1 #E07D2C); color: #FFFFFF; }"
@@ -610,10 +634,34 @@ class FolderTreePanel(QFrame):
 
     def _set_width(self, w):
         self._w = w
-        self.tree.setVisible(w > self.NARROW + 20)
+        self.body.setVisible(w > self.NARROW + 20)
         self.place()
 
+    def set_pinned(self, on):
+        """Rögzítve: mindig nyitva, és a fájlnézet helyet ad neki (nem takarja ki)."""
+        self.pin.blockSignals(True)
+        self.pin.setChecked(on)
+        self.pin.blockSignals(False)
+        self._pin_toggled(on, save=False)
+
+    def _pin_toggled(self, on, save=True):
+        self.pinned = on
+        if save:
+            self.page.ctrl.settings.setValue("opt/files_tree_pinned", on)
+        self.handle.setVisible(not on)
+        self.page.views.setContentsMargins(0, 0, (self.WIDE if on else self.NARROW) + 4, 0)
+        if on:
+            self.anim.stop()
+            self._style()
+            self._set_width(self.WIDE)
+            self.sync(self.page.current())
+        elif not self.underMouse():
+            self._slide(False)
+        QTimer.singleShot(0, self.place)
+
     def _slide(self, wide):
+        if self.pinned:
+            return
         if wide and not self.underMouse():
             return
         if wide:
@@ -627,7 +675,7 @@ class FolderTreePanel(QFrame):
     def enterEvent(self, e):
         super().enterEvent(e)
         self.close_timer.stop()
-        if self._w < self.WIDE:
+        if self._w < self.WIDE and not self.pinned:
             self.open_timer.start()
 
     def leaveEvent(self, e):
@@ -871,7 +919,10 @@ class FilesPage(QWidget):
     def apply_tree_opt(self):
         on = self.ctrl.opt("files_tree", True)
         self.ftree.setVisible(on)
-        self.views.setContentsMargins(0, 0, FolderTreePanel.NARROW + 4 if on else 0, 0)
+        if on:
+            self.ftree.set_pinned(self.ctrl.opt("files_tree_pinned", False))
+        else:
+            self.views.setContentsMargins(0, 0, 0, 0)
         QTimer.singleShot(0, self.ftree.place)
 
     def resizeEvent(self, e):

@@ -1,7 +1,8 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
 ## 1.9.3
-- Fájlkezelő: kicsúszó mappafa a jobb szélen („Mappák” fül). Egérrávitelre kicsúszik, az aktuális mappa ki van jelölve, kattintásra oda ugrik. Kikapcsolható: Beállítások → Általános.
+- Vékony, áttetsző görgetősávok a fájl- és listanézetekben.
+- Fájlkezelő: kicsúszó mappafa a jobb szélen („Mappák” fül). Egérrávitelre kicsúszik, az aktuális mappa ki van jelölve, kattintásra oda ugrik. A 📌 gombbal rögzíthető: ilyenkor nyitva marad, és a fájlok mellé kerül. Kikapcsolható: Beállítások → Általános.
 - Türkiz gombok az egész programban (sötét módban mélyebb árnyalattal), a fehér helyett.
 - Telefon: az akku színe a töltöttségtől függ (zöld / sárga / piros), töltéscsík, „tölt / nem tölt”, és 15% alatt figyelmeztetés (asztali értesítés is). Látszik a mobilhálózat (4G/5G) és a térerő, valamint a legutóbbi értesítések tartalma, ✕-szel eltüntethetők. A Kezdőlapon és a Telefon oldalon is.
 - Kicsúszó bal sáv: ha az egeret a sávra viszed, kicsúszik, és az ikonok mellett a nevük is látszik; az egér alatti sor narancs hátteret kap. Kikapcsolható: Beállítások → Általános.
