@@ -178,3 +178,28 @@ def test_telefon_akkuja_a_felso_sorban(ctrl, app, monkeypatch):
     assert set(names) == {"MX Keys S", "Pixel 8", "Galaxy Tab"}
     assert names["Pixel 8"]["kind"] == "smartphone" and names["Galaxy Tab"]["kind"] == "tablet"
     assert "Pixel 8" in h.periph_chips
+
+
+def test_gmail_firefoxkent_mutatkozik_be(app):
+    """A Google a beágyazott Chromiumot nem engedi bejelentkezni, a Firefoxot igen."""
+    from datetime import date
+    from kapocs.common import firefox_user_agent, make_firefox_profile, QWebEngineProfile
+    assert firefox_user_agent(date(2025, 6, 24)).endswith("Firefox/140.0")
+    assert "rv:153.0" in firefox_user_agent(date(2026, 6, 24))          # négyhetente egy új verzió
+    ua = firefox_user_agent()
+    assert "Gecko/20100101" in ua and "Chrome" not in ua and "QtWebEngine" not in ua
+    prof = QWebEngineProfile("kapocs-teszt-firefox")
+    make_firefox_profile(prof)
+    assert prof.httpUserAgent() == ua
+    if hasattr(prof, "clientHints"):
+        assert not prof.clientHints().isAllClientHintsEnabled()
+    assert any(s.name() == "kapocs-firefox" for s in prof.scripts().toList())
+
+
+def test_vezerlo_gmail_profilja_firefox(ctrl):
+    gm = [s for s in ctrl.services if s.key == "gmail"]
+    if gm:
+        assert "Firefox/" in gm[0].profile.httpUserAgent()
+    for s in ctrl.services:
+        if s.key == "messenger":
+            assert "Firefox/" not in s.profile.httpUserAgent()        # a többi marad Chromium

@@ -57,6 +57,8 @@ class Controller:
                 QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
             # Normál Chrome-ként mutatkozik be (a "QtWebEngine" jelölést egyes oldalak tiltják)
             prof.setHttpUserAgent(re.sub(r"\s*QtWebEngine/\S+", "", prof.httpUserAgent()))
+            if svc.ua == "firefox":                  # a Google csak így engedi a bejelentkezést
+                make_firefox_profile(prof)
             s = prof.settings()
             W = QWebEngineSettings.WebAttribute
             s.setAttribute(W.PlaybackRequiresUserGesture, False)

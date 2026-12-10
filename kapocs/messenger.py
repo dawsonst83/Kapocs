@@ -4,8 +4,9 @@ from .elemek import *  # noqa: F401,F403
 
 # ================================================================ szolgáltatás (Messenger)
 class Service:
-    def __init__(self, key, name, url, domains, color, letter=None, glyph=None):
+    def __init__(self, key, name, url, domains, color, letter=None, glyph=None, ua=None):
         self.key, self.name, self.url, self.domains = key, name, url, domains
+        self.ua = ua                     # "firefox": Firefoxként mutatkozik be (Google-bejelentkezés)
         # saját színes csempe: a Messenger buborékkal, a Gmail borítékkal, a többi a kezdőbetűjével
         self.icon = (mac_tile_icon(None, color, letter=letter) if letter else
                      mac_tile_icon(glyph or "message-circle", color,

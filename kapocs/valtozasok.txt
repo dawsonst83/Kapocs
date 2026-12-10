@@ -1,5 +1,8 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 2.0.8
+- Javítva: a Gmailbe nem lehetett bejelentkezni („Couldn’t sign you in – This browser or app may not be secure”). A Gmail mostantól Firefoxként mutatkozik be a Google-nek, így a bejelentkezés működik. Ha a hibaoldal még ott van, kattints a Gmail ikonra és jelentkezz be újra.
+
 ## 2.0.7
 - Új: Gmail a bal sávban, saját ikonnal (piros boríték). Levelek olvasása, írása, megválaszolása a Kapocs ablakában; a bejelentkezés megmarad, az ikonon látszik az olvasatlan levelek száma. Frissítés után magától bekapcsol; ha nem kell: Beállítások → Üzenetküldés → Gmail kipipálása (a Kapocs újraindítása után tűnik el). Az értesítéshez a Gmailben: Beállítások → Asztali értesítések bekapcsolása. A levelekben lévő linkek a rendes böngészőben nyílnak meg.
 

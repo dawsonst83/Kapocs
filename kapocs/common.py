@@ -51,7 +51,7 @@ except ImportError:
 
 APP_ID = "kapocs"
 APP_NAME = "Kapocs"
-APP_VERSION = "2.0.7"
+APP_VERSION = "2.0.8"
 APP_AUTHORS = "Pezo & Claude"
 AUTOSTART_FILE = os.path.expanduser(f"~/.config/autostart/{APP_ID}.desktop")
 DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
@@ -67,7 +67,7 @@ SERVICE_CATALOG = [
          desc="Facebook Messenger"),
     dict(key="gmail", name="Gmail", url="https://mail.google.com/mail/u/0/#inbox",
          domains=("google.com", "gstatic.com", "googleusercontent.com", "googleapis.com"),
-         color="#EA4335", glyph="mail",
+         color="#EA4335", glyph="mail", ua="firefox",
          desc="Levelek olvasása, írása és megválaszolása (bejelentkezés a Google-fiókoddal)"),
     dict(key="whatsapp", name="WhatsApp", url="https://web.whatsapp.com/",
          domains=("whatsapp.com", "whatsapp.net"), color="#1FA855", letter="W",
@@ -92,6 +92,39 @@ SERVICE_CATALOG = [
          desc="Munkahelyi csevegő"),
 ]
 DEFAULT_SERVICES = ("messenger", "gmail")
+
+
+def firefox_user_agent(today=None) -> str:
+    """Egy friss Firefox bemutatkozása. A Google a beágyazott Chromiumot („QtWebEngine”) nem engedi
+    bejelentkezni („This browser or app may not be secure”), a Firefoxot igen. A verziószám a dátumból
+    jön (a Firefox négyhetente ad ki újat; a 140-es 2025. június 24-én jelent meg), hogy ne legyen
+    gyanúsan régi."""
+    from datetime import date as _date
+    today = today or _date.today()
+    ver = 140 + max(0, (today - _date(2025, 6, 24)).days // 28)
+    return f"Mozilla/5.0 (X11; Linux x86_64; rv:{ver}.0) Gecko/20100101 Firefox/{ver}.0"
+
+
+# Firefoxként bemutatkozó profilban a Chromium saját jelei is eltűnnek (a navigator.userAgentData)
+HIDE_CHROMIUM_JS = ("try { Object.defineProperty(Navigator.prototype, 'userAgentData', "
+                    "{ get: () => undefined, configurable: true }); } catch (e) {}")
+
+
+def make_firefox_profile(prof):
+    """A profil Firefoxként mutatkozik be: fejléc, navigator.userAgent, és a Chromium-jelek
+    (Client Hints fejlécek, navigator.userAgentData) nélkül."""
+    from PyQt6.QtWebEngineCore import QWebEngineScript
+    prof.setHttpUserAgent(firefox_user_agent())
+    hints = prof.clientHints() if hasattr(prof, "clientHints") else None     # Qt 6.8+
+    if hints is not None:
+        hints.setAllClientHintsEnabled(False)
+    sc = QWebEngineScript()
+    sc.setName("kapocs-firefox")
+    sc.setSourceCode(HIDE_CHROMIUM_JS)
+    sc.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+    sc.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+    sc.setRunsOnSubFrames(True)
+    prof.scripts().insert(sc)
 NEW_SERVICES = (("gmail", "services/gmail_added"),)    # frissítéskor egyszer bekapcsoljuk (kikapcsolható)
 
 
