@@ -188,6 +188,8 @@ class VacuumPage(QWidget):
         self.batt = QProgressBar()
         self.batt.setRange(0, 100)
         self.batt.setFormat("%p%")
+        self.batt.setTextVisible(True)
+        self.batt.setMaximumWidth(320)
         brow.addWidget(self.batt, 1)
         self.charging = QLabel()
         brow.addWidget(self.charging)
@@ -463,7 +465,14 @@ class VacuumPage(QWidget):
         self.charging.setText("⚡" if ch == 1 else "")
         fl = vals.get(tuple(ids["fault"])) if "fault" in ids else None
         fname = ids.get("fault_names", {}).get(fl, "") if fl not in (None, 0) else ""
-        self.fault.setText(f"⚠ Hiba: {fname or fl}" if fl not in (None, 0) else "")
+        st_en = str(ids.get("status_names", {}).get(st, "")).lower()
+        # a hibakódot csak akkor mutatjuk, ha a porszívó tényleg hibát jelez (a kód mellett állapotkódok is
+        # vannak, pl. „feltöltve” közben is küld számot); ha nincs hozzá leírás, a Xiaomi Home app mondja meg
+        if fl not in (None, 0) and ("error" in st_en or fname):
+            self.fault.setText(f"⚠ Hiba: {fname}" if fname else
+                               f"⚠ Hibát jelez (kód: {fl}) – a Xiaomi Home appban látszik, mi a gond.")
+        else:
+            self.fault.setText("")
         self.status.setText("Frissítve: " + datetime.now().strftime("%H:%M:%S"))
 
     def do_action(self, key):

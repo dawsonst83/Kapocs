@@ -1,5 +1,8 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 2.1.7
+- Porszívó: nem ír ki „Hiba: 68”-at, amikor nincs is hiba (a porszívó ilyenkor csak egy állapotkódot küld). Hibát csak akkor jelez, ha a porszívó tényleg hibás állapotban van. Az akku százaléka is jól látszik.
+
 ## 2.1.6
 - Porszívó: új, ajánlott belépés QR-kóddal – a Xiaomi Home appal kell beolvasni (Profil → jobb felül a beolvasó ikon), így nem kell jelszó, ellenőrző kód és képes kód sem.
 - Porszívó: ha jelszavas belépésnél a Xiaomi ellenőrzést kér, a kódot (e-mailben vagy SMS-ben) mostantól a Kapocsba kell beírni, és a Kapocs megjegyezteti a gépet a Xiaomival. Eddig a böngészős jóváhagyás után a belépés újra elölről kezdődött.

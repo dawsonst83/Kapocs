@@ -196,7 +196,8 @@ SPEC = {"type": "urn:miot-spec-v2:device:vacuum:0000A006:xiaomi-c102gl:1", "serv
      "properties": [
          {"iid": 1, "type": "urn:miot-spec-v2:property:status:00000007:xiaomi-c102gl:1",
           "value-list": [{"value": 1, "description": "Sweeping"}, {"value": 2, "description": "Idle"},
-                         {"value": 6, "description": "Charging"}]},
+                         {"value": 6, "description": "Charging"},
+                         {"value": 4, "description": "Error"}, {"value": 13, "description": "Charging Completed"}]},
          {"iid": 2, "type": "urn:miot-spec-v2:property:fault:00000009:xiaomi-c102gl:1",
           "value-list": [{"value": 0, "description": "No Faults"}, {"value": 3, "description": "Wheel Stuck"}]}],
      "actions": [{"iid": 1, "type": "urn:miot-spec-v2:action:start-sweep:00002804:xiaomi-c102gl:1", "in": []},
@@ -320,6 +321,11 @@ def test_porszivo_oldal(app, tmp):
     assert _wait(app, lambda: page.stack.currentIndex() == 2 and page.ids and not page.busy)
     assert _wait(app, lambda: page.state_lbl.text() == "Takarít")
     assert page.batt.value() == 64 and page.charging.text() == "⚡" and "Wheel Stuck" in page.fault.text()
+    page.ids = dict(page.ids, fault_names={})                          # leírás nélküli kód, nem hibás állapot
+    page._props({(2, 1): 13, (3, 1): 100, (2, 2): 68}, None)
+    assert page.fault.text() == "" and page.state_lbl.text() in ("Feltöltve", "állapot 13")
+    page._props({(2, 1): 4, (3, 1): 50, (2, 2): 68}, None)              # tényleg hiba
+    assert "68" in page.fault.text()
     assert page.pw.text() == "" and "jo" not in open(store).read()     # a jelszó nem marad meg
     assert page.act_btns["start"].isEnabled() and not page.act_btns["pause"].isEnabled()   # nincs ilyen művelet
     page.do_action("dock")
