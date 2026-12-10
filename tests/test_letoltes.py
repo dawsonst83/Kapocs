@@ -346,7 +346,9 @@ def test_egyszerre_futo_letoltesek_szama(app, tmp):
     m.set_max_parallel("x")
     assert m.max_parallel == 3
     m.set_max_parallel(2)
-    assert DownloadManager(store=os.path.join(tmp, "dl2.json"), autostart=False).max_parallel == 2
+    m2 = DownloadManager(store=os.path.join(tmp, "dl2.json"), autostart=False)
+    assert m2.max_parallel == 2
+    m2.deleteLater()
     m.set_max_parallel(3)
 
 

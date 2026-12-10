@@ -524,7 +524,7 @@ class DownloadManager(QObject):
         self._save_timer = QTimer(self, singleShot=True, interval=1500)
         self._save_timer.timeout.connect(self.save)
         self._tick = QTimer(self, interval=5000)        # futás közben 5 mp-enként menti a helyzetet
-        self._tick.timeout.connect(lambda: self.save() if self.running() else None)
+        self._tick.timeout.connect(self._autosave)
         self._tick.start()
         self._hash_done.connect(self._on_hash_done)
         self.load()
@@ -563,6 +563,10 @@ class DownloadManager(QObject):
 
     def save_soon(self):
         self._save_timer.start()
+
+    def _autosave(self):
+        if self.running():
+            self.save()
 
     # --- nevek
     def reserve_path(self, folder: str, name: str) -> str:
