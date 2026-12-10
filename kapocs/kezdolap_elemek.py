@@ -235,8 +235,8 @@ class PeriphChip(QFrame):
         self.compact = False
 
     def set(self, d, compact=False):
-        if d["kind"] != self.kind:
-            self.kind = d["kind"]
+        if (d["kind"], is_dark()) != self.kind:       # témaváltáskor is újraszínez
+            self.kind = (d["kind"], is_dark())
             pm = lucide_pixmap(d["kind"], 20, "#C9D3DA" if is_dark() else "#3B4350", 2)
             if pm is not None:
                 self.icon.setPixmap(pm)

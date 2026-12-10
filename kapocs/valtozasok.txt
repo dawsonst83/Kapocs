@@ -1,5 +1,10 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 2.0.5
+- Programok: az Eszközök neve mostantól „Rendszer és fejlesztés”. Új benne: Double Commander (kétpaneles fájlkezelő), KDE Partíciókezelő, Küldetésközpont (Mission Center), CoolerControl, OpenRGB, valamint rendszertesztelők: Hardinfo2 (rendszerinformáció és teljesítményteszt), CPU-X és s-tui (terhelésteszt). A Küldetésközpont, a CoolerControl és az OpenRGB csak CachyOS-en telepíthető a Kapocsból. A CoolerControl használatához a szolgáltatását is el kell indítani: sudo systemctl enable --now coolercontrold
+- Programok: a Kate átkerült az Iroda közé.
+- Javítva: a Kezdőlap jobb felső gombjai (testreszabás, zárolás, kijelentkezés, újraindítás, leállítás) és a csatlakoztatott eszközök akkujelzőjének ikonja világos/sötét mód váltása után halványak maradtak, és alig látszottak. Most a témával együtt váltanak.
+
 ## 2.0.4
 - Kezdőlap: új, élénk és térbeli grafikonok. A meghajtóknál és a memóriánál megdöntött, vastag gyűrű (a foglalt rész narancs → sárga, majdnem tele meghajtónál piros-narancs; a memóriánál a gyorsítótár is látszik), a Processzor, a Videókártya és a Hálózat kártyán lágy, hullámos vonal, buborékban a csúcs és a mostani érték. A Hálózatnál a feltöltés is látszik (sárga-narancs vonal). A régi, egyszerű kinézet: Beállítások → Kezdőlap → „Élénk, térbeli grafikonok” kikapcsolása.
 - Fájlkezelő: Tulajdonságok (jobb klikk, vagy Alt+Enter) – típus, hely, méret (mappánál a tartalommal), dátumok, tulajdonos, és a jogosultságok pipákkal állíthatók (pl. egy szkript futtathatóvá tétele).

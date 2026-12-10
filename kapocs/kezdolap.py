@@ -23,6 +23,11 @@ from PyQt6.QtWidgets import QBoxLayout  # noqa: E402
 MID_SIDE_BY_SIDE = 1150          # ennél szélesebb ablakban a Programok a meghajtók mellett van
 
 
+
+def _hdr_icon_color() -> str:
+    """A Kezdőlap jobb felső ikongombjainak színe az aktuális (világos/sötét) módhoz."""
+    return "#C9D3DA" if is_dark() else "#3B4350"
+
 class HomePage(QWidget):
     def __init__(self, ctrl, parent=None):
         super().__init__(parent)
@@ -97,10 +102,12 @@ class HomePage(QWidget):
         prow = QHBoxLayout()
         prow.setSpacing(4)
         prow.addStretch(1)
+        self._hdr_icons = []                     # (gomb, ikonnév): témaváltáskor újraszínezzük
         for icon, tip, action in (("lock", "Zárolás", "lock"), ("log-out", "Kijelentkezés", "logout"),
                                   ("rotate-cw", "Újraindítás", "reboot"), ("power", "Leállítás", "shutdown")):
             b = QToolButton()
-            b.setIcon(lucide_icon(icon, "#50565E" if not is_dark() else "#C9D3DA", 40))
+            b.setIcon(lucide_icon(icon, _hdr_icon_color(), 40))
+            self._hdr_icons.append((b, icon))
             b.setIconSize(QSize(18, 18))
             b.setFixedSize(32, 32)
             b.setToolTip(tip)
@@ -113,7 +120,8 @@ class HomePage(QWidget):
             b.clicked.connect(lambda _=False, a=action: self._power(a))
             prow.addWidget(b)
         self.edit_btn = QToolButton()
-        self.edit_btn.setIcon(lucide_icon("layout-grid", "#50565E" if not is_dark() else "#C9D3DA", 40))
+        self.edit_btn.setIcon(lucide_icon("layout-grid", _hdr_icon_color(), 40))
+        self._hdr_icons.append((self.edit_btn, "layout-grid"))
         self.edit_btn.setIconSize(QSize(18, 18))
         self.edit_btn.setFixedSize(32, 32)
         self.edit_btn.setCheckable(True)
@@ -508,6 +516,11 @@ class HomePage(QWidget):
 
     def apply_style(self, glass: bool):
         self.setStyleSheet(home_style(glass))
+        # a jobb felső gombok ikonjai egyszer, induláskor készülnek: világos/sötét váltáskor
+        # újra kell rajzolni őket, különben sötét módú (halvány) ikon marad világos háttéren
+        color = _hdr_icon_color()
+        for b, name in getattr(self, "_hdr_icons", ()):
+            b.setIcon(lucide_icon(name, color, 40))
         if hasattr(self, "days"):
             for d in self.days:
                 d.update()
