@@ -8,6 +8,7 @@ profilban maradnak meg (~/.local/share/kapocs/QtWebEngine/weblapok), így a beje
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .kezdolap_elemek import HCard
+from .router import install_local_handlers, default_gateway
 
 WEB_KEY = "home/webcards"
 WEB_PREFIX = "web-"
@@ -149,6 +150,7 @@ class WebCard(HCard):
         head.addWidget(self.menu_btn)
         self.view = QWebEngineView(self)
         self.view.setPage(WebCardPage(web_profile(), self.view))
+        install_local_handlers(self.view.page(), self.window)   # router / NAS: saját tanúsítvány, jelszóablak
         self.view.page().loadFinished.connect(self._loaded)
         self.lay.addWidget(self.view, 1)
         self.timer = QTimer(self)
@@ -247,7 +249,23 @@ def ask_webcard(parent, url: str = "", title: str = "", caption: str = "Új webl
     url_e.setPlaceholderText("https://…")
     name_e = QLineEdit(title)
     name_e.setPlaceholderText("(üresen: a weboldal neve)")
-    form.addRow("Cím:", url_e)
+    urow = QHBoxLayout()
+    urow.addWidget(url_e, 1)
+    rb = QPushButton("Router")
+    rb.setToolTip("A router beállítófelülete (a Kapocs kitalálja a címét)")
+
+    def fill_router():
+        gw = default_gateway()
+        if gw:
+            url_e.setText(f"http://{gw}/")
+            if not name_e.text().strip():
+                name_e.setText("Router")
+        else:
+            err.setText("Nem találom a routert (nincs hálózat?). Írd be a címét, pl. 192.168.1.1")
+            err.show()
+    rb.clicked.connect(fill_router)
+    urow.addWidget(rb)
+    form.addRow("Cím:", urow)
     form.addRow("Név:", name_e)
     err = QLabel()
     err.setStyleSheet("color: #dc2626;")

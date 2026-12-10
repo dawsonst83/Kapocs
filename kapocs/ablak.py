@@ -16,6 +16,7 @@ from .tisztitas import *  # noqa: F401,F403
 from .letoltes import *  # noqa: F401,F403
 from .programok import *  # noqa: F401,F403
 from .ftp_oldal import FtpPage, ftp_drives, FTP_COLOR  # noqa: F401
+from .router import RouterPage, ROUTER_COLOR  # noqa: F401
 
 from PyQt6.QtGui import QRadialGradient as _QRadialGradient
 from PyQt6.QtCore import QPointF as _QPointF
@@ -333,6 +334,14 @@ class MainWindow(QMainWindow):
         self.clean_timer.start(3 * 3600 * 1000)                  # és 3 óránként újra
         self.group.addButton(self.home_btn, self.home_index)
 
+        # router: lent, közvetlenül a Beállítások fölött
+        self.router_btn = SideButton(mac_tile_icon("wifi", ROUTER_COLOR),
+                                     "Router – a router beállítófelülete (a címét a Kapocs kitalálja)", parent=side)
+        col.addWidget(self.router_btn)
+        self.router_page = RouterPage(ctrl)
+        self.router_index = self.stack.addWidget(self.router_page)
+        self.group.addButton(self.router_btn, self.router_index)
+
         self.gear_btn = SideButton(ctrl.gear_icon, "Beállítások  (Ctrl+,)", parent=side)
         self.gear_btn.setCheckable(False)
         self.gear_btn.setIconSize(QSize(26, 26))
@@ -428,7 +437,8 @@ class MainWindow(QMainWindow):
         return {self.remote_index: "send", self.nearby_index: "send",
                 self.files_index: "drives", self.home_index: "home", self.clean_index: "general",
                 self.phone_index: "send", self.downloads_index: "send",
-                self.programs_index: "general", self.ftp_index: "drives"}.get(i, "messaging")
+                self.programs_index: "general", self.ftp_index: "drives",
+                self.router_index: "general"}.get(i, "messaging")
 
     def apply_glass(self):
         on = self.ctrl.opt("glass", True)
@@ -648,7 +658,7 @@ class MainWindow(QMainWindow):
             self.settings.setValue("files/last_drive", d.key)
             return
         valid = list(range(len(self.ctrl.services))) + [self.home_index, self.phone_index, self.clean_index,
-                                                         self.programs_index, self.ftp_index]
+                                                         self.programs_index, self.ftp_index, self.router_index]
         if self.ctrl.opt("show_remote", True):
             valid.append(self.remote_index)
         if self.ctrl.opt("show_nearby", True):

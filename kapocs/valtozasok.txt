@@ -1,5 +1,10 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 2.1.3
+- Új: Router a bal sávban, a Beállítások fölött (kék wifi-ikon): a router beállítófelülete a Kapocs ablakában. A címét a Kapocs magától kitalálja (a gép átjárója), de fent át is írhatod; a „Keresés” újra megkeresi.
+- A Kezdőlapra is felvehető: rács-ikon → „＋ Weblap kártya” → „Router” gomb (kitölti a címet).
+- A routerek és NAS-ok saját (önaláírt) tanúsítványát a Kapocs egyszeri rákérdezés után elfogadja – de csak helyi hálózati címnél, internetes oldalnál soha. A régi routerek felugró jelszókérését is megjeleníti (a jelszót nem menti el).
+
 ## 2.1.2
 - Programok: a telepített program a nevére kattintva (vagy a „Megnyitás” gombbal) elindul. A terminálos programok (htop, Neovim, s-tui) terminálablakban nyílnak meg.
 
