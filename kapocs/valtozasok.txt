@@ -1,5 +1,9 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 2.1.9
+- FTP / NAS: Total Commander-szerű gyorsgombok a panelek alatt: F3 Nézet, F4 Szerkesztés, F5 Másolás, F6 Áthelyezés, F7 Könyvtár, F8 Törlés, F9 Terminál, F10 Főoldal (a billentyűkkel is). Mindig az aktív (kékkel jelölt, utoljára kattintott) panelre vonatkoznak; másolásnál és áthelyezésnél a cél a másik panel.
+- Alattuk látszik a folyamatban lévő másolás / áthelyezés (százalék, sebesség, hátralévő idő, Mégse), és a napló: mi, honnan, hová, mekkora, mikor.
+
 ## 2.1.8
 - Porszívó (kísérleti): szobánkénti takarítás. A Porszívó oldalon számozott szoba-gombok vannak (a porszívó a szobákat csak számmal ismeri): takaríttasd egyenként, nézd meg, melyik szám melyik szoba, és nevezd el (jobb klikk). Több szoba is kijelölhető. Ha nem indul el, a „Nem indult el? Próbáld másképp” gombbal a Kapocs másik formában küldi a szobaszámokat; amelyik működik, azt megjegyzi.
 

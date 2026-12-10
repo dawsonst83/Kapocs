@@ -175,3 +175,75 @@ def test_smb_a_router_usb_meghajtojahoz(app, monkeypatch):
     d._fill_router()
     assert d.host.text() == "192.168.1.1" and d.proto.currentData() == "smb" and d.port.value() == 445
     assert d.name.text() == "Router USB"
+
+
+def test_gyorsgombok_f3_f10(app, tmp, monkeypatch):
+    """Total Commander-szerű F-gombok: az aktív panelre vonatkoznak, a cél a másik panel."""
+    from kapocs import ftp_oldal, fajlkezelo
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtCore import Qt
+    left, right = os.path.join(tmp, "bal"), os.path.join(tmp, "jobb")
+    os.makedirs(left)
+    os.makedirs(right)
+    for n in ("a.txt", "b.txt"):
+        with open(os.path.join(left, n), "w") as f:
+            f.write(n)
+
+    class Win:
+        home_index = 7
+        picked = []
+
+        def select(self, i):
+            self.picked.append(i)
+
+    class Ctrl:
+        window = Win()
+    page = ftp_oldal.FtpPage(Ctrl(), servers_file=os.path.join(tmp, "s.json"), mount_root=os.path.join(tmp, "m"))
+    page.resize(1100, 700)
+    page.show()
+    page.local.open_place(left)
+    page.remote.open_place(right)
+    app.processEvents()
+    assert [page.fkeys[k].text() for k in ("F3", "F5", "F10")] == ["F3 Nézet", "F5 Másolás", "F10 Főoldal"]
+    monkeypatch.setattr(ftp_oldal, "confirm", lambda *a: True)
+    monkeypatch.setattr(fajlkezelo, "confirm", lambda *a: True)
+    opened = []
+    monkeypatch.setattr(ftp_oldal, "open_file", lambda p: opened.append(p) or True)
+
+    def select(panel, name):
+        panel.tree.selectionModel().clear()
+        idx = panel.model.index(os.path.join(panel.current(), name))
+        panel.tree.selectionModel().select(idx, panel.tree.selectionModel().SelectionFlag.Select
+                                           | panel.tree.selectionModel().SelectionFlag.Rows)
+    assert _wait(app, lambda: page.local.model.index(os.path.join(left, "a.txt")).isValid()
+                 and page.local.model.rowCount(page.local.tree.rootIndex()) == 2)
+    page.set_active(page.local)
+    select(page.local, "a.txt")
+    page.local.tree.setFocus()
+    QTest.keyClick(page.local.tree, Qt.Key.Key_F3)                 # F3: nézet
+    assert opened == [os.path.join(left, "a.txt")]
+    QTest.keyClick(page.local.tree, Qt.Key.Key_F5)                 # F5: másolás a másik oldalra
+    assert _wait(app, lambda: os.path.exists(os.path.join(right, "a.txt")))
+    assert os.path.exists(os.path.join(left, "a.txt"))
+    select(page.local, "b.txt")
+    page.transfer(True)                                             # F6: áthelyezés
+    assert _wait(app, lambda: os.path.exists(os.path.join(right, "b.txt")) and not os.path.exists(os.path.join(left, "b.txt")))
+    monkeypatch.setattr(ftp_oldal, "ask_name", lambda *a, **k: ("Új könyvtár", True))
+    page.make_dir()                                                 # F7
+    assert os.path.isdir(os.path.join(left, "Új könyvtár"))
+    page.set_active(page.remote)                                    # a jobb oldal lesz az aktív
+    assert page.other() is page.local
+    assert _wait(app, lambda: page.remote.model.rowCount(page.remote.tree.rootIndex()) == 2)
+    select(page.remote, "b.txt")
+    page.delete_selected()                                          # F8
+    assert not os.path.exists(os.path.join(right, "b.txt"))
+    started = []
+    monkeypatch.setattr(ftp_oldal.QProcess, "startDetached", staticmethod(lambda *a: started.append(a) or True))
+    monkeypatch.setattr(ftp_oldal.shutil, "which", lambda n: "/usr/bin/konsole" if n == "konsole" else None)
+    page.open_terminal()                                            # F9: terminál a jobb oldal mappájában
+    assert started and started[0][0] == "konsole" and right in started[0][1]
+    page.go_home()                                                  # F10
+    assert Win.picked == [7]
+    log = "\n".join(page.log.item(i).text() for i in range(page.log.count()))
+    assert "Másolás" in log and "Áthelyezés" in log and "Új könyvtár" in log and "Törölve" in log
+    page.hide()

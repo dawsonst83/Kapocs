@@ -11,7 +11,7 @@ from .meghajtok import Drive, usable_drives, HOME_KEY
 from .ftp import *  # noqa: F401,F403
 
 from PyQt6.QtWidgets import QSplitter, QComboBox, QStackedWidget  # noqa: E402
-from PyQt6.QtCore import QDir  # noqa: E402
+from PyQt6.QtCore import QDir, QEvent  # noqa: E402
 
 FTP_COLOR = "#475569"
 LOG_LIMIT = 200
@@ -69,6 +69,7 @@ class DropTree(QTreeView):
 class FilePanel(QFrame):
     """Egy oldal: fejléc, útvonal, fel / frissítés / új mappa, és a fájllista."""
     dropped = pyqtSignal(list)            # ide húzott fájlok
+    activated = pyqtSignal(object)        # a panel lett az aktív (kattintás / fókusz)
     send = pyqtSignal(list)               # a kijelöltek másolása a másik oldalra
 
     def __init__(self, title: str, send_label: str, parent=None):
@@ -121,6 +122,8 @@ class FilePanel(QFrame):
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._menu)
         self.tree.doubleClicked.connect(self._activated)
+        self.tree.installEventFilter(self)
+        self.tree.viewport().installEventFilter(self)
         self.tree.dropped.connect(self.dropped)
         hdr = self.tree.header()
         hdr.setStretchLastSection(False)
@@ -137,6 +140,15 @@ class FilePanel(QFrame):
         self.stack.addWidget(self.empty)
         lay.addWidget(self.stack, 1)
         self.show_message("")                          # amíg nincs kiválasztott mappa
+
+    def eventFilter(self, obj, e):
+        if e.type() in (QEvent.Type.FocusIn, QEvent.Type.MouseButtonPress):
+            self.activated.emit(self)
+        return False
+
+    def set_active(self, on: bool):
+        self.setProperty("activePanel", on)
+        self.title.setStyleSheet("color: #2563EB;" if on else "")
 
     # --- helyek: saját mappa, meghajtók, csatlakoztatott szerverek
     def set_places(self, places: list):
@@ -484,6 +496,29 @@ class FtpPage(QWidget):
         self.remote.dropped.connect(self.upload)
         self.local.dropped.connect(self.download)
 
+        # Total Commander-szerű gyorsgombok (F3–F10); az aktív panelre vonatkoznak, a cél a másik panel
+        self.active = self.local
+        for pnl in (self.local, self.remote):
+            pnl.activated.connect(self.set_active)
+        self.local.set_active(True)
+        fbar = QHBoxLayout()
+        fbar.setSpacing(4)
+        self.fkeys = {}
+        for key, label, fn in (("F3", "Nézet", self.view_file), ("F4", "Szerkesztés", self.edit_file),
+                               ("F5", "Másolás", lambda: self.transfer(False)),
+                               ("F6", "Áthelyezés", lambda: self.transfer(True)),
+                               ("F7", "Könyvtár", self.make_dir), ("F8", "Törlés", self.delete_selected),
+                               ("F9", "Terminál", self.open_terminal), ("F10", "Főoldal", self.go_home)):
+            b = QPushButton(f"{key} {label}")
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)                  # a fókusz a panelen marad
+            b.clicked.connect(fn)
+            fbar.addWidget(b, 1)
+            self.fkeys[key] = b
+            sc = QShortcut(QKeySequence(key), self)
+            sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            sc.activated.connect(fn)
+        lay.addLayout(fbar)
+
         # alul: állapot, folyamatjelző, napló (mint a FileZilla átviteli sora)
         st = QHBoxLayout()
         self.status = QLabel()
@@ -499,7 +534,8 @@ class FtpPage(QWidget):
         st.addWidget(self.stop_btn)
         lay.addLayout(st)
         self.log = QListWidget()
-        self.log.setMaximumHeight(110)
+        self.log.setMaximumHeight(130)
+        self.log.setToolTip("A másolások, áthelyezések, törlések és kapcsolatok naplója")
         lay.addWidget(self.log)
 
         self.ops = FileOps(self)
@@ -704,6 +740,98 @@ class FtpPage(QWidget):
         if on:
             self.bar.setRange(0, 0)
         self._server_changed()
+
+    # --- gyorsgombok (F3–F10)
+    def set_active(self, panel):
+        self.active = panel
+        for p in (self.local, self.remote):
+            p.set_active(p is panel)
+
+    def other(self):
+        return self.remote if self.active is self.local else self.local
+
+    def _selected_files(self):
+        return [p for p in self.active.selected() if os.path.isfile(p)]
+
+    def view_file(self):
+        """F3: a kijelölt fájl megnyitása (az alapértelmezett nézegetővel)."""
+        files = self._selected_files()
+        if not files:
+            self.status.setText("F3: jelölj ki egy fájlt.")
+            return
+        open_file(files[0])
+
+    def edit_file(self):
+        """F4: a kijelölt fájl szerkesztése (Kate, Gedit, Xed… vagy az alapértelmezett program)."""
+        files = self._selected_files()
+        if not files:
+            self.status.setText("F4: jelölj ki egy fájlt.")
+            return
+        for ed in ("kate", "kwrite", "gnome-text-editor", "gedit", "xed", "mousepad", "pluma"):
+            if shutil.which(ed) and QProcess.startDetached(ed, [files[0]]):
+                return
+        open_file(files[0])
+
+    def transfer(self, move: bool):
+        """F5 másolás / F6 áthelyezés: az aktív panel kijelöltjei a másik panel mostani mappájába."""
+        src, dst = self.active, self.other()
+        paths = src.selected()
+        if not paths:
+            self.status.setText(("F6" if move else "F5") + ": jelölj ki valamit.")
+            return
+        if not dst.showing():
+            self.status.setText("A másik oldalon nincs megnyitva mappa.")
+            return
+        verb = "Áthelyezed" if move else "Átmásolod"
+        names = "\n".join("• " + os.path.basename(p) for p in paths[:8]) + (
+            f"\n… és még {len(paths) - 8}" if len(paths) > 8 else "")
+        if not confirm(self.window(), f"{verb} ide: {dst.current()}?\n{names}"):
+            return
+        self._log(("⇢ Áthelyezés" if move else "→ Másolás") + f" ({len(paths)} elem, "
+                  f"{human_size(sum(FileOps._size(p) for p in paths))}): {src.current()} → {dst.current()}")
+        self.ops.run(paths, dst.current(), move)
+
+    def make_dir(self):
+        """F7: új könyvtár az aktív panelen."""
+        if self.active.showing():
+            before = set(os.listdir(self.active.current()))
+            self.active.new_folder()
+            new = set(os.listdir(self.active.current())) - before
+            if new:
+                self._log("📁 Új könyvtár: " + os.path.join(self.active.current(), sorted(new)[0]))
+
+    def delete_selected(self):
+        """F8: a kijelöltek törlése az aktív panelen (kérdés után)."""
+        paths = self.active.selected()
+        if not paths:
+            self.status.setText("F8: jelölj ki valamit.")
+            return
+        before = [p for p in paths if os.path.lexists(p)]
+        self.active.delete(paths)
+        gone = [p for p in before if not os.path.lexists(p)]
+        if gone:
+            self._log(f"🗑 Törölve ({len(gone)} elem): " + ", ".join(os.path.basename(p) for p in gone[:5])
+                      + (" …" if len(gone) > 5 else ""))
+
+    def open_terminal(self):
+        """F9: terminál az aktív panel mappájában."""
+        cwd = self.active.current() if self.active.showing() else os.path.expanduser("~")
+        for term, args in (("konsole", ["--workdir", cwd]), ("gnome-terminal", [f"--working-directory={cwd}"]),
+                           ("xfce4-terminal", [f"--working-directory={cwd}"]),
+                           ("mate-terminal", [f"--working-directory={cwd}"]), ("tilix", ["-w", cwd]),
+                           ("kitty", ["--directory", cwd]), ("alacritty", ["--working-directory", cwd]),
+                           ("x-terminal-emulator", [])):
+            if shutil.which(term):
+                ok = QProcess.startDetached(term, args, cwd)
+                if ok[0] if isinstance(ok, tuple) else ok:
+                    return
+        self.status.setText("Nem találok terminált (pl. konsole vagy gnome-terminal).")
+
+    def go_home(self):
+        """F10: vissza a Kezdőlapra."""
+        win = getattr(self.ctrl, "window", None) if self.ctrl is not None else None
+        if win is not None and hasattr(win, "select"):
+            win.select(win.home_index)
 
     # --- átvitel (a két panel között, bármelyik irányba)
     def upload(self, paths):
