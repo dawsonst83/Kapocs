@@ -102,8 +102,10 @@ class TransferCard(QFrame):
 
         lay = QVBoxLayout(self)
         head = QHBoxLayout()
-        self.title = QLabel(f"<b>📤 Küldés:</b> {name}" if mode == "send"
-                            else f"<b>📥 Fogadás</b> – kód: {code}")
+        esc = lambda t: (str(t or "").replace("&", "&amp;").replace("<", "&lt;")   # noqa: E731
+                         .replace(">", "&gt;"))                     # a fájlnévben lehet & vagy <
+        self.title = QLabel(f"<b>📤 Küldés:</b> {esc(name)}" if mode == "send"
+                            else f"<b>📥 Fogadás</b> – kód: {esc(code)}")
         self.title.setTextFormat(Qt.TextFormat.RichText)
         head.addWidget(self.title, 1)
         self.open_btn = QPushButton("Mappa megnyitása")
@@ -167,7 +169,7 @@ class TransferCard(QFrame):
         if self.mode == "send":
             self.status.setText("Kód kérése…")
             self.detail.setText(self.path)
-            args = ["send", self.path]
+            args = ["send", os.path.abspath(self.path)]      # „-” kezdetű név se legyen kapcsoló
         else:
             try:
                 # A fogadás egy rejtett ideiglenes mappába megy a mentési mappa alatt,
@@ -321,6 +323,15 @@ class TransferCard(QFrame):
         self.tmpdir = None
 
     def open_folder(self):
+        """Mint a Letöltéseknél: a Kapocs fájlkezelőjében, az első fogadott elem kijelölve;
+        ha az nem megy, a Dolphinban kijelölve; végül csak a mappa."""
+        first = self.results[0] if self.results else ""
+        if first and os.path.exists(first):
+            win = getattr(self.ctrl, "window", None)
+            if win is not None and hasattr(win, "show_in_files") and win.show_in_files(first):
+                return
+            if QProcess.startDetached("dolphin", ["--select", first]):
+                return
         open_file(self.downloads)
 
     # --- megszakítás / eltávolítás
@@ -431,12 +442,13 @@ class RemotePage(QWidget):
             return
         self.code_err.hide()
         self.code.clear()
+        self._used_code = code                  # a vágólapról ne kerüljön vissza a már felhasznált kód
         self.ctrl.start_receive(code)
 
     def prefill(self):
         if not self.code.text().strip():
             code = extract_code(QApplication.clipboard().text())
-            if code:
+            if code and code != getattr(self, "_used_code", None):
                 self.code.setText(code)
 
     def focus_receive(self):
