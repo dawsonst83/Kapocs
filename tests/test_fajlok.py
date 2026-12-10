@@ -136,3 +136,87 @@ def test_athelyezes_ugyanazon_a_meghajton_azonnali(app, tmp):
     done, pcts, _ = _ops_run(app, ops, [f], dest, True)
     assert done[0].startswith("✅") and os.path.exists(os.path.join(dest, "a.txt"))
     assert cancellable == [False, False] and pcts == []      # átnevezés: nincs csík, nincs Mégse
+
+
+def test_masolas_szunet_es_adatok_a_panelnek(app, tmp, monkeypatch):
+    """Szünet közben nem halad, utána befejezi; a panel adatokat kap (forrás, cél, sebesség, n/összes)."""
+    import time as _t
+    from kapocs.fajlkezelo import FileOps
+    monkeypatch.setattr(FileOps, "_same_fs", staticmethod(lambda a, b: False))
+    monkeypatch.setattr(FileOps, "CHUNK", 64 * 1024)
+    src = os.path.join(tmp, "nagy.bin")
+    with open(src, "wb") as f:
+        f.write(os.urandom(8 * 1024 * 1024))
+    dest = os.path.join(tmp, "cel")
+    os.makedirs(dest)
+    ops = FileOps()
+    stats, done = [], []
+    ops.sig_stats.connect(stats.append)
+    ops.sig_done.connect(done.append)
+    orig = ops._tick
+    state = {"paused": False}
+
+    def tick(verb, name):                    # félúton „megnyomja” a Szünetet (a másolószálban)
+        orig(verb, name)
+        if not state["paused"] and ops._done_b * 2 >= ops._total:
+            state["paused"] = True
+            ops.pause(True)
+    ops._tick = tick
+    ops.run([src], dest, True)
+    end = _t.time() + 10
+    while not ops.paused and _t.time() < end:
+        app.processEvents()
+        _t.sleep(0.01)
+    assert ops.paused
+    _t.sleep(0.3)
+    at = ops._done_b
+    _t.sleep(0.4)
+    assert ops._done_b == at and not done            # áll
+    ops.pause(False)
+    end = _t.time() + 20
+    while not done and _t.time() < end:
+        app.processEvents()
+        _t.sleep(0.01)
+    assert done and done[0].startswith("✅")
+    assert not os.path.exists(src) and os.path.getsize(os.path.join(dest, "nagy.bin")) == 8 * 1024 * 1024
+    st = stats[-1]
+    assert st["verb"] == "Áthelyezés" and st["move"] is True
+    assert st["n"] == 1 and st["count"] == 1 and st["dest"] == dest
+    assert st["src"] == src and st["dst"] == os.path.join(dest, "nagy.bin")
+    assert st["done"] == st["total"] and st["avg"] > 0
+
+
+def test_atvitel_panel(app, monkeypatch):
+    from kapocs import atvitel
+    from kapocs.atvitel import TransferPanel, COPY_COLOR, MOVE_COLOR
+    p = TransferPanel()
+    p.resize(900, 300)
+    seen = []
+    p.pause_requested.connect(seen.append)
+    st = dict(verb="Áthelyezés", move=True, n=2, count=4, dest="/mnt/samsung", src="/a/film.rar",
+              dst="/mnt/samsung/film.rar", done=521 * 2 ** 20, total=2560 * 2 ** 20,
+              speed=36.7 * 2 ** 20, avg=37.5 * 2 ** 20, eta=57, file_done=10, file_total=20)
+    p.update_stats(st)
+    assert p.active and not p.isHidden()
+    assert p.graph.color.name().lower() == MOVE_COLOR.lower()
+    assert "2 / 4 fájl" in p.sub.text() and "samsung" in p.sub.text()
+    assert "van hátra" in p.eta.text() and "20%" in p.eta.text()
+    for _ in range(600):                      # sok pont: összevonja, a teljes idő látszik
+        p._sample()
+    assert len(p.graph.values) <= atvitel.MAX_POINTS
+    p.grab()                                  # kirajzolás hiba nélkül
+    p._pause_clicked()
+    assert seen == [True] and "Szüneteltetve" in p.eta.text()
+    p._pause_clicked()
+    assert seen == [True, False]
+    p.update_stats(dict(st, move=False, verb="Másolás"))
+    assert p.graph.color.name().lower() == COPY_COLOR.lower()
+    p._hider.setInterval(10)
+    p.finish("✅ Másolás kész (4 elem).")
+    assert not p.active and p.pause_btn.isHidden()
+    import time as _t
+    end = _t.time() + 2
+    while not p.isHidden() and _t.time() < end:
+        app.processEvents()
+        _t.sleep(0.01)
+    assert p.isHidden()

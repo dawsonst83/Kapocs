@@ -15,6 +15,7 @@ from .meghajtok import *  # noqa: F401,F403
 from .tulajdonsagok import PropertiesDialog  # noqa: E402
 from .archivum import *  # noqa: F401,F403
 from .elokep import ThumbLoader, kind_of, video_tool_missing  # noqa: F401
+from .atvitel import TransferPanel  # noqa: E402
 
 NAME_LINES = 3  # ennyi sorban fér ki a fájlnév az ikonnézetben
 
@@ -110,19 +111,44 @@ class FileOps(QObject):
     sig_done = pyqtSignal(str)
     sig_password = pyqtSignal(str, str, bool, bool)   # (archívum, célmappa, saját mappa?, hibás volt?)
     sig_cancellable = pyqtSignal(bool)                 # a „Mégse” gomb látszódjon-e (másolás közben)
+    sig_stats = pyqtSignal(dict)                       # másolás / áthelyezés adatai az átvitel-panelnek
 
     CHUNK = 4 * 1024 * 1024
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._cancel = threading.Event()
+        self._pause = threading.Event()
+        self._job = {}
 
     def run(self, paths, dest, move):
         self._cancel.clear()
+        self._pause.clear()
         threading.Thread(target=self._work, args=(list(paths), dest, move), daemon=True).start()
 
     def cancel(self):
         self._cancel.set()
+        self._pause.clear()
+
+    def pause(self, on: bool = True):
+        """Szünet a másolásban (két darab között áll meg; a Mégse szünet közben is működik)."""
+        if on:
+            self._pause.set()
+        else:
+            self._pause.clear()
+
+    @property
+    def paused(self) -> bool:
+        return self._pause.is_set()
+
+    def _wait_if_paused(self):
+        if not self._pause.is_set():
+            return
+        t = time.monotonic()
+        while self._pause.is_set() and not self._cancel.is_set():
+            time.sleep(0.1)
+        self._paused_s += time.monotonic() - t          # a szünet nem számít bele az átlagba
+        self._recent.clear()
 
     def compress(self, paths, target, fmt):
         def work():
@@ -206,11 +232,16 @@ class FileOps(QObject):
 
     def _tick(self, verb, name):
         now = time.monotonic()
+        recent = getattr(self, "_recent", None)
+        if recent is not None:
+            recent.append((now, self._done_b))
+            while len(recent) > 2 and now - recent[0][0] > 1.5:
+                recent.popleft()
         if now - self._last < 0.25 and self._done_b < self._total:
             return
         self._last = now
         pct = int(self._done_b * 100 / self._total) if self._total else 100
-        el = now - self._t0
+        el = now - self._t0 - getattr(self, "_paused_s", 0.0)
         speed = self._done_b / el if el > 0.5 else 0
         parts = [f"{verb}… {pct}%"]
         if speed:
@@ -219,6 +250,13 @@ class FileOps(QObject):
         parts.append(name)
         self._emit(self.sig_progress, " – ".join(parts))
         self._emit(self.sig_percent, pct)
+        if self._job and recent:
+            t0, d0 = recent[0]
+            cur = (self._done_b - d0) / (now - t0) if now - t0 > 0.2 else speed
+            avg = self._done_b / max(el, 0.001)
+            st = dict(self._job, done=self._done_b, total=self._total, speed=cur, avg=avg,
+                      eta=(self._total - self._done_b) / avg if avg > 0 else -1)
+            self._emit(self.sig_stats, st)
 
     def _copy_file(self, src, dst, verb):
         """Egy fájl másolása darabonként (a haladás és a Mégse miatt); megszakításkor a félkész törlődik."""
@@ -226,9 +264,12 @@ class FileOps(QObject):
             os.symlink(os.readlink(src), dst)
             return
         name = os.path.basename(src)
+        if self._job:
+            self._job.update(src=src, dst=dst, file_done=0, file_total=self._size(src))
         try:
             with open(src, "rb") as fi, open(dst, "xb") as fo:
                 while True:
+                    self._wait_if_paused()
                     if self._cancel.is_set():
                         raise InterruptedError
                     b = fi.read(self.CHUNK)
@@ -236,6 +277,8 @@ class FileOps(QObject):
                         break
                     fo.write(b)
                     self._done_b += len(b)
+                    if self._job:
+                        self._job["file_done"] += len(b)
                     self._tick(verb, name)
             try:
                 shutil.copystat(src, dst)
@@ -279,6 +322,8 @@ class FileOps(QObject):
             jobs.append((src_n, rename))
         self._total = sum(self._size(s) for s, rename in jobs if not rename) or 0
         self._done_b, self._t0, self._last = 0, time.monotonic(), 0.0
+        self._paused_s, self._recent = 0.0, deque()
+        self._job = dict(verb=verb, move=bool(move), n=0, count=len(jobs), dest=dest) if self._total else {}
         self._emit(self.sig_cancellable, bool(self._total))
         if self._total:
             self._emit(self.sig_percent, 0)
@@ -287,6 +332,8 @@ class FileOps(QObject):
                 cancelled = True
                 break
             name = os.path.basename(src_n)
+            if self._job:
+                self._job["n"] = n
             if not self._total:
                 self._emit(self.sig_progress, f"{verb}… ({n}/{len(jobs)}) {name}")
             target = unique_path(dest, name)
@@ -311,6 +358,8 @@ class FileOps(QObject):
             except (OSError, shutil.Error):
                 errors += 1
         self._emit(self.sig_cancellable, False)
+        self._job = {}
+        self._pause.clear()
         if cancelled:
             self._emit(self.sig_done, f"⛔ {verb} megszakítva – a félkész fájl törölve, az eredeti megmaradt.")
         else:
@@ -593,7 +642,8 @@ class FilesPage(QWidget):
         self.ops.sig_done.connect(self._ops_done)
         self.ops.sig_percent.connect(self._set_percent)
         self.ops.sig_password.connect(self._ask_archive_password)
-        self.ops.sig_cancellable.connect(lambda on: self.stop_btn.setVisible(on))
+        self.ops.sig_cancellable.connect(lambda on: self.stop_btn.setVisible(on and not self.transfer.active))
+        self.ops.sig_stats.connect(self._transfer_stats)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 14, 16, 10)
@@ -728,6 +778,12 @@ class FilesPage(QWidget):
         self.bar.setFixedHeight(16)
         self.bar.setFormat("%p%")
         self.bar.hide()
+        # másolás / áthelyezés közben: széles panel sebességgörbével (atvitel.py)
+        self.transfer = TransferPanel(self)
+        self.transfer.pause_requested.connect(self.ops.pause)
+        self.transfer.cancel_requested.connect(self.ops.cancel)
+        self.transfer.open_dest.connect(lambda d: d and os.path.isdir(d) and self.go(d))
+        lay.addWidget(self.transfer)
         status_row = QHBoxLayout()
         status_row.setContentsMargins(0, 0, 0, 0)
         status_row.addWidget(self.status, 1)
@@ -940,9 +996,20 @@ class FilesPage(QWidget):
         self.status.setText(txt)
 
     def _set_status(self, text):
+        if self.transfer.active:
+            return                          # a másolás adatai a panelen látszanak
         self.status.setText(text)
 
+    def _transfer_stats(self, st):
+        if not self.transfer.active and st.get("done", 0) >= st.get("total", 0):
+            return                          # pillanatok alatt kész (kis fájl): nem kell panel
+        self.bar.hide()
+        self.stop_btn.hide()
+        self.transfer.update_stats(st)
+
     def _set_percent(self, pct):
+        if self.transfer.active:
+            return
         if pct < 0:
             self.bar.hide()
         else:
@@ -950,6 +1017,7 @@ class FilesPage(QWidget):
             self.bar.show()
 
     def _ops_done(self, text):
+        self.transfer.finish(text)
         self.bar.hide()
         self.status.setText(text)
         self._update_free()
