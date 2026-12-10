@@ -7,6 +7,7 @@ a Kapocs következő indításakor maguktól folytatódnak.
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .torrent import *  # noqa: F401,F403
+from .video import *  # noqa: F401,F403
 
 from urllib.parse import unquote as _unquote
 from PyQt6.QtNetwork import (QNetworkAccessManager, QNetworkRequest, QNetworkReply,  # noqa: E402
@@ -564,6 +565,13 @@ class DownloadManager(QObject):
             if isinstance(d, dict) and d.get("kind") == "torrent":
                 self._load_torrent(d)
                 continue
+            if isinstance(d, dict) and d.get("kind") == "video":
+                if is_video_url(d.get("url")):
+                    item = self._wrap(VideoItem(self, **d))
+                    if item.state == "waiting":
+                        item.state = "queued"
+                    self.items.append(item)
+                continue
             if not isinstance(d, dict) or not valid_url(d.get("url")):
                 continue
             item = self._wrap(Download(self, **d))
@@ -711,6 +719,28 @@ class DownloadManager(QObject):
         self.save_soon()
         return item
 
+    def add_video(self, url, fmt="mp4", folder="", source="kézi") -> "VideoItem":
+        """YouTube-link → MP4 videó vagy MP3 hang (yt-dlp). ValueError: hiba."""
+        url = str(url or "").strip()
+        if not is_video_url(url):
+            raise ValueError("Ez nem YouTube-videó linkje.")
+        if fmt not in VIDEO_FORMATS:
+            raise ValueError("Csak MP4 videó vagy MP3 hang tölthető le.")
+        if not video_available():
+            raise ValueError("A videó letöltéséhez telepíteni kell a yt-dlp és az ffmpeg csomagot:\n"
+                             + video_install_hint())
+        dup = next((i for i in self.items if getattr(i, "kind", "") == "video" and i.url == url
+                    and i.fmt == fmt and (i.active or i.state == "paused")), None)
+        if dup is not None:
+            raise ValueError(f"Ez a videó már a listán van: {dup.name or url}")
+        folder = safe_download_folder(folder) or save_dir()
+        item = self._wrap(VideoItem(self, url=url, fmt=fmt, folder=folder, source=source))
+        self.items.insert(0, item)
+        self.added.emit(item)
+        self.schedule()
+        self.save_soon()
+        return item
+
     def running(self) -> list:
         return [d for d in self.items if d.state == "running"]
 
@@ -735,11 +765,13 @@ class DownloadManager(QObject):
     def schedule(self):
         if self.closing:
             return
-        free = self.max_parallel - len([d for d in self.running() if getattr(d, "kind", "http") == "http"])
+        queued_kinds = ("http", "video")               # a torrentet a libtorrent maga ütemezi
+        free = self.max_parallel - len([d for d in self.running()
+                                        if getattr(d, "kind", "http") in queued_kinds])
         for d in reversed(self.items):                 # a legrégebbi sorban álló indul előbb
             if free <= 0:
                 break
-            if d.state == "queued" and getattr(d, "kind", "http") == "http":
+            if d.state == "queued" and getattr(d, "kind", "http") in queued_kinds:
                 d.start()
                 free -= 1
         self.save_soon()
@@ -808,6 +840,9 @@ class DownloadManager(QObject):
         """Kilépéskor: a futók megállnak, de a következő indításkor folytatódnak."""
         self.closing = True
         for d in self.items:
+            if getattr(d, "kind", "") == "video":
+                d.shutdown()
+                continue
             if d.reply is not None:
                 d.state = "paused"
                 d.reply.abort()
@@ -1052,10 +1087,29 @@ class DownloadCard(QFrame):
         if not QProcess.startDetached("dolphin", ["--select", path]):
             open_file(os.path.dirname(path))
 
+    def _menu_pos(self):
+        """Hol nyíljon a menü: jobb klikknél az egérnél, különben a ⋯ gomb alatt."""
+        pos = getattr(self, "_ctx_pos", None)
+        return pos if pos is not None else self.more_btn.mapToGlobal(QPoint(0, self.more_btn.height()))
+
+    def contextMenuEvent(self, e):
+        """Jobb klikk a kártyán: ugyanaz a menü, mint a ⋯ gombon."""
+        if self.item.state == "cancelled":
+            return
+        self._ctx_pos = e.globalPos()
+        try:
+            self._menu()
+        finally:
+            self._ctx_pos = None
+
     def _menu(self):
         m = QMenu(self)
         p = self.item.path
         ctrl = self.page.ctrl
+        if self.item.state == "done" and is_torrent_file(p):
+            m.addAction(lucide_icon("download", "#5D6166"), "Letöltés torrentként…",
+                        lambda: self.page.add_torrent(p))
+            m.addSeparator()
         m.addAction("Ellenőrzőösszeg (SHA256) megadása…", self._ask_checksum)
         if self.item.checksum and self.item.state == "done":
             m.addAction("Ellenőrzés újra", lambda: self.page.mgr.verify(self.item))
@@ -1064,11 +1118,8 @@ class DownloadCard(QFrame):
             m.addAction("Küldés közeli eszközre…", lambda: ctrl.handle_command("send-nearby", [p]))
             m.addAction("Küldés távolra (kóddal)", lambda: ctrl.handle_command("send-remote", [p]))
             m.addSeparator()
-        if self.item.state == "done" and is_torrent_file(p):
-            m.addAction("Megnyitás torrentként…", lambda: self.page.add_torrent(p))
-            m.addSeparator()
         m.addAction("Link másolása", lambda: QApplication.clipboard().setText(self.item.url))
-        m.exec(self.more_btn.mapToGlobal(QPoint(0, self.more_btn.height())))
+        m.exec(self._menu_pos())
 
     def _close(self):
         d = self.item
@@ -1205,7 +1256,7 @@ class TorrentCard(DownloadCard):
             m.addSeparator()
             m.addAction("Küldés közeli eszközre…", lambda: ctrl.handle_command("send-nearby", [d.path]))
             m.addAction("Küldés távolra (kóddal)", lambda: ctrl.handle_command("send-remote", [d.path]))
-        m.exec(self.more_btn.mapToGlobal(QPoint(0, self.more_btn.height())))
+        m.exec(self._menu_pos())
 
     def _close(self):
         d = self.item
@@ -1213,6 +1264,56 @@ class TorrentCard(DownloadCard):
             self.page.mgr.remove(d)
             return
         if d.done and not confirm(self, f"Megszakítod a torrentet?\n{d.name}\n\n"
+                                        "A már letöltött rész törlődik."):
+            return
+        self.page.mgr.remove(d)
+
+
+VIDEO_COLOR = "#E11D48"                   # a videó kártya címkéje: piros (YouTube)
+
+
+class VideoCard(DownloadCard):
+    """Egy YouTube-videó a Letöltések között: MP4 videó / MP3 hang címkével."""
+
+    def __init__(self, page, item):
+        self._ready = False
+        super().__init__(page, item)
+        head = self.layout().itemAt(0).layout()
+        self.badge = _pill(item.label, "#FDE2E7", "#9F1239")
+        head.insertWidget(1, self.badge)
+        self.more_btn.setToolTip("További lehetőségek: megnyitás a böngészőben, link másolása, küldés")
+        self._ready = True
+        self.refresh()
+
+    def refresh(self):
+        if not getattr(self, "_ready", False):
+            return
+        super().refresh()
+        d = self.item
+        self.title.setText(d.name or "YouTube-videó")
+        self.title.setToolTip(url_tooltip(d.url))
+        if d.state == "running" and d.note:                   # átalakítás: nincs mit mérni
+            self.bar.setRange(0, 0)
+        self.check.hide()
+
+    def _menu(self):
+        m = QMenu(self)
+        p = self.item.path
+        ctrl = self.page.ctrl
+        if ctrl is not None and self.item.state == "done" and os.path.exists(p):
+            m.addAction("Küldés közeli eszközre…", lambda: ctrl.handle_command("send-nearby", [p]))
+            m.addAction("Küldés távolra (kóddal)", lambda: ctrl.handle_command("send-remote", [p]))
+            m.addSeparator()
+        m.addAction("Megnyitás a böngészőben", lambda: QDesktopServices.openUrl(QUrl(self.item.url)))
+        m.addAction("Link másolása", lambda: QApplication.clipboard().setText(self.item.url))
+        m.exec(self._menu_pos())
+
+    def _close(self):
+        d = self.item
+        if d.finished:
+            self.page.mgr.remove(d)
+            return
+        if d.done and not confirm(self, f"Megszakítod a letöltést?\n{d.name or d.url}\n\n"
                                         "A már letöltött rész törlődik."):
             return
         self.page.mgr.remove(d)
@@ -1308,7 +1409,7 @@ class DownloadsPage(QWidget):
         lay.setSpacing(12)
         page_header("⬇ Letöltések",
                     "A Firefox letöltései a Kapocs-bővítménnyel ide érkeznek, vagy illessz be egy linket – "
-                    "magnet linket és .torrent fájlt is. Ha megszakad, ott folytatja, ahol abbahagyta – "
+                    "magnet linket és .torrent fájlt is; alatta YouTube-linket (MP4 videó vagy MP3 hang). Ha megszakad, ott folytatja, ahol abbahagyta – "
                     "a Kapocs újraindítása után is.",
                     lay)
         row = QHBoxLayout()
@@ -1325,6 +1426,22 @@ class DownloadsPage(QWidget):
         b.clicked.connect(self._add_link)
         row.addWidget(b)
         lay.addLayout(row)
+
+        # külön sor a YouTube-videóknak: MP4 videó vagy MP3 hang, egy kattintással
+        vrow = QHBoxLayout()
+        self.video_link = QLineEdit()
+        self.video_link.setPlaceholderText("YouTube-link (https://www.youtube.com/watch?v=… / https://youtu.be/…)")
+        self.video_link.returnPressed.connect(lambda: self._add_video_link("mp4"))
+        vrow.addWidget(self.video_link, 1)
+        self.mp4_btn = QPushButton("MP4 videó")
+        self.mp4_btn.setToolTip("A videó letöltése MP4 fájlként (kép és hang)")
+        self.mp4_btn.clicked.connect(lambda: self._add_video_link("mp4"))
+        vrow.addWidget(self.mp4_btn)
+        self.mp3_btn = QPushButton("MP3 hang")
+        self.mp3_btn.setToolTip("Csak a hang letöltése MP3 fájlként (pl. zene)")
+        self.mp3_btn.clicked.connect(lambda: self._add_video_link("mp3"))
+        vrow.addWidget(self.mp3_btn)
+        lay.addLayout(vrow)
 
         self.ff_box = QFrame()
         card_frame(self.ff_box)
@@ -1488,6 +1605,10 @@ class DownloadsPage(QWidget):
         if is_magnet(url):
             self.add_torrent(url)
             return
+        if is_video_url(url):                          # a fenti mezőbe tett YouTube-link: rákérdez
+            if self.add_video(url) is not None:
+                self.link.clear()
+            return
         if not valid_url(url):
             QMessageBox.information(self, APP_NAME, "Csak http:// vagy https:// link tölthető le.")
             return
@@ -1501,8 +1622,51 @@ class DownloadsPage(QWidget):
             return
         self.link.clear()
 
+    # --- YouTube
+    def ask_video_format(self):
+        """MP4 videó vagy MP3 hang? None: mégse."""
+        box = QMessageBox(self)
+        box.setWindowTitle("YouTube-videó letöltése")
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setText("Mit töltsek le?")
+        box.setInformativeText("A fájl a Letöltések mappába kerül. Csak olyan videót tölts le, amihez "
+                               "jogod van (pl. a sajátod, vagy a feltöltő engedi).")
+        mp4 = box.addButton("MP4 videó", QMessageBox.ButtonRole.AcceptRole)
+        mp3 = box.addButton("MP3 hang", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("Mégse", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(mp4)
+        box.exec()
+        return {mp4: "mp4", mp3: "mp3"}.get(box.clickedButton())
+
+    def _add_video_link(self, fmt: str):
+        url = self.video_link.text().strip()
+        if not url:
+            return
+        if not is_video_url(url):
+            QMessageBox.information(self, APP_NAME, "Ez nem YouTube-videó linkje.\n(Más letöltéshez "
+                                    "használd a fenti mezőt.)")
+            return
+        if self.add_video(url, fmt) is not None:
+            self.video_link.clear()
+
+    def add_video(self, url: str, fmt: str = ""):
+        if not video_available():
+            QMessageBox.information(self, APP_NAME, "A videó letöltéséhez telepíteni kell a yt-dlp és az "
+                                    "ffmpeg csomagot:\n\n" + video_install_hint())
+            return None
+        fmt = fmt or self.ask_video_format()
+        if not fmt:
+            return None
+        try:
+            item = self.mgr.add_video(url, fmt)
+        except ValueError as e:
+            QMessageBox.information(self, APP_NAME, str(e))
+            return None
+        return item
+
     def _added(self, item):
-        card = (TorrentCard if getattr(item, "kind", "") == "torrent" else DownloadCard)(self, item)
+        kind = getattr(item, "kind", "")
+        card = {"torrent": TorrentCard, "video": VideoCard}.get(kind, DownloadCard)(self, item)
         self.cards_by_id[item.id] = card
         self.cards.add(card)
         self._update_summary()

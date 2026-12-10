@@ -17,6 +17,7 @@ from .kezdolap_naptar import *  # noqa: F401,F403
 from .kezdolap_lemezek import *  # noqa: F401,F403
 from .kezdolap_programok import *  # noqa: F401,F403
 from .kezdolap_racs import *  # noqa: F401,F403
+from .kezdolap_web import *  # noqa: F401,F403
 from .folyamatok import ProcessSampler, LoadWatcher  # noqa: F401
 from PyQt6.QtWidgets import QBoxLayout  # noqa: E402
 
@@ -157,6 +158,10 @@ class HomePage(QWidget):
         self.hidden_btn.setMenu(QMenu(self.hidden_btn))
         self.hidden_btn.menu().aboutToShow.connect(self._fill_hidden)
         eb.addWidget(self.hidden_btn)
+        add_web = QPushButton("＋ Weblap kártya")
+        add_web.setToolTip("Egy weboldal (pl. portfolio.hu, hvg.hu) a Kezdőlapon – akár több is")
+        add_web.clicked.connect(self.new_webcard)
+        eb.addWidget(add_web)
         reset = QPushButton("Alaphelyzet")
         reset.setToolTip("Az eredeti elrendezés visszaállítása")
         reset.clicked.connect(self._dash_reset)
@@ -432,6 +437,14 @@ class HomePage(QWidget):
             "history": (self.hist_slot, "Átvitelek / Telefonom"), "devices": (self.c_devs, "Elérhető eszközök"),
             "updates": (self.c_upd, "Rendszerfrissítések"), "clean": (self.c_clean, "Tisztítás")},
             self.dash_defaults)
+        # weblap-kártyák (a mentett helyükön, méretükkel): {azonosító: WebCard}
+        self.web_cards = {}
+        saved = load_webcards(ctrl.settings)
+        for d in saved:
+            self.dash_defaults[d["id"]] = WEB_SPAN
+        self.dash.layout_data = load_layout(ctrl.settings, self.dash_defaults)
+        for d in saved:
+            self._attach_webcard(d, store=False)
         if not self.gpu.vendor:
             self.dash.extra_hidden.add("gpu")
         # egyszeri átállás: az Átvitelek és letöltések alapból kétszer olyan széles (3 → 6); ha valaki
@@ -655,6 +668,43 @@ class HomePage(QWidget):
         if confirm(self.window(), "Visszaállítod a Kezdőlap eredeti elrendezését?\n"
                                   "(sorrend, méretek, és a rejtett kártyák is visszajönnek)"):
             self.dash.reset()
+
+    # --- weblap-kártyák
+    def _attach_webcard(self, data: dict, store: bool = True) -> "WebCard":
+        card = WebCard(data)
+        card.changed.connect(self._webcard_changed)
+        card.remove_requested.connect(self.remove_webcard)
+        self.web_cards[data["id"]] = card
+        self.dash.add_card(data["id"], card, data["title"], WEB_SPAN, store=store)
+        return card
+
+    def _save_webcards(self):
+        save_webcards(self.ctrl.settings, [c.data for c in self.web_cards.values()])
+
+    def add_webcard(self, url: str, title: str = "") -> "WebCard":
+        """Új weblap-kártya a Kezdőlap végére. ValueError: nem weblap."""
+        card = self._attach_webcard(new_webcard(url, title))
+        self._save_webcards()
+        return card
+
+    def new_webcard(self):
+        r = ask_webcard(self.window())
+        if r:
+            self.add_webcard(*r)
+
+    def _webcard_changed(self, data: dict):
+        self.dash.rename_card(data["id"], data["title"])
+        self._save_webcards()
+        self._reflow()
+
+    def remove_webcard(self, cid: str):
+        card = self.web_cards.pop(cid, None)
+        if card is None:
+            return
+        self.dash.remove_card(cid)
+        card.shutdown()
+        card.deleteLater()
+        self._save_webcards()
 
     def _fill_hidden(self):
         m = self.hidden_btn.menu()

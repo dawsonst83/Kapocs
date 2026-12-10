@@ -1108,6 +1108,10 @@ class FilesPage(QWidget):
         if sel:
             if len(sel) == 1:
                 m.addAction("Megnyitás", lambda: self._activated(self.model.index(sel[0])))
+            torrents = [p for p in sel if p.lower().endswith(".torrent") and os.path.isfile(p)]
+            if torrents and len(torrents) == len(sel):
+                m.addAction(lucide_icon("download", "#5D6166"), "Letöltés torrentként (Kapocs)",
+                            lambda: self.ctrl.handle_command("torrent", torrents))
             if self.ctrl.ls_core is not None:
                 sub = m.addMenu(self.ctrl.nearby_icon, "Küldés közeli eszközre")
                 devs = sorted(self.ctrl.ls_core.devices.values(), key=lambda d: d.alias.lower())

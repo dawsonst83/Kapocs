@@ -37,10 +37,15 @@ warn_wormhole() {
 warn_torrent() {
     echo "FIGYELEM: a libtorrent nem települt, torrentet nem tud letölteni a Kapocs." >&2
 }
+# A yt-dlp és az ffmpeg a YouTube-videók letöltéséhez kell (MP4 / MP3). Nélkülük minden más működik.
+warn_video() {
+    echo "FIGYELEM: a yt-dlp / ffmpeg nem települt, YouTube-videót nem tud letölteni a Kapocs." >&2
+}
 if command -v pacman >/dev/null; then          # CachyOS, Arch, Manjaro, EndeavourOS
     sudo pacman -S --needed python-pyqt6 python-pyqt6-webengine qt6-svg magic-wormhole openssl pacman-contrib 7zip python-qrcode
     sudo pacman -S --needed ffmpegthumbnailer || true      # videók előnézete a duplikátumkeresőben
     sudo pacman -S --needed libtorrent-rasterbar || warn_torrent
+    sudo pacman -S --needed yt-dlp ffmpeg || warn_video
 elif command -v apt-get >/dev/null; then       # Ubuntu, Linux Mint, Debian, Pop!_OS
     sudo apt-get update
     sudo apt-get install -y python3-pyqt6 python3-pyqt6.qtwebengine python3-pyqt6.qtsvg openssl
@@ -48,14 +53,17 @@ elif command -v apt-get >/dev/null; then       # Ubuntu, Linux Mint, Debian, Pop
     sudo apt-get install -y 7zip python3-qrcode || sudo apt-get install -y p7zip-full python3-qrcode || true
     sudo apt-get install -y ffmpegthumbnailer || true      # videók előnézete a duplikátumkeresőben
     sudo apt-get install -y python3-libtorrent || warn_torrent
+    sudo apt-get install -y yt-dlp ffmpeg || warn_video
 elif command -v dnf >/dev/null; then           # Fedora
     sudo dnf install -y python3-pyqt6 python3-pyqt6-webengine qt6-qtsvg openssl
     sudo dnf install -y magic-wormhole || warn_wormhole
     sudo dnf install -y rb_libtorrent-python3 || warn_torrent
+    sudo dnf install -y yt-dlp ffmpeg || warn_video
 elif command -v zypper >/dev/null; then        # openSUSE
     sudo zypper install -y python3-PyQt6 python3-PyQt6-WebEngine qt6-svg openssl
     sudo zypper install -y python3-magic-wormhole || warn_wormhole
     sudo zypper install -y python3-libtorrent-rasterbar || warn_torrent
+    sudo zypper install -y yt-dlp ffmpeg || warn_video
 else
     echo "Ismeretlen csomagkezelő. Telepítsd kézzel a PyQt6 és a PyQt6 WebEngine csomagot." >&2
     exit 1

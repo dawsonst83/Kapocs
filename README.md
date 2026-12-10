@@ -21,6 +21,7 @@ A Kapocs egy kis asztali program KDE-re (és más Linux-asztalokra): egy helyen 
 - **📱 Telefon és tablet** – KDE Connect (akku, értesítések, csörgetés), és a Kapocs a telefon böngészőjében is: Kezdőlap, a gép fájljai (le- és feltöltés), távirányító – QR-kóddal és PIN-nel párosítva, csak a házi wifin.
 - **⬇ Letöltések** – a Firefox letöltései a Kapocs letöltő bővítménnyel a Kapocsba kerülnek: szünet, folytatás, és megszakadás (vagy újraindítás) után ott folytatja, ahol abbamaradt.
 - **🧲 Torrent** – magnet link és .torrent fájl a Letöltések között ([libtorrent](https://libtorrent.org/)): előbb megkérdezi, hova töltse le, több fájlnál kiválaszthatod, mi kell; seedek, peerek, le- és feltöltési sebesség, és beállítható, meddig töltsön fel.
+- **▶ YouTube-videó** – a Letöltések oldalra beillesztett YouTube-link MP4 videóként vagy MP3 hangként töltődik le ([yt-dlp](https://github.com/yt-dlp/yt-dlp) és ffmpeg), szünettel és folytatással.
 - **☁ Google Drive** – választhatóan a bal sávban is (KDE Online fiókok vagy rclone).
 - **🔄 Automatikus frissítés** – induláskor (és csak akkor) magától frissül a legújabb verzióra erről a tárolóról, de csak akkor, ha az automatikus próbák (GitHub Actions) zöldek; utána megmutatja, mi változott. A régi verzió egy gombbal visszaállítható.
 
@@ -34,7 +35,7 @@ cd Kapocs
 bash install.sh --autostart
 ```
 
-A telepítő csak a rendszer hivatalos tárolóiból telepít csomagot (PyQt6, Qt WebEngine, qt6-svg, magic-wormhole, openssl, pacman-contrib, 7zip, python-qrcode, libtorrent-rasterbar), a programot pedig a saját mappádba teszi (`~/.local/lib/kapocs-app`), így jelszó csak a csomagokhoz kell. Az `--autostart` bejelentkezéskor a tálcán indítja.
+A telepítő csak a rendszer hivatalos tárolóiból telepít csomagot (PyQt6, Qt WebEngine, qt6-svg, magic-wormhole, openssl, pacman-contrib, 7zip, python-qrcode, libtorrent-rasterbar, yt-dlp, ffmpeg), a programot pedig a saját mappádba teszi (`~/.local/lib/kapocs-app`), így jelszó csak a csomagokhoz kell. Az `--autostart` bejelentkezéskor a tálcán indítja.
 
 Ezután a menüben **Kapocs** néven találod. A további frissítések maguktól jönnek.
 

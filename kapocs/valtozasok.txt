@@ -1,5 +1,10 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 2.0.6
+- Új: YouTube-videó letöltése. A Letöltések oldalon külön sorba illeszd be a YouTube-linket, és válaszd: „MP4 videó” vagy „MP3 hang”. A kártyán százalék, sebesség, hátralévő idő; szünet és folytatás (a Kapocs újraindítása után is). Kell hozzá a yt-dlp és az ffmpeg (a telepítő felteszi). Ha a YouTube változtat valamit és a letöltés nem megy, a Kapocs szól, hogy frissítsd a yt-dlp-t.
+- Új: weblap-kártyák a Kezdőlapon (pl. portfolio.hu, hvg.hu), akár több is. Jobb felül a rács-ikon → „＋ Weblap kártya”. A szélesség a „Méret” gombbal állítható, a kártya ⋯ menüjében a magasság, a nagyítás és az automatikus frissítés (5 perctől óránkéntig), valamint a cím módosítása és a törlés. Az oldalon belüli bejelentkezés megmarad.
+- Torrent: a letöltött .torrent fájlnál jobb klikkre (vagy a ⋯ gombon) a menü első pontja a „Letöltés torrentként…”. A Kapocs fájlkezelőjében is: jobb klikk egy .torrent fájlon → „Letöltés torrentként (Kapocs)”. A Letöltések kártyáin a jobb klikk mostantól ugyanazt a menüt nyitja, mint a ⋯ gomb.
+
 ## 2.0.5
 - Programok: az Eszközök neve mostantól „Rendszer és fejlesztés”. Új benne: Double Commander (kétpaneles fájlkezelő), KDE Partíciókezelő, Küldetésközpont (Mission Center), CoolerControl, OpenRGB, valamint rendszertesztelők: Hardinfo2 (rendszerinformáció és teljesítményteszt), CPU-X és s-tui (terhelésteszt). A Küldetésközpont, a CoolerControl és az OpenRGB csak CachyOS-en telepíthető a Kapocsból. A CoolerControl használatához a szolgáltatását is el kell indítani: sudo systemctl enable --now coolercontrold
 - Programok: a Kate átkerült az Iroda közé.

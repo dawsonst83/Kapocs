@@ -273,6 +273,25 @@ TORRENT (ÚJ A 2.0.3-BAN)
  - Kell hozzá a libtorrent csomag (a telepítő felteszi): sudo pacman -S libtorrent-rasterbar
    (Ubuntu: sudo apt install python3-libtorrent).
 
+WEBLAP A KEZDŐLAPON (ÚJ A 2.0.6-BAN)
+ - Kezdőlap → jobb felül a rács-ikon → „＋ Weblap kártya”: írd be a címet (pl. hvg.hu,
+   portfolio.hu) és ha akarod, egy nevet. Akárhányat felvehetsz.
+ - Szerkesztés módban a „Méret” gombbal szélesebb vagy keskenyebb, és áthúzható.
+ - A kártya ⋯ menüje: magasság, nagyítás, automatikus frissítés, cím módosítása, törlés.
+ - Az új ablakban nyíló linkek a rendes böngészőben nyílnak meg.
+
+YOUTUBE-VIDEÓ (ÚJ A 2.0.6-BAN)
+ - A Letöltések oldalon a második sorba illeszd be a YouTube-linket, és nyomd meg az
+   „MP4 videó” vagy az „MP3 hang” gombot. A kész fájl a Letöltések mappába kerül.
+   (Ha a fenti, sima letöltés mezőbe teszed, a Kapocs megkérdezi, melyik legyen.)
+ - Egyszerre csak egy videó: a lejátszási listát nem tölti le, csak a linkben lévő videót.
+ - Szünet és folytatás itt is megy, a Kapocs újraindítása után is.
+ - Kell hozzá a yt-dlp és az ffmpeg (a telepítő felteszi): sudo pacman -S yt-dlp ffmpeg
+   (Ubuntu: sudo apt install yt-dlp ffmpeg).
+ - A YouTube gyakran változtat. Ha a letöltés hirtelen nem megy („Frissítsd a yt-dlp-t”),
+   frissítsd: sudo pacman -Syu yt-dlp. Ubuntun a tárolóban lévő változat gyakran régi.
+ - Csak olyan videót tölts le, amihez jogod van (pl. a sajátod, vagy a feltöltő engedi).
+
 A FIREFOX-BŐVÍTMÉNY („Kapocs letöltő”) – egyszer kell beállítani
  1. A sima Firefox csak a Mozilla által aláírt bővítményt engedi tartósan. Az aláírás ingyenes,
     és nem kerül nyilvános boltba („unlisted”): csak te kapod meg.

@@ -247,6 +247,41 @@ class DashWidget(QWidget):
         self.settings.remove("home/layout")
         self.changed.emit()
 
+    # --- menet közben felvett / törölt kártyák (pl. weblap)
+    def add_card(self, cid: str, widget: QWidget, title: str, span: int, store: bool = True):
+        """Új kártya a rács végére (vagy induláskor a mentett helyére); elmenti az elrendezést."""
+        self.cards[cid] = (widget, title)
+        self.defaults[cid] = span
+        if cid not in self.layout_data["order"]:
+            self.layout_data["order"].append(cid)
+        self.layout_data["span"].setdefault(cid, span)
+        widget.setParent(self)
+        if store:
+            self._store()
+
+    def rename_card(self, cid: str, title: str):
+        if cid in self.cards:
+            self.cards[cid] = (self.cards[cid][0], title)
+            ov = self.overlays.get(cid)
+            if ov is not None:
+                ov.title = title
+                ov.update()
+
+    def remove_card(self, cid: str):
+        """A kártya végleg kikerül (a widgetet a hívó törli); elmenti az elrendezést."""
+        item = self.cards.pop(cid, None)
+        self.defaults.pop(cid, None)
+        self.layout_data["order"] = [c for c in self.layout_data["order"] if c != cid]
+        self.layout_data["span"].pop(cid, None)
+        self.layout_data["hidden"] = [c for c in self.layout_data["hidden"] if c != cid]
+        ov = self.overlays.pop(cid, None)
+        if ov is not None:
+            ov.deleteLater()
+        if item is not None:
+            self.grid.removeWidget(item[0])
+            item[0].hide()
+        self._store()
+
     def hidden_ids(self) -> list:
         return [c for c in self.layout_data["hidden"] if c in self.cards and c not in self.extra_hidden]
 

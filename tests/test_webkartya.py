@@ -1,0 +1,74 @@
+"""Kezdőlap – weblap-kártyák: cím ellenőrzése, mentés, több kártya, méret és magasság, törlés."""
+
+
+def test_cim_ellenorzese():
+    from kapocs.kezdolap_web import normalize_url, title_from_url
+    assert normalize_url("hvg.hu") == "https://hvg.hu"
+    assert normalize_url(" https://www.portfolio.hu/ ") == "https://www.portfolio.hu/"
+    assert normalize_url("http://localhost:8080/x") == "http://localhost:8080/x"
+    for bad in ("", "   ", "hvg", "ftp://hvg.hu", "javascript:alert(1)", "file:///etc/passwd",
+                "hvg .hu", None):
+        assert normalize_url(bad) == "", bad
+    assert title_from_url("https://www.portfolio.hu/x") == "portfolio.hu"
+
+
+def test_mentes_es_betoltes(app):
+    from kapocs.common import QSettings
+    from kapocs.kezdolap_web import load_webcards, save_webcards, new_webcard, WEB_KEY
+    st = QSettings("kapocs-teszt-web", "x")
+    st.clear()
+    a = new_webcard("hvg.hu")
+    b = new_webcard("https://portfolio.hu", "Tőzsde")
+    assert a["id"] != b["id"] and a["title"] == "hvg.hu" and b["title"] == "Tőzsde"
+    save_webcards(st, [a, b])
+    got = load_webcards(st)
+    assert [g["id"] for g in got] == [a["id"], b["id"]]
+    assert got[1]["url"] == "https://portfolio.hu" and got[0]["height"] > 0
+    st.setValue(WEB_KEY, '[{"id": "web-x", "url": "nem jó"}, {"id": "rossz", "url": "hvg.hu"}, 5, '
+                         '{"id": "web-y", "url": "hvg.hu", "height": "abc", "refresh": 7}]')
+    got = load_webcards(st)                                   # a hibás bejegyzések kimaradnak
+    assert [g["id"] for g in got] == ["web-y"] and got[0]["refresh"] == 0
+    st.setValue(WEB_KEY, "{nem json")
+    assert load_webcards(st) == []
+    st.clear()
+    import pytest
+    with pytest.raises(ValueError):
+        new_webcard("nem weblap")
+
+
+def test_tobb_weblap_kartya_a_kezdolapon(ctrl_home):
+    from kapocs.kezdolap_web import WebCard, load_webcards, HEIGHTS
+    from kapocs.kezdolap_racs import load_layout
+    h, app = ctrl_home
+    st = h.ctrl.settings
+    a = h.add_webcard("http://localhost:9/egy", "Első")
+    b = h.add_webcard("http://localhost:9/ketto")
+    app.processEvents()
+    ida, idb = a.data["id"], b.data["id"]
+    assert isinstance(a, WebCard) and ida in h.dash.cards and idb in h.dash.cards
+    assert h.dash.visible_ids()[-2:] == [ida, idb]               # a végére kerülnek
+    assert [d["id"] for d in load_webcards(st)][-2:] == [ida, idb]
+    assert a.loaded                                               # látszik: betöltötte
+    # szélesség (a rács Méret gombja) és magasság (a kártya menüje)
+    h.dash.resize_card(ida, 12)
+    app.processEvents()
+    assert h.dash.row_of(ida)[2] == 12
+    tall = HEIGHTS[-1][1]
+    a._set(height=tall, zoom=75, title="Átnevezve")
+    assert a.height() == tall and abs(a.view.zoomFactor() - 0.75) < 0.01
+    assert h.dash.cards[ida][1] == "Átnevezve"
+    saved = {d["id"]: d for d in load_webcards(st)}
+    assert saved[ida]["height"] == tall and saved[ida]["title"] == "Átnevezve"
+    assert load_layout(st, {**h.dash_defaults, ida: 6, idb: 6})["span"][ida] == 12   # újraindítás után is
+    # szerkesztés módban a weblap-kártyák is kapnak réteget
+    h.edit_btn.setChecked(True)
+    app.processEvents()
+    assert ida in h.dash.overlays
+    h.edit_btn.setChecked(False)
+    # törlés
+    h.remove_webcard(ida)
+    h.remove_webcard(idb)
+    app.processEvents()
+    assert ida not in h.dash.cards and idb not in h.dash.cards
+    assert ida not in h.dash.layout_data["order"]
+    assert all(d["id"] not in (ida, idb) for d in load_webcards(st))
