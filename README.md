@@ -2,7 +2,7 @@
 
 **Csevegés, fájlküldés és fájlkezelés egy ablakban – Linuxra.**
 
-A Kapocs egy kis asztali program KDE-re (és más Linux-asztalokra): egy helyen van benne a Messenger, a fájlküldés neten és wifin, egy egyszerű fájlkezelő, és egy Kezdőlap a gép állapotával.
+A Kapocs egy kis asztali program KDE-re (és más Linux-asztalokra): egy helyen van benne az Üzenetküldés, a fájlküldés neten és wifin, egy egyszerű fájlkezelő, és egy Kezdőlap a gép állapotával.
 
 ![A Kapocs Kezdőlapja](docs/kezdolap.png)
 
