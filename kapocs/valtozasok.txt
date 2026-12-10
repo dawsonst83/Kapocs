@@ -1,5 +1,8 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 2.1.2
+- Programok: a telepített program a nevére kattintva (vagy a „Megnyitás” gombbal) elindul. A terminálos programok (htop, Neovim, s-tui) terminálablakban nyílnak meg.
+
 ## 2.1.1
 - Új: FTP / NAS a bal sávban (szürke szerver-ikon) – kétpaneles nézet, mint a FileZillában: bal oldalt a géped, jobb oldalt a szerver. SFTP-t (a legtöbb NAS, Raspberry Pi, VPS), FTP-t és FTPS-t is tud. „＋ Új szerver…”: cím, felhasználó, jelszó (megjegyezhető), kezdő mappa. Másolás áthúzással, a középső nyilakkal vagy jobb klikkre; százalék, sebesség, Mégse, és alul a napló. A csatlakoztatott szerver a bal sávban meghajtóként is megjelenik.
 - A panelek fölötti listából bármelyik meghajtó választható, így két meghajtó (pl. a gép és egy pendrive) között is lehet kétpaneles nézetben másolni.

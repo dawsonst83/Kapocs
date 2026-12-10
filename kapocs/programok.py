@@ -184,6 +184,76 @@ def app_icon(app: App) -> QIcon:
     return ic if not ic.isNull() else lucide_icon("layout-grid", "#1E9BA8", 48)
 
 
+# ---------------------------------------------------------------- indítás
+DESKTOP_DIRS = ("~/.local/share/applications", "~/.local/share/flatpak/exports/share/applications",
+                "/var/lib/flatpak/exports/share/applications", "/usr/local/share/applications",
+                "/usr/share/applications")
+
+
+def _desktop_exec(path: str) -> str:
+    """A .desktop fájl Exec sorának első szava (a program neve), a [Desktop Entry] részből."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            entry = False
+            for ln in f:
+                ln = ln.strip()
+                if ln.startswith("["):
+                    entry = ln == "[Desktop Entry]"
+                elif entry and ln.startswith("Exec="):
+                    parts = ln[5:].split()
+                    while parts and (parts[0] == "env" or "=" in parts[0]):
+                        parts.pop(0)                      # env VALTOZO=… program
+                    return os.path.basename(parts[0].strip('"')) if parts else ""
+    except OSError:
+        pass
+    return ""
+
+
+def find_desktop(app: App, dirs=DESKTOP_DIRS) -> str:
+    """A program menübejegyzése (.desktop fájl), vagy ""."""
+    names = [app.icon, "org.kde." + app.key, app.key, app.binary]
+    folders = [os.path.expanduser(d) for d in dirs if os.path.isdir(os.path.expanduser(d))]
+    for folder in folders:
+        for n in names:
+            p = os.path.join(folder, n + ".desktop")
+            if os.path.isfile(p):
+                return p
+    for folder in folders:                                 # név szerint nincs: az Exec sor alapján
+        try:
+            files = sorted(os.listdir(folder))
+        except OSError:
+            continue
+        for fn in files:
+            if fn.endswith(".desktop") and _desktop_exec(os.path.join(folder, fn)) == app.binary:
+                return os.path.join(folder, fn)
+    return ""
+
+
+def launch_command(app: App, desktop: str = None, which=shutil.which) -> list:
+    """Az indító parancs: a menübejegyzésen át (így a terminálos programok terminálban nyílnak),
+    vagy ha az nincs, maga a program. [] ha nem található."""
+    desktop = find_desktop(app) if desktop is None else desktop
+    if desktop:
+        if which("gio"):
+            return ["gio", "launch", desktop]
+        if which("kioclient"):
+            return ["kioclient", "exec", desktop]
+        if which("kioclient5"):
+            return ["kioclient5", "exec", desktop]
+        if which("gtk-launch"):
+            return ["gtk-launch", os.path.basename(desktop)[:-len(".desktop")]]
+    exe = which(app.binary)
+    return [exe] if exe else []
+
+
+def launch_app(app: App) -> bool:
+    cmd = launch_command(app)
+    if not cmd:
+        return False
+    r = QProcess.startDetached(cmd[0], cmd[1:])
+    return bool(r[0] if isinstance(r, tuple) else r)
+
+
 # ---------------------------------------------------------------- felület
 def pill(text: str, family: str) -> QLabel:
     bg, fg = FAMILY_PILL.get(family, ("#E8E8E8", "#333333"))
@@ -203,8 +273,10 @@ class AppCard(QFrame):
         ic = QLabel()
         ic.setPixmap(app_icon(app).pixmap(32, 32))
         head.addWidget(ic)
-        name = QLabel(f"<b>{app.name}</b>")
-        head.addWidget(name, 1)
+        self.name = QLabel(f"<b>{app.name}</b>")
+        self.name.setTextFormat(Qt.TextFormat.RichText)
+        self.name.linkActivated.connect(lambda _l: self.open_app())
+        head.addWidget(self.name, 1)
         self.pills = {}
         for fam in FAMILIES:
             if app.package(fam):
@@ -227,6 +299,10 @@ class AppCard(QFrame):
         self.busy.setTextVisible(False)
         self.busy.setFixedWidth(80)
         row.addWidget(self.busy)
+        self.open_btn = QPushButton("Megnyitás")
+        self.open_btn.setToolTip(f"{app.name} indítása")
+        self.open_btn.clicked.connect(self.open_app)
+        row.addWidget(self.open_btn)
         self.btn = QPushButton()
         self.btn.clicked.connect(lambda: self.page.toggle(self.app))
         row.addWidget(self.btn)
@@ -255,6 +331,16 @@ class AppCard(QFrame):
             self.status.setStyleSheet("color: palette(placeholder-text);")
         self.btn.setVisible(bool(pkg) and not busy)
         self.btn.setText("Eltávolítás" if installed else "Telepítés")
+        self.open_btn.setVisible(installed and not busy)
+        if installed:                                     # a nevére kattintva is elindul
+            self.name.setText(f'<a href="#" style="color: palette(text); text-decoration: none;">'
+                              f'<b>{self.app.name}</b></a>')
+            self.name.setToolTip(f"{self.app.name} indítása")
+            self.name.setCursor(Qt.CursorShape.PointingHandCursor)
+        else:
+            self.name.setText(f"<b>{self.app.name}</b>")
+            self.name.setToolTip("")
+            self.name.unsetCursor()
         allowed = running and pg.busy_key is None
         self.btn.setEnabled(allowed)
         if not running:
@@ -266,6 +352,11 @@ class AppCard(QFrame):
             self.btn.setToolTip(f"{'Eltávolítás' if installed else 'Telepítés'}: {pkg} (jelszót kér)")
         self.btn.setStyleSheet("QPushButton { background: transparent; color: #DC2626; "
                                "border: 1px solid #F09595; }" if installed else "")
+
+    def open_app(self):
+        if not launch_app(self.app):
+            QMessageBox.information(self, APP_NAME, f"A(z) {self.app.name} nem indítható: nem találom a "
+                                    "programot. Lehet, hogy a telepítés még nem fejeződött be.")
 
     def matches(self, text: str, only_installed: bool) -> bool:
         t = text.strip().lower()

@@ -74,3 +74,40 @@ def test_programok_gomb_a_telefon_es_a_tisztitas_kozott(ctrl_home):
     app.processEvents()
     assert w.stack.currentIndex() == w.programs_index
     w.select(w.home_index)
+
+
+def test_telepitett_program_inditasa(app, tmp, monkeypatch):
+    """A telepített program a nevére kattintva (vagy a Megnyitás gombbal) elindul."""
+    import os
+    from kapocs import programok
+    from kapocs.programok import find_desktop, launch_command, CATALOG, ProgramsPage
+    apps = {a.key: a for _c, _i, lst in CATALOG for a in lst}
+    d1, d2 = os.path.join(tmp, "a"), os.path.join(tmp, "b")
+    os.makedirs(d1)
+    os.makedirs(d2)
+    with open(os.path.join(d1, "org.kde.kate.desktop"), "w") as f:
+        f.write("[Desktop Entry]\nName=Kate\nExec=kate -b %U\n")
+    with open(os.path.join(d2, "valami-mas.desktop"), "w") as f:      # név alapján nem, Exec alapján igen
+        f.write("[Desktop Entry]\nName=CPU-X\nExec=env GDK_BACKEND=x11 /usr/bin/cpu-x\n[Desktop Action x]\nExec=mas\n")
+    assert find_desktop(apps["kate"], (d1, d2)).endswith("org.kde.kate.desktop")
+    assert find_desktop(apps["cpu-x"], (d1, d2)).endswith("valami-mas.desktop")
+    assert find_desktop(apps["gimp"], (d1, d2)) == ""
+    has = lambda *names: (lambda n: "/usr/bin/" + n if n in names else None)
+    assert launch_command(apps["kate"], "/x/org.kde.kate.desktop", has("gio")) == ["gio", "launch", "/x/org.kde.kate.desktop"]
+    assert launch_command(apps["kate"], "/x/k.desktop", has("kioclient")) == ["kioclient", "exec", "/x/k.desktop"]
+    assert launch_command(apps["kate"], "/x/k.desktop", has("gtk-launch")) == ["gtk-launch", "k"]
+    assert launch_command(apps["mpv"], "", has("mpv")) == ["/usr/bin/mpv"]          # nincs menübejegyzés
+    assert launch_command(apps["mpv"], "", has()) == []
+    started = []
+    monkeypatch.setattr(programok, "launch_app", lambda a: started.append(a.key) or True)
+    page = ProgramsPage(None, osr={"ID": "cachyos", "ID_LIKE": "arch", "NAME": "CachyOS Linux"})
+    page.set_view("arch", save=False)
+    page._on_checked({"mpv"})
+    card = {c.app.key: c for c in page.cards}
+    mpv, vlc = card["mpv"], card["vlc"]
+    assert not mpv.open_btn.isHidden() and vlc.open_btn.isHidden()
+    assert "<a " in mpv.name.text() and "<a " not in vlc.name.text()
+    mpv.name.linkActivated.emit("#")
+    mpv.open_btn.click()
+    assert started == ["mpv", "mpv"]
+    page.deleteLater()
