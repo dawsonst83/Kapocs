@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import QStyledItemDelegate, QStyle, QStyleOptionViewItem  #
 from PyQt6.QtGui import QTextLayout, QTextOption, QPalette  # noqa: E402
 from PyQt6.QtCore import QPointF, QRect  # noqa: E402
 from .meghajtok import *  # noqa: F401,F403
+from .tulajdonsagok import PropertiesDialog  # noqa: E402
 from .archivum import *  # noqa: F401,F403
 from .elokep import ThumbLoader, kind_of, video_tool_missing  # noqa: F401
 
@@ -740,6 +741,7 @@ class FilesPage(QWidget):
         key(["Alt+Left"], self.back)
         key(["Alt+Right"], self.forward)
         key(["F2"], self.rename)
+        key(["Alt+Return", "Alt+Enter"], self.properties)
         key(["Delete"], self.delete_key)
         key(["Shift+Delete"], self.delete_forever)
         key(["Ctrl+C"], lambda: self.copy(False))
@@ -1149,7 +1151,17 @@ class FilesPage(QWidget):
         m.addAction("Megnyitás a Dolphinban",
                     lambda: open_file(
                         sel[0] if len(sel) == 1 and os.path.isdir(sel[0]) else self.current()))
+        m.addSeparator()
+        m.addAction(QIcon.fromTheme("document-properties"), "Tulajdonságok\tAlt+Enter",
+                    lambda: self.properties(sel or [self.current()]))
         m.exec(self.view.viewport().mapToGlobal(pos))
+
+    def properties(self, paths=None):
+        """Tulajdonságok ablak a kijelöltekhez (ha nincs kijelölés: a megnyitott mappához)."""
+        paths = paths or self.selected() or [self.current()]
+        dlg = PropertiesDialog(paths, self)
+        dlg.exec()
+        dlg.deleteLater()
 
 
 # a többi modul innen importál mindent (az aláhúzásos neveket is)

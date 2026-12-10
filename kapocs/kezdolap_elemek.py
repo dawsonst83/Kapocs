@@ -86,7 +86,7 @@ class HCard(QFrame):
             self.lay.addLayout(head)
 
 
-WIFI_COLOR = "#8E44AD"               # wifin (telefonnal, közeli géppel) zajló átvitelek ikonja
+WIFI_COLOR = "#0FA3A3"               # wifin (telefonnal, közeli géppel) zajló átvitelek ikonja: türkiz
 
 BATTERY_COLORS = {"green": "#2EAA5E", "amber": "#E0A030", "red": "#D9453A"}
 _LOW_WARNED = set()          # melyik eszközre szóltunk már, hogy lemerülőben van
@@ -257,40 +257,86 @@ class PeriphChip(QFrame):
         self.setToolTip(f"{d['name']}: {pct}%" + (" – tölt" if d.get("charging") else ""))
 
 
+FANCY_CHARTS = [True]                # térbeli gyűrű és lágy grafikon (Beállítások → Kezdőlap)
+VIVID_MAIN = "#12B5C4"               # élénk türkiz: a grafikonok fő sorozata
+VIVID_ALT = "#FFB21E"                # sárga-narancs: a második sorozat (pl. feltöltés)
+RING_FROM, RING_TO = "#FF5A00", "#FFD000"        # a foglalt rész: narancs → sárga
+RING_WARN_FROM, RING_WARN_TO = "#E5242B", "#FF8A00"   # majdnem tele (≥ 90%): piros → narancs
+RING_EXTRA = ("#FFE3A1", "#C9A55A", "#D9B45F", "#8A6E2E")  # második rész (memória: gyorsítótár):
+                                                          # teteje / oldala világosban, sötétben
+
+
+def set_fancy_charts(on: bool):
+    FANCY_CHARTS[0] = bool(on)
+
+
+def smooth_path(pts):
+    """Lágy görbe a pontokon át (Catmull–Rom → Bézier), a csúcsokat nem lövi túl."""
+    from PyQt6.QtGui import QPainterPath
+    path = QPainterPath(pts[0])
+    for i in range(len(pts) - 1):
+        p0 = pts[i - 1] if i > 0 else pts[i]
+        p1, p2 = pts[i], pts[i + 1]
+        p3 = pts[i + 2] if i + 2 < len(pts) else p2
+        c1 = _QPointF(p1.x() + (p2.x() - p0.x()) / 6, p1.y() + (p2.y() - p0.y()) / 6)
+        c2 = _QPointF(p2.x() - (p3.x() - p1.x()) / 6, p2.y() - (p3.y() - p1.y()) / 6)
+        lo, hi = min(p1.y(), p2.y()), max(p1.y(), p2.y())      # ne lógjon túl a két pont között
+        c1.setY(max(lo, min(hi, c1.y())))
+        c2.setY(max(lo, min(hi, c2.y())))
+        path.cubicTo(c1, c2, p2)
+    return path
+
+
 class Sparkline(QWidget):
-    """Kis vonalgrafikon kitöltéssel; az értékek 0..max között."""
-    def __init__(self, color: str, parent=None):
+    """Kis vonalgrafikon kitöltéssel; az értékek 0..max között. Lágy stílusban: hullámos vonal,
+    lefelé halványuló kitöltés, ragyogás, a csúcsnál és a mostani értéknél buborék. Opcionálisan
+    egy második sorozat (pl. a hálózat feltöltése) ugyanazon a skálán."""
+    def __init__(self, color: str, parent=None, fmt=None, color2: str = None):
         super().__init__(parent)
         self.color = QColor(color)
+        self.color2 = QColor(color2) if color2 else None
         self.values = deque(maxlen=HISTORY_LEN)
+        self.values2 = deque(maxlen=HISTORY_LEN)
         self.fixed_max = None
         self.floor = 1e-9            # a skála legalább eddig ér (alacsony terhelésnél ráközelít)
+        self.fmt = fmt or (lambda v: f"{round(v)}%")
         self.setMinimumHeight(48)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.setFixedHeight(52)
+        self.apply_style()
 
-    def push(self, v):
-        self.values.append(max(0.0, float(v or 0)))
+    def apply_style(self):
+        self.setFixedHeight(84 if FANCY_CHARTS[0] else 52)
         self.update()
+
+    def push(self, v, v2=None):
+        self.values.append(max(0.0, float(v or 0)))
+        if v2 is not None:
+            self.values2.append(max(0.0, float(v2 or 0)))
+        self.update()
+
+    def _points(self, values, w, top, h, mx):
+        n = HISTORY_LEN - 1
+        off = HISTORY_LEN - len(values)
+        return [_QPointF(w * (off + i) / n, top + h - h * min(v, mx) / mx) for i, v in enumerate(values)]
 
     def paintEvent(self, _e):
         if len(self.values) < 2:
             return
+        if FANCY_CHARTS[0]:
+            self._paint_fancy()
+            return
         from PyQt6.QtGui import QPainterPath
-        from PyQt6.QtCore import QPointF
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         w, h = self.width(), self.height() - 2
         mx = self.fixed_max or max(max(self.values) * 1.25, self.floor)
-        n = HISTORY_LEN - 1
-        off = HISTORY_LEN - len(self.values)
-        pts = [QPointF(w * (off + i) / n, 1 + h - h * min(v, mx) / mx) for i, v in enumerate(self.values)]
+        pts = self._points(self.values, w, 1, h, mx)
         line = QPainterPath(pts[0])
         for pt in pts[1:]:
             line.lineTo(pt)
         area = QPainterPath(line)
-        area.lineTo(QPointF(pts[-1].x(), h + 1))
-        area.lineTo(QPointF(pts[0].x(), h + 1))
+        area.lineTo(_QPointF(pts[-1].x(), h + 1))
+        area.lineTo(_QPointF(pts[0].x(), h + 1))
         fill = QColor(self.color)
         fill.setAlpha(45)
         p.fillPath(area, fill)
@@ -300,20 +346,125 @@ class Sparkline(QWidget):
         p.drawPath(line)
         p.end()
 
+    def _series(self, p, pts, color, bottom, fill_alpha):
+        from PyQt6.QtGui import QLinearGradient, QPainterPath
+        line = smooth_path(pts)
+        if fill_alpha:
+            area = QPainterPath(line)
+            area.lineTo(_QPointF(pts[-1].x(), bottom))
+            area.lineTo(_QPointF(pts[0].x(), bottom))
+            area.closeSubpath()
+            top = min(pt.y() for pt in pts)
+            g = QLinearGradient(0, top, 0, bottom)
+            c0, c1 = QColor(color), QColor(color)
+            c0.setAlpha(fill_alpha)
+            c1.setAlpha(0)
+            g.setColorAt(0, c0)
+            g.setColorAt(1, c1)
+            p.fillPath(area, g)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        for width, alpha in ((7, 30), (4, 55)):                   # ragyogás a vonal körül
+            glow = QColor(color)
+            glow.setAlpha(alpha)
+            pen = QPen(glow, width)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            p.setPen(pen)
+            p.drawPath(line)
+        pen = QPen(color, 2.2)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
+        p.drawPath(line)
+
+    def _bubble(self, p, pt, text, color, bottom, right_edge=False):
+        f = self.font()
+        f.setPixelSize(10)
+        f.setBold(True)
+        p.setFont(f)
+        fm = p.fontMetrics()
+        tw, th = fm.horizontalAdvance(text) + 10, fm.height() + 3
+        x = pt.x() - tw / 2
+        x = max(0.0, min(self.width() - tw, x))
+        y = max(0.0, pt.y() - th - 7)
+        dash = QPen(QColor(color), 1, Qt.PenStyle.DotLine)       # szaggatott vonal a csúcstól le
+        p.setPen(dash)
+        p.drawLine(_QPointF(pt.x(), pt.y() + 4), _QPointF(pt.x(), bottom))
+        p.setPen(Qt.PenStyle.NoPen)
+        halo = QColor(color)
+        halo.setAlpha(70)
+        p.setBrush(halo)
+        p.drawEllipse(pt, 5.5, 5.5)
+        p.setBrush(QColor("#FFFFFF"))
+        p.drawEllipse(pt, 3, 3)
+        bg = QColor(color)
+        p.setBrush(bg)
+        p.drawRoundedRect(_QRectF(x, y, tw, th), 6, 6)
+        p.setPen(QColor("#FFFFFF"))
+        p.drawText(_QRectF(x, y, tw, th), Qt.AlignmentFlag.AlignCenter, text)
+
+    def _paint_fancy(self):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w = self.width() - 7                                     # jobbra hely a mostani érték pontjának
+        top, bottom = 22, self.height() - 2                    # fent hely a buborékoknak
+        h = bottom - top
+        both = list(self.values) + (list(self.values2) if self.color2 else [])
+        mx = self.fixed_max or max(max(both) * 1.15, self.floor)
+        grid = QColor(self.palette().text().color())
+        grid.setAlpha(22)
+        p.setPen(QPen(grid, 1, Qt.PenStyle.DotLine))
+        for frac in (0.0, 0.5, 1.0):                             # halvány segédvonalak
+            y = top + h * frac
+            p.drawLine(_QPointF(0, y), _QPointF(w, y))
+        main, alt = QColor(VIVID_MAIN), QColor(VIVID_ALT)
+        pts = self._points(self.values, w, top, h, mx)
+        self._series(p, pts, main, bottom, 150)
+        has2 = self.color2 is not None and len(self.values2) >= 2
+        if has2:                                                  # a második vonal fölül, kitöltés nélkül
+            pts2 = self._points(self.values2, w, top, h, mx)
+            self._series(p, pts2, alt, bottom, 0)
+        vals = list(self.values)
+        peak = max(range(len(vals)), key=lambda i: vals[i])
+        last = len(vals) - 1
+        if vals[peak] > 0 and peak < last - 3:                    # a csúcs, ha nem a mostani érték
+            self._bubble(p, pts[peak], self.fmt(vals[peak]), main, bottom)
+        self._bubble(p, pts[last], self.fmt(vals[last]), main, bottom)
+        if has2:
+            v2 = list(self.values2)
+            pk2 = max(range(len(v2)), key=lambda i: v2[i])
+            if v2[pk2] > 0 and abs(pts2[pk2].x() - pts[peak].x()) > 40 and abs(pts2[pk2].x() - pts[last].x()) > 40:
+                self._bubble(p, pts2[pk2], self.fmt(v2[pk2]), alt, bottom)
+        p.end()
+
 
 class Donut(QWidget):
+    """Foglaltság körben. Térbeli stílusban: megdöntött, vastag gyűrű oldalfallal; a foglalt rész
+    a meghajtó színében (színátmenettel), a szabad rész szürke, középen a százalék."""
     def __init__(self, color: str, size: int = 84, parent=None):
         super().__init__(parent)
         self.color, self.pct = QColor(color), 0.0
-        self.setFixedSize(size, size)
+        self.extra = 0.0                             # második rész (pl. a memória gyorsítótára), %
+        self.size_ = size
+        self.apply_style()
 
-    def set(self, pct, color=None):
+    def apply_style(self):
+        if FANCY_CHARTS[0]:
+            self.setFixedSize(int(self.size_ * 1.18), int(self.size_ * 0.9))
+        else:
+            self.setFixedSize(self.size_, self.size_)
+        self.update()
+
+    def set(self, pct, color=None, extra=None):
         self.pct = max(0.0, min(100.0, pct))
         if color:
             self.color = QColor(color)
+        if extra is not None:
+            self.extra = max(0.0, min(100.0 - self.pct, extra))
         self.update()
 
     def paintEvent(self, _e):
+        if FANCY_CHARTS[0]:
+            self._paint_3d()
+            return
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         s = self.width()
@@ -325,12 +476,87 @@ class Donut(QWidget):
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.setPen(pen)
         p.drawArc(r, 90 * 16, -int(360 * 16 * self.pct / 100))
+        self._label(p, self.rect(), max(12, s // 5))
+        p.end()
+
+    def _label(self, p, rect, px):
         f = self.font()
         f.setBold(True)
-        f.setPixelSize(max(12, s // 5))
+        f.setPixelSize(px)
         p.setFont(f)
         p.setPen(self.palette().text().color())
-        p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, f"{round(self.pct)}%")
+        p.drawText(rect, Qt.AlignmentFlag.AlignCenter, f"{round(self.pct)}%")
+
+    @staticmethod
+    def _segment(outer, inner, start, sweep):
+        from PyQt6.QtGui import QPainterPath
+        path = QPainterPath()
+        path.arcMoveTo(outer, start)
+        path.arcTo(outer, start, sweep)
+        path.arcTo(inner, start + sweep, -sweep)
+        path.closeSubpath()
+        return path
+
+    def _paint_3d(self):
+        from PyQt6.QtGui import QLinearGradient
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = self.width(), self.height()
+        depth = max(5.0, h * 0.11)                   # a gyűrű vastagsága (oldalfal)
+        rx = w / 2 - 3
+        ry = (h - depth - 6) / 2
+        cx, cy = w / 2, 3 + ry
+        k = 0.6                                      # a belső lyuk aránya
+        outer = _QRectF(cx - rx, cy - ry, 2 * rx, 2 * ry)
+        inner = _QRectF(cx - rx * k, cy - ry * k, 2 * rx * k, 2 * ry * k)
+        dark = is_dark()
+        free_top = QColor("#4A5058" if dark else "#D9DEE5")
+        free_side = QColor("#30353B" if dark else "#AEB6C1")
+        warn = self.pct >= 90
+        c_from = QColor(RING_WARN_FROM if warn else RING_FROM)
+        c_to = QColor(RING_WARN_TO if warn else RING_TO)
+        used_side = c_from.darker(160)
+        used = 360.0 * self.pct / 100
+        extra = 360.0 * self.extra / 100
+        start = 90.0                                 # fentről, az óramutató járásával
+        ex_top = QColor(RING_EXTRA[2] if dark else RING_EXTRA[0])
+        ex_side = QColor(RING_EXTRA[3] if dark else RING_EXTRA[1])
+        parts = []                                   # (kezdet, ív, fajta: used / extra / free)
+        if used > 0:
+            parts.append((start, -used, "used"))
+        if extra > 0:
+            parts.append((start - used, -extra, "extra"))
+        if used + extra < 360:
+            parts.append((start - used - extra, -(360 - used - extra), "free"))
+        sides = {"used": used_side, "extra": ex_side, "free": free_side}
+        for i in range(int(depth), 0, -1):           # oldalfal: lefelé eltolt rétegek, sötétebb árnyalat
+            for st, sw, kind in parts:
+                path = self._segment(outer.translated(0, i), inner.translated(0, i), st, sw)
+                p.fillPath(path, sides[kind])
+        for st, sw, kind in parts:                   # a gyűrű teteje
+            path = self._segment(outer, inner, st, sw)
+            is_used = kind == "used"
+            if kind == "extra":
+                p.fillPath(path, ex_top)
+            elif is_used:
+                g = QLinearGradient(outer.bottomLeft(), outer.topRight())
+                g.setColorAt(0, c_from)
+                g.setColorAt(1, c_to)
+                p.fillPath(path, g)
+            else:
+                p.fillPath(path, free_top)
+        shine = QColor(255, 255, 255, 70 if dark else 110)  # fényes perem a külső élen, felül
+        p.setPen(QPen(shine, 1.2))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawArc(outer.adjusted(1, 1, -1, -1), 20 * 16, 140 * 16)
+        if 0 < used < 360:                           # a vágásnál egy világos él
+            from math import cos, sin, radians
+            a = radians(start - used)
+            o = _QPointF(cx + rx * cos(a), cy - ry * sin(a))
+            n = _QPointF(cx + rx * k * cos(a), cy - ry * k * sin(a))
+            p.setPen(QPen(QColor(255, 236, 170), 1.4))
+            p.drawLine(n, o)
+        self._label(p, inner.toRect().adjusted(-8, -4, 8, 4), max(11, int(ry * k * 0.95)))
         p.end()
 
 

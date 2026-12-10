@@ -1,5 +1,10 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 2.0.4
+- Kezdőlap: új, élénk és térbeli grafikonok. A meghajtóknál és a memóriánál megdöntött, vastag gyűrű (a foglalt rész narancs → sárga, majdnem tele meghajtónál piros-narancs; a memóriánál a gyorsítótár is látszik), a Processzor, a Videókártya és a Hálózat kártyán lágy, hullámos vonal, buborékban a csúcs és a mostani érték. A Hálózatnál a feltöltés is látszik (sárga-narancs vonal). A régi, egyszerű kinézet: Beállítások → Kezdőlap → „Élénk, térbeli grafikonok” kikapcsolása.
+- Fájlkezelő: Tulajdonságok (jobb klikk, vagy Alt+Enter) – típus, hely, méret (mappánál a tartalommal), dátumok, tulajdonos, és a jogosultságok pipákkal állíthatók (pl. egy szkript futtathatóvá tétele).
+- Színek: a wifis átvitelek ikonja türkiz, a torrent címkéje borostyán, a Programok ikonja kék.
+
 ## 2.0.3
 - Torrent: magnet link és .torrent fájl a Letöltések között. A Kapocs előbb megkérdezi, hova töltse le; több fájlnál kipipálhatod, mi kell (később a „Fájlok” gombbal is). A kártyán százalék, le- és feltöltési sebesség, hátralévő idő, seedek és peerek. Letöltés után alapból annyit tölt fel, amennyit letöltött, de legfeljebb 1 óráig – Beállítások → Fájlküldés → Torrent. Kell hozzá a libtorrent (a telepítő felteszi).
 - Új: Programok a bal sávban (a Telefon és a Tisztítás között). Kategóriákba rendezett programok (Média, Internet, Iroda, Grafika, Eszközök, Játék) Telepítés / Eltávolítás gombbal; látszik, mi van már fent. Fent átválthatsz a CachyOS és az Ubuntu kínálata között, de telepíteni csak a gépen futó rendszerre lehet.

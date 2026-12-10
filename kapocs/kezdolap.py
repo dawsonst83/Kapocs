@@ -27,6 +27,7 @@ class HomePage(QWidget):
     def __init__(self, ctrl, parent=None):
         super().__init__(parent)
         self.ctrl = ctrl
+        set_fancy_charts(ctrl.opt("fancy_charts", True))
         self.cpu, self.net, self.gpu = CpuMeter(), NetMeter(), GpuMeter()
         self.alerted = set()
         self.health = {}                 # NVMe-egészség: {'nvme0': {...}} (félóránként, háttérben)
@@ -256,18 +257,31 @@ class HomePage(QWidget):
         self.c_mem.lay.addSpacing(10)
         self.mem_bar = MemBar()
         self.c_mem.lay.addWidget(self.mem_bar)
+        # élénk stílusban a sáv helyett térbeli gyűrű: használt / gyorsítótár / szabad, mellette a számok
+        self.mem_ring_row = QWidget()
+        rr = QHBoxLayout(self.mem_ring_row)
+        rr.setContentsMargins(0, 0, 0, 0)
+        rr.setSpacing(14)
+        self.mem_ring = Donut("#FF5A00")
+        rr.addWidget(self.mem_ring)
+        self.mem_ring_text = QLabel()
+        self.mem_ring_text.setTextFormat(Qt.TextFormat.RichText)
+        rr.addWidget(self.mem_ring_text, 1)
+        self.c_mem.lay.addWidget(self.mem_ring_row)
         legend = QLabel("<span style='color:#2E86C1'>■</span> használt &nbsp; "
                         "<span style='color:#7FB3D5'>■</span> gyorsítótár")
         legend.setProperty("muted", True)
         self.c_mem.lay.addWidget(legend)
+        self.mem_legend = legend
+        self._mem_style()
         self.c_mem.lay.addStretch(1)
 
         self.c_net = HCard("Hálózat", "wifi")
         self.net_sub = self._muted("Le / fel")
         self.c_net.lay.addWidget(self.net_sub)
-        self.net_big = big_label("pink")
+        self.net_big = big_label()
         self.c_net.lay.addWidget(self.net_big)
-        self.net_line = Sparkline("#C2448A")
+        self.net_line = Sparkline("#1E9BA8", fmt=human_rate, color2="#FFB21E")
         self.c_net.lay.addWidget(self.net_line)
 
         self.hw_cards = [self.c_cpu] + ([self.c_gpu] if self.gpu.vendor else []) + [self.c_mem, self.c_net]
@@ -585,6 +599,21 @@ class HomePage(QWidget):
             w.setFixedHeight(h)
         return h
 
+    def apply_chart_style(self, fancy: bool):
+        """Élénk/térbeli vagy egyszerű grafikonok (Beállítások → Kezdőlap) – azonnal átrajzol."""
+        set_fancy_charts(fancy)
+        for w in self.findChildren(Sparkline) + self.findChildren(Donut):
+            w.apply_style()
+        self._mem_style()
+        self._reflow()
+
+    def _mem_style(self):
+        """A memória: élénk stílusban gyűrű a számokkal, különben a régi sáv jelmagyarázattal."""
+        fancy = FANCY_CHARTS[0]
+        self.mem_ring_row.setVisible(fancy)
+        self.mem_bar.setVisible(not fancy)
+        self.mem_legend.setVisible(not fancy)
+
     def clean_with_disks(self) -> bool:
         """A Tisztítás a meghajtók rácsában van-e: ha nincs negyedik meghajtó, és egyik kártya sincs
         elrejtve. Szerkesztés módban a saját helyén marad, hogy mozgatható és méretezhető legyen."""
@@ -691,13 +720,19 @@ class HomePage(QWidget):
                 "Modulonként: " + ", ".join(f"{t:.0f} °C" for t in rt) if rt else
                 "A memória hőfoka nem olvasható. DDR5 esetén:  sudo modprobe spd5118")
             self.mem_bar.set(used / total, cache / total)
+            self.mem_ring.set(100 * used / total, extra=100 * cache / total)
+            free = max(0, total - used - cache)
+            self.mem_ring_text.setText(
+                f"<span style='color:#FF7A00'>■</span> használt <b>{human_size(used)}</b><br>"
+                f"<span style='color:#E8C46A'>■</span> gyorsítótár <b>{human_size(cache)}</b><br>"
+                f"<span style='color:#9AA3AE'>■</span> szabad <b>{human_size(free)}</b>")
 
         n = self.net.sample()
         self.c_net.title.setText(f"<b>{iface_label(self.net.iface)}</b>")
         self.c_net.side.setText(iface_ipv4(self.net.iface) or "" if self.net.iface else "nincs kapcsolat")
         if n is not None:
             down, up = n
-            self.net_line.push(down)
+            self.net_line.push(down, up)
             self.net_big.setText(f"{human_rate(down)} <span style='font-size:14px;font-weight:400'>"
                                  f"↓ · {human_rate(up)} ↑</span>")
 
@@ -786,7 +821,7 @@ class HomePage(QWidget):
         self.dev_empty.setText("A Fájlküldés wifin ki van kapcsolva (Beállítások)." if core is None else
                                "Most nincs látható eszköz. Nyisd meg a LocalSendet a telefonon.")
 
-    # Az ikon színe: lila – wifin (telefon, közeli gép); narancs – folyamatban (neten, letöltés);
+    # Az ikon színe: türkiz – wifin (telefon, közeli gép); narancs – folyamatban (neten, letöltés);
     # zöld / kék – kész fogadás / küldés neten.
     def active_transfers(self) -> list:
         """A folyamatban lévő átvitelek: fájlküldés neten és wifin, valamint a letöltések."""

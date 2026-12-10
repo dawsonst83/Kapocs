@@ -1081,7 +1081,7 @@ class DownloadCard(QFrame):
         self.page.mgr.remove(d)
 
 
-TORRENT_COLOR = "#7F77DD"                 # a torrent kártya címkéje és folyamatjelzője
+TORRENT_COLOR = "#F59E0B"                 # a torrent kártya folyamatjelzője: borostyán
 SEED_COLOR = "#1E8449"
 
 
@@ -1098,7 +1098,7 @@ class TorrentCard(DownloadCard):
         self._ready = False
         super().__init__(page, item)
         head = self.layout().itemAt(0).layout()
-        self.badge = _pill("torrent", "#EEEDFE", "#3C3489")
+        self.badge = _pill("torrent", "#FDEFD3", "#8A5300")
         head.insertWidget(1, self.badge)
         self.files_btn = QPushButton("Fájlok")
         self.files_btn.setToolTip("Melyik fájlok kellenek a torrentből")
@@ -1122,7 +1122,7 @@ class TorrentCard(DownloadCard):
                                      "padding: 1px 8px; font-size: 11px;")
         else:
             self.badge.setText("torrent")
-            self.badge.setStyleSheet("background: #EEEDFE; color: #3C3489; border-radius: 6px; "
+            self.badge.setStyleSheet("background: #FDEFD3; color: #8A5300; border-radius: 6px; "
                                      "padding: 1px 8px; font-size: 11px;")
         color = SEED_COLOR if d.state == "seeding" else TORRENT_COLOR
         self.bar.setStyleSheet(f"QProgressBar::chunk {{ background: {color}; border-radius: 3px; }}")

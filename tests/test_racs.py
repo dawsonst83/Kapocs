@@ -78,3 +78,26 @@ def test_tisztitas_a_meghajtok_mellett(ctrl_home):
             w.deleteLater()
         h.disk_cards = real
         h._reflow()
+
+
+def test_elenk_es_egyszeru_grafikonok_valtasa(ctrl_home):
+    from kapocs.kezdolap_elemek import Sparkline, Donut, FANCY_CHARTS
+    h, app = ctrl_home
+    for _ in range(10):
+        h.cpu_line.push(30)
+        h.net_line.push(1000, 500)
+    h.apply_chart_style(False)
+    assert not FANCY_CHARTS[0] and h.cpu_line.height() == 52
+    assert h.mem_ring_row.isHidden() and not h.mem_bar.isHidden()
+    for d in h.findChildren(Donut):
+        assert d.width() == d.height()
+    h.cpu_line.grab()
+    h.apply_chart_style(True)
+    assert FANCY_CHARTS[0] and h.cpu_line.height() == 84 and len(h.net_line.values2) >= 10
+    assert not h.mem_ring_row.isHidden() and h.mem_bar.isHidden()
+    h.mem_ring.set(40, extra=70)                        # a gyorsítótár sem lóghat túl a 100%-on
+    assert h.mem_ring.extra == 60 and not h.mem_ring.grab().isNull()
+    for d in h.findChildren(Donut):
+        d.set(95)
+        assert d.width() > d.height() and not d.grab().isNull()      # térbeli gyűrű, figyelmeztető színnel
+    assert not h.net_line.grab().isNull()

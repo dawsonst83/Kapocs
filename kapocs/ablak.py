@@ -297,7 +297,7 @@ class MainWindow(QMainWindow):
         # programok (telepítés / eltávolítás kategóriánként)
         self.programs_page = ProgramsPage(ctrl)
         self.programs_index = self.stack.addWidget(self.programs_page)
-        self.programs_btn = SideButton(mac_tile_icon("layout-grid", "#8B5CF6"),
+        self.programs_btn = SideButton(mac_tile_icon("layout-grid", "#3B82F6"),
                                        "Programok – telepítés és eltávolítás kategóriánként", parent=side)
         self.group.addButton(self.programs_btn, self.programs_index)
         col.addWidget(self.programs_btn)
