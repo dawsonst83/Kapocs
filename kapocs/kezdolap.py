@@ -856,6 +856,12 @@ class HomePage(QWidget):
         self.phone_status.set(d)
         if not had:
             self._reflow()
+        # a felső sor akku-chipje is azonnal kövesse (töltőre tétel / levétel), ne csak percenként
+        sig = [(x.get("name"), x.get("charge"), bool(x.get("charging"))) for x in devs]
+        if sig != getattr(self, "kdc_sig", None):
+            self.kdc_sig = sig
+            others = [p for p in getattr(self, "periph_last", []) if p.get("kind") not in ("smartphone", "tablet")]
+            self._periph_done(others)
 
     def _phone_send(self):
         if not self.phone_id:

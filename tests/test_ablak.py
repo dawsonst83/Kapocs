@@ -178,6 +178,14 @@ def test_telefon_akkuja_a_felso_sorban(ctrl, app, monkeypatch):
     assert set(names) == {"MX Keys S", "Pixel 8", "Galaxy Tab"}
     assert names["Pixel 8"]["kind"] == "smartphone" and names["Galaxy Tab"]["kind"] == "tablet"
     assert "Pixel 8" in h.periph_chips
+    # töltőre teszi: a felső chip a telefon-kártyával együtt (10 mp-en belül) frissül, nem csak percenként
+    monkeypatch.setattr(ctrl.kdc, "devices", lambda: [
+        dict(id="a", name="Pixel 8", type="smartphone", charge=77, charging=True)])
+    h.kdc_tick = 0
+    h.refresh_phone()
+    names = {d["name"]: d for d in h.periph_last}
+    assert names["Pixel 8"]["charging"] and "MX Keys S" in names and "Galaxy Tab" not in names
+    assert "tölt" in h.periph_chips["Pixel 8"].toolTip()
 
 
 def test_gmail_firefoxkent_mutatkozik_be(app):
