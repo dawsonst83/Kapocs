@@ -15,17 +15,25 @@ from PyQt6.QtCore import QMimeData as _QMimeData, QRectF as _QRectF  # noqa: E40
 COLS = 12
 MIME = "application/x-kapocs-kartya"
 SIZES = (("Kicsi (¼)", 3), ("Közepes (⅓)", 4), ("Fél (½)", 6), ("Nagy (⅔)", 8), ("Teljes szélesség", 12))
-WIDE, MEDIUM = 1150, 800          # ablakszélesség-határok: széles: a beállított méret; közepes: legalább fél
+MIN_CARD_PX = 270                 # ennél keskenyebb kártya nem lesz (kisebb ablakban szélesebbek a kártyák)
+SNAP = (3, 4, 6, 8, 12)           # ha a kártyát szélesíteni kell, ezek közül a legközelebbi nagyobb
+
+
+def min_span(width: int) -> int:
+    """A legkisebb szélesség (oszlopban), amivel egy kártya még elfér ebben az ablakszélességben."""
+    width = max(1, int(width))
+    need = -(-MIN_CARD_PX * COLS // width)          # felfelé kerekítve
+    return max(1, min(COLS, need))
 
 
 def effective_span(span: int, width: int) -> int:
-    """A beállított méret a mostani ablakszélességhez igazítva (keskeny ablakban szélesebbek a kártyák)."""
+    """A beállított méret a mostani ablakszélességhez igazítva: amíg elfér, a beállított marad; ha nem,
+    a legkisebb elférő méret (keskenyebb ablakban így is látszik a különbség a méretek között)."""
     span = max(1, min(COLS, int(span)))
-    if width >= WIDE:
+    low = min_span(width)
+    if span >= low:
         return span
-    if width >= MEDIUM:
-        return 12 if span > 6 else 6
-    return 12
+    return next(s for s in SNAP if s >= low)
 
 
 def pack(items, width: int) -> list:
@@ -106,11 +114,17 @@ class EditOverlay(QWidget):
         m = self.size_btn.menu()
         m.clear()
         cur = self.dash.layout_data["span"].get(self.cid)
+        width = self.dash.width() or self.dash.window().width()
         for label, n in SIZES:
-            a = m.addAction(label)
+            shown = effective_span(n, width)
+            a = m.addAction(label if shown == n else f"{label} – ebben az ablakban szélesebb")
             a.setCheckable(True)
             a.setChecked(cur == n)
             a.triggered.connect(lambda _=False, n=n: self.dash.resize_card(self.cid, n))
+        if min_span(width) > SIZES[0][1]:
+            m.addSeparator()
+            tip = m.addAction("Nagyobb ablakban a kisebb méretek is látszanak")
+            tip.setEnabled(False)
 
     def eventFilter(self, obj, e):
         if obj is self.card and e.type() == QEvent.Type.Resize:

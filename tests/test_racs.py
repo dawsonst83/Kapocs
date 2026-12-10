@@ -9,9 +9,21 @@ def test_elhelyezes_sorokba():
     assert [g[1] for g in got[2:6]] == [1, 1, 1, 1]
     assert got[6:8] == [("g", 2, 0, 5), ("h", 2, 5, 7)]
     assert got[8] == ("i", 3, 0, 8) and got[9] == ("j", 4, 0, 6)      # a 6-os már nem fér a 8-as mellé
-    mid = pack([("x", 3), ("y", 3), ("z", 8)], 1000)                   # közepes ablak: legalább fél
-    assert [g[3] for g in mid] == [6, 6, 12]
-    assert all(g[3] == 12 for g in pack(items, 700))                   # keskeny: mind teljes
+    mid = pack([("x", 3), ("y", 3), ("z", 8)], 1000)                   # közepes ablak: legalább ⅓
+    assert [g[3] for g in mid] == [4, 4, 8]
+    assert [g[3] for g in pack([("a", 3), ("b", 6), ("c", 8), ("d", 12)], 800)] == [6, 6, 8, 12]
+    assert all(g[3] == 12 for g in pack(items, 300))                   # nagyon keskeny: mind teljes
+
+
+def test_meret_kisebb_ablakban_is_hat():
+    """Linux Minten, nem teljes képernyős ablakban a Méret menü addig nem hatott (mind fél/teljes lett)."""
+    from kapocs.kezdolap_racs import effective_span, min_span, SIZES
+    for width in (950, 1000, 1100):
+        shown = [effective_span(n, width) for _l, n in SIZES]
+        assert len(set(shown)) >= 4, (width, shown)                    # a méretek különböznek
+        assert shown == sorted(shown)
+    assert [effective_span(n, 1600) for _l, n in SIZES] == [3, 4, 6, 8, 12]
+    assert min_span(1600) == 3 and min_span(1000) == 4 and effective_span(5, 1000) == 5
 
 
 def test_athelyezes():
