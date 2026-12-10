@@ -15,6 +15,7 @@ from .telefon import *  # noqa: F401,F403
 from .tisztitas import *  # noqa: F401,F403
 from .letoltes import *  # noqa: F401,F403
 from .programok import *  # noqa: F401,F403
+from .ftp_oldal import FtpPage, ftp_drives, FTP_COLOR  # noqa: F401
 
 from PyQt6.QtGui import QRadialGradient as _QRadialGradient
 from PyQt6.QtCore import QPointF as _QPointF
@@ -271,6 +272,13 @@ class MainWindow(QMainWindow):
         self.group.addButton(self.downloads_btn, self.downloads_index)
         col.addWidget(self.downloads_btn)
 
+        # FTP / NAS: kétpaneles nézet (bal: a gép, jobb: a szerver); az oldala a lista végére kerül
+        # (lent), hogy a korábbi oldalak sorszáma – amit a Kapocs megjegyez – ne változzon
+        self.ftp_btn = SideButton(mac_tile_icon("server", FTP_COLOR),
+                                  "FTP / NAS – kétpaneles nézet: a gép és a szerver (FTP, FTPS, SFTP), "
+                                  "vagy két meghajtó", parent=side)
+        col.addWidget(self.ftp_btn)
+
         # meghajtók: betűs ikonok (Beállítások → Meghajtók fülön választhatók ki)
         self.files_page = FilesPage(ctrl)
         self.files_index = self.stack.addWidget(self.files_page)
@@ -315,6 +323,10 @@ class MainWindow(QMainWindow):
         self.home_page = HomePage(ctrl)
         self.home_index = self.stack.addWidget(self.home_page)
         self.home_page.attach_cleaner(self.cleaner)
+        self.ftp_page = FtpPage(ctrl)
+        self.ftp_index = self.stack.addWidget(self.ftp_page)
+        self.group.addButton(self.ftp_btn, self.ftp_index)
+        self.ftp_page.changed.connect(lambda: self.rebuild_drives(force=True))
         QTimer.singleShot(15000, self.cleaner.measure)          # induláskor (kicsit később) mér
         self.clean_timer = QTimer(self)
         self.clean_timer.timeout.connect(self.cleaner.measure)
@@ -416,7 +428,7 @@ class MainWindow(QMainWindow):
         return {self.remote_index: "send", self.nearby_index: "send",
                 self.files_index: "drives", self.home_index: "home", self.clean_index: "general",
                 self.phone_index: "send", self.downloads_index: "send",
-                self.programs_index: "general"}.get(i, "messaging")
+                self.programs_index: "general", self.ftp_index: "drives"}.get(i, "messaging")
 
     def apply_glass(self):
         on = self.ctrl.opt("glass", True)
@@ -437,6 +449,10 @@ class MainWindow(QMainWindow):
         drives = [d for d in mounted_drives() if d.key in wanted] if wanted else []
         keys = {d.key for d in drives}
         drives += [c for c in cloud_drives() if c.key not in keys]   # Google Drive, ha be van kapcsolva
+        try:
+            drives += ftp_drives()                                     # a csatlakoztatott FTP / SFTP szerverek
+        except Exception:                                              # noqa: BLE001
+            pass
         sig = [(d.key, d.label, d.usable) for d in drives]
         if sig == self.drive_sig and not force:
             return
@@ -632,7 +648,7 @@ class MainWindow(QMainWindow):
             self.settings.setValue("files/last_drive", d.key)
             return
         valid = list(range(len(self.ctrl.services))) + [self.home_index, self.phone_index, self.clean_index,
-                                                         self.programs_index]
+                                                         self.programs_index, self.ftp_index]
         if self.ctrl.opt("show_remote", True):
             valid.append(self.remote_index)
         if self.ctrl.opt("show_nearby", True):

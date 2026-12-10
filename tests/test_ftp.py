@@ -1,0 +1,155 @@
+"""FTP / NAS: mentett szerverek, az rclone parancssora és környezete, hibaüzenetek, és a kétpaneles
+oldal (másolás két meghajtó / mappa között, csatlakoztatott szerver a helyek között)."""
+import os
+import stat
+import time
+
+import pytest
+
+
+def _srv(**kw):
+    from kapocs.ftp import clean_server
+    d = dict(name="NAS", proto="sftp", host="192.168.1.10", user="pezo", path="/volume1/video")
+    d.update(kw)
+    return clean_server(d)
+
+
+def test_szerver_adatai_es_mentes(tmp):
+    from kapocs.ftp import clean_server, load_servers, save_servers
+    s = _srv()
+    assert s["port"] == 22 and s["path"] == "/volume1/video" and len(s["id"]) == 8
+    assert _srv(proto="ftp", port=None)["port"] == 21 and _srv(path="")["path"] == "/"
+    for bad in (dict(host=""), dict(host="a b"), dict(host="x/y"), dict(proto="http")):
+        assert _srv(**bad) is None
+    assert clean_server("nem dict") is None
+    f = os.path.join(tmp, "sz.json")
+    save_servers([s, _srv(name="Másik", proto="ftps"), dict(host="")], f)
+    assert stat.S_IMODE(os.stat(f).st_mode) == 0o600              # jelszó is lehet benne
+    got = load_servers(f)
+    assert [g["name"] for g in got] == ["NAS", "Másik"]
+    with open(f, "w") as fh:
+        fh.write("{rossz")
+    assert load_servers(f) == [] and load_servers(os.path.join(tmp, "nincs.json")) == []
+
+
+def test_rclone_kornyezet_es_parancssor():
+    from kapocs.ftp import rclone_env, remote_name, check_args, mount_args, remote_spec
+    s = _srv(secret="OBSC")
+    env = rclone_env(s)
+    pre = "RCLONE_CONFIG_" + remote_name(s).upper() + "_"
+    assert env[pre + "TYPE"] == "sftp" and env[pre + "HOST"] == "192.168.1.10"
+    assert env[pre + "USER"] == "pezo" and env[pre + "PASS"] == "OBSC" and env[pre + "PORT"] == "22"
+    assert rclone_env(s, "MAS")[pre + "PASS"] == "MAS"                 # a most beírt jelszó előbbre való
+    f = _srv(proto="ftps", insecure=True)
+    pf = "RCLONE_CONFIG_" + remote_name(f).upper() + "_"
+    ef = rclone_env(f)
+    assert ef[pf + "TYPE"] == "ftp" and ef[pf + "EXPLICIT_TLS"] == "true" and ef[pf + "NO_CHECK_CERTIFICATE"] == "true"
+    assert pf + "NO_CHECK_CERTIFICATE" not in rclone_env(_srv(proto="ftps", insecure=False))
+    assert remote_spec(s).endswith(":/volume1/video")
+    m = mount_args(s, "/x/NAS")
+    assert remote_spec(s) in m and "/x/NAS" in m and "--daemon" in m and "--no-modtime" not in m
+    assert "--no-modtime" in mount_args(_srv(proto="ftp"), "/x")
+    assert "OBSC" not in " ".join(m + check_args(s))                     # a jelszó nincs a parancssorban
+
+
+def test_csatolas_felismerese_es_hibak(tmp):
+    from kapocs.ftp import is_mounted, mount_point, error_text
+    s = _srv()
+    mp = mount_point(s, tmp)
+    text = f"proc /proc proc rw 0 0\nkapocsx: {mp} fuse.rclone rw 0 0\n"
+    assert is_mounted(s, text, tmp)
+    assert not is_mounted(s, f"/dev/sdb1 {mp} ext4 rw 0 0\n", tmp)
+    assert "jelszó" in error_text("ssh: handshake failed: ssh: unable to authenticate")
+    assert "elutasította" in error_text("dial tcp 1.2.3.4:22: connect: connection refused")
+    assert "nem válaszol" in error_text("dial tcp: i/o timeout")
+    assert "tanúsítvány" in error_text("x509: certificate signed by unknown authority")
+    assert "Nem található" in error_text("lookup nas.local: no such host")
+
+
+def test_valodi_rclone_ha_van(tmp):
+    from kapocs.ftp import rclone_path, obscure, mount, ftp_available
+    if not rclone_path():
+        pytest.skip("nincs rclone")
+    o = obscure("titok")
+    assert o and o != "titok"
+    if not ftp_available():
+        pytest.skip("nincs fusermount")
+    err = mount(_srv(host="127.0.0.1", port=1, user="x"), "rossz", tmp)   # nincs ott szerver
+    assert err and not os.listdir(tmp) if os.path.isdir(tmp) else err
+
+
+def _wait(app, cond, secs=10):
+    end = time.monotonic() + secs
+    while time.monotonic() < end:
+        app.processEvents()
+        if cond():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def test_ketpaneles_oldal_masolas_ket_mappa_kozott(app, tmp, monkeypatch):
+    from kapocs import ftp_oldal
+    from kapocs.ftp import save_servers, mount_point
+    left, right = os.path.join(tmp, "bal"), os.path.join(tmp, "jobb")
+    os.makedirs(left)
+    os.makedirs(right)
+    with open(os.path.join(left, "film.txt"), "w") as f:
+        f.write("adat")
+    sf, root = os.path.join(tmp, "sz.json"), os.path.join(tmp, "ftp")
+    s = _srv()
+    save_servers([s], sf)
+    page = ftp_oldal.FtpPage(None, servers_file=sf, mount_root=root)
+    page.resize(1100, 700)
+    page.show()
+    app.processEvents()
+    # nincs kapcsolat: a jobb oldalon üzenet, a csatlakozás gomb aktív, a nyilak nem
+    assert page.combo.count() == 1 and page.connect_btn.isEnabled() and not page.disconnect_btn.isEnabled()
+    assert not page.remote.showing() and not page.up_btn.isEnabled()
+    labels = [page.local.places.itemText(i) for i in range(page.local.places.count())]
+    assert labels[0].endswith("Saját mappa")
+    # két mappa (meghajtó) között is megy
+    page.local.open_place(left)
+    page.remote.open_place(right)
+    page._server_changed()
+    assert page.up_btn.isEnabled()
+    page.upload([os.path.join(left, "film.txt")])
+    assert _wait(app, lambda: os.path.exists(os.path.join(right, "film.txt")))
+    page.download([os.path.join(right, "film.txt")])                  # vissza: ütközésnél új név
+    assert _wait(app, lambda: len(os.listdir(left)) == 2)
+    assert page.log.count() >= 2
+    # „csatlakoztatott” szerver: megjelenik a helyek között, és a jobb oldalra kerül
+    mp = mount_point(s, root)
+    os.makedirs(mp)
+    monkeypatch.setattr(ftp_oldal, "is_mounted", lambda srv, text=None, root=None: True)
+    page.remote.show_message("")
+    page._server_changed()
+    assert page.remote.current() == mp and page.disconnect_btn.isEnabled()
+    assert any("NAS" in page.remote.places.itemText(i) for i in range(page.remote.places.count()))
+    page.remote.go(os.path.dirname(mp))                                  # a szerver gyökerénél feljebb nem
+    assert page.remote.current() == mp
+    page.hide()
+
+
+def test_szerver_parbeszed(app):
+    from kapocs.ftp_oldal import ServerDialog
+    d = ServerDialog(None)
+    d.host.setText("sftp://nas.local/")
+    d.user.setText("pezo")
+    d.remember.setChecked(False)
+    d._ok()
+    assert d.result_server["host"] == "nas.local" and d.result_server["name"] == "nas.local"
+    assert d.result_server["port"] == 22 and d.result_server["secret"] == ""
+    d2 = ServerDialog(None)
+    d2.proto.setCurrentIndex(d2.proto.findData("ftp"))
+    assert d2.port.value() == 21                                         # a port követi a protokollt
+    d2._ok()
+    assert d2.result_server is None and not d2.err.isHidden()            # cím nélkül nem jó
+
+
+def test_ftp_a_bal_savban(shared_ctrl, app):
+    w = shared_ctrl.window
+    assert w.stack.widget(w.ftp_index) is w.ftp_page
+    w.select(w.ftp_index)
+    app.processEvents()
+    assert w.stack.currentIndex() == w.ftp_index

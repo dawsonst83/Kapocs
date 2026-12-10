@@ -273,6 +273,20 @@ TORRENT (ÚJ A 2.0.3-BAN)
  - Kell hozzá a libtorrent csomag (a telepítő felteszi): sudo pacman -S libtorrent-rasterbar
    (Ubuntu: sudo apt install python3-libtorrent).
 
+FTP / NAS – KÉTPANELES NÉZET (ÚJ A 2.1.1-BEN)
+ - A bal sávban a szürke szerver-ikon. „＋ Új szerver…”: protokoll (SFTP ajánlott – a NAS-on
+   általában a Fájlszolgáltatások / FTP vagy SSH beállításoknál kell bekapcsolni), cím
+   (pl. 192.168.1.10 vagy nas.local), felhasználó, jelszó, és ha akarod, kezdő mappa.
+ - Bal oldalt a géped, jobb oldalt a szerver. A panelek fölötti listából bármelyik meghajtó
+   választható, így két meghajtó között is másolhatsz.
+ - Másolás: húzd át a fájlokat, vagy jelöld ki őket és nyomd meg a középső nyilat (→ / ←),
+   vagy jobb klikk. Alul látszik a haladás és a napló.
+ - A csatlakoztatott szerver a bal sávban meghajtóként is megjelenik (a Kapocs fájlkezelőjében).
+ - A megjegyzett jelszó a ~/.local/share/kapocs/ftp-szerverek.json fájlban van, csak te
+   olvashatod; az rclone „elhomályosítja”, de ez nem erős titkosítás.
+ - Kell hozzá az rclone és a fuse3 (a telepítő felteszi): sudo pacman -S rclone fuse3
+   (Ubuntu / Mint: sudo apt install rclone fuse3).
+
 WEBLAP A KEZDŐLAPON (ÚJ A 2.0.6-BAN)
  - Kezdőlap → jobb felül a rács-ikon → „＋ Weblap kártya”: írd be a címet (pl. hvg.hu,
    portfolio.hu) és ha akarod, egy nevet. Akárhányat felvehetsz.

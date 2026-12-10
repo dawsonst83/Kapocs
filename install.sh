@@ -38,6 +38,10 @@ warn_torrent() {
     echo "FIGYELEM: a libtorrent nem települt, torrentet nem tud letölteni a Kapocs." >&2
 }
 # A yt-dlp és az ffmpeg a YouTube-videók letöltéséhez kell (MP4 / MP3). Nélkülük minden más működik.
+# Az rclone és a fuse3 az FTP / SFTP szerverekhez (pl. NAS) kell. Nélkülük minden más működik.
+warn_ftp() {
+    echo "FIGYELEM: az rclone / fuse3 nem települt, FTP / SFTP szerverhez nem tud csatlakozni a Kapocs." >&2
+}
 warn_video() {
     echo "FIGYELEM: a yt-dlp / ffmpeg nem települt, YouTube-videót nem tud letölteni a Kapocs." >&2
 }
@@ -46,6 +50,7 @@ if command -v pacman >/dev/null; then          # CachyOS, Arch, Manjaro, Endeavo
     sudo pacman -S --needed ffmpegthumbnailer || true      # videók előnézete a duplikátumkeresőben
     sudo pacman -S --needed libtorrent-rasterbar || warn_torrent
     sudo pacman -S --needed yt-dlp ffmpeg || warn_video
+    sudo pacman -S --needed rclone fuse3 || warn_ftp
 elif command -v apt-get >/dev/null; then       # Ubuntu, Linux Mint, Debian, Pop!_OS
     sudo apt-get update
     sudo apt-get install -y python3-pyqt6 python3-pyqt6.qtwebengine python3-pyqt6.qtsvg openssl
@@ -54,16 +59,19 @@ elif command -v apt-get >/dev/null; then       # Ubuntu, Linux Mint, Debian, Pop
     sudo apt-get install -y ffmpegthumbnailer || true      # videók előnézete a duplikátumkeresőben
     sudo apt-get install -y python3-libtorrent || warn_torrent
     sudo apt-get install -y yt-dlp ffmpeg || warn_video
+    sudo apt-get install -y rclone fuse3 || warn_ftp
 elif command -v dnf >/dev/null; then           # Fedora
     sudo dnf install -y python3-pyqt6 python3-pyqt6-webengine qt6-qtsvg openssl
     sudo dnf install -y magic-wormhole || warn_wormhole
     sudo dnf install -y rb_libtorrent-python3 || warn_torrent
     sudo dnf install -y yt-dlp ffmpeg || warn_video
+    sudo dnf install -y rclone fuse3 || warn_ftp
 elif command -v zypper >/dev/null; then        # openSUSE
     sudo zypper install -y python3-PyQt6 python3-PyQt6-WebEngine qt6-svg openssl
     sudo zypper install -y python3-magic-wormhole || warn_wormhole
     sudo zypper install -y python3-libtorrent-rasterbar || warn_torrent
     sudo zypper install -y yt-dlp ffmpeg || warn_video
+    sudo zypper install -y rclone fuse3 || warn_ftp
 else
     echo "Ismeretlen csomagkezelő. Telepítsd kézzel a PyQt6 és a PyQt6 WebEngine csomagot." >&2
     exit 1

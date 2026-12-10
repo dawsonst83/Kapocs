@@ -1,0 +1,269 @@
+"""FTP / FTPS / SFTP szerverek (pl. NAS): mentett kapcsolatok és csatolás helyi mappaként (rclone).
+
+A szervert az rclone csatolja (FUSE) a DATA_DIR/ftp/<név> mappába, így a Kapocs fájlkezelője és a
+kétpaneles FTP-nézet ugyanúgy kezeli, mint egy helyi mappát. Kell hozzá az rclone és a fuse3
+(Arch és Ubuntu: rclone, fuse3) – nélkülük minden más működik.
+
+A kapcsolatok a DATA_DIR/ftp-szerverek.json fájlban vannak (csak a tulajdonos olvashatja). A jelszó
+– ha megjegyezteted – rclone-„elhomályosítva” kerül bele: ez nem titkosítás, csak hogy ne lehessen
+véletlenül, ránézésre elolvasni. A csatoláskor környezeti változóban kapja meg az rclone, így
+a parancssorban (ps) sem látszik. Qt nélküli modul.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import uuid
+
+from .common import DATA_DIR
+
+SERVERS_FILE = os.path.join(DATA_DIR, "ftp-szerverek.json")
+MOUNT_ROOT = os.path.join(DATA_DIR, "ftp")
+FTP_PROTOCOLS = (("sftp", "SFTP (SSH) – a legtöbb NAS, Raspberry Pi, VPS"),
+             ("ftp", "FTP – titkosítás nélkül"),
+             ("ftps", "FTPS – FTP titkosítással (TLS)"))
+FTP_PORTS = {"sftp": 22, "ftp": 21, "ftps": 21}
+FTP_TIMEOUT = 25                         # mp: kapcsolódás / csatolás várakozási ideje
+
+
+# ---------------------------------------------------------------- eszközök
+def rclone_path() -> str:
+    return shutil.which("rclone") or ""
+
+
+def fusermount_path() -> str:
+    return shutil.which("fusermount3") or shutil.which("fusermount") or ""
+
+
+def ftp_available() -> bool:
+    return bool(rclone_path() and fusermount_path())
+
+
+def ftp_install_hint() -> str:
+    if shutil.which("pacman"):
+        return "sudo pacman -S rclone fuse3"
+    if shutil.which("apt-get"):
+        return "sudo apt install rclone fuse3"
+    if shutil.which("dnf"):
+        return "sudo dnf install rclone fuse3"
+    return "az rclone és a fuse3 csomag"
+
+
+# ---------------------------------------------------------------- mentett szerverek
+def safe_label(name: str) -> str:
+    s = re.sub(r"[/\\\x00-\x1f]", "_", str(name or "")).strip(" .")
+    return s[:60] or "Szerver"
+
+
+def clean_server(d) -> dict:
+    """Egy mentett szerver ellenőrizve; None, ha használhatatlan."""
+    if not isinstance(d, dict):
+        return None
+    proto = str(d.get("proto") or "sftp")
+    host = str(d.get("host") or "").strip()
+    if proto not in FTP_PORTS or not host or any(c.isspace() for c in host) or "/" in host:
+        return None
+    try:
+        port = int(d.get("port") or FTP_PORTS[proto])
+    except (TypeError, ValueError):
+        port = FTP_PORTS[proto]
+    path = "/" + str(d.get("path") or "").strip().strip("/")
+    return dict(id=str(d.get("id") or uuid.uuid4().hex[:8]), name=safe_label(d.get("name") or host),
+                proto=proto, host=host, port=port if 0 < port < 65536 else FTP_PORTS[proto],
+                user=str(d.get("user") or "").strip(), path=path,
+                insecure=bool(d.get("insecure")), secret=str(d.get("secret") or ""))
+
+
+def load_servers(path: str = None) -> list:
+    try:
+        with open(path or SERVERS_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return []
+    out, ids, names = [], set(), set()
+    for d in data if isinstance(data, list) else []:
+        s = clean_server(d)
+        if s and s["id"] not in ids and s["name"] not in names:
+            ids.add(s["id"])
+            names.add(s["name"])
+            out.append(s)
+    return out
+
+
+def save_servers(servers: list, path: str = None):
+    path = path or SERVERS_FILE
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)     # jelszó is lehet benne
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump([s for s in (clean_server(x) for x in servers) if s], f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+
+
+def obscure(password: str) -> str:
+    """Az rclone saját „elhomályosítása” (a jelszó a standard bemeneten megy, nem a parancssorban)."""
+    if not password:
+        return ""
+    r = subprocess.run([rclone_path() or "rclone", "obscure", "-"], input=password, capture_output=True,
+                       text=True, timeout=15)
+    if r.returncode != 0 or not r.stdout.strip():
+        raise OSError(r.stderr.strip() or "az rclone nem tudta elmenteni a jelszót")
+    return r.stdout.strip()
+
+
+# ---------------------------------------------------------------- csatolás
+def mount_point(server: dict, root: str = None) -> str:
+    return os.path.join(root or MOUNT_ROOT, safe_label(server["name"]))
+
+
+def remote_name(server: dict) -> str:
+    return "kapocs" + re.sub(r"[^a-z0-9]", "", server["id"].lower())
+
+
+def rclone_env(server: dict, secret: str = None) -> dict:
+    """A kapcsolat adatai környezeti változókban (így nem kell rclone.conf, és a ps sem mutatja)."""
+    pre = "RCLONE_CONFIG_" + remote_name(server).upper() + "_"
+    proto = server["proto"]
+    env = {pre + "TYPE": "sftp" if proto == "sftp" else "ftp", pre + "HOST": server["host"],
+           pre + "PORT": str(server["port"])}
+    if server.get("user"):
+        env[pre + "USER"] = server["user"]
+    pw = server.get("secret") if secret is None else secret
+    if pw:
+        env[pre + "PASS"] = pw
+    if proto == "ftps":
+        env[pre + "EXPLICIT_TLS"] = "true"
+    if proto in ("ftp", "ftps") and server.get("insecure"):
+        env[pre + "NO_CHECK_CERTIFICATE"] = "true"
+    if proto == "sftp":
+        env[pre + "SHELL_TYPE"] = "unix"          # ne próbálgasson (gyorsabb kapcsolódás)
+    return env
+
+
+def remote_spec(server: dict) -> str:
+    return remote_name(server) + ":" + server["path"]
+
+
+def check_args(server: dict) -> list:
+    """Gyors próba: kapcsolódik és kilistázza a kezdő mappát (érthető hibaüzenetért csatolás előtt)."""
+    return [rclone_path() or "rclone", "lsf", remote_spec(server), "--max-depth", "1", "--dirs-only",
+            "--contimeout", "10s", "--timeout", "20s", "--low-level-retries", "1", "--retries", "1"]
+
+
+def mount_args(server: dict, mp: str) -> list:
+    args = [rclone_path() or "rclone", "mount", remote_spec(server), mp, "--daemon",
+            "--vfs-cache-mode", "writes", "--dir-cache-time", "20s", "--volname", server["name"],
+            "--contimeout", "10s", "--timeout", "60s"]
+    if server["proto"] != "sftp":
+        args.append("--no-modtime")               # az FTP-szerverek egy része nem tudja beállítani
+    return args
+
+
+def parse_proc_mounts(text: str) -> dict:
+    """{csatolási pont: fájlrendszer} a /proc/mounts szövegéből."""
+    out = {}
+    for ln in text.splitlines():
+        f = ln.split()
+        if len(f) >= 3:
+            out[f[1].replace("\\040", " ").replace("\\134", "\\")] = f[2]
+    return out
+
+
+def is_mounted(server: dict, mounts_text: str = None, root: str = None) -> bool:
+    if mounts_text is None:
+        try:
+            with open("/proc/mounts", encoding="utf-8", errors="replace") as f:
+                mounts_text = f.read()
+        except OSError:
+            return False
+    return parse_proc_mounts(mounts_text).get(mount_point(server, root), "").startswith("fuse.rclone")
+
+
+def error_text(stderr: str) -> str:
+    """Az rclone hibájából érthető magyar szöveg."""
+    t = str(stderr or "")
+    low = t.lower()
+    if "unable to authenticate" in low or "530" in low or "login incorrect" in low \
+            or "authentication failed" in low or "permission denied (password" in low:
+        return "Hibás felhasználónév vagy jelszó."
+    if "connection refused" in low:
+        return "A szerver elutasította a kapcsolatot: nem fut rajta ez a szolgáltatás, vagy rossz a port."
+    if "no such host" in low or "name or service not known" in low or "server misbehaving" in low:
+        return "Nem található ilyen nevű szerver. Nézd meg a címet (pl. 192.168.1.10 vagy nas.local)."
+    if "i/o timeout" in low or "timed out" in low or "no route to host" in low or "network is unreachable" in low:
+        return "A szerver nem válaszol: ki van kapcsolva, vagy nem ugyanazon a hálózaton van a gép."
+    if "x509" in low or "certificate" in low:
+        return ("A szerver tanúsítványát nem lehet ellenőrizni (a NAS-ok gyakran saját, önaláírt "
+                "tanúsítványt használnak). Ha megbízol benne, a szerver beállításainál kapcsold be az "
+                "„Önaláírt tanúsítvány elfogadása” lehetőséget.")
+    if "directory not found" in low or "no such file" in low:
+        return "A megadott kezdő mappa nem létezik a szerveren."
+    if "fusermount" in low or "/dev/fuse" in low or "fuse" in low and "not" in low:
+        return "A csatoláshoz kell a fuse3 csomag: " + ftp_install_hint()
+    lines = [ln.strip() for ln in t.splitlines() if ln.strip()]
+    return "Nem sikerült kapcsolódni: " + (lines[-1][:300] if lines else "ismeretlen hiba")
+
+
+def _env(server, secret):
+    env = dict(os.environ)
+    env.update(rclone_env(server, secret))
+    return env
+
+
+def mount(server: dict, password: str = None, root: str = None) -> str:
+    """Csatolás (a háttérben futtatandó: hálózatra vár). Üres szöveg = siker, különben a hiba.
+    password: ha meg van adva, ezzel (különben a mentett jelszóval)."""
+    if not ftp_available():
+        return "Az FTP / SFTP-hez telepíteni kell: " + ftp_install_hint()
+    if is_mounted(server, root=root):
+        return ""
+    try:
+        secret = obscure(password) if password else None
+    except (OSError, subprocess.SubprocessError) as e:
+        return f"A jelszót nem sikerült átadni az rclone-nak: {e}"
+    env = _env(server, secret)
+    try:
+        r = subprocess.run(check_args(server), env=env, capture_output=True, text=True, timeout=FTP_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return "A szerver nem válaszol: ki van kapcsolva, vagy nem ugyanazon a hálózaton van a gép."
+    except OSError as e:
+        return f"Az rclone nem indult el: {e}"
+    if r.returncode != 0:
+        return error_text(r.stderr)
+    mp = mount_point(server, root)
+    try:
+        os.makedirs(mp, exist_ok=True)
+        if os.listdir(mp):
+            return f"A csatolási mappa nem üres: {mp}"
+    except OSError as e:
+        return f"Nem tudom létrehozni a csatolási mappát: {e}"
+    try:
+        r = subprocess.run(mount_args(server, mp), env=env, capture_output=True, text=True,
+                           timeout=FTP_TIMEOUT + 40)
+    except subprocess.TimeoutExpired:
+        return "A csatolás túl sokáig tartott. Próbáld újra."
+    except OSError as e:
+        return f"Az rclone nem indult el: {e}"
+    if r.returncode != 0:
+        return error_text(r.stderr)
+    return ""
+
+
+def unmount(server: dict, root: str = None) -> str:
+    mp = mount_point(server, root)
+    if not is_mounted(server, root=root):
+        return ""
+    fm = fusermount_path()
+    if not fm:
+        return "Hiányzik a fusermount (fuse3 csomag)."
+    r = subprocess.run([fm, "-u", mp], capture_output=True, text=True, timeout=20)
+    if r.returncode != 0:
+        if "busy" in (r.stderr or "").lower():
+            return ("A szerver mappája még használatban van (pl. nyitva van benne egy fájl). "
+                    "Zárd be, és próbáld újra.")
+        return r.stderr.strip() or "Nem sikerült bontani a kapcsolatot."
+    return ""
+
+
+__all__ = [n for n in list(globals()) if not n.startswith("_") and n not in ("json", "os", "re", "shutil", "subprocess", "uuid", "DATA_DIR")]

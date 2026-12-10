@@ -237,7 +237,11 @@ class FileOps(QObject):
                     fo.write(b)
                     self._done_b += len(b)
                     self._tick(verb, name)
-            shutil.copystat(src, dst)
+            try:
+                shutil.copystat(src, dst)
+            except OSError:
+                pass                    # pl. FTP-n / FAT-on nem állítható a dátum vagy a jog: a fájl jó
+
         except BaseException:
             try:
                 os.remove(dst)
@@ -253,7 +257,10 @@ class FileOps(QObject):
                 self._copy_tree(s, d, verb)
             else:
                 self._copy_file(s, d, verb)
-        shutil.copystat(src, dst)
+        try:
+            shutil.copystat(src, dst)
+        except OSError:
+            pass
 
     def _work(self, paths, dest, move):
         verb = "Áthelyezés" if move else "Másolás"
