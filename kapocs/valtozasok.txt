@@ -1,5 +1,9 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 2.1.5
+- Új (kísérleti): Porszívó a bal sávban, a Router fölött (zöld ikon). Xiaomi robotporszívó (pl. Xiaomi Robot Vacuum X20+) a Xiaomi felhőjén át: bejelentkezés a Xiaomi-fiókkal (amivel a Xiaomi Home appba), aztán látszik az akku, hogy mit csinál, és ha hibát jelez; gombok: Takarítás, Szünet, Leállítás, Dokkolóba, Keress meg. A jelszót a Kapocs nem menti el, csak a belépési kulcsot (csak te olvashatod). Ez nem hivatalos csatorna: ha a Xiaomi változtat rajta, átmenetileg leállhat.
+- Router: új „Download Master” gomb – az ASUS routerek letöltője (a routerbe dugott USB-s meghajtóra tölt), a Kapocs ablakában.
+
 ## 2.1.4
 - FTP / NAS: új protokoll, az SMB (Windows-megosztás). Ezzel a routerbe dugott USB-s meghajtó is felcsatolható (pl. ASUS routereknél: USB alkalmazás → Kiszolgálóközpont → Hálózati hely (Samba) megosztás). Az új szerver ablakában a „Router” gomb kitölti a router címét, és SMB-re vált. Vendég (jelszó nélküli) megosztás is megy. A kezdő mappát üresen hagyva a megosztások listája jelenik meg.
 

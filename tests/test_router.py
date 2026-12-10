@@ -125,3 +125,13 @@ def test_router_gomb_a_beallitasok_folott(shared_ctrl, app):
     assert r.y() < g.y()
     others = [b for b in w.group.buttons() if b is not r and b.isVisible()]
     assert all(b.y() < r.y() for b in others)                         # alatta már csak a Beállítások
+
+
+def test_download_master(shared_ctrl, app):
+    from kapocs.router import download_master_url, URL_KEY
+    assert download_master_url("192.168.50.1") == "http://192.168.50.1:8081/"
+    w = shared_ctrl.window
+    shared_ctrl.settings.setValue(URL_KEY, "http://127.0.0.1:9/")
+    w.router_page.open_download_master()
+    assert w.router_page.view.url().toString().startswith("http://127.0.0.1:8081")
+    shared_ctrl.settings.setValue(URL_KEY, "")

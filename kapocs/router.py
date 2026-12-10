@@ -56,6 +56,11 @@ def router_url(settings=None) -> str:
     return f"http://{gw}/" if gw else ""
 
 
+def download_master_url(host: str, port: int = 8081) -> str:
+    """Az ASUS Download Master címe (alapból a router 8081-es portján)."""
+    return f"http://{host}:{port}/"
+
+
 def is_local_host(host: str) -> bool:
     """Helyi hálózati cím-e (csak ilyennél fogadjuk el az önaláírt tanúsítványt)."""
     h = str(host or "").strip("[]").lower().rstrip(".")
@@ -195,6 +200,11 @@ class RouterPage(QWidget):
         find.setToolTip("A router címének kitalálása (a gép alapértelmezett átjárója)")
         find.clicked.connect(self.detect)
         bar.addWidget(find)
+        dm = QPushButton("Download Master")
+        dm.setToolTip("Az ASUS routerek letöltője (a routerbe dugott USB-s meghajtóra tölt; "
+                      "a routeren az USB alkalmazások között kell telepíteni)")
+        dm.clicked.connect(self.open_download_master)
+        bar.addWidget(dm)
         tb("globe", "Megnyitás a rendes böngészőben", lambda: QDesktopServices.openUrl(self.view.url()))
         lay.addLayout(bar)
         self.info = QLabel()
@@ -223,6 +233,17 @@ class RouterPage(QWidget):
             return
         self.info.setText("Betöltés…")
         self.view.setUrl(QUrl(url))
+
+    def open_download_master(self):
+        """ASUS Download Master: a router saját letöltő-felülete (alapból a 8081-es porton)."""
+        home = QUrl(self._home())
+        host = home.host() or default_gateway()
+        if not host:
+            self.info.setText("Nem találom a routert. Írd be a címét fent.")
+            return
+        self.info.setText("Download Master betöltése… (ha nem jön be: a routeren az USB alkalmazás → Download "
+                          "Master résznél telepítsd, és kell hozzá egy USB-s meghajtó a routerben)")
+        self.view.setUrl(QUrl(download_master_url(host)))
 
     def detect(self):
         gw = default_gateway()

@@ -17,6 +17,7 @@ from .letoltes import *  # noqa: F401,F403
 from .programok import *  # noqa: F401,F403
 from .ftp_oldal import FtpPage, ftp_drives, FTP_COLOR  # noqa: F401
 from .router import RouterPage, ROUTER_COLOR  # noqa: F401
+from .porszivo_oldal import VacuumPage, VACUUM_COLOR  # noqa: F401
 
 from PyQt6.QtGui import QRadialGradient as _QRadialGradient
 from PyQt6.QtCore import QPointF as _QPointF
@@ -334,6 +335,15 @@ class MainWindow(QMainWindow):
         self.clean_timer.start(3 * 3600 * 1000)                  # és 3 óránként újra
         self.group.addButton(self.home_btn, self.home_index)
 
+        # porszívó: a Router fölött
+        self.vacuum_btn = SideButton(mac_tile_icon("disc", VACUUM_COLOR, fallback=lambda: mac_tile_icon(
+            None, VACUUM_COLOR, letter="P")), "Porszívó – Xiaomi robotporszívó (állapot, takarítás, dokkoló)",
+            parent=side)
+        col.addWidget(self.vacuum_btn)
+        self.vacuum_page = VacuumPage(ctrl)
+        self.vacuum_index = self.stack.addWidget(self.vacuum_page)
+        self.group.addButton(self.vacuum_btn, self.vacuum_index)
+
         # router: lent, közvetlenül a Beállítások fölött
         self.router_btn = SideButton(mac_tile_icon("wifi", ROUTER_COLOR),
                                      "Router – a router beállítófelülete (a címét a Kapocs kitalálja)", parent=side)
@@ -438,7 +448,7 @@ class MainWindow(QMainWindow):
                 self.files_index: "drives", self.home_index: "home", self.clean_index: "general",
                 self.phone_index: "send", self.downloads_index: "send",
                 self.programs_index: "general", self.ftp_index: "drives",
-                self.router_index: "general"}.get(i, "messaging")
+                self.router_index: "general", self.vacuum_index: "general"}.get(i, "messaging")
 
     def apply_glass(self):
         on = self.ctrl.opt("glass", True)
@@ -658,7 +668,8 @@ class MainWindow(QMainWindow):
             self.settings.setValue("files/last_drive", d.key)
             return
         valid = list(range(len(self.ctrl.services))) + [self.home_index, self.phone_index, self.clean_index,
-                                                         self.programs_index, self.ftp_index, self.router_index]
+                                                         self.programs_index, self.ftp_index, self.router_index,
+                                                         self.vacuum_index]
         if self.ctrl.opt("show_remote", True):
             valid.append(self.remote_index)
         if self.ctrl.opt("show_nearby", True):
