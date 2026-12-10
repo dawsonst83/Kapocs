@@ -36,3 +36,54 @@ def test_sajat_mappa_tisztitas(tmp, monkeypatch):
     assert os.path.exists(os.path.join(cache, "kapocs-profil", "keep"))      # a futó Kapocsé marad
     assert os.path.exists(os.path.join(cache, "thumbnails"))                 # külön tétel
     assert os.listdir(os.path.join(data, "Trash", "files")) == []
+
+
+def test_rendszer_parancs_az_elso_hibanal_megall():
+    from kapocs.tisztitas import system_script
+    s = system_script({"pkgcache", "journal"}, {})
+    assert s == "paccache -rk1 && paccache -ruk0 && journalctl --vacuum-time=" + s.rsplit("=", 1)[1]
+    assert ";" not in s
+
+
+def test_kuka_mappameret_gyorsitotar_is_torlodik(tmp, monkeypatch):
+    from kapocs import tisztitas as t
+    data = os.path.join(tmp, "data")
+    trash = os.path.join(data, "Trash")
+    os.makedirs(os.path.join(trash, "files"))
+    open(os.path.join(trash, "directorysizes"), "w").write("123 456 regi%20mappa\n")
+    monkeypatch.setenv("XDG_DATA_HOME", data)
+    t.clean_home({"trash"}, {})
+    assert not os.path.exists(os.path.join(trash, "directorysizes"))
+
+
+def test_regi_letoltesek_merese_nem_koveti_a_linket(tmp, monkeypatch):
+    """A Letöltésekben lévő link a nagy mappára: csak a link mérete számít (azt törli a tisztítás)."""
+    from kapocs import tisztitas as t
+    big = os.path.join(tmp, "nagy")
+    os.makedirs(big)
+    open(os.path.join(big, "f.bin"), "wb").write(b"x" * 500000)
+    dl = os.path.join(tmp, "Letöltések")
+    os.makedirs(dl)
+    link = os.path.join(dl, "parancsikon")
+    os.symlink(big, link)
+    broken = os.path.join(dl, "torott")
+    os.symlink(os.path.join(tmp, "nincs"), broken)
+    monkeypatch.setattr(t, "old_downloads", lambda: [link, broken])
+    item = [i for i in t.measure() if i["key"] == "downloads"][0]
+    assert item["size"] < 1000                     # nem a 500 KB-os célmappa
+    t.clean_home({"downloads"}, {"downloads": [link, broken]})
+    assert not os.path.lexists(link) and not os.path.lexists(broken)
+    assert os.path.exists(os.path.join(big, "f.bin"))     # a cél megmaradt
+
+
+def test_tisztitas_gombok_meres_kozben(shared_ctrl, app):
+    import time
+    page = shared_ctrl.window.clean_page
+    page.remeasure()
+    assert not page.go_btn.isEnabled() and not page.again_btn.isEnabled()
+    end = time.time() + 30
+    while page.cleaner.busy and time.time() < end:
+        app.processEvents()
+        time.sleep(0.05)
+    app.processEvents()
+    assert page.go_btn.isEnabled() and page.again_btn.isEnabled() and page.checks

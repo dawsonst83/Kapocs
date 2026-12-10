@@ -131,8 +131,9 @@ def measure() -> list:
     old = old_downloads()
     items.append(dict(key="downloads", group="home", name=f"{DOWNLOADS_DAYS} napnál régebbi letöltések",
                       desc=f"{len(old)} elem a Letöltések mappában – végleges törlés, nézd át előtte!",
-                      size=sum(dir_usage(p) if os.path.isdir(p) else os.path.getsize(p)
-                               for p in old if os.path.exists(p)),
+                      # a link csak link: a clean_home is csak azt törli, a célját nem
+                      size=sum(dir_usage(p) if os.path.isdir(p) and not os.path.islink(p)
+                               else os.lstat(p).st_size for p in old if os.path.lexists(p)),
                       default=False, detail=old))
 
     if shutil.which("pacman"):
@@ -186,6 +187,10 @@ def clean_home(keys, detail):
     if "trash" in keys:
         for sub in ("files", "info", "expunged"):
             _empty_dir(os.path.join(trash_dir(), sub))
+        try:                                     # a mappák méretének gyorsítótára (Dolphin)
+            os.remove(os.path.join(trash_dir(), "directorysizes"))
+        except OSError:
+            pass
     if "downloads" in keys:
         for p in detail.get("downloads") or []:
             try:
@@ -211,7 +216,7 @@ def system_script(keys, detail) -> str:
         cmds.append("DEBIAN_FRONTEND=noninteractive apt-get -y autoremove")
     if "journal" in keys:
         cmds.append(f"journalctl --vacuum-time={JOURNAL_KEEP}")
-    return "; ".join(cmds)
+    return " && ".join(cmds)              # az első hibánál megáll, és annak az oka látszik
 
 
 def run_system(script) -> str:
@@ -331,9 +336,9 @@ class CleanPage(QWidget):
         self.go_btn = QPushButton("Tisztítás")
         self.go_btn.clicked.connect(lambda: self.run())
         row.addWidget(self.go_btn)
-        again = QPushButton("Újramérés")
-        again.clicked.connect(self.remeasure)
-        row.addWidget(again)
+        self.again_btn = QPushButton("Újramérés")
+        self.again_btn.clicked.connect(self.remeasure)
+        row.addWidget(self.again_btn)
         top.lay.addLayout(row)
         self.status = QLabel("Mérés…")
         self.status.setProperty("muted", True)
@@ -362,6 +367,8 @@ class CleanPage(QWidget):
 
     def remeasure(self):
         self.status.setText("Mérés…")
+        self.go_btn.setEnabled(False)             # mérés közben nincs mit tisztítani
+        self.again_btn.setEnabled(False)
         self.cleaner.measure()
 
     def _row(self, card, it):
@@ -406,6 +413,8 @@ class CleanPage(QWidget):
         self.sys_card.setVisible(any(i["group"] == "system" for i in items))
         self.status.setText("A rendszernaplóknál a felszabaduló hely előre nem mérhető, "
                             "ezért nincs benne az összegben.")
+        self.go_btn.setEnabled(True)
+        self.again_btn.setEnabled(True)
         self._update_total()
 
     def keys(self):
@@ -422,16 +431,17 @@ class CleanPage(QWidget):
             return
         self.status.setText("Tisztítás folyamatban… (a rendszer-tisztításhoz jelszót kér a gép)")
         self.go_btn.setEnabled(False)
+        self.again_btn.setEnabled(False)
         self.cleaner.clean(keys)
 
     def done(self, freed, err):
-        self.go_btn.setEnabled(True)
+        # a gombok a tisztítás utáni újramérés végén (fill) kapcsolnak vissza
         if err == "nopkexec":
             err = ("A rendszer-tisztításhoz nem találtam a pkexec-et. Futtasd terminálban:\n"
                    + system_script(self.keys(), {i["key"]: i.get("detail") for i in self.cleaner.items}))
         msg = f"✅ Kész: {human_size(freed)} szabadult fel." + (f"\n⚠ {err}" if err else "")
         self.status.setText(msg)
-        self.ctrl._notify(APP_NAME, msg, self.ctrl.app_icon, 6000)
+        self.ctrl.notify(APP_NAME, msg)
 
 
 # a többi modul innen importál mindent (az aláhúzásos neveket is)
