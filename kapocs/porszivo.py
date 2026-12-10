@@ -34,6 +34,8 @@ SPEC_API = "https://miot-spec.org/miot-spec-v2"
 REGIONS = (("de", "Európa"), ("cn", "Kína"), ("us", "USA"), ("sg", "Szingapúr"), ("ru", "Oroszország"),
            ("i2", "India"))
 HTTP_TIMEOUT = 20
+SPEC_LIST_TIMEOUT = 60                  # a teljes típuslista nagy (egyszer, az első beállításkor tölti le)
+ROOM_MODE_DEFAULT = 18                  # Dreame: a start-clean módja szobatakarításnál (19: zóna)
 
 # a porszívó állapota (a leírás angol neveiből) magyarul
 STATUS_HU = {
@@ -280,6 +282,8 @@ class XiaomiCloud:
         self.service_token = self.http.cookie("serviceToken")
         if not self.service_token:
             raise XiaomiError("A Xiaomi nem adott belépési kulcsot. Próbáld újra később.")
+        # minden belépési módnál (jelszó, QR, kétlépcsős) a sütiből a valódi, számos azonosító
+        self.user_id = self._numeric_user_id() or self.user_id
 
     def _numeric_user_id(self):
         for v in getattr(self.http, "cookies", lambda n: [])("userId") or []:
@@ -494,6 +498,19 @@ def _short(t: str) -> str:
     return parts[3] if len(parts) > 3 else ""
 
 
+def _room_mode_value(svc: dict, piid) -> int:
+    """A mód-paraméter értéke szobatakarításhoz: a leírás értéklistájából, ha megnevezi
+    (room / segment), különben a Dreame-féle 18."""
+    for pr in svc.get("properties") or []:
+        if pr.get("iid") != piid:
+            continue
+        for v in pr.get("value-list") or []:
+            d = str(v.get("description") or "").lower()
+            if ("room" in d or "segment" in d) and "zone" not in d and isinstance(v.get("value"), int):
+                return v["value"]
+    return ROOM_MODE_DEFAULT
+
+
 def parse_spec(spec: dict) -> dict:
     """A leírásból a Kapocsnak kellő azonosítók:
     {"status": (s,p), "fault": (s,p), "battery": (s,p), "charging": (s,p),
@@ -520,9 +537,13 @@ def parse_spec(spec: dict) -> dict:
             if aname == "start-room-sweep" and len(ins) == 1 and "room" not in out:
                 out["room"] = (siid, aiid, ins[0])               # szobák takarítása (szobaszámokkal)
                 continue
-            if (aname == "start-clean" and len(ins) == 1 and pnames.get(ins[0]) == "clean-extend-data"
-                    and "room_ext" not in out):
-                out["room_ext"] = (siid, aiid, ins[0])           # Dreame-féle részletes takarítás
+            ext = next((p for p in ins if pnames.get(p) == "clean-extend-data"), None)
+            if aname == "start-clean" and ext is not None and len(ins) <= 2 and "room_ext" not in out:
+                # Dreame-féle részletes takarítás; a legtöbbnél két bemenet: mód + a szobák listája
+                mode_p = next((p for p in ins if p != ext), None)
+                out["room_ext"] = (siid, aiid, ext, mode_p)
+                if mode_p is not None:
+                    out["room_mode"] = _room_mode_value(svc, mode_p)
                 continue
             if ins:
                 continue                                         # más paraméteres műveletet nem hívunk
@@ -554,7 +575,7 @@ def fetch_spec(model: str, http=None, cache_dir: str = None) -> dict:
         pass
     http = http or Http()
     list_url, inst_url = spec_urls(model)
-    st, body, _ = http.request("GET", list_url)
+    st, body, _ = http.request("GET", list_url, timeout=SPEC_LIST_TIMEOUT)
     try:
         insts = json.loads(body).get("instances") or []
     except (ValueError, AttributeError):
@@ -587,10 +608,13 @@ def room_command(ids: dict, rooms: list, method: str):
         value = json.dumps(rooms, separators=(",", ":")) if method == "lista" else ",".join(map(str, rooms))
         return siid, aiid, [{"piid": piid, "value": value}]
     if method == "dreame" and "room_ext" in ids:
-        siid, aiid, piid = ids["room_ext"]
+        siid, aiid, piid, mode_p = (list(ids["room_ext"]) + [None])[:4]
         # [szoba, ismétlés, szívóerő (1: normál), víz (2: közepes), sorrend]
         sel = [[r, 1, 1, 2, i + 1] for i, r in enumerate(rooms)]
-        return siid, aiid, [{"piid": piid, "value": json.dumps({"selects": sel}, separators=(",", ":"))}]
+        args = [{"piid": piid, "value": json.dumps({"selects": sel}, separators=(",", ":"))}]
+        if mode_p is not None:                       # pl. X20+ és a legtöbb Dreame: előbb a mód (szoba)
+            args.insert(0, {"piid": mode_p, "value": ids.get("room_mode", ROOM_MODE_DEFAULT)})
+        return siid, aiid, args
     return None
 
 

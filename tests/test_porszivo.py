@@ -410,7 +410,7 @@ def test_porszivo_oldal_ketlepcsos_es_qr(app, tmp):
 def test_szobak_parancsa():
     from kapocs.porszivo import parse_spec, room_command, room_methods
     ids = parse_spec(SPEC)
-    assert ids["room"] == (2, 3, 4) and ids["room_ext"] == (4, 1, 10)
+    assert ids["room"] == (2, 3, 4) and ids["room_ext"] == (4, 1, 10, None)
     assert room_methods(ids) == ["lista", "vesszo", "dreame"]
     assert room_command(ids, [3, 5], "lista") == (2, 3, [{"piid": 4, "value": "[3,5]"}])
     assert room_command(ids, [3, 5], "vesszo") == (2, 3, [{"piid": 4, "value": "3,5"}])
@@ -453,3 +453,61 @@ def test_porszivo_szobak(app, tmp, monkeypatch):
     page.store["rooms"] = rs
     page._build_rooms()
     assert page.room_btns[2].text() == "Nappali"
+
+
+def test_dreame_ketparameteres_szobatakaritas():
+    """A legtöbb Dreame / X20+: start-clean(mód, clean-extend-data) – előbb a mód (18: szoba)."""
+    from kapocs.porszivo import parse_spec, room_command, room_methods
+    svc = {"iid": 4, "type": "urn:dreame-spec:service:vacuum-extend:00007802:dreame-r2228o:1",
+           "properties": [{"iid": 1, "type": "urn:dreame-spec:property:status:00000001:dreame-r2228o:1"},
+                          {"iid": 10, "type": "urn:dreame-spec:property:clean-extend-data:0000000a:dreame-r2228o:1"}],
+           "actions": [{"iid": 1, "type": "urn:dreame-spec:action:start-clean:00002801:dreame-r2228o:1",
+                        "in": [1, 10]}]}
+    ids = parse_spec({"services": [svc]})
+    assert ids["room_ext"] == (4, 1, 10, 1) and ids["room_mode"] == 18
+    assert room_methods(ids) == ["dreame"]
+    s, a, args = room_command(ids, [4], "dreame")
+    assert (s, a) == (4, 1)
+    assert args == [{"piid": 1, "value": 18}, {"piid": 10, "value": '{"selects":[[4,1,1,2,1]]}'}]
+    # ha a leírás megnevezi a szobatakarítás módját, azt használja (nem a 18-at)
+    svc["properties"][0]["value-list"] = [{"value": 19, "description": "Zone Cleaning"},
+                                          {"value": 24, "description": "Room Cleaning"}]
+    ids = parse_spec({"services": [svc]})
+    assert ids["room_mode"] == 24 and room_command(ids, [4], "dreame")[2][0] == {"piid": 1, "value": 24}
+    # három bemenet: nem tudjuk, mit várna – nem hívjuk
+    svc["actions"][0]["in"] = [1, 10, 11]
+    assert "room_ext" not in parse_spec({"services": [svc]})
+
+
+def test_tipuslista_nagyobb_idokorlattal(tmp):
+    from kapocs.porszivo import fetch_spec, SPEC_LIST_TIMEOUT, HTTP_TIMEOUT
+    seen = []
+
+    class H:
+        def request(self, method, url, timeout=HTTP_TIMEOUT, **kw):
+            seen.append((url, timeout))
+            if "instances" in url:
+                return 200, json.dumps({"instances": [{"model": "m.x", "type": "urn:x", "version": 1}]}).encode(), ""
+            return 200, b"{}", ""
+    fetch_spec("m.x", http=H(), cache_dir=tmp)
+    assert seen[0][1] == SPEC_LIST_TIMEOUT > HTTP_TIMEOUT and seen[1][1] == HTTP_TIMEOUT
+
+
+def test_szamos_azonosito_minden_belepesnel():
+    """A sima jelszavas és a QR-kódos belépésnél is a süti számos userId-ja kerül a fiókba."""
+    from kapocs.porszivo import XiaomiCloud
+
+    class H:
+        def request(self, *a, **kw):
+            return 200, b"", ""
+
+        def cookie(self, name):
+            return "tok" if name == "serviceToken" else ""
+
+        def cookies(self, name):
+            return ["abc", "123456789"] if name == "userId" else []
+    c = XiaomiCloud.__new__(XiaomiCloud)
+    c.http, c.user_id, c.agent, c.device_id = H(), "", "x", "y"
+    c._headers = lambda: {}
+    c._finish_location("https://sts.api.io.mi.com/sts?x")
+    assert c.user_id == "123456789" and c.service_token == "tok"
