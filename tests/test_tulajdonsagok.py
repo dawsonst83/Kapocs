@@ -1,6 +1,9 @@
 """Tulajdonságok ablak: méret (mappánál a tartalommal), jogosultságok módosítása."""
 import os
+import shutil
 import stat
+
+import pytest
 
 
 def test_meret_mappaval_es_jogosultsag_szoveg(tmp):
@@ -50,3 +53,154 @@ def test_tobb_elem_es_mappa_meret_a_hatterben(app, tmp):
     assert dlg.count_lab.text() == "4 fájl, 0 mappa" and "300 bájt" in dlg.size_lab.text()
     assert "2 elem" in dlg.windowTitle() and not dlg.perm_boxes
     dlg.reject()
+
+
+def test_kulonleges_karakterek_es_tobb_mappa(app, tmp):
+    from kapocs.tulajdonsagok import PropertiesDialog
+    from PyQt6.QtWidgets import QLabel
+    name = "1 < 2 & <b>Képek<i> &amp;.txt"
+    p = os.path.join(tmp, name)
+    open(p, "w").close()
+    dlg = PropertiesDialog([p])
+    texts = [w.text() for w in dlg.findChildren(QLabel)]
+    assert name in texts and os.path.dirname(p) in texts      # pontosan, HTML-értelmezés nélkül
+    dlg.reject()
+    os.makedirs(os.path.join(tmp, "masik"))
+    q = os.path.join(tmp, "masik", "q.txt")
+    open(q, "w").close()
+    dlg = PropertiesDialog([p, q])
+    assert "Több mappa" in [w.text() for w in dlg.findChildren(QLabel)]
+    dlg.reject()
+
+
+def test_csak_olvashato_meghajton_nem_modosithato(app, tmp, monkeypatch):
+    from kapocs import tulajdonsagok
+    from kapocs.tulajdonsagok import PropertiesDialog
+    from PyQt6.QtWidgets import QLabel
+    p = os.path.join(tmp, "a.txt")
+    open(p, "w").close()
+    monkeypatch.setattr(tulajdonsagok, "read_only_fs", lambda path: True)
+    dlg = PropertiesDialog([p])
+    assert dlg.perm_boxes and not any(cb.isEnabled() for cb in dlg.perm_boxes.values())
+    assert any("Csak olvasható" in w.text() for w in dlg.findChildren(QLabel))
+    dlg.reject()
+    assert tulajdonsagok.read_only_fs.__name__ == "<lambda>"
+    monkeypatch.undo()
+    assert tulajdonsagok.read_only_fs(tmp) is False
+
+
+def test_meret_szoveg_tizedesvesszovel():
+    from kapocs.tulajdonsagok import size_text
+    assert size_text(2245055000) == "2,1 GB  (2 245 055 000 bájt)"     # nem „2 1 GB”
+    assert size_text(10) == "10 B  (10 bájt)"
+
+
+def test_video_adatok_ffprobe_kimenetbol():
+    from kapocs.tulajdonsagok import media_rows, quality_text
+    data = {"format": {"duration": "2468.2", "bit_rate": "8650000",
+                       "tags": {"creation_time": "2025-10-14T11:34:00.000000Z"}},
+            "streams": [
+                {"codec_type": "video", "codec_name": "hevc", "profile": "Main 10", "width": 3840,
+                 "height": 2160, "avg_frame_rate": "24000/1001", "display_aspect_ratio": "16:9",
+                 "pix_fmt": "yuv420p10le", "color_space": "bt2020nc", "color_transfer": "smpte2084"},
+                {"codec_type": "video", "codec_name": "mjpeg", "width": 600, "height": 900,
+                 "disposition": {"attached_pic": 1}},                      # borítókép: nem számít
+                {"codec_type": "audio", "codec_name": "eac3", "channels": 6, "sample_rate": "48000",
+                 "tags": {"language": "hun"}},
+                {"codec_type": "audio", "codec_name": "aac", "channels": 2, "sample_rate": "48000",
+                 "tags": {"language": "eng"}},
+                {"codec_type": "subtitle", "codec_name": "subrip", "tags": {"language": "hun"}},
+                {"codec_type": "subtitle", "codec_name": "subrip", "tags": {"language": "eng"}},
+                {"codec_type": "subtitle", "codec_name": "subrip", "tags": {"language": "hun"}}]}
+    title, rows = media_rows(data)
+    d = dict((k, v) for k, v in rows if k)
+    assert title == "Videó"
+    assert d["Minőség"] == "4K UHD (2160p) · HDR10"
+    assert d["Méretek"] == "3840 × 2160"
+    assert d["Időtartam"] == "0:41:08"
+    assert d["Bitsebesség"] == "8,65 Mbit/s"
+    assert d["Videokódoló"] == "H.265 (HEVC), Main 10"
+    assert d["Képkockaszám"] == "23,976 fps"
+    assert d["Méretarány"] == "16:9 (1,78:1)"
+    assert d["Képpontformátum"] == "yuv420p10le (10 bit)"
+    assert d["Színtér"] == "BT.2020"
+    assert d["Hang"] == "Dolby Digital Plus (E-AC-3) · 5.1 · 48 kHz · magyar"
+    assert ("", "AAC · sztereó · 48 kHz · angol") in rows            # a második hangsáv
+    assert d["Feliratok"] == "magyar, angol"
+    assert d["Felvétel dátuma"].startswith("2025. október 14., kedd, ")
+    data["streams"][0]["side_data_list"] = [{"side_data_type": "DOVI configuration record"}]
+    assert dict(media_rows(data)[1])["Minőség"].endswith("Dolby Vision")
+    assert quality_text(1920, 800) == "Full HD (1080p)"                  # mozis képarány
+    assert quality_text(1280, 720) == "HD (720p)"
+    assert quality_text(720, 576) == "SD (576p)"
+    assert quality_text(640, 360) == "SD (360p)"
+
+
+def test_zene_adatai():
+    from kapocs.tulajdonsagok import media_rows
+    title, rows = media_rows({"format": {"duration": "215", "bit_rate": "320000",
+                                         "tags": {"ARTIST": "Valaki", "title": "Dal", "album": "Lemez"}},
+                              "streams": [{"codec_type": "audio", "codec_name": "mp3", "channels": 2,
+                                           "sample_rate": "44100"}]})
+    d = dict(rows)
+    assert title == "Hang" and d["Időtartam"] == "0:03:35" and d["Bitsebesség"] == "320 kbit/s"
+    assert d["Hang"] == "MP3 · sztereó · 44,1 kHz" and d["Előadó"] == "Valaki" and d["Album"] == "Lemez"
+    assert media_rows(None) is None and media_rows({"streams": [], "format": {}}) is None
+
+
+def _show_and_wait(app, dlg, cond, secs=15):
+    import time
+    dlg.show()
+    end = time.time() + secs
+    while time.time() < end:
+        app.processEvents()
+        if cond():
+            break
+        time.sleep(0.02)
+    for _ in range(10):
+        app.processEvents()
+        time.sleep(0.01)
+
+
+def _clipped_labels(dlg):
+    """A tördelt címkék közül azok, amelyek alacsonyabbak, mint amennyit a szövegük kér."""
+    from PyQt6.QtWidgets import QLabel
+    return [w.text() for w in dlg.findChildren(QLabel)
+            if w.isVisible() and w.wordWrap() and w.text()
+            and w.height() < w.heightForWidth(w.width())]
+
+
+@pytest.mark.skipif(not shutil.which("ffprobe") or not shutil.which("ffmpeg"),
+                    reason="ffmpeg nélkül a valódi videó-próba kimarad")
+def test_tulajdonsagok_valodi_videoval_es_nem_vagja_le_a_sorokat(app, tmp):
+    import subprocess
+    from PyQt6.QtGui import QFont
+    from kapocs.tulajdonsagok import PropertiesDialog
+    d = os.path.join(tmp, "Chicago.P.D.S13.1080p.AMZN.WEB-DL.DDP5.1.H.264-BNR")
+    os.makedirs(d)
+    v = os.path.join(d, "chicago.pd.s13e02.1080p.h264-bnr.mkv")
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=25",
+                    "-f", "lavfi", "-i", "sine=sample_rate=48000", "-t", "1", "-c:v", "libx264",
+                    "-pix_fmt", "yuv420p", "-c:a", "aac", v], check=True, timeout=120)
+    old = app.font()
+    try:
+        for pt in (None, 14):                                   # nagy betűméretnél se vágjon le
+            if pt:
+                f = QFont(old)
+                f.setPointSize(pt)
+                app.setFont(f)
+            dlg = PropertiesDialog([v])
+            _show_and_wait(app, dlg, lambda: dlg.media_form.rowCount() > 3)
+            rows = {}
+            f = dlg.media_form
+            for i in range(f.rowCount()):
+                lab = f.itemAt(i, f.ItemRole.LabelRole)
+                fld = f.itemAt(i, f.ItemRole.FieldRole)
+                if lab and fld:
+                    rows[lab.widget().text()] = fld.widget().text()
+            assert rows["Minőség:"] == "Full HD (1080p)" and rows["Méretek:"] == "1920 × 1080"
+            assert rows["Képkockaszám:"] == "25 fps" and rows["Hang:"].startswith("AAC")
+            assert not _clipped_labels(dlg)
+            dlg.reject()
+    finally:
+        app.setFont(old)
