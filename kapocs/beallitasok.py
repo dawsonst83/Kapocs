@@ -360,7 +360,7 @@ class SettingsDialog(QDialog):
         grid.setVerticalSpacing(2)
         for i, d in enumerate(SERVICE_CATALOG):
             cb = QCheckBox(d["name"])
-            cb.setIcon(mac_tile_icon("message-circle", d["color"]) if not d.get("letter")
+            cb.setIcon(mac_tile_icon(d.get("glyph") or "message-circle", d["color"]) if not d.get("letter")
                        else mac_tile_icon(None, d["color"], letter=d["letter"]))
             cb.setChecked(d["key"] in on)
             cb.setToolTip(d.get("desc", ""))

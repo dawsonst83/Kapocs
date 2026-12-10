@@ -1,5 +1,8 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 2.0.7
+- Új: Gmail a bal sávban, saját ikonnal (piros boríték). Levelek olvasása, írása, megválaszolása a Kapocs ablakában; a bejelentkezés megmarad, az ikonon látszik az olvasatlan levelek száma. Frissítés után magától bekapcsol; ha nem kell: Beállítások → Üzenetküldés → Gmail kipipálása (a Kapocs újraindítása után tűnik el). Az értesítéshez a Gmailben: Beállítások → Asztali értesítések bekapcsolása. A levelekben lévő linkek a rendes böngészőben nyílnak meg.
+
 ## 2.0.6
 - Új: YouTube-videó letöltése. A Letöltések oldalon külön sorba illeszd be a YouTube-linket, és válaszd: „MP4 videó” vagy „MP3 hang”. A kártyán százalék, sebesség, hátralévő idő; szünet és folytatás (a Kapocs újraindítása után is). Kell hozzá a yt-dlp és az ffmpeg (a telepítő felteszi). Ha a YouTube változtat valamit és a letöltés nem megy, a Kapocs szól, hogy frissítsd a yt-dlp-t.
 - Új: weblap-kártyák a Kezdőlapon (pl. portfolio.hu, hvg.hu), akár több is. Jobb felül a rács-ikon → „＋ Weblap kártya”. A szélesség a „Méret” gombbal állítható, a kártya ⋯ menüjében a magasság, a nagyítás és az automatikus frissítés (5 perctől óránkéntig), valamint a cím módosítása és a törlés. Az oldalon belüli bejelentkezés megmarad.

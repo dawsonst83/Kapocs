@@ -43,6 +43,7 @@ class Controller:
         self.pages, self.pending, self.popups = set(), set(), set()
         self.last_notification = None
         self.settings = QSettings(APP_ID, APP_ID)
+        add_new_services(self.settings)             # pl. a Gmail egyszer bekapcsol a frissítés után
         self.services = [Service(**d) for d in enabled_services(self.settings)]
         self.ls_core = None
         self.ls_bridge = LSBridge()

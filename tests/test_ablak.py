@@ -49,12 +49,35 @@ def test_csevegok_kivalasztasa():
     from kapocs.common import QSettings, enabled_services, enabled_service_keys
     import tempfile, os
     st = QSettings(os.path.join(tempfile.mkdtemp(), "x.ini"), QSettings.Format.IniFormat)
-    assert enabled_service_keys(st) == ["messenger"]                     # alapból csak a Messenger
+    assert enabled_service_keys(st) == ["messenger", "gmail"]            # alapból a Messenger és a Gmail
     st.setValue("services/enabled", "whatsapp,nincsilyen,messenger")
     names = [d["name"] for d in enabled_services(st)]
     assert names == ["Messenger", "WhatsApp"]                             # a katalógus sorrendjében
     st.setValue("services/enabled", "")
     assert enabled_services(st) == []
+
+
+def test_gmail_egyszer_bekapcsol_frissiteskor(app):
+    from kapocs.common import QSettings, add_new_services, enabled_service_keys, SERVICE_CATALOG
+    from kapocs.messenger import Service
+    import tempfile, os
+    st = QSettings(os.path.join(tempfile.mkdtemp(), "x.ini"), QSettings.Format.IniFormat)
+    st.setValue("services/enabled", "messenger,whatsapp")                # régi beállítás, Gmail nélkül
+    add_new_services(st)
+    assert enabled_service_keys(st) == ["messenger", "whatsapp", "gmail"]
+    st.setValue("services/enabled", "messenger")                          # utána kikapcsolta: úgy marad
+    add_new_services(st)
+    assert enabled_service_keys(st) == ["messenger"]
+    fresh = QSettings(os.path.join(tempfile.mkdtemp(), "y.ini"), QSettings.Format.IniFormat)
+    add_new_services(fresh)                                               # új telepítés: az alapérték marad
+    assert fresh.value("services/enabled", None) is None
+    gm = next(d for d in SERVICE_CATALOG if d["key"] == "gmail")
+    svc = Service(**{k: v for k, v in gm.items() if k != "desc"})
+    assert not svc.icon.isNull()
+    from PyQt6.QtCore import QUrl
+    assert svc.allowed(QUrl("https://accounts.google.com/signin")) and svc.allowed(QUrl("https://mail.google.com/"))
+    assert svc.is_external(QUrl("https://www.google.com/url?q=https://hvg.hu"))   # levélben lévő link: böngésző
+    assert svc.is_external(QUrl("https://hvg.hu/"))
 
 
 def test_sotet_es_vilagos_mod(ctrl, app):

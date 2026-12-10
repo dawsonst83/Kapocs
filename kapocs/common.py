@@ -51,7 +51,7 @@ except ImportError:
 
 APP_ID = "kapocs"
 APP_NAME = "Kapocs"
-APP_VERSION = "2.0.6"
+APP_VERSION = "2.0.7"
 APP_AUTHORS = "Pezo & Claude"
 AUTOSTART_FILE = os.path.expanduser(f"~/.config/autostart/{APP_ID}.desktop")
 DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
@@ -65,6 +65,10 @@ SERVICE_CATALOG = [
     dict(key="messenger", name="Messenger", url="https://www.facebook.com/messages/",
          domains=("facebook.com", "messenger.com", "fbcdn.net"), color="#0a7cff",
          desc="Facebook Messenger"),
+    dict(key="gmail", name="Gmail", url="https://mail.google.com/mail/u/0/#inbox",
+         domains=("google.com", "gstatic.com", "googleusercontent.com", "googleapis.com"),
+         color="#EA4335", glyph="mail",
+         desc="Levelek olvasása, írása és megválaszolása (bejelentkezés a Google-fiókoddal)"),
     dict(key="whatsapp", name="WhatsApp", url="https://web.whatsapp.com/",
          domains=("whatsapp.com", "whatsapp.net"), color="#1FA855", letter="W",
          desc="Párosítás: a telefonon WhatsApp → Társított eszközök → QR-kód"),
@@ -87,7 +91,23 @@ SERVICE_CATALOG = [
          domains=("slack.com", "slack-edge.com"), color="#4A154B", letter="S",
          desc="Munkahelyi csevegő"),
 ]
-DEFAULT_SERVICES = ("messenger",)
+DEFAULT_SERVICES = ("messenger", "gmail")
+NEW_SERVICES = (("gmail", "services/gmail_added"),)    # frissítéskor egyszer bekapcsoljuk (kikapcsolható)
+
+
+def add_new_services(settings):
+    """Az új verzióval érkező szolgáltatás egyszer bekapcsol a meglévő beállítás mellé is; ha valaki
+    utána kikapcsolja, úgy marad."""
+    for key, flag in NEW_SERVICES:
+        if settings.value(flag, False, type=bool):
+            continue
+        settings.setValue(flag, True)
+        raw = settings.value("services/enabled", None)
+        if raw is None:
+            continue                                   # alapbeállítás: a DEFAULT_SERVICES-ben benne van
+        keys = [k for k in str(raw).split(",") if k]
+        if key not in keys:
+            settings.setValue("services/enabled", ",".join(keys + [key]))
 
 
 def enabled_service_keys(settings) -> list:
