@@ -1,5 +1,8 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 2.1.4
+- FTP / NAS: új protokoll, az SMB (Windows-megosztás). Ezzel a routerbe dugott USB-s meghajtó is felcsatolható (pl. ASUS routereknél: USB alkalmazás → Kiszolgálóközpont → Hálózati hely (Samba) megosztás). Az új szerver ablakában a „Router” gomb kitölti a router címét, és SMB-re vált. Vendég (jelszó nélküli) megosztás is megy. A kezdő mappát üresen hagyva a megosztások listája jelenik meg.
+
 ## 2.1.3
 - Új: Router a bal sávban, a Beállítások fölött (kék wifi-ikon): a router beállítófelülete a Kapocs ablakában. A címét a Kapocs magától kitalálja (a gép átjárója), de fent át is írhatod; a „Keresés” újra megkeresi.
 - A Kezdőlapra is felvehető: rács-ikon → „＋ Weblap kártya” → „Router” gomb (kitölti a címet).

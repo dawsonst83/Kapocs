@@ -153,3 +153,25 @@ def test_ftp_a_bal_savban(shared_ctrl, app):
     w.select(w.ftp_index)
     app.processEvents()
     assert w.stack.currentIndex() == w.ftp_index
+
+
+def test_smb_a_router_usb_meghajtojahoz(app, monkeypatch):
+    from kapocs.ftp import rclone_env, remote_name, mount_args, error_text, FTP_PORTS
+    s = _srv(proto="smb", user="", path="")
+    assert s["port"] == 445 == FTP_PORTS["smb"]
+    pre = "RCLONE_CONFIG_" + remote_name(s).upper() + "_"
+    env = rclone_env(s)
+    assert env[pre + "TYPE"] == "smb" and env[pre + "USER"] == "guest"      # vendég megosztás
+    u = _srv(proto="smb", user="pezo")
+    assert rclone_env(u)["RCLONE_CONFIG_" + remote_name(u).upper() + "_USER"] == "pezo"
+    assert "--no-modtime" not in mount_args(s, "/x")
+    assert "jelszó" in error_text("smb2: STATUS_LOGON_FAILURE")
+    assert "megosztás" in error_text("response error: STATUS_BAD_NETWORK_NAME")
+    assert "SMB1" in error_text("smb2: negotiate failed")
+    from kapocs import router
+    from kapocs.ftp_oldal import ServerDialog
+    monkeypatch.setattr(router, "default_gateway", lambda *a: "192.168.1.1")
+    d = ServerDialog(None)
+    d._fill_router()
+    assert d.host.text() == "192.168.1.1" and d.proto.currentData() == "smb" and d.port.value() == 445
+    assert d.name.text() == "Router USB"

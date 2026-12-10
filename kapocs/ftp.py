@@ -1,4 +1,5 @@
-"""FTP / FTPS / SFTP szerverek (pl. NAS): mentett kapcsolatok és csatolás helyi mappaként (rclone).
+"""FTP / FTPS / SFTP / SMB szerverek (pl. NAS, a router USB-s meghajtója): mentett kapcsolatok és
+csatolás helyi mappaként (rclone).
 
 A szervert az rclone csatolja (FUSE) a DATA_DIR/ftp/<név> mappába, így a Kapocs fájlkezelője és a
 kétpaneles FTP-nézet ugyanúgy kezeli, mint egy helyi mappát. Kell hozzá az rclone és a fuse3
@@ -22,8 +23,9 @@ SERVERS_FILE = os.path.join(DATA_DIR, "ftp-szerverek.json")
 MOUNT_ROOT = os.path.join(DATA_DIR, "ftp")
 FTP_PROTOCOLS = (("sftp", "SFTP (SSH) – a legtöbb NAS, Raspberry Pi, VPS"),
              ("ftp", "FTP – titkosítás nélkül"),
-             ("ftps", "FTPS – FTP titkosítással (TLS)"))
-FTP_PORTS = {"sftp": 22, "ftp": 21, "ftps": 21}
+             ("ftps", "FTPS – FTP titkosítással (TLS)"),
+             ("smb", "SMB (Windows-megosztás) – a router USB-s meghajtója, NAS"))
+FTP_PORTS = {"sftp": 22, "ftp": 21, "ftps": 21, "smb": 445}
 FTP_TIMEOUT = 25                         # mp: kapcsolódás / csatolás várakozási ideje
 
 
@@ -125,10 +127,12 @@ def rclone_env(server: dict, secret: str = None) -> dict:
     """A kapcsolat adatai környezeti változókban (így nem kell rclone.conf, és a ps sem mutatja)."""
     pre = "RCLONE_CONFIG_" + remote_name(server).upper() + "_"
     proto = server["proto"]
-    env = {pre + "TYPE": "sftp" if proto == "sftp" else "ftp", pre + "HOST": server["host"],
+    env = {pre + "TYPE": {"sftp": "sftp", "smb": "smb"}.get(proto, "ftp"), pre + "HOST": server["host"],
            pre + "PORT": str(server["port"])}
     if server.get("user"):
         env[pre + "USER"] = server["user"]
+    elif proto == "smb":
+        env[pre + "USER"] = "guest"               # vendég (jelszó nélküli) megosztás – a routereknél gyakori
     pw = server.get("secret") if secret is None else secret
     if pw:
         env[pre + "PASS"] = pw
@@ -155,7 +159,7 @@ def mount_args(server: dict, mp: str) -> list:
     args = [rclone_path() or "rclone", "mount", remote_spec(server), mp, "--daemon",
             "--vfs-cache-mode", "writes", "--dir-cache-time", "20s", "--volname", server["name"],
             "--contimeout", "10s", "--timeout", "60s"]
-    if server["proto"] != "sftp":
+    if server["proto"] in ("ftp", "ftps"):
         args.append("--no-modtime")               # az FTP-szerverek egy része nem tudja beállítani
     return args
 
@@ -184,6 +188,17 @@ def error_text(stderr: str) -> str:
     """Az rclone hibájából érthető magyar szöveg."""
     t = str(stderr or "")
     low = t.lower()
+    if "unknown backend" in low or "didn't find backend" in low or ("smb" in low and "not found" in low
+                                                                    and "backend" in low):
+        return ("Ehhez az rclone-od túl régi (az SMB az 1.60-as változattól megy). Frissítsd a rendszert, "
+                "vagy a routeren / NAS-on kapcsold be inkább az FTP-t.")
+    if "status_bad_network_name" in low:
+        return "Nincs ilyen megosztás a szerveren. Hagyd üresen a kezdő mappát, és válaszd ki a listából."
+    if "negotiate" in low or "smb1" in low or "protocol not supported" in low or "status_not_supported" in low:
+        return ("A szerver csak a régi SMB1-et tudja, azt a Kapocs nem kezeli. Kapcsold be a routeren / NAS-on "
+                "az SMB2-t (vagy újabbat), vagy használd inkább az FTP-t.")
+    if "status_logon_failure" in low or "status_access_denied" in low or "status_account" in low:
+        return "Hibás felhasználónév vagy jelszó (vagy ehhez a megosztáshoz nincs jogod)."
     if "unable to authenticate" in low or "530" in low or "login incorrect" in low \
             or "authentication failed" in low or "permission denied (password" in low:
         return "Hibás felhasználónév vagy jelszó."

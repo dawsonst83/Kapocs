@@ -297,7 +297,8 @@ class ServerDialog(QDialog):
         s = server or {}
         form = QFormLayout(self)
         info = QLabel("A legtöbb NAS (Synology, QNAP, WD, TrueNAS) <b>SFTP</b>-t is tud: ez titkosított, "
-                      "ezt ajánlom. A NAS-on általában a Fájlszolgáltatások / FTP beállításoknál kell bekapcsolni.")
+                      "ezt ajánlom. A <b>router USB-s meghajtójához</b> válaszd az <b>SMB</b>-t (vagy az FTP-t, "
+                      "ha azt kapcsoltad be a routeren), és nyomd meg a „Router” gombot.")
         info.setWordWrap(True)
         form.addRow(info)
         self.name = QLineEdit(s.get("name", ""))
@@ -318,12 +319,18 @@ class ServerDialog(QDialog):
         self.remember = QCheckBox("Jelszó megjegyzése ezen a gépen")
         self.remember.setChecked(bool(s.get("secret")) or server is None)
         self.path = QLineEdit(s.get("path", "/") if s.get("path", "/") != "/" else "")
-        self.path.setPlaceholderText("/ (a szerver gyökere), vagy pl. /volume1/video")
+        self.path.setPlaceholderText("/ (a szerver gyökere; SMB-nél a megosztások listája), vagy pl. /volume1/video")
         self.insecure = QCheckBox("Önaláírt tanúsítvány elfogadása (sok NAS ilyet használ)")
         self.insecure.setChecked(bool(s.get("insecure")))
         form.addRow("Név:", self.name)
         form.addRow("Protokoll:", self.proto)
-        form.addRow("Cím:", self.host)
+        hrow = QHBoxLayout()
+        hrow.addWidget(self.host, 1)
+        rb = QPushButton("Router")
+        rb.setToolTip("A router címe (pl. a routerbe dugott USB-s meghajtóhoz)")
+        rb.clicked.connect(self._fill_router)
+        hrow.addWidget(rb)
+        form.addRow("Cím:", hrow)
         form.addRow("Port:", self.port)
         form.addRow("Felhasználó:", self.user)
         form.addRow("Jelszó:", self.pw)
@@ -345,6 +352,19 @@ class ServerDialog(QDialog):
         self.server = s
         self.result_server, self.password = None, ""
         self.resize(520, self.sizeHint().height())
+
+    def _fill_router(self):
+        from .router import default_gateway
+        gw = default_gateway()
+        if not gw:
+            self.err.setText("Nem találom a routert (nincs hálózat?). Írd be a címét, pl. 192.168.1.1")
+            self.err.show()
+            return
+        self.host.setText(gw)
+        if not self.name.text().strip():
+            self.name.setText("Router USB")
+        if self.proto.currentData() == "sftp":                 # a routerek nem SFTP-t adnak
+            self.proto.setCurrentIndex(self.proto.findData("smb"))
 
     def _proto_changed(self):
         p = self.proto.currentData()
@@ -403,7 +423,8 @@ class FtpPage(QWidget):
         lay.setContentsMargins(24, 20, 24, 16)
         lay.setSpacing(10)
         page_header("🗄 FTP / NAS",
-                    "Kétpaneles nézet, mint a FileZillában: bal oldalt a géped, jobb oldalt a szerver (pl. a NAS). "
+                    "Kétpaneles nézet, mint a FileZillában: bal oldalt a géped, jobb oldalt a szerver (pl. a NAS vagy a "
+                    "routerbe dugott USB-s meghajtó). "
                     "A panelek fölötti listából bármelyik meghajtót választhatod, így két meghajtó között is "
                     "másolhatsz. Húzd át a fájlokat, vagy használd a nyilakat.", lay)
         top = QHBoxLayout()

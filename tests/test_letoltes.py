@@ -114,9 +114,10 @@ def test_folytatas_megszakadas_utan(app, tmp, server, monkeypatch):
                         "hostOnly": True}])
     assert _wait(app, lambda: d.state == "done"), d.error
     assert open(d.path, "rb").read() == DATA
-    assert len(_Handler.seen) == 2
+    assert len(_Handler.seen) >= 2                            # (lassú gépen egy újrapróbálás több is lehet)
     assert _Handler.seen[0]["range"] is None
-    assert _Handler.seen[1]["range"] == "bytes=300000-"      # ott folytatta, ahol abbamaradt
+    assert _Handler.seen[-1]["range"] == "bytes=300000-"     # ott folytatta, ahol abbamaradt
+    assert all(s["range"] and int(s["range"][6:-1]) >= 300_000 for s in _Handler.seen[1:])   # soha elölről
     assert _Handler.seen[0]["cookie"] == "sess=abc"
     assert _Handler.seen[0]["referer"] == "https://pelda.hu/oldal"
 

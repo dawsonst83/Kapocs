@@ -276,7 +276,7 @@ class MainWindow(QMainWindow):
         # FTP / NAS: kétpaneles nézet (bal: a gép, jobb: a szerver); az oldala a lista végére kerül
         # (lent), hogy a korábbi oldalak sorszáma – amit a Kapocs megjegyez – ne változzon
         self.ftp_btn = SideButton(mac_tile_icon("server", FTP_COLOR),
-                                  "FTP / NAS – kétpaneles nézet: a gép és a szerver (FTP, FTPS, SFTP), "
+                                  "FTP / NAS – kétpaneles nézet: a gép és a szerver (SFTP, FTP, FTPS, SMB – pl. a router USB-s meghajtója), "
                                   "vagy két meghajtó", parent=side)
         col.addWidget(self.ftp_btn)
 

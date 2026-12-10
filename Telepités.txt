@@ -282,6 +282,10 @@ FTP / NAS – KÉTPANELES NÉZET (ÚJ A 2.1.1-BEN)
  - Másolás: húzd át a fájlokat, vagy jelöld ki őket és nyomd meg a középső nyilat (→ / ←),
    vagy jobb klikk. Alul látszik a haladás és a napló.
  - A csatlakoztatott szerver a bal sávban meghajtóként is megjelenik (a Kapocs fájlkezelőjében).
+ - A ROUTER USB-S MEGHAJTÓJA (2.1.4-től): a routeren kapcsold be a Samba (Windows) megosztást
+   (ASUS: USB alkalmazás → Kiszolgálóközpont → Hálózati hely (Samba) megosztás; ugyanott az FTP is).
+   A Kapocsban: „＋ Új szerver…” → „Router” gomb (kitölti a címet, SMB-re vált) → felhasználó és
+   jelszó, amit a routeren a megosztáshoz beállítottál (vendég megosztásnál üresen hagyható).
  - A megjegyzett jelszó a ~/.local/share/kapocs/ftp-szerverek.json fájlban van, csak te
    olvashatod; az rclone „elhomályosítja”, de ez nem erős titkosítás.
  - Kell hozzá az rclone és a fuse3 (a telepítő felteszi): sudo pacman -S rclone fuse3
