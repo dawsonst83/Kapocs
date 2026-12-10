@@ -605,6 +605,12 @@ class Controller:
                 open_external(url)
                 page.deleteLater()
                 return
+            if svc.view is not None and svc.opens_inline(url):    # pl. Gmail-belépés: a Kapocs ablakában
+                svc.view.setUrl(url)
+                page.deleteLater()
+                if svc in self.services:
+                    self.show_window(self.services.index(svc))
+                return
             view = QWebEngineView()
             view.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
             page.setParent(view)

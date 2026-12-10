@@ -4,8 +4,12 @@ from .elemek import *  # noqa: F401,F403
 
 # ================================================================ szolgáltatás (Messenger)
 class Service:
-    def __init__(self, key, name, url, domains, color, letter=None, glyph=None, ua=None):
+    def __init__(self, key, name, url, domains, color, letter=None, glyph=None, ua=None,
+                 inline=(), landing=(), login_url=""):
         self.key, self.name, self.url, self.domains = key, name, url, domains
+        self.inline = tuple(inline)            # ezekre a felugró ablak helyett a fő nézet vált át
+        self.landing = tuple(landing)          # ide érve (reklámoldal) a belépés (login_url) jön helyette
+        self.login_url = login_url
         self.ua = ua                     # "firefox": Firefoxként mutatkozik be (Google-bejelentkezés)
         # saját színes csempe: a Messenger buborékkal, a Gmail borítékkal, a többi a kezdőbetűjével
         self.icon = (mac_tile_icon(None, color, letter=letter) if letter else
@@ -22,6 +26,18 @@ class Service:
 
     def is_external(self, url: QUrl) -> bool:
         return redirect_target(url) is not None or not self.allowed(url)
+
+    def opens_inline(self, url: QUrl) -> bool:
+        """Felugró ablak helyett a fő nézetben nyíljon-e (pl. a Gmail bejelentkezése). A Gmail
+        „megnyitás új ablakban” (view=…) írás- és olvasóablaka maradhat külön."""
+        h = url.host().lower()
+        if not any(h == d or h.endswith("." + d) for d in self.inline):
+            return False
+        return "view=" not in url.query()
+
+    def is_landing(self, url: QUrl) -> bool:
+        h = url.host().lower()
+        return bool(self.login_url) and any(h == d or h.endswith("." + d) for d in self.landing)
 
 
 # ================================================================ Viber (csak asztali program van)
@@ -80,6 +96,10 @@ class Page(QWebEnginePage):
             self.featurePermissionRequested.connect(self._on_feature)
 
     def acceptNavigationRequest(self, url, nav_type, is_main_frame):
+        if is_main_frame and self.svc.is_landing(url):
+            login = QUrl(self.svc.login_url)
+            QTimer.singleShot(0, lambda: self.setUrl(login))     # a reklámoldal helyett a belépés
+            return False
         if (nav_type == QWebEnginePage.NavigationType.NavigationTypeLinkClicked
                 and self.svc.is_external(url)):
             open_external(url)

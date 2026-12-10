@@ -1,5 +1,8 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 2.1.0
+- Javítva: a Gmail a bejelentkezéshez külön ablakot nyitott, és a Kapocsban a Google reklámoldala maradt. Most a bejelentkezés és a levelek is a Kapocs ablakában vannak; ha nem vagy bejelentkezve, egyből a belépés jön. (A Gmail „megnyitás új ablakban” írás- és olvasóablaka továbbra is külön nyílik.) Ha a különálló Gmail-ablak még nyitva van, nyugodtan zárd be.
+
 ## 2.0.9
 - Javítva: kisebb (nem teljes képernyős) ablakban a Kezdőlap „Méret” menüje nem hatott: minden kártya fél vagy teljes szélességű lett. Mostantól a beállított méret marad, amíg a kártya elfér (legalább kb. 270 pont széles); ha nem fér el, a legközelebbi nagyobb méretet kapja. A menüben látszik, melyik méret lesz az adott ablakban szélesebb.
 - Telefon akkuja a Kezdőlap felső sorában: a töltés jele (⚡) most a telefon-kártyával együtt, kb. 10 másodpercen belül megjelenik, ha töltőre teszed; eddig akár egy percig is késhetett.

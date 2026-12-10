@@ -51,7 +51,7 @@ except ImportError:
 
 APP_ID = "kapocs"
 APP_NAME = "Kapocs"
-APP_VERSION = "2.0.9"
+APP_VERSION = "2.1.0"
 APP_AUTHORS = "Pezo & Claude"
 AUTOSTART_FILE = os.path.expanduser(f"~/.config/autostart/{APP_ID}.desktop")
 DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
@@ -68,6 +68,12 @@ SERVICE_CATALOG = [
     dict(key="gmail", name="Gmail", url="https://mail.google.com/mail/u/0/#inbox",
          domains=("google.com", "gstatic.com", "googleusercontent.com", "googleapis.com"),
          color="#EA4335", glyph="mail", ua="firefox",
+         # a bejelentkezés és a levelek a Kapocs ablakában maradnak, ne külön ablakban nyíljanak
+         inline=("accounts.google.com", "mail.google.com"),
+         # bejelentkezés nélkül a Google a reklámoldalára (workspace.google.com) visz: helyette a belépés
+         landing=("workspace.google.com",),
+         login_url="https://accounts.google.com/ServiceLogin?service=mail&passive=true"
+                   "&continue=https%3A%2F%2Fmail.google.com%2Fmail%2Fu%2F0%2F",
          desc="Levelek olvasása, írása és megválaszolása (bejelentkezés a Google-fiókoddal)"),
     dict(key="whatsapp", name="WhatsApp", url="https://web.whatsapp.com/",
          domains=("whatsapp.com", "whatsapp.net"), color="#1FA855", letter="W",

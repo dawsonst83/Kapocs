@@ -211,3 +211,34 @@ def test_vezerlo_gmail_profilja_firefox(ctrl):
     for s in ctrl.services:
         if s.key == "messenger":
             assert "Firefox/" not in s.profile.httpUserAgent()        # a többi marad Chromium
+
+
+def test_gmail_belepes_a_kapocs_ablakaban(ctrl, app):
+    """A Gmail bejelentkezése ne külön ablakban nyíljon, és a reklámoldal helyett a belépés jöjjön."""
+    from PyQt6.QtCore import QUrl
+    from kapocs.common import QWebEnginePage
+    gm = [s for s in ctrl.services if s.key == "gmail"]
+    if not gm:
+        return
+    svc = gm[0]
+    assert svc.opens_inline(QUrl("https://accounts.google.com/v3/signin/identifier?x=1"))
+    assert svc.opens_inline(QUrl("https://mail.google.com/mail/u/0/"))
+    assert not svc.opens_inline(QUrl("https://mail.google.com/mail/u/0/?view=cm&fs=1"))   # írásablak: külön
+    assert not svc.opens_inline(QUrl("https://www.google.com/search?q=x"))
+    assert svc.is_landing(QUrl("https://workspace.google.com/intl/hu/gmail/"))
+    page = svc.view.page()
+    nav = QWebEnginePage.NavigationType.NavigationTypeRedirect
+    assert page.acceptNavigationRequest(QUrl("https://workspace.google.com/intl/hu/gmail/"), nav, True) is False
+    for _ in range(20):
+        app.processEvents()
+    assert page.url().host() == "accounts.google.com"
+    before = set(ctrl.popups)
+    pop = ctrl.new_popup_page(svc)
+    pop.setUrl(QUrl("https://accounts.google.com/v3/signin/identifier?continue=x"))
+    for _ in range(20):
+        app.processEvents()
+    assert set(ctrl.popups) == before                                  # nem lett külön ablak
+    assert svc.view.url().host() == "accounts.google.com"
+    m = [s for s in ctrl.services if s.key == "messenger"]
+    if m:
+        assert not m[0].opens_inline(QUrl("https://www.facebook.com/groupcall/x"))   # a hívásablak marad
