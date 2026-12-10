@@ -77,7 +77,7 @@ class PhonePage(QWidget):
         # --- képernyőkép a telefonra
         shot = QHBoxLayout()
         sb = QPushButton("📸  Képernyőkép a telefonra")
-        sb.setToolTip("A teljes képernyőről készít képet, és elküldi a telefonra (KDE Connect / Közeli eszközök).\n"
+        sb.setToolTip("A teljes képernyőről készít képet, és elküldi a telefonra (KDE Connect / Fájlküldés wifin).\n"
                       "Gyorsbillentyűhöz:  kapocs --kepernyokep   (területhez: --kepernyokep-terulet)")
         sb.clicked.connect(lambda: ctrl.screenshot_to_phone(False))
         shot.addWidget(sb)

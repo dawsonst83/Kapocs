@@ -1,4 +1,4 @@
-"""Távoli küldés (Magic Wormhole): segédek, átviteli kártya, oldal."""
+"""Fájlküldés neten (Magic Wormhole): segédek, átviteli kártya, oldal."""
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .messenger import *  # noqa: F401,F403
@@ -82,7 +82,7 @@ def friendly_error(output: str) -> str:
 
 
 
-# ================================================================ Távoli küldés (Wormhole)
+# ================================================================ Fájlküldés neten (Wormhole)
 class TransferCard(QFrame):
     """Egy wormhole-küldés vagy -fogadás kártyája: futtatja a 'wormhole' programot."""
 
@@ -236,7 +236,7 @@ class TransferCard(QFrame):
         self.status.setText("Add meg ezt a kódot a másik félnek:")
         self.hint.setText(
             "A kód már a vágólapon van: illeszd be a Messengerbe (Ctrl+V), és küldd el.\n"
-            "Ő a Kapocsban a „Távoli küldés” oldalon írja be a Fogadás mezőbe.\n"
+            "Ő a Kapocsban a „Fájlküldés neten” oldalon írja be a Fogadás mezőbe.\n"
             "Ne zárd be ezt a kártyát, amíg az átvitel tart.")
         self.hint.show()
 
@@ -321,7 +321,7 @@ class TransferCard(QFrame):
         self.tmpdir = None
 
     def open_folder(self):
-        QDesktopServices.openUrl(QUrl.fromLocalFile(self.downloads))
+        open_file(self.downloads)
 
     # --- megszakítás / eltávolítás
     def running(self) -> bool:
@@ -350,7 +350,7 @@ class RemotePage(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 20, 24, 20)
         lay.setSpacing(12)
-        page_header("🌍 Távoli küldés",
+        page_header("🌍 Fájlküldés neten",
                     "Fájl vagy mappa bárhová, interneten keresztül is – titkosítva, "
                     "méretkorlát nélkül. A másik fél egy kódot kap, azt írja be a saját Kapocsában.",
                     lay)
@@ -409,7 +409,7 @@ class RemotePage(QWidget):
     def refresh_state(self):
         ok = bool(find_wormhole())
         self.warn.setVisible(not ok)
-        self.warn.setText("⚠ A távoli küldéshez telepíteni kell a magic-wormhole csomagot. "
+        self.warn.setText("⚠ A fájlküldéshez neten telepíteni kell a magic-wormhole csomagot. "
                           f"Terminálban:  {wormhole_install_hint()}")
         self.send_box.setEnabled(ok)
         self.recv_box.setEnabled(ok)

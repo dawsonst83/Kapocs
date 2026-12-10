@@ -6,6 +6,7 @@ a Kapocs következő indításakor maguktól folytatódnak.
 """
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
+from .torrent import *  # noqa: F401,F403
 
 from urllib.parse import unquote as _unquote
 from PyQt6.QtNetwork import (QNetworkAccessManager, QNetworkRequest, QNetworkReply,  # noqa: E402
@@ -52,6 +53,25 @@ def filename_from_disposition(cd: str) -> str:
     m = re.search(r'filename\s*=\s*"([^"]*)"', cd, re.I) or re.search(r"filename\s*=\s*([^;]+)", cd, re.I)
     return safe_name(m.group(1).strip()) if m else ""
 
+
+
+def url_tooltip(url: str, limit: int = 90) -> str:
+    """Rövid, olvasható súgó a linkhez: gép + (dekódolt) útvonal, a hosszú lekérdezés nélkül, középen
+    rövidítve. A teljes linket a „Link másolása” adja (a hosszú link egy sorban kilógna a képernyőről)."""
+    try:
+        u = urlsplit(str(url or "").strip())
+    except ValueError:
+        u = urlsplit("")
+    if not u.netloc:
+        text = str(url or "")
+    else:
+        text = u.netloc + _unquote(u.path or "")
+        if u.query or u.fragment:
+            text += "?…"
+    if len(text) > limit:
+        half = (limit - 1) // 2
+        text = text[:half] + "…" + text[-half:]
+    return text + "\n(A teljes link: jobb klikk → Link másolása)" if text else ""
 
 def name_from_url(url: str) -> str:
     try:
@@ -511,6 +531,7 @@ class DownloadManager(QObject):
     removed = pyqtSignal(object)
     item_changed = pyqtSignal(object)
     completed = pyqtSignal(object)
+    torrent_files = pyqtSignal(object)            # magnetnél megjött a fájllista: válassz fájlokat
 
     def __init__(self, parent=None, store: str = DL_STORE, autostart: bool = True):
         super().__init__(parent)
@@ -518,6 +539,7 @@ class DownloadManager(QObject):
         self.nam = QNetworkAccessManager(self)
         self.nam.setCookieJar(QNetworkCookieJar(self.nam))
         self.items = []                  # a legújabb elöl
+        self._torrents = None            # a libtorrent munkamenet (csak ha van torrent)
         self.reserved = set()
         self.closing = False
         self.max_parallel = self._clamp_parallel(QSettings(APP_ID, APP_ID).value(PARALLEL_KEY, MAX_PARALLEL))
@@ -539,6 +561,9 @@ class DownloadManager(QObject):
         except (OSError, ValueError):
             data = []
         for d in data if isinstance(data, list) else []:
+            if isinstance(d, dict) and d.get("kind") == "torrent":
+                self._load_torrent(d)
+                continue
             if not isinstance(d, dict) or not valid_url(d.get("url")):
                 continue
             item = self._wrap(Download(self, **d))
@@ -547,6 +572,70 @@ class DownloadManager(QObject):
             if item.path and not item.finished:
                 self.reserved.add(item.path)
             self.items.append(item)
+
+    # --- torrent
+    @property
+    def torrents(self):
+        """A libtorrent munkamenet; az első torrentnél jön létre. RuntimeError, ha nincs libtorrent."""
+        if self._torrents is None:
+            self._torrents = TorrentEngine(self)
+            self._torrents.files_needed.connect(self.torrent_files)
+        return self._torrents
+
+    def _load_torrent(self, d):
+        item = self._wrap(TorrentItem(self, **d))
+        self.items.append(item)
+        if item.state in ("running", "seeding", "paused"):
+            if not torrent_available():
+                item.state, item.error = "error", "A torrenthez telepíteni kell: " + torrent_install_hint()
+                return
+            try:
+                self.torrents.add(item)
+            except ValueError as e:
+                item.state, item.error = "error", str(e)
+
+    def add_torrent(self, source: str, folder: str, priorities=None, source_tag="kézi") -> "TorrentItem":
+        """Magnet link vagy .torrent fájl; a folder a választott letöltési mappa. ValueError: hiba."""
+        if not torrent_available():
+            raise ValueError("A torrenthez telepíteni kell a libtorrent csomagot:\n" + torrent_install_hint())
+        folder = safe_download_folder(folder)
+        if not folder:
+            raise ValueError("Ebbe a mappába nem tudok letölteni (nem létezik, rejtett, rendszermappa, "
+                             "vagy nincs rá írási jogod).")
+        source = str(source or "").strip()
+        if is_magnet(source):
+            ih = magnet_hash(source)
+            kw = dict(url=source, name=magnet_name(source))
+            single = False
+        elif is_torrent_file(source):
+            try:
+                ti = lt.torrent_info(source)
+            except RuntimeError as e:
+                raise ValueError(f"Ez nem érvényes .torrent fájl: {e}") from e
+            ih = info_hash_of(ti)
+            kw = dict(name=ti.name(), total=ti.total_size())
+            single = len(files_of(ti)) <= 1
+        else:
+            raise ValueError("Ez se nem magnet link, se nem .torrent fájl.")
+        dup = next((i for i in self.items if getattr(i, "kind", "") == "torrent" and ih
+                    and i.info_hash and (i.info_hash == ih or ih in i.url.lower()) and i.state != "cancelled"
+                    and not i.finished), None)
+        if dup is not None:
+            raise ValueError(f"Ez a torrent már a listán van: {dup.name}")
+        item = TorrentItem(self, folder=folder, source=source_tag, info_hash=ih, state="running",
+                           priorities=list(priorities or []), files_chosen=priorities is not None or single,
+                           **kw)
+        if is_torrent_file(source):
+            try:
+                item.torrent_file = self.torrents.copy_torrent_file(item.id, source)
+            except OSError as e:
+                raise ValueError(f"Nem sikerült elmenteni a .torrent fájlt: {e}") from e
+        self.torrents.add(item)
+        self._wrap(item)
+        self.items.insert(0, item)
+        self.added.emit(item)
+        self.save_soon()
+        return item
 
     def save(self):
         self._save_timer.stop()
@@ -646,11 +735,11 @@ class DownloadManager(QObject):
     def schedule(self):
         if self.closing:
             return
-        free = self.max_parallel - len(self.running())
+        free = self.max_parallel - len([d for d in self.running() if getattr(d, "kind", "http") == "http"])
         for d in reversed(self.items):                 # a legrégebbi sorban álló indul előbb
             if free <= 0:
                 break
-            if d.state == "queued":
+            if d.state == "queued" and getattr(d, "kind", "http") == "http":
                 d.start()
                 free -= 1
         self.save_soon()
@@ -703,6 +792,8 @@ class DownloadManager(QObject):
     def remove(self, item):
         if item.active or item.state == "paused":
             item.cancel()
+        elif getattr(item, "kind", "") == "torrent":
+            item.detach()                                # kész / feltöltő torrent: a fájlok maradnak
         if item in self.items:
             self.items.remove(item)
             self.removed.emit(item)
@@ -721,6 +812,8 @@ class DownloadManager(QObject):
                 d.state = "paused"
                 d.reply.abort()
                 d.state = "queued"
+        if self._torrents is not None:
+            self._torrents.shutdown()
         self.save()
 
 
@@ -830,8 +923,10 @@ class DownloadCard(QFrame):
         self.open_btn.clicked.connect(self._open)
         self.folder_btn = QPushButton("Mappa")
         self.folder_btn.clicked.connect(self._folder)
-        self.more_btn = QPushButton("⋯")
-        self.more_btn.setFixedWidth(36)
+        self.more_btn = QPushButton()
+        self.more_btn.setIcon(lucide_icon("ellipsis", "#FFFFFF", 32, 2.6))
+        self.more_btn.setToolTip("További lehetőségek: ellenőrzőösszeg, küldés, link másolása")
+        self.more_btn.setStyleSheet("QPushButton { padding: 5px 8px; }")
         self.more_btn.clicked.connect(self._menu)
         self.close_btn = QPushButton("Mégse")
         self.close_btn.clicked.connect(self._close)
@@ -855,7 +950,7 @@ class DownloadCard(QFrame):
     def refresh(self):
         d = self.item
         self.title.setText(d.name or name_from_url(d.url) or d.url)
-        self.title.setToolTip(d.url)
+        self.title.setToolTip(url_tooltip(d.url))
         if d.total:
             self.bar.setRange(0, 1000)
             self.bar.setValue(int(1000 * min(d.done, d.total) / d.total))
@@ -944,14 +1039,18 @@ class DownloadCard(QFrame):
 
     def _open(self):
         if os.path.exists(self.item.path):
-            QDesktopServices.openUrl(QUrl.fromLocalFile(self.item.path))
+            open_file(self.item.path)
         else:
             QMessageBox.information(self, APP_NAME, "Ez a fájl már nincs meg ezen a helyen.")
 
     def _folder(self):
-        folder = os.path.dirname(self.item.path)
-        if not QProcess.startDetached("dolphin", ["--select", self.item.path]):
-            QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
+        """A Kapocs saját fájlkezelőjében, a fájl kijelölve; ha az nem megy, a Dolphinban."""
+        path = self.item.path
+        win = getattr(self.page.ctrl, "window", None) if self.page.ctrl is not None else None
+        if win is not None and hasattr(win, "show_in_files") and win.show_in_files(path):
+            return
+        if not QProcess.startDetached("dolphin", ["--select", path]):
+            open_file(os.path.dirname(path))
 
     def _menu(self):
         m = QMenu(self)
@@ -964,6 +1063,9 @@ class DownloadCard(QFrame):
         if ctrl is not None and self.item.state == "done" and os.path.exists(p):
             m.addAction("Küldés közeli eszközre…", lambda: ctrl.handle_command("send-nearby", [p]))
             m.addAction("Küldés távolra (kóddal)", lambda: ctrl.handle_command("send-remote", [p]))
+            m.addSeparator()
+        if self.item.state == "done" and is_torrent_file(p):
+            m.addAction("Megnyitás torrentként…", lambda: self.page.add_torrent(p))
             m.addSeparator()
         m.addAction("Link másolása", lambda: QApplication.clipboard().setText(self.item.url))
         m.exec(self.more_btn.mapToGlobal(QPoint(0, self.more_btn.height())))
@@ -979,6 +1081,222 @@ class DownloadCard(QFrame):
         self.page.mgr.remove(d)
 
 
+TORRENT_COLOR = "#7F77DD"                 # a torrent kártya címkéje és folyamatjelzője
+SEED_COLOR = "#1E8449"
+
+
+def _pill(text: str, bg: str, fg: str) -> QLabel:
+    lab = QLabel(text)
+    lab.setStyleSheet(f"background: {bg}; color: {fg}; border-radius: 6px; padding: 1px 8px; font-size: 11px;")
+    return lab
+
+
+class TorrentCard(DownloadCard):
+    """Egy torrent a Letöltések között: seedek/peerek, le- és feltöltési sebesség, arány, Fájlok gomb."""
+
+    def __init__(self, page, item):
+        self._ready = False
+        super().__init__(page, item)
+        head = self.layout().itemAt(0).layout()
+        self.badge = _pill("torrent", "#EEEDFE", "#3C3489")
+        head.insertWidget(1, self.badge)
+        self.files_btn = QPushButton("Fájlok")
+        self.files_btn.setToolTip("Melyik fájlok kellenek a torrentből")
+        self.files_btn.clicked.connect(lambda: self.page.choose_files(self.item, initial=False))
+        head.insertWidget(head.indexOf(self.more_btn), self.files_btn)
+        self.more_btn.setToolTip("További lehetőségek: magnet link másolása, küldés")
+        self._ready = True
+        self.refresh()
+
+    def refresh(self):
+        if not getattr(self, "_ready", False):
+            return
+        d = self.item
+        cfg = seed_settings()
+        self.title.setText(d.name)
+        self.title.setToolTip(short_path(d.path) if d.path else "")
+        running = d.state == "running"
+        if d.state == "seeding":
+            self.badge.setText("feltöltés")
+            self.badge.setStyleSheet("background: #E3F4EA; color: #1E6B3C; border-radius: 6px; "
+                                     "padding: 1px 8px; font-size: 11px;")
+        else:
+            self.badge.setText("torrent")
+            self.badge.setStyleSheet("background: #EEEDFE; color: #3C3489; border-radius: 6px; "
+                                     "padding: 1px 8px; font-size: 11px;")
+        color = SEED_COLOR if d.state == "seeding" else TORRENT_COLOR
+        self.bar.setStyleSheet(f"QProgressBar::chunk {{ background: {color}; border-radius: 3px; }}")
+        if running and d.phase == "metadata":
+            self.bar.setRange(0, 0)
+        else:
+            self.bar.setRange(0, 1000)
+            frac = 1.0 if d.complete else (d.done / d.total if d.total else 0.0)
+            if running and d.phase == "checking":
+                frac = getattr(d, "progress_check", 0.0)
+            self.bar.setValue(int(1000 * max(0.0, min(1.0, frac))))
+        self.bar.setVisible(d.state != "done")
+        size = human_size(d.done) + (f" / {human_size(d.total)}" if d.total else "")
+        parts = []
+        if running and d.phase == "metadata":
+            parts += ["Adatok lekérése a hálózatról…", f"{d.peers + d.seeds} peer"]
+        elif running and d.phase == "checking":
+            parts += [f"Ellenőrzés… {int(100 * getattr(d, 'progress_check', 0.0))}%"]
+        elif running:
+            pct = int(100 * d.done / d.total) if d.total else 0
+            parts += [f"{pct}%", size, f"↓ {human_size(d.speed)}/s", f"↑ {human_size(d.up_speed)}/s"]
+            eta = d.eta()
+            if eta >= 0:
+                parts.append(clock_time(eta))
+            parts.append(f"{d.seeds} seed · {d.peers} peer")
+        elif d.state == "seeding":
+            parts += ["Kész", human_size(d.total), f"↑ {human_size(d.up_speed)}/s"]
+            if cfg["mode"] == "ratio":
+                parts.append(f"arány {fmt_ratio(d.ratio)} / {fmt_ratio(cfg['ratio'])}")
+                left = seed_left(cfg, d.ratio, d.seeded, d.total, d.up_speed)
+                if left >= 0:
+                    parts.append(f"a feltöltés még kb. {clock_time(left)}")
+            else:
+                parts += [f"arány {fmt_ratio(d.ratio)}", "feltölt, amíg a Kapocs fut"]
+        elif d.state == "done":
+            parts += [human_size(d.total), short_path(d.folder)]
+            if d.ended:
+                parts.append(datetime.fromtimestamp(d.ended).strftime("%m.%d. %H:%M"))
+            if d.uploaded:
+                parts.append(f"arány {fmt_ratio(d.ratio or (d.uploaded / d.total if d.total else 0))}")
+        elif d.state == "paused":
+            parts += ["Szüneteltetve", size]
+        elif d.state == "error":
+            parts.append(d.error or "Hiba")
+        elif d.state == "cancelled":
+            parts.append("Megszakítva")
+        self.detail.setText("  ·  ".join(p for p in parts if p))
+        self.detail.setStyleSheet("color: #dc2626;" if d.state == "error"
+                                  else "color: palette(placeholder-text);")
+        self.pause_btn.setVisible(d.state in ("running", "paused", "error", "seeding"))
+        self.pause_btn.setText({"running": "Szünet", "seeding": "Feltöltés leállítása"}.get(
+            d.state, "Újra" if d.state == "error" else "Folytatás"))
+        self.open_btn.setVisible(d.complete)
+        self.folder_btn.setVisible(d.complete or bool(d.done))
+        self.files_btn.setVisible(d.state in ("running", "paused") and d.has_meta and d.num_files > 1)
+        self.more_btn.setVisible(d.state != "cancelled")
+        self.check.hide()
+        stop = d.finished or d.state == "seeding"
+        self.close_btn.setText("✕" if stop else "Mégse")
+        self.close_btn.setToolTip("Levétel a listáról (a letöltött fájlok megmaradnak)" if stop
+                                  else "A torrent megszakítása (a félkész fájlok törlődnek)")
+
+    def _toggle(self):
+        d = self.item
+        if d.state == "seeding":
+            d.stop_seeding()
+        elif d.state == "running":
+            d.pause()
+        else:
+            d.resume_()
+
+    def _menu(self):
+        m = QMenu(self)
+        d, ctrl = self.item, self.page.ctrl
+        if d.url:
+            m.addAction("Magnet link másolása", lambda: QApplication.clipboard().setText(d.url))
+        if d.has_meta and d.num_files > 1 and d.state in ("running", "paused"):
+            m.addAction("Fájlok kiválasztása…", lambda: self.page.choose_files(d, initial=False))
+        if ctrl is not None and d.complete and os.path.exists(d.path):
+            m.addSeparator()
+            m.addAction("Küldés közeli eszközre…", lambda: ctrl.handle_command("send-nearby", [d.path]))
+            m.addAction("Küldés távolra (kóddal)", lambda: ctrl.handle_command("send-remote", [d.path]))
+        m.exec(self.more_btn.mapToGlobal(QPoint(0, self.more_btn.height())))
+
+    def _close(self):
+        d = self.item
+        if d.finished or d.state == "seeding":
+            self.page.mgr.remove(d)
+            return
+        if d.done and not confirm(self, f"Megszakítod a torrentet?\n{d.name}\n\n"
+                                        "A már letöltött rész törlődik."):
+            return
+        self.page.mgr.remove(d)
+
+
+class TorrentFilesDialog(QDialog):
+    """Melyik fájlok kellenek a torrentből (pipák, méret, a kiválasztott összeg és a szabad hely)."""
+
+    def __init__(self, parent, name: str, files: list, folder: str, priorities=None, initial=True):
+        super().__init__(parent)
+        self.setWindowTitle("Fájlok kiválasztása")
+        self.files = files
+        self.folder = folder
+        lay = QVBoxLayout(self)
+        head = QLabel(f"<b>{_html_escape(name)}</b><br>Melyik fájlok kellenek? "
+                      f"Ide kerülnek: {_html_escape(short_path(folder))}")
+        head.setWordWrap(True)
+        lay.addWidget(head)
+        tools = QHBoxLayout()
+        b_all = QPushButton("Mind")
+        b_all.clicked.connect(lambda: self._set_all(True))
+        b_none = QPushButton("Egyik sem")
+        b_none.clicked.connect(lambda: self._set_all(False))
+        tools.addWidget(b_all)
+        tools.addWidget(b_none)
+        tools.addStretch(1)
+        lay.addLayout(tools)
+        self.list = QListWidget()
+        self.list.setMinimumSize(520, 280)
+        for i, path, size in files:
+            it = QListWidgetItem(f"{path}    ({human_size(size)})")
+            it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            on = priorities[i] > 0 if priorities and i < len(priorities) else True
+            it.setCheckState(Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
+            it.setData(Qt.ItemDataRole.UserRole, size)
+            self.list.addItem(it)
+        self.list.itemChanged.connect(lambda *_: self._update())
+        lay.addWidget(self.list, 1)
+        self.sum = QLabel()
+        self.sum.setStyleSheet("color: palette(placeholder-text);")
+        lay.addWidget(self.sum)
+        bb = QDialogButtonBox()
+        self.ok = bb.addButton("Letöltés" if initial else "Mentés", QDialogButtonBox.ButtonRole.AcceptRole)
+        bb.addButton("Mégse", QDialogButtonBox.ButtonRole.RejectRole)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+        self._update()
+
+    def _set_all(self, on: bool):
+        for r in range(self.list.count()):
+            self.list.item(r).setCheckState(Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
+
+    def priorities(self) -> dict:
+        """{a fájl sorszáma a torrentben: prioritás}"""
+        return {self.files[r][0]: (PRIO_NORMAL if self.list.item(r).checkState() == Qt.CheckState.Checked
+                                   else PRIO_SKIP) for r in range(self.list.count())}
+
+    def _update(self):
+        chosen = sum(self.list.item(r).data(Qt.ItemDataRole.UserRole) for r in range(self.list.count())
+                     if self.list.item(r).checkState() == Qt.CheckState.Checked)
+        try:
+            free = _shutil_free(self.folder)
+        except OSError:
+            free = -1
+        text = f"Kiválasztva: {human_size(chosen)}"
+        if free >= 0:
+            text += f"  ·  szabad hely: {human_size(free)}"
+            if chosen > free:
+                text += "  ·  ⚠ nem fér el!"
+        self.sum.setText(text)
+        self.ok.setEnabled(chosen > 0)
+
+
+def _html_escape(s: str) -> str:
+    import html
+    return html.escape(str(s or ""))
+
+
+def _shutil_free(folder: str) -> int:
+    import shutil as _sh
+    return _sh.disk_usage(folder).free
+
+
 class DownloadsPage(QWidget):
     def __init__(self, ctrl, mgr: DownloadManager, parent=None):
         super().__init__(parent)
@@ -989,14 +1307,20 @@ class DownloadsPage(QWidget):
         lay.setContentsMargins(24, 20, 24, 20)
         lay.setSpacing(12)
         page_header("⬇ Letöltések",
-                    "A Firefox letöltései a Kapocs-bővítménnyel ide érkeznek, vagy illessz be egy linket. "
-                    "Ha megszakad, ott folytatja, ahol abbahagyta – a Kapocs újraindítása után is.",
+                    "A Firefox letöltései a Kapocs-bővítménnyel ide érkeznek, vagy illessz be egy linket – "
+                    "magnet linket és .torrent fájlt is. Ha megszakad, ott folytatja, ahol abbahagyta – "
+                    "a Kapocs újraindítása után is.",
                     lay)
         row = QHBoxLayout()
         self.link = QLineEdit()
-        self.link.setPlaceholderText("Link beillesztése (https://…) – vagy húzd ide a böngészőből")
+        self.link.setPlaceholderText("Link vagy magnet link (https://… / magnet:?…) – "
+                                     "vagy húzd ide a böngészőből (.torrent fájlt is)")
         self.link.returnPressed.connect(self._add_link)
         row.addWidget(self.link, 1)
+        tb = QPushButton(".torrent megnyitása…")
+        tb.setToolTip("Egy .torrent fájl letöltése: előbb megkérdezem, hova kerüljön")
+        tb.clicked.connect(self._open_torrent_file)
+        row.addWidget(tb)
         b = QPushButton("Letöltés")
         b.clicked.connect(self._add_link)
         row.addWidget(b)
@@ -1042,6 +1366,7 @@ class DownloadsPage(QWidget):
         for item in reversed(mgr.items):
             self._added(item)
         mgr.added.connect(self._added)
+        mgr.torrent_files.connect(lambda item: self.choose_files(item, initial=True))
         mgr.removed.connect(self._removed)
         mgr.item_changed.connect(self._changed)
         self.refresh_extension()
@@ -1062,7 +1387,7 @@ class DownloadsPage(QWidget):
     def _install_ext(self):
         xpi = signed_extension()
         if xpi and not QProcess.startDetached("firefox", [xpi]):
-            QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(xpi)))
+            open_file(os.path.dirname(xpi))
 
     def _ask_name(self, url: str):
         """Megkérdezi, milyen néven mentse. None: mégse; "": a szerver/link szerinti automatikus név."""
@@ -1086,9 +1411,82 @@ class DownloadsPage(QWidget):
             name += ext
         return name
 
+    # --- torrent
+    def _open_torrent_file(self):
+        path, _f = QFileDialog.getOpenFileName(self, "Torrent fájl megnyitása", save_dir(),
+                                               "Torrent fájlok (*.torrent)")
+        if path:
+            self.add_torrent(path)
+
+    def ask_torrent_folder(self, name: str) -> str:
+        """Hova töltse le? Mappaválasztó (új mappa is létrehozható); "": mégse."""
+        st = QSettings(APP_ID, APP_ID)
+        start = str(st.value(FOLDER_KEY, "") or "")
+        if not os.path.isdir(start):
+            start = save_dir()
+        title = f"Hova töltsem le? – {name}" if name else "Hova töltsem le a torrentet?"
+        folder = QFileDialog.getExistingDirectory(self, title, start)
+        if folder:
+            st.setValue(FOLDER_KEY, folder)
+        return folder
+
+    def add_torrent(self, source: str):
+        """Magnet link vagy .torrent: előbb a mappa, aztán (több fájlnál) a fájlok, majd indul."""
+        source = str(source or "").strip()
+        if not torrent_available():
+            QMessageBox.information(self, APP_NAME, "A torrenthez telepíteni kell a libtorrent csomagot:\n\n"
+                                    + torrent_install_hint() + "\n\nUtána indítsd újra a Kapocsot.")
+            return None
+        name, files, count = "", [], 0
+        if is_torrent_file(source):
+            try:
+                ti = lt.torrent_info(source)
+            except RuntimeError as e:
+                QMessageBox.information(self, APP_NAME, f"Ez nem érvényes .torrent fájl:\n{e}")
+                return None
+            name, files, count = ti.name(), files_of(ti), file_count(ti)
+        elif is_magnet(source):
+            name = magnet_name(source)
+        else:
+            QMessageBox.information(self, APP_NAME, "Ez se nem magnet link, se nem .torrent fájl.")
+            return None
+        folder = self.ask_torrent_folder(name)
+        if not folder:
+            return None
+        prios = None
+        if len(files) > 1:
+            dlg = TorrentFilesDialog(self, name, files, folder)
+            if dlg.exec() != QDialog.DialogCode.Accepted:
+                return None
+            prios = full_priorities(count, dlg.priorities())
+        try:
+            item = self.mgr.add_torrent(source, folder, prios)
+        except ValueError as e:
+            QMessageBox.information(self, APP_NAME, str(e))
+            return None
+        self.link.clear()
+        return item
+
+    def choose_files(self, item, initial: bool):
+        """Fájlválasztó: magnetnél, amint megjött a fájllista (addig a torrent áll), vagy a Fájlok gombbal."""
+        files = item.files()
+        if not files:
+            return
+        if initial and self.ctrl is not None:
+            self.ctrl.show_window(self.ctrl.window.downloads_index)
+        dlg = TorrentFilesDialog(self, item.name, files, item.folder,
+                                 item.priorities if item.files_chosen else None, initial=initial)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            item.set_files(dlg.priorities())
+        elif initial:
+            self.mgr.remove(item)                         # nem kell: a félkész rész törlődik
+
     def _add_link(self, url=None):
         url = (url if isinstance(url, str) else self.link.text()).strip()
         if not url:
+            return
+        if is_magnet(url):
+            self.add_torrent(url)
             return
         if not valid_url(url):
             QMessageBox.information(self, APP_NAME, "Csak http:// vagy https:// link tölthető le.")
@@ -1104,7 +1502,7 @@ class DownloadsPage(QWidget):
         self.link.clear()
 
     def _added(self, item):
-        card = DownloadCard(self, item)
+        card = (TorrentCard if getattr(item, "kind", "") == "torrent" else DownloadCard)(self, item)
         self.cards_by_id[item.id] = card
         self.cards.add(card)
         self._update_summary()
@@ -1134,12 +1532,20 @@ class DownloadsPage(QWidget):
     # --- link ráhúzása a böngészőből
     @staticmethod
     def _web_urls(md):
+        """A ráhúzott linkek: http(s), magnet, és a gépen lévő .torrent fájlok."""
         if md is None:
             return []
-        urls = [u.toString() for u in md.urls() if not u.isLocalFile()] if md.hasUrls() else []
+        urls = []
+        if md.hasUrls():
+            for u in md.urls():
+                if u.isLocalFile():
+                    if is_torrent_file(u.toLocalFile()):
+                        urls.append(u.toLocalFile())
+                else:
+                    urls.append(u.toString())
         if not urls and md.hasText():
-            urls = [t for t in md.text().split() if valid_url(t)]
-        return [u for u in urls if valid_url(u)]
+            urls = md.text().split()
+        return [u for u in urls if valid_url(u) or is_magnet(u) or is_torrent_file(u)]
 
     def dragEnterEvent(self, e):
         if self._web_urls(e.mimeData()):
@@ -1154,7 +1560,10 @@ class DownloadsPage(QWidget):
         if urls:
             e.acceptProposedAction()
             for u in urls:
-                self._add_link(u)
+                if is_torrent_file(u):
+                    self.add_torrent(u)
+                else:
+                    self._add_link(u)
 
 
 __all__ = [n for n in list(globals()) if not n.startswith("__")]

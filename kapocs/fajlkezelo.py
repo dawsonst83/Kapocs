@@ -656,7 +656,7 @@ class FilesPage(QWidget):
         self.b_hidden.toggled.connect(self._toggle_hidden)
         bar.addWidget(self.b_hidden)
         tbtn(SP.SP_DirOpenIcon, "system-file-manager", "Megnyitás a rendszer fájlkezelőjében (Dolphin)",
-             lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(self.current())))
+             lambda: open_file(self.current()))
         lay.addLayout(bar)
 
         self.model = HuFileModel(self)
@@ -848,6 +848,16 @@ class FilesPage(QWidget):
         if self.drive is not None:
             self.ctrl.settings.setValue(f"files/last/{self.drive.key}", path)
 
+    def reveal(self, path: str):
+        """A mappa betöltése után kijelöli és középre görgeti a fájlt (a letöltések „Mappa” gombjához)."""
+        def sel():
+            idx = self.model.index(path)
+            if idx.isValid() and self.current() == os.path.dirname(os.path.normpath(path)):
+                self.view.setCurrentIndex(idx)
+                self.view.scrollTo(idx, QAbstractItemView.ScrollHint.PositionAtCenter)
+        for ms in (150, 600, 1500):                 # a fájlrendszer-modell a háttérben tölt
+            QTimer.singleShot(ms, sel)
+
     def back(self):
         if self.history:
             self.future.append(self.current())
@@ -885,7 +895,7 @@ class FilesPage(QWidget):
         if os.path.isdir(p):
             self.go(p)
         else:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(p))
+            open_file(p)
 
     # --- szűrés, rejtett fájlok
     def _filter(self, text):
@@ -1137,8 +1147,8 @@ class FilesPage(QWidget):
                         lambda: QApplication.clipboard().setText("\n".join(sel)))
         m.addAction("Új mappa…", self.new_folder)
         m.addAction("Megnyitás a Dolphinban",
-                    lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(
-                        sel[0] if len(sel) == 1 and os.path.isdir(sel[0]) else self.current())))
+                    lambda: open_file(
+                        sel[0] if len(sel) == 1 and os.path.isdir(sel[0]) else self.current()))
         m.exec(self.view.viewport().mapToGlobal(pos))
 
 

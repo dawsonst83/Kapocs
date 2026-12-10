@@ -88,3 +88,78 @@ def test_beallitasok_mentese_es_visszatoltese(app, tmp):
     st.setValue("weather/city", "Szeged")
     import_settings(st, path)
     assert st.value("weather/city") == "Budapest" and st.value("lock/hash") == "scrypt$aa$bb"
+
+
+def test_atviteli_elozmenyek_eltavolitas_es_torles(app):
+    from kapocs.common import record_transfer, load_history, remove_history, clear_history
+    clear_history()
+    record_transfer("kozeli", "in", "a.txt", "Telefon")
+    record_transfer("tavoli", "out", "b.txt", "Tesó")
+    h = load_history()
+    assert [x["name"] for x in h] == ["b.txt", "a.txt"]
+    remove_history(h[0]["t"])
+    assert [x["name"] for x in load_history()] == ["a.txt"]
+    clear_history()
+    assert load_history() == []
+
+
+def test_folyamatban_levo_letoltes_a_kezdolapon(ctrl_home, monkeypatch):
+    h, app = ctrl_home
+
+    class D:                                     # egy futó letöltés helyettese
+        id, name, state, done, total, speed = "x1", "film.mkv", "running", 50, 200, 1024 * 1024
+
+        def eta(self):
+            return 90
+    monkeypatch.setattr(h.ctrl.downloads, "items", [D()])
+    h.refresh_history()
+    first = h.hist_list.item(0)
+    assert h.c_hist.title.text() == "<b>Átvitelek és letöltések</b>"
+    assert first.text().startswith("film.mkv") and "25%" in first.text()
+    assert "/s" in first.text()
+    assert first.data(0x0100)[0] == "active"
+    assert "00:01:30" in first.text() and "film.mkv   ↓ 25%" in first.text()
+    D.done = 100
+    h.refresh_history()                          # csak a szám változik: ugyanaz a sor, új szöveg
+    assert h.hist_list.item(0) is first or "50%" in h.hist_list.item(0).text()
+    assert "50%" in h.hist_list.item(0).text()
+    monkeypatch.setattr(h.ctrl.downloads, "items", [])
+    h.refresh_history()
+
+
+def test_ora_perc_masodperc():
+    from kapocs.common import clock_time
+    assert clock_time(200) == "00:03:20" and clock_time(3 * 3600 + 5) == "03:00:05" and clock_time(-4) == "00:00:00"
+
+
+def test_megnyitas_kerdes_nelkul_az_alapertelmezett_programmal(monkeypatch):
+    """A Qt megnyitója KDE-n minden fájlnál programválasztót mutatott; az xdg-open nem kérdez."""
+    import kapocs.common as c
+    calls = []
+    monkeypatch.setattr(c.shutil, "which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(c.QProcess, "startDetached", lambda prog, args: calls.append((prog, args)) or (True, 1))
+    monkeypatch.setattr(c.QDesktopServices, "openUrl", lambda url: calls.append(("qt", url)) or True)
+    assert c.open_file("/tmp/untitled.txt")
+    assert calls == [("xdg-open", ["/tmp/untitled.txt"])]
+
+
+def test_hibafogo_naplozza_es_nem_allitja_le_a_programot(app, tmp, monkeypatch):
+    import sys
+    from kapocs import main as km
+    shown = []
+    monkeypatch.setattr(km.QMessageBox, "exec", lambda self: shown.append(self.text()) or 0)
+    old = sys.excepthook
+    log = os.path.join(tmp, "hibanaplo.txt")
+    try:
+        hook = km.install_error_handlers(log)
+        try:
+            raise ValueError("próba hiba")
+        except ValueError:
+            hook(*sys.exc_info())
+    finally:
+        sys.excepthook = old
+        import faulthandler
+        faulthandler.disable()
+    with open(log, encoding="utf-8") as f:
+        assert "ValueError: próba hiba" in f.read()
+    assert shown and "a Kapocs fut tovább" in shown[0]

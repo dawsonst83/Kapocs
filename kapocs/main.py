@@ -97,11 +97,11 @@ class Controller:
                     a.triggered.connect(lambda _=False, i=i: self.show_window(i))
                     menu.addAction(a)
             menu.addSeparator()
-            self.tray_remote = QAction(self.remote_icon, "Távoli küldés", menu)
+            self.tray_remote = QAction(self.remote_icon, "Fájlküldés neten", menu)
             self.tray_remote.triggered.connect(
                 lambda: self.show_window(self.window.remote_index))
             menu.addAction(self.tray_remote)
-            self.tray_nearby = QAction(self.nearby_icon, "Közeli eszközök", menu)
+            self.tray_nearby = QAction(self.nearby_icon, "Fájlküldés wifin", menu)
             self.tray_nearby.triggered.connect(
                 lambda: self.show_window(self.window.nearby_index))
             menu.addAction(self.tray_nearby)
@@ -260,7 +260,8 @@ class Controller:
         self._notify("Kapocs letölti", item.name or item.url, self.downloads_icon, 3000)
 
     def on_download_done(self, item):
-        record_transfer("letoltes", "in", item.name, urlsplit(item.url).hostname or "", item.path)
+        peer = "torrent" if getattr(item, "kind", "") == "torrent" else (urlsplit(item.url).hostname or "")
+        record_transfer("letoltes", "in", item.name, peer, item.path)
         self.last_notification = None
         self._notify("Letöltés kész", item.name, self.downloads_icon, 5000)
 
@@ -269,7 +270,7 @@ class Controller:
             self._notify("Sérült vagy hamis letöltés!", f"{item.name}: az ellenőrzőösszeg nem egyezik. "
                          "Ne nyisd meg, töltsd le újra.", self.downloads_icon, 15000)
 
-    # --- távoli küldés (Magic Wormhole)
+    # --- fájlküldés neten (Magic Wormhole)
     def _dialog_parent(self):
         return self.window if self.window.isVisible() else None
 
@@ -278,7 +279,7 @@ class Controller:
         if not exe:
             QMessageBox.warning(
                 self._dialog_parent(), APP_NAME,
-                "A távoli küldéshez telepíteni kell a magic-wormhole csomagot.\n\n"
+                "A fájlküldéshez neten telepíteni kell a magic-wormhole csomagot.\n\n"
                 f"Terminálban:\n{wormhole_install_hint()}\n\n"
                 "(vagy futtasd újra a Kapocs telepítőjét: bash install.sh)")
         return exe
@@ -315,7 +316,7 @@ class Controller:
         self.show_window(self.window.remote_index)
         self.window.remote_page.focus_receive()
 
-    # --- közeli eszközök (LocalSend)
+    # --- fájlküldés wifin (LocalSend)
     def ls_alias(self) -> str:
         default = (socket.gethostname() or "Kapocs").split(".")[0]
         return str(self.settings.value("ls/alias", default))[:40] or "Kapocs"
@@ -470,6 +471,11 @@ class Controller:
             self._send_nearby_pick(paths, tries=0)
         elif cmd in ("screenshot", "screenshot-region"):
             self.screenshot_to_phone(cmd == "screenshot-region")
+        elif cmd == "torrent" and paths:
+            self.show_window(self.window.downloads_index)
+            for src in paths:
+                if is_magnet(src) or is_torrent_file(src):
+                    self.window.downloads_page.add_torrent(src)
         else:
             self.show_window()
 
@@ -507,13 +513,13 @@ class Controller:
             self.handle_command("send-nearby", [path])        # LocalSend: eszköz választása
         else:
             self._notify("Képernyőkép elmentve", f"{short_path(path)} – nincs csatlakozott telefon "
-                         "(KDE Connect vagy Közeli eszközök).", self.phone_icon, 8000)
+                         "(KDE Connect vagy Fájlküldés wifin).", self.phone_icon, 8000)
 
     def _send_nearby_pick(self, paths, tries):
         """Eszköz választása a Dolphinból küldött fájlokhoz (frissen indulva pár mp-et vár)."""
         if self.ls_core is None:
             QMessageBox.information(self.window, APP_NAME,
-                                    "A Közeli eszközök ki van kapcsolva (Beállítások → Közeli eszközök).")
+                                    "A Fájlküldés wifin ki van kapcsolva (Beállítások → Fájlküldés wifin).")
             return
         devs = sorted(self.ls_core.devices.values(), key=lambda d: d.alias.lower())
         if not devs and tries < 6:
@@ -927,6 +933,10 @@ def command_from_argv(argv):
         return "screenshot-region", []
     if "--kepernyokep" in argv:
         return "screenshot", []
+    torrents = [a if is_magnet(a) else os.path.abspath(a) for a in argv
+                if is_magnet(a) or (a.lower().endswith(".torrent") and os.path.isfile(a))]
+    if torrents:                                   # magnet link a böngészőből, .torrent a fájlkezelőből
+        return "torrent", torrents
     for flag, cmd in (("--send-nearby", "send-nearby"), ("--send-remote", "send-remote")):
         if flag in argv:
             paths = [os.path.abspath(a) for a in argv[argv.index(flag) + 1:] if not a.startswith("--")]
@@ -934,7 +944,49 @@ def command_from_argv(argv):
     return "show", []
 
 
+ERROR_LOG = os.path.join(DATA_DIR, "hibanaplo.txt")
+
+
+def install_error_handlers(log_path: str = ERROR_LOG):
+    """A PyQt6 egy kezeletlen Python-hibánál (pl. egy gombnyomás közben) azonnal leállítja a programot.
+    Helyette: a hiba a naplóba kerül (DATA_DIR/hibanaplo.txt), és egy ablak szól róla – a Kapocs fut
+    tovább. Ha mégis összeomlik (pl. a Qt-ban), a faulthandler a naplóba írja, hol tartott."""
+    import faulthandler
+    import traceback
+    try:
+        os.makedirs(os.path.dirname(log_path), exist_ok=True)
+        fh = open(log_path, "a", encoding="utf-8")            # nyitva marad: a faulthandler ide ír
+        faulthandler.enable(file=fh, all_threads=True)
+    except OSError:
+        fh = None
+
+    def hook(etype, value, tb):
+        text = "".join(traceback.format_exception(etype, value, tb))
+        if fh is not None:
+            try:
+                fh.write(f"\n=== {datetime.now():%Y-%m-%d %H:%M:%S} – Kapocs {APP_VERSION}\n{text}")
+                fh.flush()
+            except OSError:
+                pass
+        sys.__stderr__.write(text)
+        if issubclass(etype, KeyboardInterrupt):
+            return
+        if QApplication.instance() is not None and not getattr(hook, "showing", False):
+            hook.showing = True
+            try:
+                box = QMessageBox(QMessageBox.Icon.Warning, APP_NAME,
+                                  f"Hiba történt, de a Kapocs fut tovább.\n\n{etype.__name__}: {value}\n\n"
+                                  f"A részletek: {short_path(log_path)}")
+                box.setDetailedText(text)
+                box.exec()
+            finally:
+                hook.showing = False
+    sys.excepthook = hook
+    return hook
+
+
 def main():
+    install_error_handlers()
     app = QApplication(sys.argv)
     app.setApplicationName(APP_ID)
     app.setApplicationDisplayName(APP_NAME)

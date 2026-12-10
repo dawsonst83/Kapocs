@@ -23,7 +23,9 @@ jobs:
             libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1 libdbus-1-3 \
             libfontconfig1 libglib2.0-0 7zip dbus
       - name: Python-csomagok
-        run: pip install PyQt6 PyQt6-WebEngine pytest
+        run: |
+          pip install PyQt6 PyQt6-WebEngine pytest
+          pip install libtorrent || echo "libtorrent nélkül: a valódi torrent-próbák kimaradnak"
       - name: Fordítás (minden modul)
         run: python -m compileall -q kapocs
       - name: Próbák

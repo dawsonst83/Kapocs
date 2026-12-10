@@ -231,12 +231,12 @@ def about_html() -> str:
             f"<b>Licenc:</b> MIT – szabadon használható és terjeszthető</p>"
             "<p><b>Felhasznált szabad szoftverek és szolgáltatások</b><br>"
             "Qt / PyQt6 – a felület és a beépített böngésző<br>"
-            "<a href='https://magic-wormhole.readthedocs.io/'>Magic Wormhole</a> – távoli küldés<br>"
-            "<a href='https://localsend.org/'>LocalSend</a> protokoll – közeli eszközök<br>"
+            "<a href='https://magic-wormhole.readthedocs.io/'>Magic Wormhole</a> – fájlküldés neten<br>"
+            "<a href='https://localsend.org/'>LocalSend</a> protokoll – fájlküldés wifin<br>"
             "<a href='https://open-meteo.com/'>Open-Meteo</a> – időjárás<br>"
             "<a href='https://lucide.dev/'>Lucide</a> – ikonok (ISC licenc)</p>"
             "<p>Gyorsbillentyűk: F1 névjegy · Ctrl+, beállítások · Alt+Home Kezdőlap · "
-            "Ctrl+Shift+K küldés · Ctrl+Shift+F fogadás kóddal · Ctrl+Shift+L közeli eszközök · "
+            "Ctrl+Shift+K küldés · Ctrl+Shift+F fogadás kóddal · Ctrl+Shift+L fájlküldés wifin · "
             "Ctrl+Q kilépés</p>")
 
 

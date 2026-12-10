@@ -20,10 +20,10 @@ Ha már futott egy régebbi Kapocs, előbb lépj ki belőle (tálcaikon → Kil�
 AZ ABLAK BAL SZÉLÉN
 -------------------
 🏠 Kezdőlap (legfelül): köszönés, dátum és hét, frissítések, időjárás, gépterhelés,
-   tárolók, legutóbbi átvitelek, elérhető eszközök, Messenger. Indításkor ez nyílik meg.
+   tárolók, átvitelek és letöltések, elérhető eszközök, Messenger. Indításkor ez nyílik meg.
 💬 Messenger: a csevegés.
-🌍 Távoli küldés: fájl vagy mappa bárhová, interneten keresztül is, kóddal.
-📡 Közeli eszközök: küldés és fogadás ugyanazon a wifin, kód nélkül (LocalSend-kompatibilis).
+🌍 Fájlküldés neten: fájl vagy mappa bárhová, interneten keresztül is, kóddal.
+📡 Fájlküldés wifin: küldés és fogadás ugyanazon a wifin, kód nélkül (LocalSend-kompatibilis).
 🟦 Betűs meghajtó-ikonok (pl. S = samsung, K = kingston): fájlkezelő az adott meghajtón.
    Hogy melyik látszódjon, és milyen betűt kapjon, a Beállítások → Meghajtók fülön állítod.
    A Saját mappa rózsaszín mappa-ikont kapott (a házikó a Kezdőlapé).
@@ -53,8 +53,8 @@ BEÁLLÍTÁSOK: a bal oldali sáv alján lévő ⚙ fogaskerék (vagy Ctrl+,).
 Mindig annál a fülnél nyílik meg, amelyik oldalon éppen vagy. Fülek:
  - Általános: indítás, tálca, és a kapott fájlok helye (Tallózás… / vissza a Letöltésekre).
  - Messenger: értesítések, nagyítás.
- - Távoli küldés: az ikon ki/be kapcsolása.
- - Közeli eszközök: az ikon ki/be, a gép neve, és a megbízható eszközök listája
+ - Fájlküldés neten: az ikon ki/be kapcsolása.
+ - Fájlküldés wifin: az ikon ki/be, a gép neve, és a megbízható eszközök listája
    (innen veheted ki azokat, amiktől kérdés nélkül fogad).
  - Meghajtók: melyik meghajtó kapjon betűs ikont a sávban.
    Itt kapcsolható be a Google Drive is (alapból ki van kapcsolva): a KDE Rendszerbeállítások →
@@ -67,7 +67,7 @@ Mindig annál a fülnél nyílik meg, amelyik oldalon éppen vagy. Fülek:
 Ezen a gépen NEM kell külön LocalSend program: a Kapocs maga fogad. Ha mégis fut, zárd be.
 
 
-🌍 TÁVOLI KÜLDÉS (pl. ha a tesód máshol van)
+🌍 FÁJLKÜLDÉS NETEN (pl. ha a tesód máshol van)
 --------------------------------------------
 A másik gépen is Kapocs kell (vagy más Magic Wormhole program).
 
@@ -81,7 +81,7 @@ Fogadás:
  - Kattints a földgömb ikonra. A kód magától beíródik a Fogadás mezőbe, csak nyomd meg a „Fogadás” gombot.
 
 
-📡 KÖZELI ESZKÖZÖK (pl. a telefonod vagy egy gép ugyanazon a wifin)
+📡 FÁJLKÜLDÉS WIFIN (pl. a telefonod vagy egy gép ugyanazon a wifin)
 ---------------------------------------------------------------
 A másik eszközön a LocalSend app legyen megnyitva (Android, iPhone, Windows, Mac), vagy egy másik Kapocs.
 
@@ -107,16 +107,16 @@ Ha nem látják egymást az eszközök:
 JÓ TUDNI
 --------
  - Mindkét fajta küldés titkosított.
- - A távoli küldés kódja csak egyszer használható, és csak annak küldd el, akinek a fájl szól.
- - Közeli küldésnél semmi nem érkezik meg, amíg el nem fogadod.
+ - A netes fájlküldés kódja csak egyszer használható, és csak annak küldd el, akinek a fájl szól.
+ - Wifis küldésnél semmi nem érkezik meg, amíg el nem fogadod.
 
 
 A PROGRAM FELÉPÍTÉSE (1.5-től)
 -----------------------------
 A program a kapocs/ mappában van, részenként külön fájlban:
   messenger.py   – Messenger
-  tavoli.py      – távoli küldés (Wormhole)
-  kozeli.py      – közeli eszközök felülete,  localsend.py – a LocalSend protokoll
+  tavoli.py      – fájlküldés neten (Wormhole)
+  kozeli.py      – fájlküldés wifin – felület,  localsend.py – a LocalSend protokoll
   fajlkezelo.py  – fájlkezelő és meghajtók
   kezdolap.py    – Kezdőlap,  rendszer.py – gépadatok,  idojaras.py – időjárás
   ikonok/        – Lucide ikonok (licenccel)
@@ -208,9 +208,9 @@ SÖTÉT MÓD
    Világos vagy Sötét. A hátterek sötétben esti változatot kapnak.
 
 VÁGÓLAP MEGOSZTÁSA
- - Tálcaikon → „Vágólap küldése” → eszköz; vagy a Közeli eszközök oldalon a „Vágólap küldése”
+ - Tálcaikon → „Vágólap küldése” → eszköz; vagy a Fájlküldés wifin oldalon a „Vágólap küldése”
    gomb; vagy a Kezdőlapon jobb klikk egy eszközön. Szöveg/link szövegként, kimásolt fájl fájlként megy.
- - A megbízható eszközödtől érkező szöveg egyenesen a vágólapra kerül (Beállítások → Közeli eszközök).
+ - A megbízható eszközödtől érkező szöveg egyenesen a vágólapra kerül (Beállítások → Fájlküldés wifin).
 
 DOLPHIN
  - Jobb klikk egy fájlon/mappán → „Küldés Kapoccsal” → Közeli eszközre (wifin)… / Távolra (kóddal).
@@ -234,7 +234,7 @@ KDE CONNECT („Telefonom”)
  - Gépen: sudo pacman -S kdeconnect ; telefonon: KDE Connect app (Play / App Store / F-Droid).
  - Párosítás: ugyanazon a wifin az appban koppints a gép nevére, és a gépen fogadd el.
  - Ezután a Telefon oldalon: akku (töltés), térerő, értesítések száma, Csörgetés, Fájl küldése, Ping.
- - A Kezdőlapon csak akkor látszik, ha a telefon csatlakozva van – a Legutóbbi átvitelek helyén.
+ - A Kezdőlapon csak akkor látszik, ha a telefon csatlakozva van – az Átvitelek és letöltések helyén.
 
 KAPOCS A TELEFON BÖNGÉSZŐJÉBEN
  - Telefon oldal → „Bekapcsolva” pipa. Megjelenik egy QR-kód és egy PIN-kód.
@@ -252,12 +252,26 @@ KAPOCS A TELEFON BÖNGÉSZŐJÉBEN
 LETÖLTÉSEK (ÚJ AZ 1.9.4-BEN)
 ----------------------------
 A bal sávban: ⬇ Letöltések (Ctrl+Shift+D). Ide kerülnek a Firefox letöltései, vagy ide
-illeszthetsz be (húzhatsz) egy linket.
+illeszthetsz be (húzhatsz) egy linket – magnet linket és .torrent fájlt is (lásd: TORRENT).
  - Szünet / Folytatás gomb. Ha megszakad a kapcsolat, magától újrapróbálja (5 mp, 15 mp, …),
    és ott folytatja, ahol abbamaradt. Ha kilépsz vagy újraindul a gép, a következő
    indításkor magától folytatja. (Ha a szerver nem engedi a folytatást, elölről kezdi, és szól.)
  - A letöltés a Firefox által választott mappába megy (alapból a Letöltésekbe).
- - Kész letöltés: Megnyitás, Mappa, a ⋯ gombbal küldés közeli eszközre vagy távolra.
+ - Kész letöltés: Megnyitás, Mappa (a Kapocs fájlkezelőjében, a fájl kijelölve), a ⋯ gombbal
+   küldés közeli eszközre vagy távolra.
+
+TORRENT (ÚJ A 2.0.3-BAN)
+ - Magnet link: illeszd be a Letöltések oldalon a link helyére (vagy kattints rá a Firefoxban).
+   .torrent fájl: „.torrent megnyitása…” gomb, ráhúzás, vagy dupla kattintás a fájlkezelőben.
+ - A Kapocs előbb megkérdezi, hova töltse le (mappaválasztó, új mappát is csinálhatsz).
+   Ha a torrentben több fájl van, kipipálhatod, melyik kell; később a „Fájlok” gombbal is.
+ - A kártyán: százalék, le- és feltöltési sebesség, hátralévő idő, seedek és peerek száma.
+ - A torrent letöltés közben és utána is feltölt másoknak. Alapból annyit, amennyit letöltött
+   (1,0 arány), de legfeljebb 1 óráig; aztán leáll. Bármikor: „Feltöltés leállítása”.
+   Beállítások → Fájlküldés → Torrent: azonnal leálljon / arányig / amíg a Kapocs fut, és
+   sebességkorlát le- és feltöltésre.
+ - Kell hozzá a libtorrent csomag (a telepítő felteszi): sudo pacman -S libtorrent-rasterbar
+   (Ubuntu: sudo apt install python3-libtorrent).
 
 A FIREFOX-BŐVÍTMÉNY („Kapocs letöltő”) – egyszer kell beállítani
  1. A sima Firefox csak a Mozilla által aláírt bővítményt engedi tartósan. Az aláírás ingyenes,

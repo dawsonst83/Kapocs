@@ -1,11 +1,11 @@
-"""Közeli eszközök: a LocalSend mag összekötése a felülettel, kártyák, oldal."""
+"""Fájlküldés wifin: a LocalSend mag összekötése a felülettel, kártyák, oldal."""
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .messenger import *  # noqa: F401,F403
 from .localsend import *  # noqa: F401,F403
 from .tavoli import *  # noqa: F401,F403
 
-# ================================================================ Közeli eszközök (LocalSend)
+# ================================================================ Fájlküldés wifin (LocalSend)
 class LSBridge(QObject):
     """A LocalSend mag (másik szálak) és a felület összekötése Qt-jelzésekkel."""
     sig_device = pyqtSignal(object)
@@ -73,7 +73,7 @@ class LocalCard(QFrame):
         head.addWidget(title, 1)
         self.open_btn = QPushButton("Mappa megnyitása")
         self.open_btn.clicked.connect(
-            lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(self.dest)))
+            lambda: open_file(self.dest))
         self.open_btn.hide()
         self.close_btn = QPushButton("Mégse")
         self.close_btn.clicked.connect(self.remove)
@@ -229,7 +229,7 @@ class NearbyPage(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 20, 24, 20)
         lay.setSpacing(10)
-        page_header("📡 Közeli eszközök",
+        page_header("📡 Fájlküldés wifin",
                     "Küldés és fogadás a közös wifin lévő telefonokkal és gépekkel, kód nélkül, "
                     "titkosítva. A másik eszközön a LocalSend app (vagy egy másik Kapocs) "
                     "legyen megnyitva.", lay)

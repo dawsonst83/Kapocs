@@ -361,3 +361,13 @@ def test_kezi_link_neve():
     assert f("Lara Croft.mp4", "13892eb9.mkv") == "Lara Croft.mp4"
     assert f("al/mappa/nev.zip", "x") == "nev.zip"    # mappát nem engedünk
     assert f("Valami", "13892eb9cec35") == "Valami"
+
+
+def test_link_sugo_rovid():
+    from kapocs.letoltes import url_tooltip
+    long = "https://dl.example.com/files/Big%20Film.mp4?token=" + "%2Cowner_id%3A941395" * 40
+    tip = url_tooltip(long)
+    first = tip.split("\n")[0]
+    assert first == "dl.example.com/files/Big Film.mp4?…" and "Link másolása" in tip
+    assert len(url_tooltip("https://h.net/" + "a" * 300 + ".mkv").split("\n")[0]) <= 90
+    assert url_tooltip("") == ""

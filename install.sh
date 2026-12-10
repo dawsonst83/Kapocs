@@ -13,7 +13,7 @@ APPDIR="$HOME/.local/lib/kapocs-app"      # ide kerülnek a program fájljai (ka
 DESKTOP="$HOME/.local/share/applications/kapocs.desktop"
 AUTOSTART="$HOME/.config/autostart/kapocs.desktop"
 ICONDIR="$HOME/.local/share/icons/hicolor"
-LS_PORT=53317     # a „Közeli eszközök” (LocalSend-kompatibilis) portja
+LS_PORT=53317     # a „Fájlküldés wifin” (LocalSend-kompatibilis) portja
 WEB_PORT=53318    # „Kapocs a telefon böngészőjében” (csak ha bekapcsolod)
 
 if [[ "${1:-}" == "--uninstall" ]]; then
@@ -28,26 +28,34 @@ if [[ "${1:-}" == "--uninstall" ]]; then
 fi
 
 echo "==> Függőségek telepítése a rendszer hivatalos tárolójából (sudo jelszót kérhet)"
-# A magic-wormhole a távoli küldéshez kell. Ha egy rendszeren nem települne,
-# a Kapocs akkor is működik, csak a távoli küldés nem.
+# A magic-wormhole a fájlküldéshez neten kell. Ha egy rendszeren nem települne,
+# a Kapocs akkor is működik, csak a fájlküldés neten nem.
 warn_wormhole() {
-    echo "FIGYELEM: a magic-wormhole nem települt, a távoli küldés nem lesz elérhető." >&2
+    echo "FIGYELEM: a magic-wormhole nem települt, a fájlküldés neten nem lesz elérhető." >&2
+}
+# A libtorrent a torrent letöltéshez kell (magnet link, .torrent). Nélküle minden más működik.
+warn_torrent() {
+    echo "FIGYELEM: a libtorrent nem települt, torrentet nem tud letölteni a Kapocs." >&2
 }
 if command -v pacman >/dev/null; then          # CachyOS, Arch, Manjaro, EndeavourOS
     sudo pacman -S --needed python-pyqt6 python-pyqt6-webengine qt6-svg magic-wormhole openssl pacman-contrib 7zip python-qrcode
     sudo pacman -S --needed ffmpegthumbnailer || true      # videók előnézete a duplikátumkeresőben
+    sudo pacman -S --needed libtorrent-rasterbar || warn_torrent
 elif command -v apt-get >/dev/null; then       # Ubuntu, Linux Mint, Debian, Pop!_OS
     sudo apt-get update
     sudo apt-get install -y python3-pyqt6 python3-pyqt6.qtwebengine python3-pyqt6.qtsvg openssl
     sudo apt-get install -y magic-wormhole || warn_wormhole
     sudo apt-get install -y 7zip python3-qrcode || sudo apt-get install -y p7zip-full python3-qrcode || true
     sudo apt-get install -y ffmpegthumbnailer || true      # videók előnézete a duplikátumkeresőben
+    sudo apt-get install -y python3-libtorrent || warn_torrent
 elif command -v dnf >/dev/null; then           # Fedora
     sudo dnf install -y python3-pyqt6 python3-pyqt6-webengine qt6-qtsvg openssl
     sudo dnf install -y magic-wormhole || warn_wormhole
+    sudo dnf install -y rb_libtorrent-python3 || warn_torrent
 elif command -v zypper >/dev/null; then        # openSUSE
     sudo zypper install -y python3-PyQt6 python3-PyQt6-WebEngine qt6-svg openssl
     sudo zypper install -y python3-magic-wormhole || warn_wormhole
+    sudo zypper install -y python3-libtorrent-rasterbar || warn_torrent
 else
     echo "Ismeretlen csomagkezelő. Telepítsd kézzel a PyQt6 és a PyQt6 WebEngine csomagot." >&2
     exit 1
@@ -85,11 +93,12 @@ cat > "$DESKTOP" <<EOF
 Type=Application
 Name=Kapocs
 GenericName=Csevegés és fájlküldés
-Comment=Messenger, távoli és közeli fájlküldés egy ablakban
-Exec=$BIN
+Comment=Messenger, fájlküldés neten és wifin egy ablakban
+Exec=$BIN %U
 Icon=kapocs
 Terminal=false
-Categories=Network;InstantMessaging;Chat;FileTransfer;
+Categories=Network;InstantMessaging;Chat;FileTransfer;P2P;
+MimeType=x-scheme-handler/magnet;application/x-bittorrent;
 StartupWMClass=kapocs
 Actions=kepernyokep;kepernyokep-terulet;
 
@@ -101,6 +110,17 @@ Exec=$BIN --kepernyokep
 Name=Képernyőkép a telefonra (terület)
 Exec=$BIN --kepernyokep-terulet
 EOF
+
+# Magnet link és .torrent: a Kapocs csak akkor lesz az alapértelmezett, ha még nincs más beállítva
+# (pl. a qBittorrent marad, ha az már az). A Firefox így a magnet linkeket a Kapocsnak adja.
+update-desktop-database "$(dirname "$DESKTOP")" 2>/dev/null || true
+if command -v xdg-mime >/dev/null; then
+    for mt in x-scheme-handler/magnet application/x-bittorrent; do
+        if [[ -z "$(xdg-mime query default "$mt" 2>/dev/null)" ]]; then
+            xdg-mime default kapocs.desktop "$mt" || true
+        fi
+    done
+fi
 
 echo "==> Dolphin: jobb klikk → Küldés Kapoccsal"
 SERVICEMENU="$HOME/.local/share/kio/servicemenus/kapocs-kuldes.desktop"
@@ -131,16 +151,16 @@ if [[ "${1:-}" == "--autostart" ]]; then
     sed "s|^Exec=.*|Exec=$BIN --hidden|" "$DESKTOP" > "$AUTOSTART"
 fi
 
-# A „Közeli eszközök” fogadásához a tűzfalon át kell engedni az 53317-es portot
+# A „Fájlküldés wifin” fogadásához a tűzfalon át kell engedni az 53317-es portot
 # (csak ha be van kapcsolva tűzfal; a szabály a helyi hálózatra vonatkozik).
 if command -v ufw >/dev/null && sudo ufw status 2>/dev/null | grep -q "Status: active"; then
-    echo "==> Tűzfal (ufw): az $LS_PORT-es port megnyitása a közeli eszközöknek"
+    echo "==> Tűzfal (ufw): az $LS_PORT-es port megnyitása a wifis fájlküldéshez"
     sudo ufw allow "$LS_PORT/tcp" comment 'Kapocs - kozeli eszkozok' >/dev/null || true
     sudo ufw allow "$LS_PORT/udp" comment 'Kapocs - kozeli eszkozok' >/dev/null || true
     sudo ufw allow from 192.168.0.0/16 to any port "$WEB_PORT" proto tcp comment 'Kapocs - telefon bongeszo' >/dev/null || true
     sudo ufw allow from 10.0.0.0/8 to any port "$WEB_PORT" proto tcp comment 'Kapocs - telefon bongeszo' >/dev/null || true
 elif command -v firewall-cmd >/dev/null && sudo firewall-cmd --state >/dev/null 2>&1; then
-    echo "==> Tűzfal (firewalld): az $LS_PORT-es port megnyitása a közeli eszközöknek"
+    echo "==> Tűzfal (firewalld): az $LS_PORT-es port megnyitása a wifis fájlküldéshez"
     sudo firewall-cmd --permanent --add-port="$LS_PORT/tcp" --add-port="$LS_PORT/udp" --add-port="$WEB_PORT/tcp" >/dev/null || true
     sudo firewall-cmd --reload >/dev/null || true
 fi

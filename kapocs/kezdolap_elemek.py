@@ -86,6 +86,8 @@ class HCard(QFrame):
             self.lay.addLayout(head)
 
 
+WIFI_COLOR = "#8E44AD"               # wifin (telefonnal, közeli géppel) zajló átvitelek ikonja
+
 BATTERY_COLORS = {"green": "#2EAA5E", "amber": "#E0A030", "red": "#D9453A"}
 _LOW_WARNED = set()          # melyik eszközre szóltunk már, hogy lemerülőben van
 
@@ -422,7 +424,7 @@ class DayWidget(QWidget):
 
 
 class DeviceChip(QToolButton):
-    """Egy közeli eszköz: kattintásra a Közeli eszközök oldal, ráhúzott fájlt azonnal küld."""
+    """Egy közeli eszköz: kattintásra a Fájlküldés wifin oldal, ráhúzott fájlt azonnal küld."""
     def __init__(self, ctrl, dev, parent=None):
         super().__init__(parent)
         self.ctrl, self.dev = ctrl, dev

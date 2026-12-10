@@ -2,16 +2,16 @@
 
 **Csevegés, fájlküldés és fájlkezelés egy ablakban – Linuxra.**
 
-A Kapocs egy kis asztali program KDE-re (és más Linux-asztalokra): egy helyen van benne a Messenger, a fájlküldés bárhová vagy a közeli eszközökre, egy egyszerű fájlkezelő, és egy Kezdőlap a gép állapotával.
+A Kapocs egy kis asztali program KDE-re (és más Linux-asztalokra): egy helyen van benne a Messenger, a fájlküldés neten és wifin, egy egyszerű fájlkezelő, és egy Kezdőlap a gép állapotával.
 
 ![A Kapocs Kezdőlapja](docs/kezdolap.png)
 
 ## Mit tud?
 
-- **🏠 Kezdőlap** – időjárás 7 napra, processzor-, videókártya-, memória- és hálózati terhelés élő grafikonokkal, a meghajtók foglaltsága és hőfoka, elérhető rendszerfrissítések, legutóbbi átvitelek.
+- **🏠 Kezdőlap** – időjárás 7 napra, processzor-, videókártya-, memória- és hálózati terhelés élő grafikonokkal, a meghajtók foglaltsága és hőfoka, elérhető rendszerfrissítések, átvitelek és letöltések (a folyamatban lévők is).
 - **💬 Üzenetküldés** – Messenger, WhatsApp, Telegram, Google Üzenetek (SMS), Discord, Instagram, Teams, Slack: amelyiket kiválasztod, saját ikont kap, tartós bejelentkezéssel, asztali értesítésekkel és olvasatlan-számlálóval. A Viber gombja a telepített Vibert indítja.
-- **🌍 Távoli küldés** – fájl vagy mappa bárhová az interneten át, egy rövid kóddal ([Magic Wormhole](https://magic-wormhole.readthedocs.io/)), titkosítva, méretkorlát nélkül.
-- **📡 Közeli eszközök** – küldés és fogadás a közös wifin lévő telefonokkal és gépekkel, kód nélkül. Kompatibilis a [LocalSend](https://localsend.org/) appal (Android, iPhone, Windows, Mac). A saját eszközeidtől kérdés nélkül is fogadhat – a felismerés a titkosító tanúsítványuk alapján történik, így nem hamisítható.
+- **🌍 Fájlküldés neten** – fájl vagy mappa bárhová az interneten át, egy rövid kóddal ([Magic Wormhole](https://magic-wormhole.readthedocs.io/)), titkosítva, méretkorlát nélkül.
+- **📡 Fájlküldés wifin** – küldés és fogadás a közös wifin lévő telefonokkal és gépekkel, kód nélkül. Kompatibilis a [LocalSend](https://localsend.org/) appal (Android, iPhone, Windows, Mac). A saját eszközeidtől kérdés nélkül is fogadhat – a felismerés a titkosító tanúsítványuk alapján történik, így nem hamisítható.
 - **🟦 Fájlkezelő** – minden meghajtó saját betűs ikont kap (pendrive is); ikon- és listanézet, küldés jobb klikkel, vágólap közösen a Dolphinnal.
 - **📅 Naptár** – a Kezdőlapon a hónap a hetek számával és a közelgő emlékeztetők; a Google Naptár olvasható a titkos iCal-címével, saját emlékeztetők és értesítések.
 - **🧹 Tisztítás** – megmutatja, mennyi hely szabadítható fel (gyorsítótár, Kuka, régi csomagverziók, árva csomagok, régi naplók), és egy kattintással takarít; a rendszerhez egyszer kér jelszót.
@@ -20,6 +20,7 @@ A Kapocs egy kis asztali program KDE-re (és más Linux-asztalokra): egy helyen 
 - **🐬 Dolphin** – jobb klikk → „Küldés Kapoccsal”.
 - **📱 Telefon és tablet** – KDE Connect (akku, értesítések, csörgetés), és a Kapocs a telefon böngészőjében is: Kezdőlap, a gép fájljai (le- és feltöltés), távirányító – QR-kóddal és PIN-nel párosítva, csak a házi wifin.
 - **⬇ Letöltések** – a Firefox letöltései a Kapocs letöltő bővítménnyel a Kapocsba kerülnek: szünet, folytatás, és megszakadás (vagy újraindítás) után ott folytatja, ahol abbamaradt.
+- **🧲 Torrent** – magnet link és .torrent fájl a Letöltések között ([libtorrent](https://libtorrent.org/)): előbb megkérdezi, hova töltse le, több fájlnál kiválaszthatod, mi kell; seedek, peerek, le- és feltöltési sebesség, és beállítható, meddig töltsön fel.
 - **☁ Google Drive** – választhatóan a bal sávban is (KDE Online fiókok vagy rclone).
 - **🔄 Automatikus frissítés** – induláskor (és csak akkor) magától frissül a legújabb verzióra erről a tárolóról, de csak akkor, ha az automatikus próbák (GitHub Actions) zöldek; utána megmutatja, mi változott. A régi verzió egy gombbal visszaállítható.
 
@@ -33,7 +34,7 @@ cd Kapocs
 bash install.sh --autostart
 ```
 
-A telepítő csak a rendszer hivatalos tárolóiból telepít csomagot (PyQt6, Qt WebEngine, qt6-svg, magic-wormhole, openssl, pacman-contrib, 7zip, python-qrcode), a programot pedig a saját mappádba teszi (`~/.local/lib/kapocs-app`), így jelszó csak a csomagokhoz kell. Az `--autostart` bejelentkezéskor a tálcán indítja.
+A telepítő csak a rendszer hivatalos tárolóiból telepít csomagot (PyQt6, Qt WebEngine, qt6-svg, magic-wormhole, openssl, pacman-contrib, 7zip, python-qrcode, libtorrent-rasterbar), a programot pedig a saját mappádba teszi (`~/.local/lib/kapocs-app`), így jelszó csak a csomagokhoz kell. Az `--autostart` bejelentkezéskor a tálcán indítja.
 
 Ezután a menüben **Kapocs** néven találod. A további frissítések maguktól jönnek.
 
@@ -43,7 +44,7 @@ Eltávolítás: `bash install.sh --uninstall`
 
 ## Jó tudni
 
-- A **közeli eszközökhöz** a tűzfalon az 53317-es TCP/UDP portnak nyitva kell lennie (a telepítő ufw/firewalld esetén elvégzi). Ha ugyanazon a gépen a külön LocalSend program is fut, zárd be – ugyanazt a portot használják.
+- A **wifis fájlküldéshez** a tűzfalon az 53317-es TCP/UDP portnak nyitva kell lennie (a telepítő ufw/firewalld esetén elvégzi). Ha ugyanazon a gépen a külön LocalSend program is fut, zárd be – ugyanazt a portot használják.
 - Az **időjárás** az [Open-Meteo](https://open-meteo.com/) ingyenes szolgáltatásból jön; a várost a Beállítások → Kezdőlap fülön adod meg.
 - A **beállítások** a bal sáv alján lévő fogaskeréknél (vagy Ctrl+,) vannak.
 - Részletes magyar leírás: [Telepités.txt](Telepités.txt)

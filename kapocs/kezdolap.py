@@ -1,5 +1,5 @@
 """Kezdőlap: köszönés és dátum, időjárás, gépterhelés (CPU, GPU, memória, hálózat),
-tárolók (pendrive is, kiadás gombbal), legutóbbi átvitelek, elérhető eszközök, Messenger."""
+tárolók (pendrive is, kiadás gombbal), átvitelek és letöltések, elérhető eszközök, Messenger."""
 from .idojaras import *  # noqa: F401,F403
 from .naptar import *  # noqa: F401,F403
 from .kdeconnect import *  # noqa: F401,F403
@@ -287,7 +287,9 @@ class HomePage(QWidget):
         self.disk_cards = []
 
         # --- alsó sor: előzmények, eszközök, Messenger
-        self.c_hist = HCard("Legutóbbi átvitelek", "arrow-down")
+        self.c_hist = HCard("Átvitelek és letöltések", "arrow-down")
+        self._hist_keys = None
+        self._prog_seen = {}                 # folyamatban lévő átvitel: (első látás ideje, akkori %)
         self.hist_list = QListWidget()
         self.hist_list.setFrameShape(QFrame.Shape.NoFrame)
         self.hist_list.setStyleSheet("QListWidget { background: transparent; }")
@@ -297,11 +299,14 @@ class HomePage(QWidget):
         self.hist_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.hist_list.customContextMenuRequested.connect(self._hist_menu)
         self.c_hist.lay.addWidget(self.hist_list)
-        self.hist_empty = self._muted("Még nem volt átvitel. A kapott és küldött fájlok itt jelennek meg.")
+        self.c_hist.side.setText("<a href='torles'>Törlés</a>")
+        self.c_hist.side.setToolTip("A lista ürítése (a fájlok megmaradnak)")
+        self.c_hist.side.linkActivated.connect(lambda _=None: self._clear_hist())
+        self.hist_empty = self._muted("Még nem volt átvitel. A kapott, küldött és letöltött fájlok itt jelennek meg.")
         self.hist_empty.setWordWrap(True)
         self.c_hist.lay.addWidget(self.hist_empty)
 
-        # csatlakozott telefon/tablet (KDE Connect): a „Legutóbbi átvitelek” helyén jelenik meg
+        # csatlakozott telefon/tablet (KDE Connect): a „Átvitelek és letöltések” helyén jelenik meg
         self.c_phone = HCard("Telefonom", "smartphone")
         self.phone_status = PhoneStatus(
             ctrl.kdc, 3, notify=lambda t, b: ctrl._notify(t, b, ctrl.app_icon, 8000))
@@ -386,7 +391,7 @@ class HomePage(QWidget):
         cb.addStretch(1)
         self.c_clean.lay.addLayout(cb)
 
-        # „Legutóbbi átvitelek” és „Telefonom” egy helyen (ha van telefon, az látszik)
+        # „Átvitelek és letöltések” és „Telefonom” egy helyen (ha van telefon, az látszik)
         self.hist_slot = QWidget()
         hs = QVBoxLayout(self.hist_slot)
         hs.setContentsMargins(0, 0, 0, 0)
@@ -396,7 +401,7 @@ class HomePage(QWidget):
         # --- a testreszabható rács (sorrend, méret, elrejtés: Szerkesztés gomb a jobb felső sarokban)
         hw = 3 if self.gpu.vendor else 4
         self.dash_defaults = {"weather": 6, "calendar": 6, "cpu": hw, "gpu": 3, "mem": hw, "net": hw,
-                              "programs": 5, "disks": 7, "history": 3, "devices": 3, "updates": 3, "clean": 3}
+                              "programs": 5, "disks": 7, "history": 6, "devices": 3, "updates": 3, "clean": 3}
         self.dash = DashWidget(ctrl.settings, {
             "weather": (self.weather, "Időjárás"), "calendar": (self.c_cal, "Naptár"),
             "cpu": (self.c_cpu, "Processzor"), "gpu": (self.c_gpu, "Videókártya"),
@@ -407,6 +412,14 @@ class HomePage(QWidget):
             self.dash_defaults)
         if not self.gpu.vendor:
             self.dash.extra_hidden.add("gpu")
+        # egyszeri átállás: az Átvitelek és letöltések alapból kétszer olyan széles (3 → 6); ha valaki
+        # a régi alapméreten hagyta, az övé is kiszélesedik, a kézzel beállított méreteket nem bántja
+        st = ctrl.settings
+        if not st.value("home/hist_wide_v2", False, type=bool):
+            st.setValue("home/hist_wide_v2", True)
+            if self.dash.layout_data["span"].get("history") == 3:
+                self.dash.layout_data["span"]["history"] = 6
+                save_layout(st, self.dash.layout_data)
         self.dash.changed.connect(self._dash_changed)
         lay.addWidget(self.edit_bar)
         lay.addWidget(self.dash)
@@ -440,6 +453,10 @@ class HomePage(QWidget):
         self.h_timer.start(30 * 60 * 1000)                     # lemezek egészsége: félóránként
         QTimer.singleShot(20000, self.check_health)
         history_bus().changed.connect(self.refresh_history)
+        dl = getattr(ctrl, "downloads", None)
+        if dl is not None:                                     # új / eltűnt / kész letöltés: azonnal
+            for sig in (dl.added, dl.removed, dl.completed):
+                sig.connect(lambda *_: self.refresh_history())
         self.cal_timer = QTimer(self)
         self.cal_timer.timeout.connect(self.cal_fetcher.fetch)
         self.cal_timer.start(15 * 60 * 1000)                   # Google Naptár: 15 percenként
@@ -521,25 +538,59 @@ class HomePage(QWidget):
         (self.c_hist if self.phone_id else self.c_phone).hide()
         (self.c_phone if self.phone_id else self.c_hist).show()
         width = self.width()
+        # a Tisztítás a meghajtók mellé kerül (az utolsó után), ha 4-nél kevesebb meghajtó van
+        clean_in_disks = self.clean_with_disks()
+        self.disk_grid.removeWidget(self.c_clean)
+        if clean_in_disks:
+            self.dash.extra_hidden.add("clean")
+        else:
+            self.dash.extra_hidden.discard("clean")
         self.dash.place(width)
         # a meghajtók a saját helyükön oszlopokban (a hely szélessége szerint)
         pos = self.dash.row_of("disks")
         span = pos[2] if pos else 12
         avail = (width - 52) * span // 12
-        dcols = max(1, min(len(self.disk_cards) or 1, avail // 290))
-        self._place_cols(self.disk_grid, self.disk_cards, dcols)
-        # a Programok, ha egy sorban van a meghajtókkal: legalább két meghajtósor magas, és kinyúlik
+        disk_items = self.disk_cards + ([self.c_clean] if clean_in_disks else [])
+        dcols = max(1, min(len(disk_items) or 1, avail // 290))
+        self._place_cols(self.disk_grid, disk_items, dcols)
+        if clean_in_disks or "clean" in self.dash.visible_ids():
+            self.c_clean.show()
+        self.disk_items = disk_items
+        dh = self.equalize_disks()
+        # a Programok, ha egy sorban van a meghajtókkal: olyan magas, mint a meghajtók (legalább két sor)
         prog = self.dash.row_of("programs")
         side = bool(pos and prog and pos[0] == prog[0] and prog[2] < 12)
         self.c_procs.set_fill(side)
         if side:
-            dh = max([dc.sizeHint().height() for dc in self.disk_cards] or [140])
-            self.c_procs.setMinimumHeight(2 * dh + self.disk_grid.spacing())
+            rows = max(2, (len(disk_items) + dcols - 1) // dcols)     # ahány meghajtósor, legalább kettő
+            self.c_procs.setMinimumHeight(rows * dh + (rows - 1) * self.disk_grid.spacing())
         else:
             self.c_procs.setMinimumHeight(0)
         wide = self.weather.width() > 470
         for i, d in enumerate(self.days):
             d.setVisible(wide or i < 5)
+
+    def equalize_disks(self) -> int:
+        """A meghajtók rácsában (a Tisztítással együtt) minden kártya egyforma magas: a legmagasabbhoz
+        igazodnak. A Tisztítás szövege ott legfeljebb két sor. Visszaadja a közös magasságot."""
+        items = [w for w in getattr(self, "disk_items", []) if w is self.c_clean or w in self.disk_cards]
+        in_disks = self.c_clean in items
+        for w in [self.c_clean] + self.disk_cards:
+            w.setMinimumHeight(0)
+            w.setMaximumHeight(16777215)
+        self.clean_info.setMaximumHeight(2 * self.clean_info.fontMetrics().lineSpacing() + 2
+                                         if in_disks else 16777215)
+        h = max([w.sizeHint().height() for w in items] or [140])
+        for w in items:
+            w.setFixedHeight(h)
+        return h
+
+    def clean_with_disks(self) -> bool:
+        """A Tisztítás a meghajtók rácsában van-e: ha nincs negyedik meghajtó, és egyik kártya sincs
+        elrejtve. Szerkesztés módban a saját helyén marad, hogy mozgatható és méretezhető legyen."""
+        hidden = self.dash.layout_data["hidden"]
+        return (len(self.disk_cards) < 4 and not self.dash.editing
+                and "clean" not in hidden and "disks" not in hidden)
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
@@ -549,6 +600,7 @@ class HomePage(QWidget):
     def set_editing(self, on: bool):
         self.edit_bar.setVisible(on)
         self.dash.set_editing(on)
+        self._reflow()
         if self.edit_btn.isChecked() != on:
             self.edit_btn.setChecked(on)
 
@@ -653,6 +705,8 @@ class HomePage(QWidget):
         temps = nvme_temps()
         for dc in self.disk_cards:
             dc.refresh(temps)
+        self.equalize_disks()
+        self.refresh_history()                  # a folyamatban lévő átvitelek és letöltések állása
         self.refresh_devices()
         self.proc_feed.request()
 
@@ -682,7 +736,7 @@ class HomePage(QWidget):
             b.setChecked(False)
 
     def refresh_phone(self):
-        """Csatlakozott telefon (KDE Connect) – 10 mp-enként; ha van, a „Legutóbbi átvitelek” helyére kerül."""
+        """Csatlakozott telefon (KDE Connect) – 10 mp-enként; ha van, a „Átvitelek és letöltések” helyére kerül."""
         self.kdc_tick = (self.kdc_tick + 1) % 5
         if self.kdc_tick != 1:
             return
@@ -729,41 +783,144 @@ class HomePage(QWidget):
             self.dev_row.addWidget(DeviceChip(self.ctrl, d))
         self.dev_row.addStretch(1)
         self.dev_empty.setVisible(not devs)
-        self.dev_empty.setText("A Közeli eszközök ki van kapcsolva (Beállítások)." if core is None else
+        self.dev_empty.setText("A Fájlküldés wifin ki van kapcsolva (Beállítások)." if core is None else
                                "Most nincs látható eszköz. Nyisd meg a LocalSendet a telefonon.")
 
+    # Az ikon színe: lila – wifin (telefon, közeli gép); narancs – folyamatban (neten, letöltés);
+    # zöld / kék – kész fogadás / küldés neten.
+    def active_transfers(self) -> list:
+        """A folyamatban lévő átvitelek: fájlküldés neten és wifin, valamint a letöltések."""
+        out = []
+        w = getattr(self.ctrl, "window", None)
+        for page, kind, idx in ((getattr(w, "remote_page", None), "tavoli", "remote_index"),
+                                (getattr(w, "nearby_page", None), "kozeli", "nearby_index")):
+            if page is None:
+                continue
+            for c in page.cards.cards():
+                if getattr(c, "ended", True) or getattr(c, "cancelled", False):
+                    continue
+                bar = c.bar
+                pct = int(100 * bar.value() / bar.maximum()) if bar.maximum() > 0 else -1
+                send = c.mode == "send"
+                if kind == "tavoli":
+                    name = os.path.basename(os.path.normpath(c.path)) if c.path else "Fogadás kóddal"
+                    peer = "neten"
+                else:
+                    name = c.summary.text().split("  –  ")[0] or ("Küldés" if send else "Fogadás")
+                    peer = c.peer
+                key = f"{kind}:{id(c)}"
+                eta = self._eta_from_pct(key, pct)
+                out.append(dict(key=key, kind=kind, dir="out" if send else "in", name=name, peer=peer, pct=pct,
+                                extra=clock_time(eta) if eta >= 0 else "",
+                                page=getattr(w, idx, None)))
+        dl = getattr(self.ctrl, "downloads", None)
+        for d in (dl.items if dl is not None else []):
+            if d.state not in ("queued", "running", "waiting", "paused"):
+                continue
+            pct = int(100 * d.done / d.total) if d.total else -1
+            extra = {"queued": "sorban áll", "waiting": "újrapróbálás…", "paused": "szünetel"}.get(d.state)
+            if extra is None:                                   # fut: sebesség és hátralévő idő
+                eta = d.eta()
+                extra = " · ".join(([f"{human_size(d.speed)}/s"] if d.speed else [])
+                                   + ([clock_time(eta)] if eta >= 0 else []))
+            out.append(dict(key=f"dl:{d.id}", kind="letoltes", dir="in", name=d.name or "Letöltés", peer="",
+                            pct=pct, extra=extra, page=getattr(w, "downloads_index", None)))
+        live = {a["key"] for a in out}
+        self._prog_seen = {k: v for k, v in self._prog_seen.items() if k in live}
+        return out
+
+    def _eta_from_pct(self, key: str, pct: int) -> float:
+        """Hátralévő idő a százalék változásából (a wormhole- és wifis átvitelekhez). -1: még nem tudni."""
+        now = time.time()
+        if pct < 0:
+            return -1
+        t0, p0 = self._prog_seen.setdefault(key, (now, pct))
+        if pct <= p0 or now - t0 < 3:
+            return -1
+        return (100 - pct) * (now - t0) / (pct - p0)
+
     def refresh_history(self):
-        self.hist_list.clear()
-        items = load_history()[:6]
-        for h in items:
-            arrow = "download" if h.get("dir") == "in" else "upload"
-            color = "#1E8449" if h.get("dir") == "in" else "#1D6FA5"
+        """Felül a folyamatban lévők (narancs), alattuk a korábbiak. Ha csak a számok változnak,
+        a sorokat helyben frissíti (nem villog, és a kijelölés is megmarad)."""
+        active = self.active_transfers()
+        hist = load_history()[:max(3, 6 - len(active))]
+        rows = []
+        for a in active:
+            way = "↓" if a["dir"] == "in" else "↑"
+            bits = [f"{a['pct']}%" if a["pct"] >= 0 else "folyamatban"] + ([a["extra"]] if a["extra"] else [])
+            text = f"{a['name']}   {way} " + (f"{a['peer']} · " if a["peer"] else "") + " · ".join(bits)
+            color = WIFI_COLOR if a["kind"] == "kozeli" else "#D68910"
+            rows.append((a["key"], "download" if a["dir"] == "in" else "upload", color, text,
+                         "Folyamatban – dupla kattintásra megnyílik az oldala", ("active", a["page"])))
+        for h in hist:
             when = datetime.fromtimestamp(h.get("t", 0))
             day = "ma" if when.date() == datetime.now().date() else f"{when:%m.%d.}"
-            way = "←" if h.get("dir") == "in" else "→"
-            it = QListWidgetItem(lucide_icon(arrow, color), f"{h.get('name')}   {way} {h.get('peer')} · {day} {when:%H:%M}")
-            it.setData(Qt.ItemDataRole.UserRole, h.get("path", ""))
-            it.setToolTip(h.get("path", ""))
-            self.hist_list.addItem(it)
-        self.hist_list.setVisible(bool(items))
-        self.hist_empty.setVisible(not items)
+            way = "↓" if h.get("dir") == "in" else "↑"
+            rows.append((f"h:{h.get('t')}", "download" if h.get("dir") == "in" else "upload",
+                         WIFI_COLOR if h.get("kind") == "kozeli"
+                         else "#1E8449" if h.get("dir") == "in" else "#1D6FA5",
+                         f"{h.get('name')}   {way} {h.get('peer')} · {day} {when:%H:%M}",
+                         h.get("path", ""), ("hist", h.get("path", ""), h.get("t", 0))))
+        keys = [r[0] for r in rows]
+        if keys == self._hist_keys:
+            for i, r in enumerate(rows):
+                it = self.hist_list.item(i)
+                if it is not None and it.text() != r[3]:
+                    it.setText(r[3])
+        else:
+            self._hist_keys = keys
+            self.hist_list.clear()
+            for _key, icon, color, text, tip, data in rows:
+                it = QListWidgetItem(lucide_icon(icon, color), text)
+                it.setToolTip(tip)
+                it.setData(Qt.ItemDataRole.UserRole, data)
+                self.hist_list.addItem(it)
+        self.hist_list.setVisible(bool(rows))
+        self.hist_empty.setVisible(not rows)
+        self.c_hist.side.setVisible(bool(hist))
 
-    def _open_hist(self, item):
-        path = item.data(Qt.ItemDataRole.UserRole)
+    def _clear_hist(self):
+        if not load_history():
+            return
+        ok = QMessageBox.question(
+            self, APP_NAME, "Törlöd a korábbi átvitelek és letöltések listáját?\n\n"
+            "A fájlok megmaradnak, csak a listából tűnnek el. A folyamatban lévőket nem érinti.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+        if ok == QMessageBox.StandardButton.Yes:
+            clear_history()
+
+    def _open_data(self, data):
+        if not data:
+            return
+        if data[0] == "active":
+            if data[1] is not None:
+                self.ctrl.show_window(data[1])
+            return
+        path = data[1]
         if path and os.path.exists(path):
-            QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+            open_file(path)
         else:
             QMessageBox.information(self, APP_NAME, "Ez a fájl már nincs meg ezen a helyen.")
+
+    def _open_hist(self, item):
+        self._open_data(item.data(Qt.ItemDataRole.UserRole))
 
     def _hist_menu(self, pos):
         item = self.hist_list.itemAt(pos)
         if not item:
             return
-        path = item.data(Qt.ItemDataRole.UserRole)
+        data = item.data(Qt.ItemDataRole.UserRole)     # a lista közben frissülhet: az adatot fogjuk meg
         m = QMenu(self)
-        m.addAction("Megnyitás", lambda: self._open_hist(item))
-        m.addAction("Mappa megnyitása",
-                    lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(path) or save_dir())))
+        if data[0] == "active":
+            m.addAction("Megnyitás a saját oldalán", lambda: self._open_data(data))
+        else:
+            path, t = data[1], data[2]
+            m.addAction("Megnyitás", lambda: self._open_data(data))
+            m.addAction("Mappa megnyitása",
+                        lambda: open_file(os.path.dirname(path) or save_dir()))
+            m.addSeparator()
+            m.addAction("Eltávolítás a listából", lambda: remove_history(t))
+            m.addAction("Lista törlése…", self._clear_hist)
         m.exec(self.hist_list.viewport().mapToGlobal(pos))
 
     # --- naptár
@@ -980,6 +1137,7 @@ class HomePage(QWidget):
         top = sorted((i for i in items if i["key"] in keys and i["size"]), key=lambda i: -i["size"])[:3]
         self.clean_info.setText(" · ".join(f"{i['name']} {human_size(i['size'])}" for i in top)
                                 or "Nincs mit takarítani. ✨")
+        self.equalize_disks()
 
     def _quick_clean(self):
         page = getattr(self.ctrl.window, "clean_page", None)
@@ -1113,6 +1271,7 @@ class HomePage(QWidget):
         temps = nvme_temps()
         for dc in self.disk_cards:
             dc.refresh(temps)
+        self.equalize_disks()
         self.alert_health()
 
     def alert_health(self):

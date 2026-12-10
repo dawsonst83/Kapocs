@@ -51,7 +51,7 @@ except ImportError:
 
 APP_ID = "kapocs"
 APP_NAME = "Kapocs"
-APP_VERSION = "2.0.2"
+APP_VERSION = "2.0.3"
 APP_AUTHORS = "Pezo & Claude"
 AUTOSTART_FILE = os.path.expanduser(f"~/.config/autostart/{APP_ID}.desktop")
 DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
@@ -155,12 +155,30 @@ def human_time(sec) -> str:
     return f"{sec // 3600} óra {(sec % 3600) // 60} perc"
 
 
+def clock_time(sec) -> str:
+    """Időtartam órára, percre, másodpercre: 00:03:20."""
+    sec = int(max(0, sec))
+    return f"{sec // 3600:02d}:{(sec % 3600) // 60:02d}:{sec % 60:02d}"
+
+
 def downloads_dir() -> str:
     try:
         d = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation)
     except Exception:
         d = ""
     return d or os.path.expanduser("~")
+
+
+def open_file(path: str) -> bool:
+    """Fájl vagy mappa megnyitása az alapértelmezett programmal, kérdés nélkül. A Qt saját
+    megnyitója KDE-n az asztali portálon át minden alkalommal programválasztót mutatna; az
+    xdg-open (KDE-n kde-open) a beállított alapértelmezett programot indítja."""
+    for cmd in (["xdg-open", path], ["gio", "open", path]):
+        if shutil.which(cmd[0]):
+            res = QProcess.startDetached(cmd[0], cmd[1:])
+            if (res[0] if isinstance(res, tuple) else bool(res)):
+                return True
+    return QDesktopServices.openUrl(QUrl.fromLocalFile(path))
 
 
 def save_dir() -> str:
@@ -243,11 +261,25 @@ def record_transfer(kind: str, direction: str, name: str, peer: str, path: str =
     h = load_history()
     h.insert(0, dict(t=time.time(), kind=kind, dir=direction, name=name[:200],
                      peer=peer[:80], path=path or ""))
+    _save_history(h)
+
+
+def _save_history(h: list):
     QSettings(APP_ID, APP_ID).setValue("history", json.dumps(h[:30], ensure_ascii=False))
     try:
         history_bus().changed.emit()
     except RuntimeError:
         pass
+
+
+def remove_history(t: float):
+    """Egy tétel kivétele az előzményekből (az időbélyege alapján). A fájlhoz nem nyúl."""
+    _save_history([h for h in load_history() if h.get("t") != t])
+
+
+def clear_history():
+    """Az összes átvitel törlése az előzményekből. A fájlokhoz nem nyúl."""
+    _save_history([])
 
 
 # ---------------------------------------------------------------- ikonok

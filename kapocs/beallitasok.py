@@ -12,6 +12,9 @@ from .tavoli import *  # noqa: F401,F403
 from .kozeli import *  # noqa: F401,F403
 from .fajlkezelo import *  # noqa: F401,F403
 from PyQt6.QtWidgets import QGridLayout
+from PyQt6.QtWidgets import QDoubleSpinBox  # noqa: E402
+from .torrent import (torrent_available, torrent_install_hint, seed_settings, SEED_MODE_TEXT,  # noqa: E402
+                      SEED_MODE_KEY, SEED_RATIO_KEY, SEED_MINUTES_KEY, UP_LIMIT_KEY, DOWN_LIMIT_KEY)
 
 # ---------------------------------------------------------------- mentés / visszatöltés
 _SKIP_KEYS = ("geometry", "last", "lock/", "weather/last", "weather/geo/", "files/last/",
@@ -229,7 +232,7 @@ class SettingsDialog(QDialog):
 
         box = QGroupBox("Kapott fájlok helye")
         v = QVBoxLayout(box)
-        note = QLabel("Ide kerül minden kapott fájl: közeli és távoli küldés, Messenger-letöltések.")
+        note = QLabel("Ide kerül minden kapott fájl: fájlküldés wifin és neten, Messenger-letöltések.")
         note.setWordWrap(True)
         v.addWidget(note)
         row = QHBoxLayout()
@@ -413,11 +416,11 @@ class SettingsDialog(QDialog):
         t.addWidget(box)
         t.addStretch(1)
 
-        # ---------------------------------------------------- Fájlküldés (távoli + közeli)
+        # ---------------------------------------------------- Fájlküldés (neten + wifin)
         t = new_tab(ctrl.remote_icon, "Fájlküldés")
-        box = QGroupBox("Távoli küldés (Magic Wormhole)")
+        box = QGroupBox("Fájlküldés neten (Magic Wormhole)")
         v = QVBoxLayout(box)
-        self.show_remote = QCheckBox("🌍 Távoli küldés ikon a bal oldali sávban")
+        self.show_remote = QCheckBox("🌍 Fájlküldés neten ikon a bal oldali sávban")
         self.show_remote.setChecked(ctrl.opt("show_remote", True))
         v.addWidget(self.show_remote)
         info = QLabel("Fájl vagy mappa bárhová, interneten keresztül, kóddal. "
@@ -445,9 +448,69 @@ class SettingsDialog(QDialog):
         v.addWidget(info)
         t.addWidget(box)
 
-        box = QGroupBox("Közeli eszközök (LocalSend-kompatibilis)")
+        box = QGroupBox("Torrent")
+        g = QGridLayout(box)
+        cfg = seed_settings(ctrl.settings)
+        g.addWidget(QLabel("Letöltés után:"), 0, 0)
+        self.seed_mode = QComboBox()
+        for key, text in SEED_MODE_TEXT:
+            self.seed_mode.addItem(text, key)
+        self.seed_mode.setCurrentIndex(max(0, self.seed_mode.findData(cfg["mode"])))
+        g.addWidget(self.seed_mode, 0, 1, 1, 3)
+        g.addWidget(QLabel("Feltöltési arány:"), 1, 0)
+        self.seed_ratio = QDoubleSpinBox()
+        self.seed_ratio.setRange(0.1, 10.0)
+        self.seed_ratio.setSingleStep(0.1)
+        self.seed_ratio.setDecimals(1)
+        self.seed_ratio.setValue(cfg["ratio"])
+        self.seed_ratio.setToolTip("1,0: annyit tölt fel, amennyit letöltött")
+        g.addWidget(self.seed_ratio, 1, 1)
+        g.addWidget(QLabel("de legfeljebb:"), 1, 2)
+        self.seed_minutes = QSpinBox()
+        self.seed_minutes.setRange(0, 7 * 24 * 60)
+        self.seed_minutes.setSuffix(" perc")
+        self.seed_minutes.setSpecialValueText("nincs időkorlát")
+        self.seed_minutes.setValue(cfg["minutes"])
+        g.addWidget(self.seed_minutes, 1, 3)
+
+        def limit_box(key):
+            sb = QSpinBox()
+            sb.setRange(0, 1000000)
+            sb.setSingleStep(100)
+            sb.setSuffix(" KB/s")
+            sb.setSpecialValueText("korlátlan")
+            try:
+                sb.setValue(int(ctrl.settings.value(key, 0)))
+            except (TypeError, ValueError):
+                sb.setValue(0)
+            return sb
+        g.addWidget(QLabel("Feltöltés legfeljebb:"), 2, 0)
+        self.up_limit = limit_box(UP_LIMIT_KEY)
+        g.addWidget(self.up_limit, 2, 1)
+        g.addWidget(QLabel("Letöltés legfeljebb:"), 2, 2)
+        self.down_limit = limit_box(DOWN_LIMIT_KEY)
+        g.addWidget(self.down_limit, 2, 3)
+        self.seed_mode.currentIndexChanged.connect(
+            lambda *_: [w.setEnabled(self.seed_mode.currentData() == "ratio")
+                        for w in (self.seed_ratio, self.seed_minutes)])
+        for w in (self.seed_ratio, self.seed_minutes):
+            w.setEnabled(cfg["mode"] == "ratio")
+        info = QLabel("A torrent letöltés közben és utána is feltölt másoknak – így működik a hálózat. "
+                      "A magnet linket a Letöltések oldalon illeszd be, vagy nyiss meg egy .torrent fájlt; "
+                      "a Kapocs előbb megkérdezi, hova kerüljön.")
+        info.setWordWrap(True)
+        info.setStyleSheet("color: palette(placeholder-text);")
+        g.addWidget(info, 3, 0, 1, 4)
+        if not torrent_available():
+            w = QLabel("⚠ hiányzik a libtorrent csomag: " + torrent_install_hint())
+            w.setWordWrap(True)
+            w.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            g.addWidget(w, 4, 0, 1, 4)
+        t.addWidget(box)
+
+        box = QGroupBox("Fájlküldés wifin (LocalSend-kompatibilis)")
         v = QVBoxLayout(box)
-        self.show_nearby = QCheckBox("📡 Közeli eszközök ikon a bal oldali sávban\n"
+        self.show_nearby = QCheckBox("📡 Fájlküldés wifin ikon a bal oldali sávban\n"
                                      "    – ha be van kapcsolva, a háttérben fogadja is a küldéseket")
         self.show_nearby.setChecked(ctrl.opt("show_nearby", True))
         v.addWidget(self.show_nearby)
@@ -750,6 +813,14 @@ class SettingsDialog(QDialog):
         st.setValue("opt/show_remote", self.show_remote.isChecked())
         st.setValue("opt/show_nearby", self.show_nearby.isChecked())
         st.setValue("opt/show_downloads", self.show_downloads.isChecked())
+        st.setValue(SEED_MODE_KEY, self.seed_mode.currentData())
+        st.setValue(SEED_RATIO_KEY, round(self.seed_ratio.value(), 1))
+        st.setValue(SEED_MINUTES_KEY, self.seed_minutes.value())
+        st.setValue(UP_LIMIT_KEY, self.up_limit.value())
+        st.setValue(DOWN_LIMIT_KEY, self.down_limit.value())
+        dl = getattr(self.ctrl, "downloads", None)
+        if dl is not None and dl._torrents is not None:
+            dl._torrents.apply_limits(st)
         st.setValue("opt/clip_auto", self.clip_auto.isChecked())
         alias = self.alias.text().strip()
         if alias and alias != self.ctrl.ls_alias():

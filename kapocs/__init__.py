@@ -13,8 +13,8 @@ A bal oldali sáv:
                           rendszer.py, idojaras.py, lemezallapot.py: NVMe-egészség)
   💬 Messenger       – a Facebook Messenger saját ablakban, tartós bejelentkezéssel,
                        értesítésekkel, olvasatlan-számlálóval      → messenger.py
-  🌍 Távoli küldés   – Magic Wormhole: fájl/mappa bárhová, kóddal  → tavoli.py
-  📡 Közeli eszközök – LocalSend-kompatibilis küldés/fogadás a közös wifin
+  🌍 Fájlküldés neten   – Magic Wormhole: fájl/mappa bárhová, kóddal  → tavoli.py
+  📡 Fájlküldés wifin – LocalSend-kompatibilis küldés/fogadás a közös wifin
                                                     → kozeli.py (+ localsend.py)
   🟦 Meghajtók       – betűs ikonok (S, K…), fájlkezelő              → fajlkezelo.py
                        (+ meghajtok.py: felismerés, Google Drive;

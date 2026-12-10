@@ -1,5 +1,15 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 2.0.3
+- Torrent: magnet link és .torrent fájl a Letöltések között. A Kapocs előbb megkérdezi, hova töltse le; több fájlnál kipipálhatod, mi kell (később a „Fájlok” gombbal is). A kártyán százalék, le- és feltöltési sebesség, hátralévő idő, seedek és peerek. Letöltés után alapból annyit tölt fel, amennyit letöltött, de legfeljebb 1 óráig – Beállítások → Fájlküldés → Torrent. Kell hozzá a libtorrent (a telepítő felteszi).
+- Új: Programok a bal sávban (a Telefon és a Tisztítás között). Kategóriákba rendezett programok (Média, Internet, Iroda, Grafika, Eszközök, Játék) Telepítés / Eltávolítás gombbal; látszik, mi van már fent. Fent átválthatsz a CachyOS és az Ubuntu kínálata között, de telepíteni csak a gépen futó rendszerre lehet.
+- Átnevezve: Fájlküldés neten (régen Távoli küldés) és Fájlküldés wifin (régen Közeli eszközök).
+- Kezdőlap: „Átvitelek és letöltések” – a folyamatban lévők is látszanak (↓/↑, százalék, idő 00:03:20 formában), a wifis átvitelek lila ikonnal; a kártya kétszer olyan széles. A lista törölhető (jobb klikk, vagy a „Törlés” a kártya fejlécében), egy-egy tétel is kivehető.
+- Kezdőlap: ha nincs negyedik meghajtó, a Tisztítás a meghajtók mellé kerül; a meghajtókártyák egyforma magasak, a Programok kártya hozzájuk igazodik.
+- Letöltések: a „Mappa” gomb a Kapocs fájlkezelőjében nyitja meg a mappát, a fájl kijelölve. A „⋯” gomb rendesen látszik. A hosszú linkek súgója nem lóg ki a képernyőről.
+- Fájlok megnyitása: nem kérdezi meg minden alkalommal, mivel nyissa meg, hanem az alapértelmezett programot indítja.
+- Ha valahol hiba történik, a Kapocs nem lép ki, hanem szól, és a részleteket a hibanaplóba írja (~/.local/share/kapocs/hibanaplo.txt).
+
 ## 2.0.2
 - Letöltések: a Letöltések oldalon az „Egyszerre” mezőben beállítható, hány letöltés fusson egyszerre (1–10, alapból 3); a többi sorban áll. Lassú, letöltésenként korlátozott szervereknél több párhuzamos letöltéssel összesen gyorsabb. A Kapocs megjegyzi.
 - Letöltések: kézzel beillesztett vagy ráhúzott linknél a Kapocs megkérdezi, milyen néven mentse. Ha nem írod át vagy üresen hagyod, a szerver által küldött nevet kapja; a lefelejtett kiterjesztést (.mkv, .zip…) pótolja. Mégse: nem tölti le.

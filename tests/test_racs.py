@@ -50,3 +50,31 @@ def test_kezdolap_szerkesztes(ctrl_home):
     h.edit_btn.setChecked(False)
     app.processEvents()
     assert h.edit_bar.isHidden() and not h.dash.overlays
+
+
+def test_tisztitas_a_meghajtok_mellett(ctrl_home):
+    from PyQt6.QtWidgets import QWidget
+    h, app = ctrl_home
+    real = h.disk_cards
+    try:
+        h.disk_cards = [QWidget() for _ in range(3)]        # 3 meghajtó: a 4. helyen a Tisztítás
+        h._reflow()
+        assert h.c_clean.parent() is h.disk_box and "clean" in h.dash.extra_hidden
+        assert h.disk_grid.indexOf(h.c_clean) == 3 and not h.c_clean.isHidden()
+        assert "clean" not in h.dash.hidden_ids()            # nem kerül a „Rejtett kártyák” közé
+        hs = {w.minimumHeight() for w in h.disk_items} | {w.maximumHeight() for w in h.disk_items}
+        assert len(hs) == 1 and hs.pop() > 0                  # mind egyforma magas
+        h.set_editing(True)                                  # szerkesztéskor a saját helyén
+        assert h.disk_grid.indexOf(h.c_clean) == -1 and h.dash.row_of("clean")
+        h.set_editing(False)
+        assert h.disk_grid.indexOf(h.c_clean) == 3
+        h.disk_cards = [QWidget() for _ in range(4)]        # 4 meghajtó: a saját helyére megy vissza
+        h._reflow()
+        assert h.disk_grid.indexOf(h.c_clean) == -1 and h.dash.row_of("clean")
+        assert not h.c_clean.isHidden()
+        assert h.c_clean.maximumHeight() > 10000             # a saját helyén szabad a magassága
+    finally:
+        for w in h.disk_cards:
+            w.deleteLater()
+        h.disk_cards = real
+        h._reflow()

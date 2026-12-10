@@ -14,6 +14,7 @@ from .zar import *  # noqa: F401,F403
 from .telefon import *  # noqa: F401,F403
 from .tisztitas import *  # noqa: F401,F403
 from .letoltes import *  # noqa: F401,F403
+from .programok import *  # noqa: F401,F403
 
 from PyQt6.QtGui import QRadialGradient as _QRadialGradient
 from PyQt6.QtCore import QPointF as _QPointF
@@ -247,7 +248,7 @@ class MainWindow(QMainWindow):
         self.remote_index = self.stack.addWidget(self.remote_page)
         self.remote_btn = SideButton(
             ctrl.remote_icon,
-            "Távoli küldés – bárhová, kóddal  (Ctrl+Shift+K / Ctrl+Shift+F)\n"
+            "Fájlküldés neten – bárhová, kóddal  (Ctrl+Shift+K / Ctrl+Shift+F)\n"
             "Ide húzott fájlt vagy mappát azonnal küld.",
             on_drop=self.remote_page._dropped, parent=side)
         self.group.addButton(self.remote_btn, self.remote_index)
@@ -256,7 +257,7 @@ class MainWindow(QMainWindow):
         self.nearby_page = NearbyPage(ctrl)
         self.nearby_index = self.stack.addWidget(self.nearby_page)
         self.nearby_btn = SideButton(
-            ctrl.nearby_icon, "Közeli eszközök – küldés és fogadás a közös wifin  (Ctrl+Shift+L)",
+            ctrl.nearby_icon, "Fájlküldés wifin – küldés és fogadás a közös wifin  (Ctrl+Shift+L)",
             parent=side)
         self.group.addButton(self.nearby_btn, self.nearby_index)
         col.addWidget(self.nearby_btn)
@@ -292,6 +293,14 @@ class MainWindow(QMainWindow):
                                     on_drop=self._drop_on_phone, parent=side)
         self.group.addButton(self.phone_btn, self.phone_index)
         col.addWidget(self.phone_btn)
+
+        # programok (telepítés / eltávolítás kategóriánként)
+        self.programs_page = ProgramsPage(ctrl)
+        self.programs_index = self.stack.addWidget(self.programs_page)
+        self.programs_btn = SideButton(mac_tile_icon("layout-grid", "#8B5CF6"),
+                                       "Programok – telepítés és eltávolítás kategóriánként", parent=side)
+        self.group.addButton(self.programs_btn, self.programs_index)
+        col.addWidget(self.programs_btn)
 
         # tisztítás (saját mappa + rendszer)
         self.cleaner = Cleaner(self)
@@ -406,7 +415,8 @@ class MainWindow(QMainWindow):
         i = self.stack.currentIndex()
         return {self.remote_index: "send", self.nearby_index: "send",
                 self.files_index: "drives", self.home_index: "home", self.clean_index: "general",
-                self.phone_index: "send", self.downloads_index: "send"}.get(i, "messaging")
+                self.phone_index: "send", self.downloads_index: "send",
+                self.programs_index: "general"}.get(i, "messaging")
 
     def apply_glass(self):
         on = self.ctrl.opt("glass", True)
@@ -568,6 +578,36 @@ class MainWindow(QMainWindow):
             self.lock_screen.setGeometry(self.central.rect())
             self.lock_screen.raise_()
 
+    def show_in_files(self, path: str) -> bool:
+        """Megnyitja a fájl mappáját a Kapocs fájlkezelőjében, és kijelöli a fájlt.
+        False, ha egyik meghajtón sincs (akkor a hívó a rendszer fájlkezelőjét nyitja)."""
+        if self.ctrl.locked or not path or not os.path.exists(path):
+            return False
+        path = os.path.realpath(path)
+        folder = path if os.path.isdir(path) else os.path.dirname(path)
+
+        def holds(d):
+            root = os.path.normpath(d.path)
+            return root == "/" or folder == root or folder.startswith(root + os.sep)
+        drives = [d for d in mounted_drives() if getattr(d, "usable", True) and holds(d)]
+        if not drives:
+            return False
+        drive = max(drives, key=lambda d: len(os.path.normpath(d.path)))
+        self.files_page.open_drive(drive, folder)
+        self.stack.setCurrentIndex(self.files_index)
+        idx = next((i for i, d in self.drive_ids.items() if d.key == drive.key), None)
+        if idx is not None:
+            self.group.button(idx).setChecked(True)
+        else:
+            self.group.setExclusive(False)
+            for b in self.group.buttons():
+                b.setChecked(False)
+            self.group.setExclusive(True)
+        if path != folder:
+            self.files_page.reveal(path)
+        self.ctrl.show_window()
+        return True
+
     def select(self, index: int):
         if self.ctrl.locked:
             return
@@ -591,7 +631,8 @@ class MainWindow(QMainWindow):
             self.settings.setValue("last", self.files_index)
             self.settings.setValue("files/last_drive", d.key)
             return
-        valid = list(range(len(self.ctrl.services))) + [self.home_index, self.phone_index, self.clean_index]
+        valid = list(range(len(self.ctrl.services))) + [self.home_index, self.phone_index, self.clean_index,
+                                                         self.programs_index]
         if self.ctrl.opt("show_remote", True):
             valid.append(self.remote_index)
         if self.ctrl.opt("show_nearby", True):

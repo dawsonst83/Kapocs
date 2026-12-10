@@ -229,7 +229,7 @@ class _Tile(QFrame):
         super().mouseReleaseEvent(e)
 
     def mouseDoubleClickEvent(self, e):
-        QDesktopServices.openUrl(QUrl.fromLocalFile(self.path))
+        open_file(self.path)
 
 
 class _DupBridge(QObject):
@@ -578,7 +578,7 @@ class DupCard(HCard):
     def _open_item(self, item, _col):
         p = item.data(0, Qt.ItemDataRole.UserRole)
         if p:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(p)))
+            open_file(os.path.dirname(p))
 
     def remove(self, permanent):
         paths = self._checked()
