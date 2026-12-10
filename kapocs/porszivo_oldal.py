@@ -95,10 +95,52 @@ class VacuumPage(QWidget):
         self.verify_box.setOpenExternalLinks(True)
         self.verify_box.hide()
         form.addRow(self.verify_box)
-        self.login_btn = QPushButton("Bejelentkezés")
+        # kétlépcsős azonosítás: a kapott kód beírása (a Kapocson belül)
+        self.code_row = QWidget()
+        vr = QHBoxLayout(self.code_row)
+        vr.setContentsMargins(0, 0, 0, 0)
+        self.code = QLineEdit()
+        self.code.setPlaceholderText("a kapott ellenőrző kód")
+        self.code.returnPressed.connect(self.verify_code)
+        vr.addWidget(self.code, 1)
+        self.code_btn = QPushButton("Ellenőrzés")
+        self.code_btn.clicked.connect(self.verify_code)
+        vr.addWidget(self.code_btn)
+        self.code_row.hide()
+        form.addRow(self.code_row)
+        brow = QHBoxLayout()
+        self.qr_btn = QPushButton("Belépés QR-kóddal (ajánlott)")
+        self.qr_btn.setToolTip("A Xiaomi Home appal kell beolvasni – nem kell jelszó, ellenőrző kód és képes kód sem")
+        self.qr_btn.clicked.connect(self.qr_login)
+        brow.addWidget(self.qr_btn)
+        self.login_btn = QPushButton("Bejelentkezés jelszóval")
         self.login_btn.clicked.connect(self.login)
-        form.addRow(self.login_btn)
+        brow.addWidget(self.login_btn)
+        form.addRow(brow)
         self.stack.addWidget(login)
+
+        # --- 1b. QR-kód
+        qr = QFrame()
+        card_frame(qr)
+        ql = QVBoxLayout(qr)
+        qt = QLabel("<b>Olvasd be a QR-kódot a Xiaomi Home appal</b><br>"
+                    "Az appban: Profil fül → a jobb felső sarokban a beolvasó (szkenner) ikon. Ha a telefonon "
+                    "jóváhagyod, a Kapocs magától továbblép.")
+        qt.setWordWrap(True)
+        ql.addWidget(qt)
+        self.qr_img = QLabel()
+        self.qr_img.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        ql.addWidget(self.qr_img, 1)
+        self.qr_link = QLabel()
+        self.qr_link.setTextFormat(Qt.TextFormat.RichText)
+        self.qr_link.setOpenExternalLinks(True)
+        self.qr_link.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        ql.addWidget(self.qr_link)
+        qb = QPushButton("Mégse")
+        qb.clicked.connect(self._qr_cancel)
+        ql.addWidget(qb, 0, Qt.AlignmentFlag.AlignCenter)
+        self.qr_page = qr
+        self._qr_cancelled = False
 
         # --- 2. a porszívó kiválasztása
         pick = QFrame()
@@ -170,6 +212,8 @@ class VacuumPage(QWidget):
         cl.addStretch(1)
         self.stack.addWidget(ctl)
 
+        self.stack.addWidget(self.qr_page)                 # 3: QR-kód
+
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
         self._restore()
@@ -210,6 +254,8 @@ class VacuumPage(QWidget):
 
     def _enable(self, on):
         self.login_btn.setEnabled(on)
+        self.qr_btn.setEnabled(on)
+        self.code_btn.setEnabled(on)
         self.refresh_btn.setEnabled(on)
         for k, b in self.act_btns.items():
             b.setEnabled(on and k in self.ids)
@@ -231,12 +277,25 @@ class VacuumPage(QWidget):
     def _logged_in(self, user, region, devs, err):
         self.cap_row.hide()
         self.verify_box.hide()
+        self.code_row.hide()
         if isinstance(err, NeedVerification):
-            self.verify_box.setText(f"<b>A Xiaomi ellenőrzést kér.</b> Nyisd meg <a href='{err.url}'>ezt a linket</a> a "
-                                    "böngészőben, jelentkezz be, és hagyd jóvá (kódot kapsz e-mailben vagy SMS-ben). "
-                                    "Utána nyomd meg újra a „Bejelentkezés” gombot.")
-            self.verify_box.show()
-            self.status.setText("")
+            cloud, url = self.cloud, err.url
+
+            def sent(where, e2):
+                if e2 is not None:
+                    self.verify_box.setText(f"<b>A Xiaomi ellenőrzést kér,</b> de a kódot nem sikerült elküldetni "
+                                            f"({e2}).<br>Lépj be inkább <b>QR-kóddal</b>.")
+                    self.verify_box.show()
+                    return
+                self.verify_box.setText(f"<b>A Xiaomi ellenőrzést kér.</b> Elküldte a kódot {where}-ben"
+                                        f"{' (nézd meg a levélszemetet is)' if where == 'e-mail' else ''}. "
+                                        "Írd be ide:")
+                self.verify_box.show()
+                self.code.clear()
+                self.code_row.show()
+                self.code.setFocus()
+                self._pending = (user, region)
+            self._run(lambda: cloud.start_verification(url), sent, "A Xiaomi ellenőrző kódot küld…")
             return
         if isinstance(err, NeedCaptcha):
             pm = QPixmap()
@@ -267,6 +326,75 @@ class VacuumPage(QWidget):
             self.dev_list.addItem(it)
         self.dev_list.setCurrentRow(0)
         self.stack.setCurrentIndex(1)
+        self.status.setText("")
+
+    def verify_code(self):
+        if self.cloud is None or not getattr(self, "_pending", None):
+            return
+        cloud, code = self.cloud, self.code.text().strip()
+        user, region = self._pending
+
+        def work():
+            cloud.finish_verification(code)
+            return vacuums(cloud.devices())
+
+        def done(devs, err):
+            if err is not None:
+                self.status.setText(f"⚠ {err}")
+                return
+            self.code_row.hide()
+            self._pending = None
+            self._logged_in(user, region, devs, None)
+        self._run(work, done, "Ellenőrzés…")
+
+    # --- belépés QR-kóddal
+    def qr_login(self):
+        region = self.region.currentData()
+        self.cloud = self.cloud_factory(region, state={"device_id": (self.store.get("cloud") or {}).get("device_id")})
+        cloud = self.cloud
+        self._qr_cancelled = False
+
+        def shown(res, err):
+            if err is not None:
+                self.status.setText(f"⚠ {err}")
+                return
+            img, link = res
+            pm = QPixmap()
+            pm.loadFromData(img)
+            if not pm.isNull():
+                pm = pm.scaled(260, 260, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            self.qr_img.setPixmap(pm)
+            self.qr_link.setText(f"<a href='{link}'>vagy nyisd meg ezt a linket a telefonon</a>" if link else "")
+            self.stack.setCurrentWidget(self.qr_page)
+            self.status.setText("Várakozás a beolvasásra…")
+            self._wait_qr(cloud, region)
+        self._run(cloud.qr_start, shown, "QR-kód kérése…")
+
+    def _wait_qr(self, cloud, region):
+        job = _Job(self)
+        self.jobs.add(job)
+
+        def work():
+            if not cloud.qr_wait(lambda: self._qr_cancelled):
+                return None
+            return vacuums(cloud.devices())
+
+        def done(devs, err, job=job):
+            self.jobs.discard(job)
+            job.deleteLater()
+            if self._qr_cancelled:
+                return
+            self.stack.setCurrentIndex(0)
+            if err is not None:
+                self.status.setText(f"⚠ {err}")
+                return
+            self._logged_in(self.user.text().strip(), region, devs, None)
+        job.done.connect(done)
+        job.run(work)
+
+    def _qr_cancel(self):
+        self._qr_cancelled = True
+        self.stack.setCurrentIndex(0)
         self.status.setText("")
 
     def choose_device(self):

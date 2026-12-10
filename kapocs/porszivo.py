@@ -18,6 +18,7 @@ import http.cookiejar
 import json
 import os
 import random
+import re
 import string
 import time
 import urllib.error
@@ -154,8 +155,14 @@ class Http:
     def cookie(self, name) -> str:
         return next((c.value for c in self.jar if c.name == name), "")
 
-    def request(self, method, url, params=None, data=None, headers=None, cookies=None, follow=True):
-        """→ (állapotkód, szöveg vagy bájtok, Location fejléc)"""
+    last_headers = {}
+
+    def cookies(self, name) -> list:
+        return [c.value for c in self.jar if c.name == name]
+
+    def request(self, method, url, params=None, data=None, headers=None, cookies=None, follow=True,
+                timeout=HTTP_TIMEOUT):
+        """→ (állapotkód, szöveg vagy bájtok, Location fejléc); a válasz fejlécei: self.last_headers"""
         if params:
             url += ("&" if "?" in url else "?") + urllib.parse.urlencode(params)
         body = urllib.parse.urlencode(data).encode() if data is not None else (b"" if method == "POST" else None)
@@ -165,18 +172,26 @@ class Http:
             dom = ".".join(host.split(".")[-2:])
             for k, v in cookies.items():
                 self.set_cookie(k, str(v), dom)
-        for _ in range(6):
+        for _ in range(8):
             try:
-                with self.opener.open(req, timeout=HTTP_TIMEOUT) as r:
+                with self.opener.open(req, timeout=timeout) as r:
+                    self.last_headers = {k.lower(): v for k, v in r.headers.items()}
                     return r.status, r.read(), r.headers.get("Location", "")
             except urllib.error.HTTPError as e:
+                self.last_headers = {k.lower(): v for k, v in (e.headers.items() if e.headers else [])}
                 loc = e.headers.get("Location", "") if e.headers else ""
                 if e.code in (301, 302, 303, 307) and loc and follow:
                     req = urllib.request.Request(urllib.parse.urljoin(req.full_url, loc), method="GET",
                                                  headers=dict(headers or {}))
                     continue
                 return e.code, e.read() or b"", loc
-            except (urllib.error.URLError, OSError) as e:
+            except TimeoutError:
+                raise
+            except urllib.error.URLError as e:
+                if isinstance(getattr(e, "reason", None), TimeoutError):
+                    raise TimeoutError() from e
+                raise XiaomiError("Nem érem el a Xiaomi szerverét. Van internetkapcsolat?") from e
+            except OSError as e:
                 raise XiaomiError("Nem érem el a Xiaomi szerverét. Van internetkapcsolat?") from e
         raise XiaomiError("Túl sok átirányítás a Xiaomi szerverén.")
 
@@ -193,12 +208,15 @@ class XiaomiCloud:
         self.http = http or Http()
         st = state or {}
         self.device_id = st.get("device_id") or _rand(6, string.ascii_lowercase)
-        self.agent = st.get("agent") or ("Android-7.1.1-1.0.0-ONEPLUS A3010-136-" + _rand(13, string.ascii_uppercase)
-                                         + " APP/xiaomi.smarthome APPV/62830")
+        self.agent = st.get("agent") or (_rand(18, string.ascii_lowercase) + "-" + _rand(13, "ABCDE")
+                                         + " APP/com.xiaomi.mihome APPV/10.5.201")
         self.user_id = st.get("user_id", "")
         self.ssecurity = st.get("ssecurity", "")
         self.service_token = st.get("service_token", "")
         self._sign = ""
+        self._context = ""                     # kétlépcsős azonosítás folyamata
+        self._flag = 8                         # 8: e-mail, 4: SMS
+        self._lp = None                        # QR-kódos belépés: a várakozás címe
         for dom in ("mi.com", "xiaomi.com"):
             self.http.set_cookie("sdkVersion", "accountsdk-18.8.15", dom)
             self.http.set_cookie("deviceId", self.device_id, dom)
@@ -239,10 +257,7 @@ class XiaomiCloud:
             location = j.get("location") or ""
             if not location:
                 raise XiaomiError("A Xiaomi nem adott belépési címet. Próbáld újra később.")
-            self.http.request("GET", location, headers=self._headers())
-            self.service_token = self.http.cookie("serviceToken")
-            if not self.service_token:
-                raise XiaomiError("A Xiaomi nem adott belépési kulcsot. Próbáld újra később.")
+            self._finish_location(location)
             return True
         if j.get("notificationUrl"):
             url = j["notificationUrl"]
@@ -258,6 +273,135 @@ class XiaomiCloud:
         if code == 87001:
             raise XiaomiError("Hibás ellenőrző kód. Próbáld újra.")
         raise XiaomiError("A bejelentkezés nem sikerült" + (f" (kód: {code})" if code else "") + ".")
+
+    def _finish_location(self, location: str):
+        """A belépés utolsó lépése: a location / STS cím → serviceToken süti."""
+        self.http.request("GET", location, headers=self._headers())
+        self.service_token = self.http.cookie("serviceToken")
+        if not self.service_token:
+            raise XiaomiError("A Xiaomi nem adott belépési kulcsot. Próbáld újra később.")
+
+    def _numeric_user_id(self):
+        for v in getattr(self.http, "cookies", lambda n: [])("userId") or []:
+            if str(v).isdigit():
+                return str(v)
+        return self.user_id
+
+    # --- kétlépcsős azonosítás (kód e-mailben vagy SMS-ben) – a Kapocson belül
+    def start_verification(self, notification_url: str) -> str:
+        """Elküldeti a kódot. → "e-mail" vagy "SMS" (hová ment)."""
+        h = self._headers()
+        self.http.request("GET", notification_url, headers=h)
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(notification_url).query)
+        self._context = (q.get("context") or [""])[0]
+        if not self._context:
+            raise XiaomiError("A Xiaomi ellenőrző oldala nem a várt formájú.")
+        base = {"sid": "xiaomiio", "context": self._context, "_locale": "en_US"}
+        st, body, _ = self.http.request("GET", ACCOUNT + "/identity/list", params=base, headers=h)
+        j = _json_text(body.decode("utf-8", "replace") if isinstance(body, bytes) else body)
+        opts = j.get("options") or ([j["flag"]] if "flag" in j else [8])
+        self._flag = 8 if 8 in opts else (4 if 4 in opts else 8)
+        kind = "Email" if self._flag == 8 else "Phone"
+        st, body, _ = self.http.request(
+            "POST", ACCOUNT + f"/identity/auth/send{kind}Ticket",
+            params=dict(base, _dc=str(int(time.time() * 1000)), mask="0"),
+            data={"retry": "0", "icode": "", "_json": "true", "ick": self.http.cookie("ick")}, headers=h)
+        j = _json_text(body.decode("utf-8", "replace") if isinstance(body, bytes) else body)
+        if j.get("code") not in (0, None):
+            if j.get("code") == 70022 or "limit" in str(j).lower():
+                raise XiaomiError("Ma már túl sok ellenőrző kódot kértél. Próbáld holnap, vagy lépj be QR-kóddal.")
+            raise XiaomiError(f"A Xiaomi nem küldte el a kódot (kód: {j.get('code')}).")
+        return "e-mail" if self._flag == 8 else "SMS"
+
+    def finish_verification(self, code: str):
+        """A kapott kóddal befejezi a belépést."""
+        code = str(code or "").strip()
+        if not code or not self._context:
+            raise XiaomiError("Írd be a kapott kódot.")
+        h = self._headers()
+        kind = "Email" if self._flag == 8 else "Phone"
+        base = {"sid": "xiaomiio", "context": self._context, "mask": "0", "_locale": "en_US"}
+        st, body, loc = self.http.request(
+            "POST", ACCOUNT + f"/identity/auth/verify{kind}",
+            params=dict(base, _flag=str(self._flag), _json="true"),
+            data={"_flag": str(self._flag), "ticket": code, "trust": "true", "_json": "true",
+                  "ick": self.http.cookie("ick")}, headers=h, follow=False)
+        text = body.decode("utf-8", "replace") if isinstance(body, bytes) else str(body)
+        j = _json_text(text)
+        if j.get("code") not in (0, None) and not j.get("location"):
+            raise XiaomiError("Hibás vagy lejárt kód. Kérj újat.")
+        finish = j.get("location") or loc
+        if not finish:
+            m = re.search(r'https://account\.xiaomi\.com/identity/result/check\?[^"\']+', text)
+            finish = m.group(0) if m else ""
+        if not finish:
+            _st, _b, finish = self.http.request("GET", ACCOUNT + "/identity/result/check",
+                                                params={"sid": "xiaomiio", "context": self._context,
+                                                        "_locale": "en_US"}, headers=h, follow=False)
+        if not finish:
+            raise XiaomiError("A Xiaomi nem fejezte be az ellenőrzést. Próbáld újra.")
+        end_url = finish
+        if "identity/result/check" in finish:
+            _st, _b, end_url = self.http.request("GET", finish, headers=h, follow=False)
+        if not end_url:
+            raise XiaomiError("A Xiaomi nem fejezte be az ellenőrzést. Próbáld újra.")
+        st, body, sts = self.http.request("GET", end_url, headers=h, follow=False)
+        text = body.decode("utf-8", "replace") if isinstance(body, bytes) else str(body)
+        if st == 200 and "Tips" in text:
+            st, body, sts = self.http.request("GET", end_url, headers=h, follow=False)
+            text = body.decode("utf-8", "replace") if isinstance(body, bytes) else str(body)
+        try:
+            ep = json.loads(self.http.last_headers.get("extension-pragma") or "{}")
+        except ValueError:
+            ep = {}
+        if not ep.get("ssecurity"):
+            raise XiaomiError("A Xiaomi nem adott belépési kulcsot az ellenőrzés után. Próbáld a QR-kódos belépést.")
+        self.ssecurity = ep["ssecurity"]
+        if not sts:
+            i = text.find("https://sts.api.io.mi.com/sts")
+            sts = text[i:text.find('"', i)] if i >= 0 else ""
+        if not sts:
+            raise XiaomiError("A Xiaomi nem adott belépési címet. Próbáld újra.")
+        self._finish_location(sts)
+        self.user_id = self._numeric_user_id()
+        if not self.user_id:
+            raise XiaomiError("A Xiaomi nem adta meg a fiók azonosítóját. Próbáld a QR-kódos belépést.")
+        return True
+
+    # --- belépés QR-kóddal (a Xiaomi Home appal kell beolvasni; nincs jelszó, kód, captcha)
+    def qr_start(self):
+        """→ (a QR-kód képe, a belépési link)"""
+        st, body, _ = self.http.request("GET", ACCOUNT + "/longPolling/loginUrl", params={
+            "_qrsize": "480", "qs": "%3Fsid%3Dxiaomiio%26_json%3Dtrue", "callback": "https://sts.api.io.mi.com/sts",
+            "_hasLogo": "false", "sid": "xiaomiio", "serviceParam": "", "_locale": "en_GB",
+            "_dc": str(int(time.time() * 1000))})
+        j = _json_text(body.decode("utf-8", "replace") if isinstance(body, bytes) else body)
+        if not j.get("qr") or not j.get("lp"):
+            raise XiaomiError("A Xiaomi nem adott QR-kódot. Próbáld újra később.")
+        self._lp, self._qr_timeout = j["lp"], float(j.get("timeout") or 300)
+        _st, img, _ = self.http.request("GET", j["qr"])
+        return (img if isinstance(img, bytes) else str(img).encode()), str(j.get("loginUrl") or "")
+
+    def qr_wait(self, cancelled=lambda: False) -> bool:
+        """Megvárja, amíg az appal beolvasod (legfeljebb a Xiaomi szerinti időkorlátig)."""
+        if not self._lp:
+            raise XiaomiError("Előbb kérj QR-kódot.")
+        end = time.monotonic() + self._qr_timeout
+        while time.monotonic() < end:
+            if cancelled():
+                return False
+            try:
+                st, body, _ = self.http.request("GET", self._lp, timeout=10)
+            except TimeoutError:
+                continue
+            if st == 200:
+                j = _json_text(body.decode("utf-8", "replace") if isinstance(body, bytes) else body)
+                if j.get("ssecurity"):
+                    self.ssecurity, self.user_id = j["ssecurity"], str(j.get("userId") or "")
+                    self._finish_location(j.get("location") or "")
+                    return True
+            time.sleep(1)
+        raise XiaomiError("Lejárt a QR-kód. Kérj újat.")
 
     # --- titkosított API-hívás
     def call(self, path: str, data: dict) -> dict:
@@ -295,12 +439,30 @@ class XiaomiCloud:
         return res if isinstance(res, dict) else {}
 
     def devices(self) -> list:
-        res = self.call("/home/device_list", {"getVirtualModel": True, "getHuamiDevices": 1,
-                                              "get_split_device": False, "support_smart_home": True})
-        out = []
-        for d in (res.get("result") or {}).get("list") or []:
-            out.append(dict(did=str(d.get("did") or ""), name=str(d.get("name") or ""),
-                            model=str(d.get("model") or ""), online=bool(d.get("isOnline"))))
+        """A fiók eszközei (az otthonok szerint, ahogy a Xiaomi Home app; ha az nem megy, a régi lista)."""
+        raw = []
+        try:
+            homes = self.call("/v2/homeroom/gethome", {"fg": True, "fetch_share": True, "fetch_share_dev": True,
+                                                        "limit": 300, "app_ver": 7})
+            for h in (homes.get("result") or {}).get("homelist") or []:
+                res = self.call("/v2/home/home_device_list",
+                                {"home_owner": int(self.user_id) if str(self.user_id).isdigit() else self.user_id,
+                                 "home_id": int(h["id"]) if str(h.get("id", "")).isdigit() else h.get("id"),
+                                 "limit": 200, "get_split_device": True, "support_smart_home": True})
+                raw += (res.get("result") or {}).get("device_info") or []
+        except XiaomiError:
+            raw = []
+        if not raw:
+            res = self.call("/home/device_list", {"getVirtualModel": True, "getHuamiDevices": 1,
+                                                  "get_split_device": False, "support_smart_home": True})
+            raw = (res.get("result") or {}).get("list") or []
+        out, seen = [], set()
+        for d in raw:
+            did = str(d.get("did") or "")
+            if did and did not in seen:
+                seen.add(did)
+                out.append(dict(did=did, name=str(d.get("name") or ""), model=str(d.get("model") or ""),
+                                online=bool(d.get("isOnline", True))))
         return out
 
     def get_props(self, did: str, pairs: list) -> dict:
@@ -436,4 +598,4 @@ def forget_store(path: str = None):
 
 
 __all__ = [n for n in list(globals()) if not n.startswith("_") and n not in (
-    "base64", "hashlib", "http", "json", "os", "random", "string", "time", "urllib", "DATA_DIR")]
+    "base64", "hashlib", "http", "json", "os", "random", "re", "string", "time", "urllib", "DATA_DIR")]

@@ -1,5 +1,10 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 2.1.6
+- Porszívó: új, ajánlott belépés QR-kóddal – a Xiaomi Home appal kell beolvasni (Profil → jobb felül a beolvasó ikon), így nem kell jelszó, ellenőrző kód és képes kód sem.
+- Porszívó: ha jelszavas belépésnél a Xiaomi ellenőrzést kér, a kódot (e-mailben vagy SMS-ben) mostantól a Kapocsba kell beírni, és a Kapocs megjegyezteti a gépet a Xiaomival. Eddig a böngészős jóváhagyás után a belépés újra elölről kezdődött.
+- A Xiaomi eszközlistáját a Kapocs most az otthonok szerint kéri le, ahogy az app is.
+
 ## 2.1.5
 - Új (kísérleti): Porszívó a bal sávban, a Router fölött (zöld ikon). Xiaomi robotporszívó (pl. Xiaomi Robot Vacuum X20+) a Xiaomi felhőjén át: bejelentkezés a Xiaomi-fiókkal (amivel a Xiaomi Home appba), aztán látszik az akku, hogy mit csinál, és ha hibát jelez; gombok: Takarítás, Szünet, Leállítás, Dokkolóba, Keress meg. A jelszót a Kapocs nem menti el, csak a belépési kulcsot (csak te olvashatod). Ez nem hivatalos csatorna: ha a Xiaomi változtat rajta, átmenetileg leállhat.
 - Router: új „Download Master” gomb – az ASUS routerek letöltője (a routerbe dugott USB-s meghajtóra tölt), a Kapocs ablakában.

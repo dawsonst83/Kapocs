@@ -38,19 +38,56 @@ class FakeHttp:
     """A Xiaomi szervereinek egyszerű utánzata."""
 
     def __init__(self, mode="ok"):
-        self.mode, self.cookies, self.calls = mode, {}, []
+        self.mode, self.cookies_, self.calls = mode, {}, []
         self.ssecurity = base64.b64encode(b"titkos-ssecurity").decode()
+        self.last_headers = {}
+        self.polls = 0
 
     def set_cookie(self, name, value, domain):
-        self.cookies[name] = value
+        self.cookies_[name] = value
 
     def cookie(self, name):
-        return self.cookies.get(name, "")
+        return self.cookies_.get(name, "")
 
-    def request(self, method, url, params=None, data=None, headers=None, cookies=None, follow=True):
-        self.calls.append((method, url, dict(params or {})))
+    def cookies(self, name):
+        v = self.cookies_.get(name)
+        return [v, "42"] if v else ["42"]
+
+    def request(self, method, url, params=None, data=None, headers=None, cookies=None, follow=True, timeout=20):
+        self.calls.append((method, url, dict(params or {}), dict(data or {})))
+        self.last_headers = {}
         for k, v in (cookies or {}).items():
-            self.cookies[k] = v
+            self.cookies_[k] = v
+        A = "https://account.xiaomi.com"
+        if url.startswith(A + "/identity/authStart"):
+            self.cookies_["ick"] = "ICK"
+            return 200, b"<html>", ""
+        if url == A + "/identity/list":
+            assert params["context"] == "CTX"
+            return 200, b'&&&START&&&{"code":0,"flag":8,"options":[8,4]}', ""
+        if url == A + "/identity/auth/sendEmailTicket":
+            assert data["ick"] == "ICK"
+            return 200, b'{"code":0}', ""
+        if url == A + "/identity/auth/verifyEmail":
+            if data["ticket"] != "123456":
+                return 200, b'&&&START&&&{"code":70014}', ""
+            return 200, b'&&&START&&&{"code":0,"location":"https://account.xiaomi.com/identity/result/check?x=1"}', ""
+        if url.startswith(A + "/identity/result/check"):
+            return 302, b"", "https://account.xiaomi.com/pass/serviceLoginAuth2/end?y=2"
+        if url.startswith(A + "/pass/serviceLoginAuth2/end"):
+            self.last_headers = {"extension-pragma": json.dumps({"ssecurity": self.ssecurity})}
+            return 302, b"", "https://sts.api.io.mi.com/sts?z=3"
+        if url == A + "/longPolling/loginUrl":
+            return 200, b'&&&START&&&{"qr":"https://account.xiaomi.com/qr.png","lp":"https://lp.account.xiaomi.com/lp/1",' \
+                        b'"loginUrl":"https://account.xiaomi.com/l","timeout":5}', ""
+        if url == A + "/qr.png":
+            return 200, b"\x89PNG qr", ""
+        if url.startswith("https://lp.account.xiaomi.com"):
+            self.polls += 1
+            if self.polls < 2:
+                raise TimeoutError()
+            return 200, ('&&&START&&&' + json.dumps({"ssecurity": self.ssecurity, "userId": 42,
+                                                     "location": "https://sts.api.io.mi.com/sts?q"})).encode(), ""
         if url.endswith("/pass/serviceLogin"):
             return 200, b'&&&START&&&{"_sign":"ALAIRAS"}', ""
         if url.endswith("/pass/serviceLoginAuth2"):
@@ -64,7 +101,7 @@ class FakeHttp:
             return 200, ('&&&START&&&' + json.dumps({"ssecurity": self.ssecurity, "userId": 42, "code": 0,
                                                      "location": "https://sts.api.io.mi.com/sts?x"})).encode(), ""
         if url.startswith("https://sts.api.io.mi.com"):
-            self.cookies["serviceToken"] = "SZOLGALTATAS"
+            self.cookies_["serviceToken"] = "SZOLGALTATAS"
             return 200, b"ok", ""
         if "/pass/getCode" in url:
             return 200, b"\x89PNG kep", ""
@@ -90,7 +127,7 @@ def test_bejelentkezes_es_hivasok():
     from kapocs.porszivo import XiaomiCloud, vacuums
     h = FakeHttp()
     c = XiaomiCloud("de", http=h)
-    assert h.cookies["sdkVersion"] and h.cookies["deviceId"] == c.device_id
+    assert h.cookies_["sdkVersion"] and h.cookies_["deviceId"] == c.device_id
     assert c.login("pezo@example.com", "jelszo")
     assert c.logged_in and c.user_id == "42" and c.service_token == "SZOLGALTATAS"
     auth = [x for x in h.calls if x[1].endswith("serviceLoginAuth2")][0][2]
@@ -107,6 +144,33 @@ def test_bejelentkezes_es_hivasok():
     c2 = XiaomiCloud("de", http=FakeHttp(), state=st)
     assert c2.logged_in and c2.device_id == c.device_id
     assert "jelszo" not in json.dumps(st)                             # a jelszó nem kerül bele
+
+
+def test_ketlepcsos_azonositas_a_kapocsban():
+    from kapocs.porszivo import XiaomiCloud, NeedVerification, XiaomiError
+    h = FakeHttp("2fa")
+    c = XiaomiCloud("de", http=h)
+    with pytest.raises(NeedVerification) as e:
+        c.login("pezo@example.com", "jelszo")
+    url = e.value.url.replace("authStart?x=1", "authStart?context=CTX")
+    assert c.start_verification(url) == "e-mail"
+    with pytest.raises(XiaomiError, match="Hibás vagy lejárt"):
+        c.finish_verification("000000")
+    assert c.finish_verification("123456")
+    assert c.logged_in and c.ssecurity == h.ssecurity and c.service_token == "SZOLGALTATAS" and c.user_id == "42"
+    verify = [x for x in h.calls if x[1].endswith("verifyEmail")][-1]
+    assert verify[3]["trust"] == "true"                               # ezt a gépet megjegyzi a Xiaomi
+    assert [d["did"] for d in c.devices()] == ["111", "222"]
+
+
+def test_qr_kodos_belepes():
+    from kapocs.porszivo import XiaomiCloud
+    h = FakeHttp()
+    c = XiaomiCloud("de", http=h)
+    img, link = c.qr_start()
+    assert img.startswith(b"\x89PNG") and link == "https://account.xiaomi.com/l"
+    assert c.qr_wait()                                                # az első várakozás lejár, a második sikeres
+    assert c.logged_in and c.user_id == "42" and c.service_token == "SZOLGALTATAS"
 
 
 def test_bejelentkezes_hibak():
@@ -195,6 +259,9 @@ class FakeCloud:
         return dict(self.st, ssecurity="s", service_token="t", region=self.region)
 
     def login(self, user, pw, captcha=""):
+        if pw == "2fa":
+            from kapocs.porszivo import NeedVerification
+            raise NeedVerification("https://account.xiaomi.com/identity/authStart?context=CTX")
         if pw == "rossz":
             from kapocs.porszivo import XiaomiError
             raise XiaomiError("Hibás felhasználónév vagy jelszó.")
@@ -204,6 +271,20 @@ class FakeCloud:
 
     def get_props(self, did, pairs):
         return {(2, 1): 1, (3, 1): 64, (3, 2): 1, (2, 2): 3}
+
+    def start_verification(self, url):
+        return "e-mail"
+
+    def finish_verification(self, code):
+        if code != "123456":
+            from kapocs.porszivo import XiaomiError
+            raise XiaomiError("Hibás vagy lejárt kód. Kérj újat.")
+
+    def qr_start(self):
+        return b"", "https://account.xiaomi.com/l"
+
+    def qr_wait(self, cancelled=lambda: False):
+        return True
 
     def action(self, did, siid, aiid, args=None):
         self.actions.append((siid, aiid))
@@ -288,3 +369,24 @@ def test_http_kliens_sutik_es_atiranyitas():
         assert seen[0][0] == "/sts?x=1" and seen[1][0] == "/vege"
     finally:
         srv.shutdown()
+
+
+def test_porszivo_oldal_ketlepcsos_es_qr(app, tmp):
+    from kapocs.porszivo_oldal import VacuumPage
+    page = VacuumPage(None, store_path=os.path.join(tmp, "a.json"), cloud_factory=lambda r, state=None: FakeCloud(r, state),
+                      spec_loader=lambda m: SPEC)
+    page.user.setText("pezo@example.com")
+    page.pw.setText("2fa")
+    page.login()
+    assert _wait(app, lambda: not page.code_row.isHidden() and not page.busy)
+    assert "e-mail" in page.verify_box.text()
+    page.code.setText("000000")
+    page.verify_code()
+    assert _wait(app, lambda: not page.busy) and "Hibás vagy lejárt" in page.status.text()
+    page.code.setText("123456")
+    page.verify_code()
+    assert _wait(app, lambda: page.stack.currentIndex() == 2 and page.ids)
+    page2 = VacuumPage(None, store_path=os.path.join(tmp, "b.json"), cloud_factory=lambda r, state=None: FakeCloud(r, state),
+                       spec_loader=lambda m: SPEC)
+    page2.qr_login()
+    assert _wait(app, lambda: page2.stack.currentIndex() == 2 and page2.ids)
