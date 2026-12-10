@@ -502,6 +502,7 @@ def parse_spec(spec: dict) -> dict:
     out = {"status_names": {}, "fault_names": {}}
     for svc in spec.get("services") or []:
         sname, siid = _short(svc.get("type")), svc.get("iid")
+        pnames = {pr.get("iid"): _short(pr.get("type")) for pr in svc.get("properties") or []}
         for pr in svc.get("properties") or []:
             pname, piid = _short(pr.get("type")), pr.get("iid")
             vals = {v.get("value"): str(v.get("description") or "") for v in pr.get("value-list") or []}
@@ -515,8 +516,16 @@ def parse_spec(spec: dict) -> dict:
                 out["charging"] = (siid, piid)
         for ac in svc.get("actions") or []:
             aname, aiid = _short(ac.get("type")), ac.get("iid")
-            if ac.get("in"):
-                continue                                         # paraméteres műveletet nem hívunk
+            ins = list(ac.get("in") or [])
+            if aname == "start-room-sweep" and len(ins) == 1 and "room" not in out:
+                out["room"] = (siid, aiid, ins[0])               # szobák takarítása (szobaszámokkal)
+                continue
+            if (aname == "start-clean" and len(ins) == 1 and pnames.get(ins[0]) == "clean-extend-data"
+                    and "room_ext" not in out):
+                out["room_ext"] = (siid, aiid, ins[0])           # Dreame-féle részletes takarítás
+                continue
+            if ins:
+                continue                                         # más paraméteres műveletet nem hívunk
             if aname in ("start-sweep", "start-clean", "start-sweep-mop") and "start" not in out:
                 out["start"] = (siid, aiid)
             elif aname in ("stop-sweeping", "stop-clean", "stop-sweep") and "stop" not in out:
@@ -563,6 +572,30 @@ def fetch_spec(model: str, http=None, cache_dir: str = None) -> dict:
     with open(path, "w", encoding="utf-8") as f:
         json.dump(spec, f)
     return spec
+
+
+# a szobák takarítása: a típus leírása nem mondja meg, milyen formában várja a szobaszámokat, ezért
+# több ismert formát próbálunk (amelyiket a porszívó elfogadja, azt a Kapocs megjegyzi)
+ROOM_METHODS = ("lista", "vesszo", "dreame")
+
+
+def room_command(ids: dict, rooms: list, method: str):
+    """→ (siid, aiid, in-paraméterek) a választott szobákhoz; None, ha ez a forma itt nem használható."""
+    rooms = [int(r) for r in rooms]
+    if method in ("lista", "vesszo") and "room" in ids:
+        siid, aiid, piid = ids["room"]
+        value = json.dumps(rooms, separators=(",", ":")) if method == "lista" else ",".join(map(str, rooms))
+        return siid, aiid, [{"piid": piid, "value": value}]
+    if method == "dreame" and "room_ext" in ids:
+        siid, aiid, piid = ids["room_ext"]
+        # [szoba, ismétlés, szívóerő (1: normál), víz (2: közepes), sorrend]
+        sel = [[r, 1, 1, 2, i + 1] for i, r in enumerate(rooms)]
+        return siid, aiid, [{"piid": piid, "value": json.dumps({"selects": sel}, separators=(",", ":"))}]
+    return None
+
+
+def room_methods(ids: dict) -> list:
+    return [m for m in ROOM_METHODS if room_command(ids, [1], m) is not None]
 
 
 def status_text(names: dict, value) -> str:

@@ -199,10 +199,14 @@ SPEC = {"type": "urn:miot-spec-v2:device:vacuum:0000A006:xiaomi-c102gl:1", "serv
                          {"value": 6, "description": "Charging"},
                          {"value": 4, "description": "Error"}, {"value": 13, "description": "Charging Completed"}]},
          {"iid": 2, "type": "urn:miot-spec-v2:property:fault:00000009:xiaomi-c102gl:1",
-          "value-list": [{"value": 0, "description": "No Faults"}, {"value": 3, "description": "Wheel Stuck"}]}],
+          "value-list": [{"value": 0, "description": "No Faults"}, {"value": 3, "description": "Wheel Stuck"}]},
+         {"iid": 4, "type": "urn:miot-spec-v2:property:room-ids:00000063:xiaomi-c102gl:1"}],
      "actions": [{"iid": 1, "type": "urn:miot-spec-v2:action:start-sweep:00002804:xiaomi-c102gl:1", "in": []},
                  {"iid": 2, "type": "urn:miot-spec-v2:action:stop-sweeping:00002805:xiaomi-c102gl:1", "in": []},
-                 {"iid": 3, "type": "urn:miot-spec-v2:action:start-room-sweep:0000280A:xiaomi-c102gl:1", "in": [9]}]},
+                 {"iid": 3, "type": "urn:miot-spec-v2:action:start-room-sweep:0000280A:xiaomi-c102gl:1", "in": [4]}]},
+    {"iid": 4, "type": "urn:xiaomi-spec:service:vacuum-extend:00007801:xiaomi-c102gl:1",
+     "properties": [{"iid": 10, "type": "urn:xiaomi-spec:property:clean-extend-data:0000000a:xiaomi-c102gl:1"}],
+     "actions": [{"iid": 1, "type": "urn:xiaomi-spec:action:start-clean:00002801:xiaomi-c102gl:1", "in": [10]}]},
     {"iid": 3, "type": "urn:miot-spec-v2:service:battery:00007805:xiaomi-c102gl:1",
      "properties": [{"iid": 1, "type": "urn:miot-spec-v2:property:battery-level:00000014:xiaomi-c102gl:1"},
                     {"iid": 2, "type": "urn:miot-spec-v2:property:charging-state:00000015:xiaomi-c102gl:1"}],
@@ -287,8 +291,13 @@ class FakeCloud:
     def qr_wait(self, cancelled=lambda: False):
         return True
 
+    reject = ()
+
     def action(self, did, siid, aiid, args=None):
-        self.actions.append((siid, aiid))
+        if args and any(a["value"] in self.reject for a in args):
+            from kapocs.porszivo import XiaomiError
+            raise XiaomiError("A porszívó nem fogadta el a parancsot (kód: -9999).")
+        self.actions.append((siid, aiid) if not args else (siid, aiid, args))
 
 
 def _wait(app, cond, secs=5):
@@ -396,3 +405,51 @@ def test_porszivo_oldal_ketlepcsos_es_qr(app, tmp):
                        spec_loader=lambda m: SPEC)
     page2.qr_login()
     assert _wait(app, lambda: page2.stack.currentIndex() == 2 and page2.ids)
+
+
+def test_szobak_parancsa():
+    from kapocs.porszivo import parse_spec, room_command, room_methods
+    ids = parse_spec(SPEC)
+    assert ids["room"] == (2, 3, 4) and ids["room_ext"] == (4, 1, 10)
+    assert room_methods(ids) == ["lista", "vesszo", "dreame"]
+    assert room_command(ids, [3, 5], "lista") == (2, 3, [{"piid": 4, "value": "[3,5]"}])
+    assert room_command(ids, [3, 5], "vesszo") == (2, 3, [{"piid": 4, "value": "3,5"}])
+    s, a, args = room_command(ids, [3, 5], "dreame")
+    assert (s, a) == (4, 1) and json.loads(args[0]["value"]) == {"selects": [[3, 1, 1, 2, 1], [5, 1, 1, 2, 2]]}
+    assert room_methods({}) == []
+
+
+def test_porszivo_szobak(app, tmp, monkeypatch):
+    from kapocs.porszivo_oldal import VacuumPage
+    clouds = []
+
+    def factory(region, state=None):
+        clouds.append(FakeCloud(region, state))
+        return clouds[-1]
+    store = os.path.join(tmp, "s.json")
+    page = VacuumPage(None, store_path=store, cloud_factory=factory, spec_loader=lambda m: SPEC)
+    page.user.setText("x")
+    page.pw.setText("jo")
+    page.login()
+    assert _wait(app, lambda: page.stack.currentIndex() == 2 and page.ids and not page.busy)
+    assert not page.rooms_box.isHidden() and len(page.room_btns) == 6
+    assert page.room_btns[2].text() == "3. szoba"
+    page.clean_rooms()
+    assert "Jelölj ki" in page.status.text()
+    cloud = clouds[-1]
+    cloud.reject = ("[3]",)                                         # az első formát nem fogadja el
+    page.room_btns[2].setChecked(True)
+    page.clean_rooms()
+    assert _wait(app, lambda: not page.busy and cloud.actions)
+    assert cloud.actions[-1] == (2, 3, [{"piid": 4, "value": "3"}])  # a második formával ment
+    assert json.load(open(store))["room_method"] == "vesszo"
+    page.next_room_method()                                         # „nem indult el”: a következő forma
+    assert _wait(app, lambda: not page.busy and len(cloud.actions) == 2)
+    assert cloud.actions[-1][:2] == (4, 1) and json.load(open(store))["room_method"] == "dreame"
+    page.room_count.setValue(8)
+    assert len(page.room_btns) == 8 and page.rooms()[-1]["id"] == 8
+    rs = page.rooms()
+    rs[2]["name"] = "Nappali"
+    page.store["rooms"] = rs
+    page._build_rooms()
+    assert page.room_btns[2].text() == "Nappali"

@@ -1,5 +1,8 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 2.1.8
+- Porszívó (kísérleti): szobánkénti takarítás. A Porszívó oldalon számozott szoba-gombok vannak (a porszívó a szobákat csak számmal ismeri): takaríttasd egyenként, nézd meg, melyik szám melyik szoba, és nevezd el (jobb klikk). Több szoba is kijelölhető. Ha nem indul el, a „Nem indult el? Próbáld másképp” gombbal a Kapocs másik formában küldi a szobaszámokat; amelyik működik, azt megjegyzi.
+
 ## 2.1.7
 - Porszívó: nem ír ki „Hiba: 68”-at, amikor nincs is hiba (a porszívó ilyenkor csak egy állapotkódot küld). Hibát csak akkor jelez, ha a porszívó tényleg hibás állapotban van. Az akku százaléka is jól látszik.
 

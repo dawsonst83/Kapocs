@@ -7,7 +7,12 @@ from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from PyQt6.QtWidgets import QComboBox, QStackedWidget  # noqa: E402
 from .porszivo import (XiaomiCloud, XiaomiError, NeedVerification, NeedCaptcha, REGIONS, vacuums,  # noqa: F401
-                       fetch_spec, parse_spec, status_text, load_store, save_store, forget_store)
+                       fetch_spec, parse_spec, status_text, load_store, save_store, forget_store,
+                       room_command, room_methods)
+from PyQt6.QtWidgets import QGridLayout  # noqa: E402
+
+DEFAULT_ROOMS = 6
+METHOD_LABEL = {"lista": "1. forma", "vesszo": "2. forma", "dreame": "3. forma"}
 
 VACUUM_COLOR = "#10B981"
 REFRESH_MS = 20000
@@ -211,6 +216,41 @@ class VacuumPage(QWidget):
             acts.addWidget(bt)
             self.act_btns[key] = bt
         cl.addLayout(acts)
+
+        # szobák: számozott gombok, átnevezhetők (a porszívó csak a szobák számát ismeri)
+        self.rooms_box = QFrame()
+        rl = QVBoxLayout(self.rooms_box)
+        rl.setContentsMargins(0, 8, 0, 0)
+        rh = QHBoxLayout()
+        rh.addWidget(QLabel("<b>Szobák</b>"))
+        rh.addStretch(1)
+        rh.addWidget(QLabel("Szobák száma:"))
+        self.room_count = QSpinBox()
+        self.room_count.setRange(1, 20)
+        self.room_count.valueChanged.connect(self._set_room_count)
+        rh.addWidget(self.room_count)
+        rl.addLayout(rh)
+        hint = QLabel("A porszívó a szobákat csak számmal ismeri. Takaríttasd egyenként, nézd meg, melyik szám "
+                      "melyik szoba, és nevezd el (jobb klikk a gombon). Több szobát is kijelölhetsz.")
+        hint.setWordWrap(True)
+        hint.setStyleSheet("color: palette(placeholder-text);")
+        rl.addWidget(hint)
+        self.room_grid = QGridLayout()
+        self.room_grid.setSpacing(6)
+        rl.addLayout(self.room_grid)
+        rb = QHBoxLayout()
+        self.rooms_go = QPushButton("▶ Kijelölt szobák takarítása")
+        self.rooms_go.clicked.connect(self.clean_rooms)
+        rb.addWidget(self.rooms_go)
+        self.rooms_other = QPushButton("Nem indult el? Próbáld másképp")
+        self.rooms_other.setToolTip("A Kapocs a szobaszámokat egy másik formában küldi el (3 ismert forma van)")
+        self.rooms_other.clicked.connect(self.next_room_method)
+        rb.addWidget(self.rooms_other)
+        rb.addStretch(1)
+        rl.addLayout(rb)
+        self.room_btns = []
+        self.rooms_box.hide()
+        cl.addWidget(self.rooms_box)
         cl.addStretch(1)
         self.stack.addWidget(ctl)
 
@@ -255,6 +295,9 @@ class VacuumPage(QWidget):
         job.run(fn)
 
     def _enable(self, on):
+        for w in ("rooms_go", "rooms_other"):
+            if hasattr(self, w):
+                getattr(self, w).setEnabled(on)
         self.login_btn.setEnabled(on)
         self.qr_btn.setEnabled(on)
         self.code_btn.setEnabled(on)
@@ -428,7 +471,133 @@ class VacuumPage(QWidget):
             return
         self.ids = ids or {}
         self._enable(True)
+        self._build_rooms()
         self.refresh()
+
+    # --- szobák
+    def rooms(self) -> list:
+        rs = self.store.get("rooms")
+        if not isinstance(rs, list) or not rs:
+            rs = [{"id": i, "name": ""} for i in range(1, DEFAULT_ROOMS + 1)]
+        return rs
+
+    def _build_rooms(self):
+        methods = room_methods(self.ids)
+        self.rooms_box.setVisible(bool(methods))
+        if not methods:
+            return
+        checked = {i for i, b in enumerate(self.room_btns) if b.isChecked()}   # a kijelölés megmarad
+        for b in self.room_btns:
+            self.room_grid.removeWidget(b)
+            b.deleteLater()
+        self.room_btns = []
+        rs = self.rooms()
+        self.room_count.blockSignals(True)
+        self.room_count.setValue(len(rs))
+        self.room_count.blockSignals(False)
+        for i, r in enumerate(rs):
+            b = QPushButton(r.get("name") or f"{r['id']}. szoba")
+            b.setCheckable(True)
+            b.setChecked(i in checked)
+            b.setToolTip(f"Szobaszám: {r['id']} – jobb klikk: átnevezés")
+            b.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            b.customContextMenuRequested.connect(lambda _p, i=i: self.rename_room(i))
+            self.room_grid.addWidget(b, i // 4, i % 4)
+            self.room_btns.append(b)
+        m = self.store.get("room_method")
+        self.rooms_other.setText("Nem indult el? Próbáld másképp" + (f" (most: {METHOD_LABEL.get(m, m)})" if m else ""))
+
+    def _set_room_count(self, n):
+        rs = self.rooms()
+        if n > len(rs):
+            used = {r["id"] for r in rs}
+            nxt = max(used) + 1 if used else 1
+            rs = rs + [{"id": nxt + k, "name": ""} for k in range(n - len(rs))]
+        else:
+            rs = rs[:n]
+        self.store["rooms"] = rs
+        self._save()
+        self._build_rooms()
+
+    def rename_room(self, i):
+        rs = self.rooms()
+        r = rs[i]
+        dlg = QDialog(self.window())
+        dlg.setWindowTitle("Szoba")
+        form = QFormLayout(dlg)
+        name = QLineEdit(r.get("name", ""))
+        name.setPlaceholderText(f"{r['id']}. szoba")
+        num = QSpinBox()
+        num.setRange(1, 999)
+        num.setValue(int(r["id"]))
+        num.setToolTip("A porszívó szerinti szobaszám (ritkán kell átírni)")
+        form.addRow("Név:", name)
+        form.addRow("Szobaszám:", num)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        bb.accepted.connect(dlg.accept)
+        bb.rejected.connect(dlg.reject)
+        form.addRow(bb)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            rs[i] = {"id": num.value(), "name": name.text().strip()[:40]}
+            self.store["rooms"] = rs
+            self._save()
+            self._build_rooms()
+
+    def selected_rooms(self) -> list:
+        rs = self.rooms()
+        return [rs[i] for i, b in enumerate(self.room_btns) if b.isChecked() and i < len(rs)]
+
+    def next_room_method(self):
+        methods = room_methods(self.ids)
+        if not methods:
+            return
+        cur = self.store.get("room_method")
+        nxt = methods[(methods.index(cur) + 1) % len(methods)] if cur in methods else methods[0]
+        self.store["room_method"] = nxt
+        self._save()
+        self._build_rooms()
+        if self.selected_rooms():
+            self.clean_rooms()
+        else:
+            self.status.setText(f"Most a {METHOD_LABEL.get(nxt, nxt)} van beállítva. Jelölj ki egy szobát, és indítsd.")
+
+    def clean_rooms(self):
+        sel = self.selected_rooms()
+        if not sel:
+            self.status.setText("Jelölj ki legalább egy szobát.")
+            return
+        if self.cloud is None:
+            return
+        methods = room_methods(self.ids)
+        first = self.store.get("room_method")
+        order = ([first] if first in methods else []) + [m for m in methods if m != first]
+        did = self.store["device"]["did"]
+        cloud, ids = self.cloud, self.ids
+        room_ids = [r["id"] for r in sel]
+        names = ", ".join(r.get("name") or f"{r['id']}. szoba" for r in sel)
+
+        def work():
+            last = None
+            for m in order:                                  # amelyiket elfogadja, az jó
+                siid, aiid, args = room_command(ids, room_ids, m)
+                try:
+                    cloud.action(did, siid, aiid, args)
+                    return m
+                except XiaomiError as e:
+                    last = e
+            raise last or XiaomiError("A porszívó nem fogadta el a szobák takarítását.")
+
+        def done(m, err):
+            if err is not None:
+                self.status.setText(f"⚠ {err}")
+                return
+            self.store["room_method"] = m
+            self._save()
+            self._build_rooms()
+            self.status.setText(f"✓ Elküldve: {names} takarítása ({METHOD_LABEL.get(m, m)}). Ha a porszívó nem indul "
+                                "el fél percen belül, nyomd meg a „Nem indult el? Próbáld másképp” gombot.")
+            QTimer.singleShot(4000, self.refresh)
+        self._run(work, done, f"Küldés: {names}…")
 
     def logout(self):
         if not confirm(self.window(), "Kijelentkezel a Xiaomi-fiókból ezen a gépen?\n"

@@ -117,7 +117,7 @@ def test_folytatas_megszakadas_utan(app, tmp, server, monkeypatch):
     assert len(_Handler.seen) >= 2                            # (lassú gépen egy újrapróbálás több is lehet)
     assert _Handler.seen[0]["range"] is None
     # folytatta, nem elölről: minden újabb kérés Range-dzsel, a már lemezen lévő rész után
-    assert all(s["range"] and 0 < int(s["range"][6:-1]) <= 300_000 for s in _Handler.seen[1:]), _Handler.seen
+    assert all(s["range"] and 0 < int(s["range"][6:-1]) <= 300_000 for s in _Handler.seen[1:]), [s["range"] for s in _Handler.seen]
     assert _Handler.seen[1]["range"] == "bytes=300000-" or len(_Handler.seen) > 2
     assert _Handler.seen[0]["cookie"] == "sess=abc"
     assert _Handler.seen[0]["referer"] == "https://pelda.hu/oldal"
