@@ -256,6 +256,10 @@ class Controller:
 
     # --- letöltéskezelő
     def handle_download(self, dl: dict):
+        from .fajltarhely import is_hoster_url, open_hoster_window
+        if is_hoster_url(dl.get("url")):                # pl. jobb klikk → Letöltés Kapoccsal egy Rapidgator-linken
+            open_hoster_window(self.downloads, dl["url"], dl.get("folder") or "")
+            return
         try:
             item = self.downloads.add(**dl)
         except (ValueError, TypeError):

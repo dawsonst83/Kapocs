@@ -264,6 +264,16 @@ class Download(QObject):
         if not status or 300 <= status < 400 or status >= 400:
             return                                    # átirányítás, vagy hiba: a végén kezeljük
         self._head = True
+        ctype = bytes(r.rawHeader(b"Content-Type")).decode("latin-1", "ignore").lower()
+        if ctype.startswith("text/html") and (self.resume or self.html_means_error()):
+            # folytatás helyett weboldal jött (pl. lejárt link → a letöltőoldal): a .part marad
+            self._fail("A szerver fájl helyett weboldalt küldött" + (self.spent_link_hint(status) or
+                       ". A már letöltött rész megmaradt; a Folytatás gombbal később újrapróbálhatod"))
+            return
+        if self.resume and status != 206 and self.html_means_error():
+            # fájltárhely: az elölről kezdés eldobná a már letöltött részt (és a link úgyis új kell)
+            self._fail("A szerver nem engedte a folytatást" + self.spent_link_hint(status))
+            return
         if self.resume and status != 206:
             self.resume = False                       # a szerver nem tud folytatni: elölről
             self.note = "A szerver nem engedte a folytatást, ezért elölről kezdte."
@@ -366,10 +376,7 @@ class Download(QObject):
                     return
                 self.error = f"{http_error_text(status)}. A Folytatás gombbal később újrapróbálhatod."
             else:
-                self.error = http_error_text(status)
-                if self.source == "firefox" and self.done == 0 and status in SPENT_LINK_HTTP:
-                    self.error += (". Ha a link egyszer használatos volt, a Firefox már felhasználta: "
-                                   "kapcsold ki a Kapocs letöltőt a Firefoxban, és töltsd le újra")
+                self.error = http_error_text(status) + self.spent_link_hint(status)
             self.state = "error"
             self.ended = time.time()
             self.mgr.item_done(self)
@@ -388,6 +395,17 @@ class Download(QObject):
             self.mgr.item_done(self)
             return
         self._complete()
+
+    def html_means_error(self) -> bool:
+        """Hiba-e, ha a szerver fájl helyett weboldalt küld (új letöltésnél nem: lehet, hogy az kell)."""
+        return False
+
+    def spent_link_hint(self, status: int) -> str:
+        """Kiegészítés a hibához, ha a link valószínűleg egyszer használatos volt."""
+        if self.source == "firefox" and self.done == 0 and status in SPENT_LINK_HTTP:
+            return (". Ha a link egyszer használatos volt, a Firefox már felhasználta: "
+                    "kapcsold ki a Kapocs letöltőt a Firefoxban, és töltsd le újra")
+        return ""
 
     def _wait_retry(self, msg, delay):
         self.state, self.error = "waiting", msg
@@ -574,7 +592,11 @@ class DownloadManager(QObject):
                 continue
             if not isinstance(d, dict) or not valid_url(d.get("url")):
                 continue
-            item = self._wrap(Download(self, **d))
+            if d.get("web"):                           # fájltárhely-ablakból indult letöltés
+                from .fajltarhely import WebDownload
+                item = self._wrap(WebDownload(self, **d))
+            else:
+                item = self._wrap(Download(self, **d))
             if item.state == "waiting":
                 item.state = "queued"
             if item.path and not item.finished:
@@ -719,6 +741,15 @@ class DownloadManager(QObject):
         self.save_soon()
         return item
 
+    def add_item(self, item):
+        """Egy kívül létrehozott (pl. a fájltárhely-ablakban már elindult) letöltés a listára."""
+        self._wrap(item)
+        self.items.insert(0, item)
+        self.added.emit(item)
+        self.schedule()
+        self.save_soon()
+        return item
+
     def add_video(self, url, fmt="mp4", folder="", source="kézi") -> "VideoItem":
         """YouTube-link → MP4 videó vagy MP3 hang (yt-dlp). ValueError: hiba."""
         url = str(url or "").strip()
@@ -840,8 +871,8 @@ class DownloadManager(QObject):
         """Kilépéskor: a futók megállnak, de a következő indításkor folytatódnak."""
         self.closing = True
         for d in self.items:
-            if getattr(d, "kind", "") == "video":
-                d.shutdown()
+            if getattr(d, "kind", "") == "video" or getattr(d, "req", None) is not None:
+                d.shutdown()                             # videó / a böngészőmotor letöltése
                 continue
             if d.reply is not None:
                 d.state = "paused"
@@ -1118,7 +1149,12 @@ class DownloadCard(QFrame):
             m.addAction("Küldés közeli eszközre…", lambda: ctrl.handle_command("send-nearby", [p]))
             m.addAction("Küldés távolra (kóddal)", lambda: ctrl.handle_command("send-remote", [p]))
             m.addSeparator()
-        m.addAction("Link másolása", lambda: QApplication.clipboard().setText(self.item.url))
+        page = getattr(self.item, "page", "")
+        if page and self.item.state != "done":
+            m.addAction(lucide_icon("globe", "#5D6166"), "Fájltárhely-oldal megnyitása",
+                        lambda: self.page.open_hoster(page))
+            m.addSeparator()
+        m.addAction("Link másolása", lambda: QApplication.clipboard().setText(page or self.item.url))
         m.exec(self._menu_pos())
 
     def _close(self):
@@ -1612,6 +1648,9 @@ class DownloadsPage(QWidget):
         if not valid_url(url):
             QMessageBox.information(self, APP_NAME, "Csak http:// vagy https:// link tölthető le.")
             return
+        if self.open_hoster(url):                      # Rapidgator és társai: a saját kis ablakában
+            self.link.clear()
+            return
         name = self._ask_name(url)
         if name is None:
             return
@@ -1621,6 +1660,14 @@ class DownloadsPage(QWidget):
             QMessageBox.information(self, APP_NAME, str(e))
             return
         self.link.clear()
+
+    # --- fájltárhelyek (egyszer használatos link: captcha után a böngészőmotor tölti le)
+    def open_hoster(self, url: str) -> bool:
+        from .fajltarhely import is_hoster_url, open_hoster_window
+        if not is_hoster_url(url):
+            return False
+        open_hoster_window(self.mgr, url, parent=None)
+        return True
 
     # --- YouTube
     def ask_video_format(self):
