@@ -4,15 +4,89 @@ QR-kódja és a párosított böngészők."""
 from .kezdolap import *  # noqa: F401,F403
 from .web import *  # noqa: F401,F403
 from .kdeconnect import *  # noqa: F401,F403
+from PyQt6.QtWidgets import QSlider  # noqa: E402
+
+
+SFTP_WAIT_S = 20            # ennyi ideig várja a telefon tárhelyének csatolását
+PHOTO_WAIT_S = 180          # ennyi ideig várja a telefonon készülő fotót
+
+
+class MediaStrip(QFrame):
+    """A telefonon szóló zene / podcast / videó: előadó – cím, előző / szünet / következő, hangerő."""
+
+    def __init__(self, kdc, parent=None):
+        super().__init__(parent)
+        self.kdc, self.did = kdc, None
+        self.setObjectName("mediastrip")
+        self.setStyleSheet("#mediastrip { border: 1px solid rgba(127,127,127,70); border-radius: 8px; }")
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)   # ne nyúljon meg
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(10, 6, 10, 6)
+        lay.setSpacing(4)
+        self.text = QLabel()
+        self.text.setTextFormat(Qt.TextFormat.PlainText)
+        self.text.setMinimumWidth(40)
+        self.text.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        lay.addWidget(self.text)
+        row = QHBoxLayout()
+        row.setSpacing(4)
+        self.buttons = {}
+        for action, icon, tip in (("Previous", "chevron-left", "Előző"), ("PlayPause", "pause", "Szünet"),
+                                  ("Next", "chevron-right", "Következő")):
+            b = QToolButton()
+            b.setIcon(lucide_icon(icon, "#5D6166", 40))
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _=False, a=action: self._action(a))
+            row.addWidget(b)
+            self.buttons[action] = b
+        row.addSpacing(10)
+        vol = QLabel("🔊")
+        row.addWidget(vol)
+        self.volume = QSlider(Qt.Orientation.Horizontal)
+        self.volume.setRange(0, 100)
+        self.volume.setToolTip("A telefon hangereje")
+        self.volume.sliderReleased.connect(self._set_volume)
+        row.addWidget(self.volume, 1)
+        lay.addLayout(row)
+        self.hide()
+
+    def set(self, did, m):
+        self.did = did
+        if not m:
+            self.hide()
+            return
+        who = " – ".join(t for t in (m.get("artist"), m.get("title")) if t)
+        self.text.setText(f"🎵 {who}" + (f"  ·  {m['player']}" if m.get("player") else ""))
+        self.text.setToolTip(who)
+        pp = self.buttons["PlayPause"]
+        pp.setIcon(lucide_icon("pause" if m.get("playing") else "play", "#5D6166", 40))
+        pp.setToolTip("Szünet" if m.get("playing") else "Lejátszás")
+        has_vol = m.get("volume") is not None
+        self.volume.setVisible(has_vol)
+        if has_vol and not self.volume.isSliderDown():
+            self.volume.blockSignals(True)
+            self.volume.setValue(m["volume"])
+            self.volume.blockSignals(False)
+        self.show()
+
+    def _action(self, a):
+        if self.did:
+            self.kdc.media_action(self.did, a)
+
+    def _set_volume(self):
+        if self.did:
+            self.kdc.set_volume(self.did, self.volume.value())
 
 
 class PhoneCard(HCard):
     """Egy KDE Connect-eszköz nagy kártyája."""
     def __init__(self, page, d, parent=None):
         super().__init__(d["name"], "tablet" if d.get("type") == "tablet" else "smartphone", parent)
-        self.page, self.did = page, d["id"]
+        self.page, self.did, self.name = page, d["id"], d["name"]
         self.status = PhoneStatus(page.kdc, 5)
         self.lay.addWidget(self.status)
+        self.media = MediaStrip(page.kdc)
+        self.lay.addWidget(self.media)
         row = QHBoxLayout()
         for text, fn in (("🔔 Csörgetés", lambda: page.kdc.ring(self.did)),
                          ("Fájl küldése…", self.send_files),
@@ -20,18 +94,101 @@ class PhoneCard(HCard):
             b = QPushButton(text)
             b.clicked.connect(fn)
             row.addWidget(b)
+        self.files_btn = QPushButton("📂 Telefon fájljai")
+        self.files_btn.setToolTip("A telefon tárhelye a Kapocs fájlkezelőjében (KDE Connect, SFTP)")
+        self.files_btn.clicked.connect(self.open_files)
+        row.addWidget(self.files_btn)
+        self.photo_btn = QPushButton("📷 Fotó kérése")
+        self.photo_btn.setToolTip("Megnyílik a telefon kamerája; az elkészült kép a Letöltések mappába érkezik")
+        self.photo_btn.clicked.connect(self.request_photo)
+        row.addWidget(self.photo_btn)
         row.addStretch(1)
         self.lay.addLayout(row)
+        self._wait = QTimer(self, interval=500)
+        self._wait.timeout.connect(self._poll)
+        self._job = None                   # ("sftp" | "photo", határidő, fájl)
         self.set(d)
 
     def set(self, d):
         self.status.set(d)
+        self.media.set(self.did, d.get("media"))
+        self.files_btn.setVisible(bool(d.get("sftp", True)))
+        self.photo_btn.setVisible(bool(d.get("photo", True)))
 
     def send_files(self):
         paths, _ = QFileDialog.getOpenFileNames(self.window(), "Fájlok küldése KDE Connecttel",
                                                 os.path.expanduser("~"))
         if paths:
             self.page.kdc.share(self.did, paths)
+
+    # --- a telefon fájljai: csatolás, aztán a Kapocs fájlkezelője
+    def open_files(self):
+        st = self.page.kdc.sftp_status(self.did)
+        if st["mounted"]:
+            self._open_mounted(st)
+            return
+        self.page.kdc.sftp_mount(self.did)
+        self._start("sftp", SFTP_WAIT_S, self.files_btn, "Csatolás…")
+
+    def _open_mounted(self, st):
+        root = st["point"]
+        dirs = [p for p in st["dirs"] if os.path.isdir(p)]
+        start = dirs[0] if dirs else root               # a belső tárhely (nem a csatolás gyökere)
+        if not root or not os.path.isdir(start):
+            QMessageBox.warning(self.window(), APP_NAME, "A telefon tárhelye nem érhető el.")
+            return
+        self.page.ctrl.window.open_folder(start, self.name, root=root, key=f"kdc:{self.did}")
+
+    # --- fotó kérése
+    def request_photo(self):
+        folder = save_dir()
+        os.makedirs(folder, exist_ok=True)
+        path = unique_path(folder, f"Telefonfotó {datetime.now():%Y-%m-%d %H.%M.%S}.jpg")
+        self.page.kdc.request_photo(self.did, path)
+        self._start("photo", PHOTO_WAIT_S, self.photo_btn, "Várom a fotót…", path)
+
+    # --- várakozás (csatolás / fotó)
+    def _start(self, kind, secs, btn, text, path=""):
+        self._job = (kind, time.monotonic() + secs, path, btn, btn.text(), -1)
+        btn.setEnabled(False)
+        btn.setText(text)
+        self._wait.start()
+
+    def _finish(self):
+        kind, _t, _p, btn, label, _s = self._job
+        btn.setEnabled(True)
+        btn.setText(label)
+        self._wait.stop()
+        self._job = None
+
+    def _poll(self):
+        if self._job is None:
+            self._wait.stop()
+            return
+        kind, deadline, path, btn, label, last = self._job
+        if kind == "sftp":
+            st = self.page.kdc.sftp_status(self.did)
+            if st["mounted"]:
+                self._finish()
+                self._open_mounted(st)
+            elif time.monotonic() > deadline:
+                self._finish()
+                QMessageBox.warning(self.window(), APP_NAME, "Nem sikerült elérni a telefon fájljait."
+                                    + (f"\n\n{st['error']}" if st["error"] else
+                                       "\n\nEngedélyezd a telefonon a KDE Connect appban a "
+                                       "„Fájlrendszer megosztása” bővítményt."))
+            return
+        size = os.path.getsize(path) if os.path.exists(path) else -1
+        if size > 0 and size == last:                    # megjött, és már nem nő
+            self._finish()
+            ctrl = self.page.ctrl
+            ctrl.notify("Megérkezett a fotó", os.path.basename(path))
+            if not ctrl.window.show_in_files(path):           # a meghajtóján, kijelölve
+                ctrl.window.open_folder(os.path.dirname(path), reveal=path)
+        elif time.monotonic() > deadline:
+            self._finish()
+        else:
+            self._job = (kind, deadline, path, btn, label, size)
 
 
 class PhonePage(QWidget):

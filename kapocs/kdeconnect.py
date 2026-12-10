@@ -15,12 +15,18 @@ def _ok(msg) -> bool:
 
 SERVICE = "org.kde.kdeconnect"
 NOTIF_IF = "org.kde.kdeconnect.device.notifications.notification"
+NOTIFS_IF = "org.kde.kdeconnect.device.notifications"
+MPRIS_IF = "org.kde.kdeconnect.device.mprisremote"
+SFTP_IF = "org.kde.kdeconnect.device.sftp"
+PHOTO_IF = "org.kde.kdeconnect.device.photo"
 BASE = "/modules/kdeconnect"
+MEDIA_ACTIONS = ("Previous", "PlayPause", "Next")
 
 
 class KDEConnect:
     def __init__(self):
         self.bus = QDBusConnection.sessionBus() if QDBusConnection else None
+        self._last_ok = False
 
     def _iface(self, path, iface):
         i = QDBusInterface(SERVICE, path, iface, self.bus)
@@ -45,9 +51,11 @@ class KDEConnect:
     def _call(self, path, iface, method, *args):
         i = self._iface(path, iface)
         if i is None:
+            self._last_ok = False
             return None
         msg = i.call(method, *args)
-        if not _ok(msg):
+        self._last_ok = _ok(msg)
+        if not self._last_ok:
             return None
         a = msg.arguments()
         return a[0] if a else None
@@ -111,9 +119,71 @@ class KDEConnect:
                 d["notes"].append(dict(id=str(nid), app=str(pr.get("appName") or ""),
                                        title=str(pr.get("title") or ""),
                                        text=str(pr.get("text") or pr.get("ticker") or ""),
-                                       dismissable=bool(pr.get("dismissable", True))))
+                                       dismissable=bool(pr.get("dismissable", True)),
+                                       reply=str(pr.get("replyId") or "")))
+            d["media"] = self.media(did)
+            d["sftp"] = self._has_plugin(did, "kdeconnect_sftp")
+            d["photo"] = self._has_plugin(did, "kdeconnect_photo")
             out.append(d)
         return out
+
+    def _has_plugin(self, did, name) -> bool:
+        return bool(self._call(f"{BASE}/devices/{did}", "org.kde.kdeconnect.device", "hasPlugin", name))
+
+    # --- médiavezérlés (a telefonon szóló zene, podcast, YouTube)
+    def media(self, did):
+        """{player, title, artist, playing, volume} – vagy None, ha nem szól semmi / nincs ilyen modul."""
+        pr = self._all(f"{BASE}/devices/{did}/mprisremote", MPRIS_IF)
+        if not pr:
+            return None
+        title, artist = str(pr.get("title") or ""), str(pr.get("artist") or "")
+        player = str(pr.get("player") or "")
+        if not (title or artist):
+            return None
+        vol = pr.get("volume")
+        return dict(player=player, title=title, artist=artist, playing=bool(pr.get("isPlaying")),
+                    volume=int(vol) if isinstance(vol, int) and 0 <= vol <= 100 else None)
+
+    def media_action(self, did, action):
+        if action in MEDIA_ACTIONS:
+            self._call(f"{BASE}/devices/{did}/mprisremote", MPRIS_IF, "sendAction", action)
+
+    def set_volume(self, did, volume: int):
+        """A hangerő (0–100) – írható D-Bus-tulajdonság, a szabványos Properties.Set hívással."""
+        if not self.bus:
+            return
+        from PyQt6.QtDBus import QDBusVariant
+        props = QDBusInterface(SERVICE, f"{BASE}/devices/{did}/mprisremote",
+                               "org.freedesktop.DBus.Properties", self.bus)
+        props.setTimeout(1500)
+        props.call("Set", MPRIS_IF, "volume", QDBusVariant(max(0, min(100, int(volume)))))
+
+    # --- értesítésre válasz (csak ahol az app engedi: van replyId)
+    def reply(self, did, reply_id, text) -> bool:
+        if not reply_id or not str(text).strip():
+            return False
+        self._call(f"{BASE}/devices/{did}/notifications", NOTIFS_IF, "sendReply", str(reply_id), str(text))
+        return self._last_ok
+
+    # --- a telefon fájljai (SFTP-csatolás)
+    def sftp_mount(self, did):
+        """Csatolást indít (nem vár rá); utána sftp_status() mondja meg, kész-e."""
+        self._call(f"{BASE}/devices/{did}/sftp", SFTP_IF, "mount")
+
+    def sftp_status(self, did) -> dict:
+        """{mounted, point, dirs: {út: név}, error}"""
+        p = f"{BASE}/devices/{did}/sftp"
+        mounted = bool(self._call(p, SFTP_IF, "isMounted"))
+        point = str(self._call(p, SFTP_IF, "mountPoint") or "") if mounted else ""
+        dirs = self._call(p, SFTP_IF, "getDirectories") if mounted else None
+        dirs = {str(k): str(v.variant() if hasattr(v, "variant") else v)
+                for k, v in dict(dirs or {}).items()}
+        err = "" if mounted else str(self._call(p, SFTP_IF, "getMountError") or "")
+        return dict(mounted=mounted, point=point, dirs=dirs, error=err)
+
+    # --- fotó kérése (a telefon kamerája nyílik meg; a kép ide érkezik)
+    def request_photo(self, did, path):
+        self._call(f"{BASE}/devices/{did}/photo", PHOTO_IF, "requestPhoto", QUrl.fromLocalFile(path).toString())
 
     def dismiss(self, did, nid):
         """Egy értesítés eltüntetése a telefonon."""

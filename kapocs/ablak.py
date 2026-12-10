@@ -499,6 +499,23 @@ class MainWindow(QMainWindow):
         if cur_key is not None and not any(d.key == cur_key for d in drives):
             self.select(self.home_index)     # a megnyitott meghajtót kihúzták
 
+    def open_folder(self, path: str, label: str = "", root: str = "", key: str = "", reveal: str = ""):
+        """Egy mappa a Kapocs fájlkezelőjében, ami nem a bal sáv egyik meghajtója (pl. a telefon
+        csatolt tárhelye): saját „meghajtóként” nyílik meg, root a gyökere. Meghajtón lévő fájlhoz
+        a show_in_files() való."""
+        if self.ctrl.locked:
+            return
+        fp = self.files_page
+        fp.open_drive(Drive(key or f"mappa:{root or path}", root or path,
+                            label or os.path.basename(path) or path), path)
+        self.group.setExclusive(False)
+        for b in self.group.buttons():
+            b.setChecked(False)
+        self.group.setExclusive(True)
+        self.stack.setCurrentIndex(self.files_index)
+        if reveal:
+            fp.reveal(reveal)
+
     def reconnect_drive(self, d):
         """Nem elérhető hálózati meghajtó (NAS): újracsatolás kérdés és jelszó után."""
         if getattr(self, "_reconnecting", False):

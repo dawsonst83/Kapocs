@@ -110,3 +110,101 @@ def test_wifis_tablet_terero_nelkul():
     from kapocs.kdeconnect import kdc_summary
     assert kdc_summary(dict(charge=30, charging=False, signal=0, net="Unknown", notifications=0)) == "30% · nincs értesítés"
     assert "4G" in kdc_summary(dict(charge=30, signal=0, net="4G", notifications=0))
+
+
+class _FakeKdc:
+    """A KDEConnect helyett: rögzíti a hívásokat, az SFTP a második lekérdezésre lesz kész."""
+    def __init__(self, mount):
+        self.calls, self.mount, self.polls = [], mount, 0
+
+    def media_action(self, did, a): self.calls.append(("action", a))
+    def set_volume(self, did, v): self.calls.append(("volume", v))
+    def reply(self, did, rid, text):
+        self.calls.append(("reply", rid, text))
+        return True
+    def dismiss(self, did, nid): self.calls.append(("dismiss", nid))
+    def ring(self, did): pass
+    def ping(self, did): pass
+    def share(self, did, paths): pass
+    def sftp_mount(self, did): self.calls.append(("mount",))
+    def sftp_status(self, did):
+        self.polls += 1
+        ok = self.polls >= 2
+        return dict(mounted=ok, point=self.mount if ok else "",
+                    dirs={self.mount + "/storage/emulated/0": "Belső tárhely"} if ok else {}, error="")
+    def request_photo(self, did, path):
+        self.calls.append(("photo", path))
+        self.photo_path = path
+
+
+def _dev(**kw):
+    d = dict(id="abc", name="Dawson S26 Ultra", type="smartphone", charge=87, charging=True, signal=3,
+             net="5G", notifications=2,
+             notes=[dict(id="n1", app="Viber", title="Anya", text="Hazaérsz?", dismissable=True, reply="r-1"),
+                    dict(id="n2", app="Gmail", title="Számla", text="", dismissable=True, reply="")],
+             media=dict(player="Spotify", title="Dal", artist="Előadó", playing=True, volume=60),
+             sftp=True, photo=True)
+    d.update(kw)
+    return d
+
+
+def test_telefon_kartya_media_valasz_fajlok_foto(shared_ctrl, app, tmp, monkeypatch):
+    import time
+    from PyQt6.QtWidgets import QToolButton, QInputDialog
+    from kapocs import telefon
+    from kapocs.telefon import PhoneCard
+    mount = os.path.join(tmp, "mnt")
+    os.makedirs(os.path.join(mount, "storage", "emulated", "0"))
+    kdc = _FakeKdc(mount)
+
+    class Page:
+        pass
+    page = Page()
+    page.kdc, page.ctrl = kdc, shared_ctrl
+    card = PhoneCard(page, _dev())
+    card.resize(700, 500)
+    card.show()
+    app.processEvents()
+    # média
+    assert not card.media.isHidden() and "Előadó – Dal" in card.media.text.text()
+    card.media.buttons["Next"].click()
+    card.media.volume.setValue(30)
+    card.media._set_volume()
+    assert ("action", "Next") in kdc.calls and ("volume", 30) in kdc.calls
+    card.set(_dev(media=None))
+    assert card.media.isHidden()
+    # válasz: csak a válaszolható értesítésnél van gomb
+    replies = [b for b in card.status.findChildren(QToolButton) if b.text() == "↩ Válasz"]
+    assert len(replies) == 1
+    monkeypatch.setattr(QInputDialog, "getText", staticmethod(lambda *a, **k: ("Igen, 7-re", True)))
+    replies[0].click()
+    assert ("reply", "r-1", "Igen, 7-re") in kdc.calls
+    # a telefon fájljai: csatolás, várakozás, aztán a Kapocs fájlkezelője a belső tárhellyel
+    w = shared_ctrl.window
+    card.open_files()
+    assert ("mount",) in kdc.calls and not card.files_btn.isEnabled()
+    end = time.time() + 5
+    while card._job is not None and time.time() < end:
+        app.processEvents()
+        time.sleep(0.05)
+    assert card.files_btn.isEnabled() and card.files_btn.text() == "📂 Telefon fájljai"
+    assert w.stack.currentIndex() == w.files_index
+    assert w.files_page.current() == os.path.join(mount, "storage", "emulated", "0")
+    assert w.files_page.drive.label == "Dawson S26 Ultra"
+    # fotó: a telefon a megadott helyre küldi; ha megjött és nem nő tovább, megnyitja a mappát
+    monkeypatch.setattr(telefon, "save_dir", lambda: tmp)
+    card.request_photo()
+    path = kdc.photo_path
+    assert path.startswith(os.path.join(tmp, "Telefonfotó ")) and path.endswith(".jpg")
+    assert card.photo_btn.text() == "Várom a fotót…"
+    with open(path, "wb") as f:
+        f.write(b"\xff\xd8" + b"x" * 1000)
+    end = time.time() + 5
+    while card._job is not None and time.time() < end:
+        app.processEvents()
+        time.sleep(0.05)
+    assert card.photo_btn.isEnabled() and w.files_page.current() == tmp
+    # rejtett gombok, ha a telefonon nincs ilyen bővítmény
+    card.set(_dev(sftp=False, photo=False))
+    assert card.files_btn.isHidden() and card.photo_btn.isHidden()
+    card.close()

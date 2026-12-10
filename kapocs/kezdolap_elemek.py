@@ -163,7 +163,7 @@ class PhoneStatus(QWidget):
     def _set_notes(self, d):
         notes = (d.get("notes") or [])[: self.max_notes]
         n = d.get("notifications")
-        sig = (n, [(x["id"], x["title"], x["text"]) for x in notes])
+        sig = (n, [(x["id"], x["title"], x["text"], x.get("reply", "")) for x in notes])
         if sig == self.note_sig:
             return
         self.note_sig = sig
@@ -191,6 +191,13 @@ class PhoneStatus(QWidget):
             lbl.setMinimumWidth(40)
             lbl.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             row.addWidget(lbl, 1)
+            if x.get("reply"):                      # az app engedi a választ (SMS, Viber, Signal…)
+                r = QToolButton()
+                r.setText("↩ Válasz")
+                r.setAutoRaise(True)
+                r.setToolTip("Válasz innen a gépről")
+                r.clicked.connect(lambda _=False, x=x: self._reply(x))
+                row.addWidget(r)
             if x["dismissable"]:
                 b = QToolButton()
                 b.setText("✕")
@@ -199,6 +206,17 @@ class PhoneStatus(QWidget):
                 b.clicked.connect(lambda _=False, nid=x["id"]: self._dismiss(nid))
                 row.addWidget(b)
             self.notes_box.addLayout(row)
+
+    def _reply(self, x):
+        if not self.did:
+            return
+        who = x["title"] or x["app"] or "értesítés"
+        text, ok = QInputDialog.getText(self.window(), "Válasz", f"Válasz – {x['app']}: {who}\n\n{x['text']}")
+        if not ok or not text.strip():
+            return
+        if not self.kdc.reply(self.did, x["reply"], text.strip()):
+            QMessageBox.warning(self.window(), APP_NAME, "Nem sikerült elküldeni a választ. "
+                                "Lehet, hogy a telefon közben elérhetetlenné vált.")
 
     def _dismiss(self, nid):
         if self.did:
