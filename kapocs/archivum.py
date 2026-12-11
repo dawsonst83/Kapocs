@@ -8,9 +8,6 @@ from .kozeli import *  # noqa: F401,F403
 
 
 
-from PyQt6.QtWidgets import QStyledItemDelegate, QStyle, QStyleOptionViewItem  # noqa: E402
-from PyQt6.QtGui import QTextLayout, QTextOption, QPalette  # noqa: E402
-from PyQt6.QtCore import QPointF, QRect  # noqa: E402
 
 
 ARCHIVE_EXT = (".zip", ".tar", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz2",
@@ -115,10 +112,19 @@ def extract_archive(path, dest, password=None, progress=None):
                 target = os.path.realpath(os.path.join(dest, info.filename))
                 if not (target == real_dest or target.startswith(real_dest + os.sep)):
                     raise ValueError(f"veszélyes útvonal az archívumban: {info.filename}")
+            # jelszavas (a titkosítás jelzőbitje), vagy AES / más tömörítés, amit a zipfile nem tud:
+            # a külső kibontó (7z) – az jelszót is kér, ha kell
+            if password or any(i.flag_bits & 0x1 for i in infos):
+                _extract_external(path, dest, password, progress)
+                return
             total = sum(i.file_size for i in infos) or 1
             done = 0
             for info in infos:
-                z.extract(info, dest)
+                try:
+                    z.extract(info, dest)
+                except (RuntimeError, NotImplementedError):
+                    _extract_external(path, dest, password, progress)
+                    return
                 done += info.file_size
                 if progress:
                     progress(done * 100 // total)
@@ -137,11 +143,22 @@ def extract_archive(path, dest, password=None, progress=None):
     _extract_external(path, dest, password, progress)
 
 
+def english_messages_env(env=None) -> dict:
+    """Angol hibaüzenetek (a „wrong password” stb. felismeréséhez), de a karakterkódolás marad.
+    (LC_ALL=C nem jó: a 7z akkor az ékezetes fájlneveket elrontja.)"""
+    env = dict(os.environ if env is None else env)
+    ctype = env.pop("LC_ALL", "") or env.get("LC_CTYPE") or env.get("LANG") or "C.UTF-8"
+    env.pop("LANGUAGE", None)                       # a gettext ezt az LC_MESSAGES elé veszi
+    env["LC_CTYPE"] = ctype if "utf" in ctype.lower().replace("-", "") else "C.UTF-8"
+    env["LC_MESSAGES"] = "C"
+    return env
+
+
 def _run_with_progress(cmd, progress):
     """Lefuttatja a parancsot, és a kimenetéből kiolvasott „45%”-okat továbbadja.
     (A 7z és az unrar a százalékot visszatörlő karakterekkel frissíti egy sorban.)"""
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                         stdin=subprocess.DEVNULL)
+                         stdin=subprocess.DEVNULL, env=english_messages_env())
     chunks, tail, last = [], b"", -1
     while True:
         chunk = p.stdout.read1(4096)
@@ -165,6 +182,9 @@ def _extract_external(path, dest, password, progress=None):
     A jelszót csak ennek a futásnak adja át, sehová nem menti."""
     is_rar = ".rar" in path.lower()
     attempts = []
+    if path.lower().endswith(".tar.zst") and shutil.which("bsdtar") and not password:
+        # a 7z csak a zstd réteget bontaná le (egy .tar maradna): a bsdtar egy lépésben kibontja
+        attempts.append(["bsdtar", "-xf", path, "-C", dest, "--no-same-owner"])
     sz = shutil.which("7z") or shutil.which("7za")
     if sz:
         # -p mindig megadva (üresen is), így a 7z nem áll meg jelszót kérni
@@ -173,6 +193,7 @@ def _extract_external(path, dest, password, progress=None):
         attempts.append(["unrar", "x", "-o+", f"-p{password}" if password else "-p-", path, dest + os.sep])
     if shutil.which("bsdtar") and not password:
         attempts.append(["bsdtar", "-xf", path, "-C", dest, "--no-same-owner"])
+    attempts = [c for i, c in enumerate(attempts) if c not in attempts[:i]]   # a bsdtar csak egyszer
     if not attempts:
         raise ValueError("ehhez kell a 7zip csomag:  sudo pacman -S 7zip")
     last = ""

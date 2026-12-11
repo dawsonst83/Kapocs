@@ -220,3 +220,50 @@ def test_atvitel_panel(app, monkeypatch):
         app.processEvents()
         _t.sleep(0.01)
     assert p.isHidden()
+
+
+@pytest.mark.skipif(not shutil.which("7z"), reason="7z nélkül kimarad")
+@pytest.mark.parametrize("method", ["ZipCrypto", "AES256"])
+def test_jelszavas_zip_kibontasa(tmp, method):
+    """Jelszavas ZIP (a régi ZipCrypto és az AES is): jelszó nélkül jelszót kér, jelszóval kibontja,
+    az ékezetes fájlnév épen marad."""
+    import subprocess
+    from kapocs.fajlkezelo import extract_archive, PasswordNeeded
+    src = os.path.join(tmp, "src")
+    os.makedirs(src)
+    with open(os.path.join(src, "árvíztűrő tükörfúrógép.txt"), "w") as f:
+        f.write("titkos")
+    arc = os.path.join(tmp, "t.zip")
+    subprocess.run(["7z", "a", "-tzip", f"-mem={method}", "-ptitok", arc, "."], cwd=src,
+                   check=True, capture_output=True)
+    with pytest.raises(PasswordNeeded):
+        extract_archive(arc, os.path.join(tmp, "k1"))
+    with pytest.raises(PasswordNeeded):
+        extract_archive(arc, os.path.join(tmp, "k2"), "rossz")
+    extract_archive(arc, os.path.join(tmp, "k3"), "titok")
+    with open(os.path.join(tmp, "k3", "árvíztűrő tükörfúrógép.txt")) as f:
+        assert f.read() == "titkos"
+
+
+@pytest.mark.skipif(not (shutil.which("bsdtar") and shutil.which("zstd") and shutil.which("tar")),
+                    reason="bsdtar / zstd nélkül kimarad")
+def test_tar_zst_egy_lepesben(tmp):
+    import subprocess
+    from kapocs.fajlkezelo import extract_archive
+    src = os.path.join(tmp, "csomag")
+    os.makedirs(os.path.join(src, "al"))
+    with open(os.path.join(src, "al", "a.txt"), "w") as f:
+        f.write("x")
+    arc = os.path.join(tmp, "csomag.tar.zst")
+    subprocess.run(["tar", "--zstd", "-cf", arc, "csomag"], cwd=tmp, check=True)
+    extract_archive(arc, os.path.join(tmp, "ki"))
+    assert os.path.isfile(os.path.join(tmp, "ki", "csomag", "al", "a.txt"))
+    assert not any(n.endswith(".tar") for n in os.listdir(os.path.join(tmp, "ki")))
+
+
+def test_angol_uzenetek_de_utf8_fajlnevek():
+    from kapocs.archivum import english_messages_env
+    e = english_messages_env({"LC_ALL": "hu_HU.UTF-8", "LANGUAGE": "hu", "PATH": "/bin"})
+    assert e["LC_MESSAGES"] == "C" and e["LC_CTYPE"] == "hu_HU.UTF-8"
+    assert "LC_ALL" not in e and "LANGUAGE" not in e and e["PATH"] == "/bin"
+    assert english_messages_env({"LANG": "C"})["LC_CTYPE"] == "C.UTF-8"     # ékezet miatt UTF-8
