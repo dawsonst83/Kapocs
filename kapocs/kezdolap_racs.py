@@ -44,7 +44,7 @@ def effective_span(span: int, width: int, minimum: int = MIN_CARD_PX) -> int:
     return next(s for s in SNAP if s >= low)
 
 
-def pack(items, width: int) -> list:
+def pack(items, width: int, *, fitted=False) -> list:
     """[(azonosító, szélesség[, sor_db])] → [(azonosító, sor, oszlop, szélesség, sor_db)];
     2D rácsba pakolva, megtartva a kártyák sorrendjét."""
     out, occupied = [], set()
@@ -52,7 +52,7 @@ def pack(items, width: int) -> list:
     for item in items:
         cid, span = item[0], item[1]
         rs = max(1, min(2, int(item[2]))) if len(item) > 2 else 1
-        s = effective_span(span, width)
+        s = span if fitted else effective_span(span, width)
         r, c = cur_r, cur_c
         while True:
             if c + s > COLS:
@@ -349,7 +349,7 @@ class DashWidget(QWidget):
 
     def card_span(self, cid, span: int, width: int) -> int:
         card = self.cards[cid][0]
-        minimum = max(MIN_CARD_PX, card.minimumWidth(), card.minimumSizeHint().width())
+        minimum = max(getattr(card, "min_card_width", MIN_CARD_PX), card.minimumWidth(), card.minimumSizeHint().width())
         return effective_span(span, width, minimum)
 
     def minimum_card_height(self, cid, width: int) -> int:
@@ -370,6 +370,7 @@ class DashWidget(QWidget):
             [(c, self.card_span(c, self.layout_data["span"][c], width), self.rowspan_of(c))
              for c in vis],
             width,
+            fitted=True,
         )
         spans = {cid: span for cid, _, _, span, _ in self.placed_full}
         for cid, (w, _t) in self.cards.items():

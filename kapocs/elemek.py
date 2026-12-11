@@ -260,9 +260,9 @@ BG_THEMES = {        # saját, kóddal rajzolt hátterek: (alapszín, [(x, y, su
 }
 DEFAULT_THEME = "Naplemente"
 GLASS_ACCENTS = {
-    "Naplemente": ("#8E274D", "#A13C51", "#CB5239", "#FFCA9F"),
-    "Kristály": ("#154681", "#1D5A9B", "#08778B", "#ACEBF7"),
-    "Sarki fény": ("#552999", "#6537AB", "#187665", "#C9B0FF"),
+    "Naplemente": ("#8E274D", "#FFCA9F"),
+    "Kristály": ("#154681", "#ACEBF7"),
+    "Sarki fény": ("#552999", "#C9B0FF"),
 }
 
 

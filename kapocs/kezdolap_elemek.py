@@ -8,7 +8,7 @@ from .lemezallapot import nvme_health, detail_text, GOOD, WARN, BAD  # noqa: F40
 import pwd as _pwd
 import html as _html
 from PyQt6.QtCore import QRectF as _QRectF, QPointF as _QPointF
-from PyQt6.QtWidgets import QGridLayout, QSizePolicy, QDateEdit, QTimeEdit
+from PyQt6.QtWidgets import QGridLayout, QSizePolicy, QDateEdit, QTimeEdit, QToolTip
 from PyQt6.QtCore import QDate as _QDate, QTime as _QTime
 from datetime import date as _dt_date, timedelta as _dt_td
 from PyQt6.QtCore import QEvent  # noqa: E402
@@ -50,9 +50,8 @@ def home_style(glass: bool, dark: bool = None, theme="") -> str:
         muted, blue, green, pink, warn = "#50565E", "#1D6FA5", "#1E8449", "#B03A7A", "#C0571F"
         amber, red = "#B7791F", "#C0392B"
     accents = GLASS_ACCENTS.get(theme) if glass else None
-    themed_style = ""
     if accents:
-        ink, start, end, lit = accents
+        ink, lit = accents
         if dark:
             bg = "rgba(25,27,42,188)"
             border = "rgba(255,255,255,76)"
@@ -61,12 +60,6 @@ def home_style(glass: bool, dark: bool = None, theme="") -> str:
             bg = "qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,205), stop:1 rgba(255,255,255,113))"
             border = "rgba(255,255,255,220)"
             blue = ink
-        themed_style = (
-            f"QToolButton#quickLauncher {{ color: white; border: 1px solid {start}; border-radius: 12px;"
-            f" padding: 8px 13px; font-weight: 600; background: qlineargradient("
-            f"x1:0, y1:0, x2:1, y2:0, stop:0 {start}, stop:1 {end}); }}"
-            f"QToolButton#quickLauncher:hover {{ border-color: {lit}; }}"
-        )
     return (f"QFrame#hcard {{ background: {bg}; border: 1px solid {border}; border-radius: 14px; }}"
             "QFrame#hcard QLabel { background: transparent; }"
             f"QFrame#pchip {{ background: {bg}; border: 1px solid {border}; border-radius: 12px; }}"
@@ -78,7 +71,7 @@ def home_style(glass: bool, dark: bool = None, theme="") -> str:
             f'QLabel[warn="true"] {{ color: {red}; font-weight: 600; }}'
             f"QPushButton#upd {{ border: 0; padding: 0; text-align: left; color: {muted}; background: transparent; }}"
             f'QPushButton#upd[warn="true"] {{ color: {warn}; }}'
-            "QPushButton#upd:hover { text-decoration: underline; }" + themed_style)
+            "QPushButton#upd:hover { text-decoration: underline; }")
 
 
 class HCard(QFrame):
@@ -490,6 +483,58 @@ class Sparkline(QWidget):
             if v2[pk2] > 0 and abs(pts2[pk2].x() - pts[peak].x()) > 40 and abs(pts2[pk2].x() - pts[last].x()) > 40:
                 self._bubble(p, pts2[pk2], self.fmt(v2[pk2]), alt, bottom)
         p.end()
+
+
+class CoreBars(QWidget):
+    """Egy oszlop minden logikai processzorhoz, közös 0–100%-os skálán."""
+
+    def __init__(self):
+        super().__init__()
+        self.loads = []
+        self.setMinimumHeight(76)
+        self.setAccessibleName("Logikai processzorok terhelése")
+
+    def set_loads(self, loads):
+        self.loads = sorted(loads.items())
+        self.update()
+
+    def event(self, event):
+        if event.type() == QEvent.Type.ToolTip and self.loads:
+            i = int(event.pos().x() * len(self.loads) / max(1, self.width()))
+            if 0 <= i < len(self.loads):
+                cpu, load = self.loads[i]
+                value = f"{load:.0f}%" if load is not None else "nincs minta"
+                QToolTip.showText(event.globalPos(), f"CPU {cpu}: {value}", self)
+                return True
+        return super().event(event)
+
+    def paintEvent(self, event):
+        if not self.loads:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        slot = self.width() / len(self.loads)
+        labels = slot >= 19
+        top = 4
+        bottom = self.height() - (painter.fontMetrics().height() + 4 if labels else 4)
+        width = min(36, max(1, slot * 0.72))
+        track = QColor(self.palette().text().color())
+        track.setAlpha(23)
+        label_color = self.palette().text().color()
+        for i, (cpu, load) in enumerate(self.loads):
+            x = i * slot + (slot - width) / 2
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(track)
+            painter.drawRoundedRect(_QRectF(x, top, width, bottom - top), 3, 3)
+            if load is not None and load > 0:
+                height = (bottom - top) * load / 100
+                painter.setBrush(QColor(VIVID_MAIN))
+                painter.drawRoundedRect(_QRectF(x, bottom - height, width, height), 3, 3)
+            if labels:
+                painter.setPen(label_color)
+                painter.drawText(_QRectF(i * slot, bottom + 2, slot, self.height() - bottom - 2),
+                                 Qt.AlignmentFlag.AlignCenter, str(cpu))
+        painter.end()
 
 
 class Donut(QWidget):

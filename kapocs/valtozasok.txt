@@ -1,5 +1,15 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 2.2.11
+- Lekerekített üvegkeret a bal oldali navigáció körül. A Gyorsműveletek villámikonja a Beállítások felett található.
+- A Színválasztó az Általános beállításokba került.
+- Konsole: terminálszerű gyorsindító, lenyitható mappaválasztással és kedvencekkel.
+- Hálózat: külön letöltési és feltöltési érték, kétszínű grafikon, 2, 10 vagy 30 perces nézet.
+- Időjárás: hőérzet, szélirány, páratartalom és tengerszintre átszámított légnyomás.
+- Processzor: fél vagy szélesebb kártyán logikai processzoronként egy terhelési oszlop, ha van elég hely.
+- Frissítés: induláskor ellenőrzés és tálcaértesítés. Telepítés kézzel vagy választhatóan kilépéskor.
+- OpenRGB: kompakt, görgethető vezérlők és gyorsgomb az OpenRGB effektek megnyitásához.
+
 ## 2.2.10
 - Kezdőlap: Naplemente, Kristály és Sarki fény üvegtéma, a fejlécből választható és megjegyzett színekkel.
 - A Gyorsműveletek gomb az akkumulátorjelzők mellé került. Szűk ablakban az akkumulátorjelzők több sorba törnek.

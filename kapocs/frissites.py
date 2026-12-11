@@ -1,6 +1,5 @@
-"""Önfrissítés a GitHubról: induláskor megnézi, van-e újabb verzió a tárolóban, és ha van,
-letölti, ellenőrzi, a régit félreteszi (visszaállítható), majd újraindítja a Kapocsot.
-Csak a telepített példány frissül (~/.local/lib/kapocs-app), a fejlesztői mappa soha."""
+"""GitHub-frissítés: a Kapocs jelzi az új verziót, majd kérésre vagy kilépéskor telepíti.
+A telepített példány frissül (~/.local/lib/kapocs-app), és az előző verzió visszaállítható."""
 from .common import *  # noqa: F401,F403
 
 import tarfile as _tarfile

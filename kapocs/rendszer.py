@@ -47,21 +47,38 @@ def fmt_ghz(ghz) -> str:
 
 
 class CpuMeter:
-    """A /proc/stat két leolvasása közti különbségből számol terhelést (%)."""
-    def __init__(self):
-        self.prev = None
+    """A /proc/stat egymást követő mintáiból számolja az össz- és a logikai CPU-terhelést."""
+
+    def __init__(self, *, include_cores=False):
+        self.include_cores = include_cores
+        self.prev = {}
+        self.per_core = {}
 
     def sample(self):
-        try:
-            vals = [int(x) for x in _read("/proc/stat").splitlines()[0].split()[1:]]
-        except (IndexError, ValueError):
-            return None
-        idle = vals[3] + (vals[4] if len(vals) > 4 else 0)
-        total = sum(vals[:8])
-        prev, self.prev = self.prev, (idle, total)
-        if prev is None or total == prev[1]:
-            return None
-        return max(0.0, min(100.0, 100.0 * (1 - (idle - prev[0]) / (total - prev[1]))))
+        current = {}
+        for line in _read("/proc/stat").splitlines():
+            fields = line.split()
+            if not fields or not fields[0].startswith("cpu"):
+                break
+            key = fields[0]
+            if key != "cpu" and not self.include_cores:
+                break
+            try:
+                vals = [int(value) for value in fields[1:]]
+                idle = vals[3] + (vals[4] if len(vals) > 4 else 0)
+            except (IndexError, ValueError):
+                continue
+            current[key] = (idle, sum(vals[:8]))
+        previous, self.prev = self.prev, current
+        loads = {}
+        for key, (idle, total) in current.items():
+            prev = previous.get(key)
+            loads[key] = None
+            if prev is not None and total > prev[1]:
+                usage = 100 * (1 - (idle - prev[0]) / (total - prev[1]))
+                loads[key] = max(0.0, min(100.0, usage))
+        self.per_core = {int(key[3:]): load for key, load in loads.items() if key[3:].isdigit()}
+        return loads.get("cpu")
 
 
 def _hwmons():

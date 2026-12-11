@@ -7,7 +7,7 @@ import shutil
 from PyQt6.QtCore import QProcess, QTimer, Qt
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QFormLayout, QHBoxLayout,
-                             QInputDialog, QPushButton, QSpinBox)
+                             QInputDialog, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QVBoxLayout, QWidget)
 
 from .kezdolap_elemek import HCard
 
@@ -31,6 +31,8 @@ def parse_devices(output):
 
 
 class OpenRGBCard(HCard):
+    min_card_width = 215
+
     def __init__(self, parent=None):
         super().__init__("OpenRGB", "lightbulb", parent)
         self.devices = {}
@@ -44,13 +46,29 @@ class OpenRGBCard(HCard):
         self.timeout = QTimer(self, singleShot=True, interval=20000)
         self.timeout.timeout.connect(self._kill)
 
+        self.controls = QScrollArea(self)
+        self.controls.setWidgetResizable(True)
+        self.controls.setFrameShape(QScrollArea.Shape.NoFrame)
+        self.controls.setStyleSheet("QScrollArea { background: transparent; }")
+        self.controls.setMinimumHeight(66)
+        controls = QWidget()
+        controls_layout = QVBoxLayout(controls)
+        controls_layout.setContentsMargins(0, 0, 2, 0)
+        controls_layout.setSpacing(4)
+        self.controls.setWidget(controls)
+        self.controls.viewport().setAutoFillBackground(False)
+        controls.setAutoFillBackground(False)
+        self.lay.addWidget(self.controls)
+
         self.refresh = QPushButton("Eszközök keresése")
         self.refresh.clicked.connect(self._refresh)
-        self.lay.addWidget(self.refresh)
+        controls_layout.addWidget(self.refresh)
 
         form = QFormLayout()
         form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         self.device = QComboBox()
+        self.device.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.device.setMinimumContentsLength(8)
         self.device.currentIndexChanged.connect(self._select_device)
         self.mode = QComboBox()
         self.mode.currentIndexChanged.connect(self._sync_controls)
@@ -69,16 +87,18 @@ class OpenRGBCard(HCard):
         form.addRow("Mód", self.mode)
         form.addRow("Szín", self.pick_color)
         form.addRow("Fényerő", brightness_row)
-        self.lay.addLayout(form)
+        controls_layout.addLayout(form)
 
         self.apply = QPushButton("Alkalmaz")
         self.apply.clicked.connect(self._apply)
-        self.lay.addWidget(self.apply)
+        controls_layout.addWidget(self.apply)
 
         self.profiles = QComboBox()
+        self.profiles.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.profiles.setMinimumContentsLength(8)
         self.profiles.setAccessibleName("OpenRGB-profil")
         self.profiles.currentIndexChanged.connect(self._sync_controls)
-        self.lay.addWidget(self.profiles)
+        controls_layout.addWidget(self.profiles)
         profile_row = QHBoxLayout()
         self.load_profile = QPushButton("Profil betöltése")
         self.load_profile.clicked.connect(self._load_profile)
@@ -87,8 +107,14 @@ class OpenRGBCard(HCard):
         self.save_profile.clicked.connect(self._save_profile)
         profile_row.addWidget(self.load_profile)
         profile_row.addWidget(self.save_profile)
-        self.lay.addLayout(profile_row)
+        controls_layout.addLayout(profile_row)
+        self.effects_button = QPushButton("OpenRGB megnyitása – effektek")
+        self.effects_button.setToolTip("A Rain és más szoftveres effektek az OpenRGB Effects Pluginban érhetők el.")
+        self.effects_button.clicked.connect(self._open_effects)
+        controls_layout.addWidget(self.effects_button)
 
+        self.side.setMinimumWidth(55)
+        self.side.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.side.setTextFormat(Qt.TextFormat.PlainText)
         self.side.setText("Keresésre vár" if shutil.which("openrgb") else "OpenRGB nem található")
         self._sync_controls()
@@ -97,6 +123,7 @@ class OpenRGBCard(HCard):
         busy = self.pending is not None
         device = self.device.currentData() in self.devices
         self.refresh.setEnabled(not busy)
+        self.effects_button.setEnabled(not busy and bool(shutil.which("openrgb")))
         self.device.setEnabled(not busy and bool(self.devices))
         self.mode.setEnabled(not busy and device and self.mode.count() > 0)
         self.pick_color.setEnabled(not busy and device)
@@ -151,6 +178,15 @@ class OpenRGBCard(HCard):
             self._status("OpenRGB-hiba", (errors + "\n" + output).strip()[-2000:])
         elif callback is not None:
             callback(output)
+
+    def _open_effects(self):
+        binary = shutil.which("openrgb")
+        if not binary:
+            self._status("OpenRGB nem található")
+            return
+        started, _ = QProcess.startDetached(binary, ["--gui"])
+        if not started:
+            self._status("Az OpenRGB nem indult el")
 
     def _refresh(self):
         self._run(["--help"], self._read_options)

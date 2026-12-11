@@ -54,7 +54,8 @@ def forecast(lat, lon) -> dict:
     q = _uparse.urlencode({
         "latitude": f"{lat:.4f}", "longitude": f"{lon:.4f}", "timezone": "auto",
         "wind_speed_unit": "ms", "forecast_days": 7,
-        "current": "temperature_2m,weather_code,wind_speed_10m,is_day,apparent_temperature",
+        "current": ("temperature_2m,weather_code,wind_speed_10m,is_day,apparent_temperature,"
+                    "wind_direction_10m,relative_humidity_2m,pressure_msl"),
         "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
     })
     return _get_json("https://api.open-meteo.com/v1/forecast?" + q)
@@ -71,7 +72,9 @@ def parse_forecast(data: dict, place: str) -> dict:
     daily = data.get("daily") or {}
     kind, desc = wmo(cur.get("weather_code"))
     out = dict(place=place, temp=cur.get("temperature_2m"), feels=cur.get("apparent_temperature"),
-               wind=cur.get("wind_speed_10m"), kind=kind, desc=desc,
+               wind=cur.get("wind_speed_10m"), wind_direction=cur.get("wind_direction_10m"),
+               humidity=cur.get("relative_humidity_2m"), pressure=cur.get("pressure_msl"),
+               kind=kind, desc=desc,
                night=not cur.get("is_day", 1), days=[], fetched=time.time())
     times = daily.get("time") or []
     for i, day in enumerate(times):

@@ -1,0 +1,170 @@
+"""A kezdőlapi hálózati sebesség és a mért adatok grafikonja."""
+from collections import deque
+from datetime import datetime
+import math
+import time
+
+from PyQt6.QtCore import QPointF, QRectF, Qt
+from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
+from PyQt6.QtWidgets import QBoxLayout, QComboBox, QHBoxLayout, QLabel, QVBoxLayout
+
+from .kezdolap_elemek import FANCY_CHARTS, HCard, Sparkline
+from .rendszer import human_rate, iface_ipv4, iface_label
+
+
+DOWNLOAD = "#F0643D"
+UPLOAD = "#1DAEAF"
+PERIODS = (2, 10, 30)
+
+
+class NetworkChart(Sparkline):
+    def __init__(self):
+        super().__init__(DOWNLOAD, fmt=human_rate, color2=UPLOAD)
+        self.seconds = 120
+        self.values = deque(maxlen=960)
+        self.values2 = deque(maxlen=960)
+        self.times = deque(maxlen=960)
+
+    def apply_style(self):
+        self.setFixedHeight(146 if FANCY_CHARTS[0] else 122)
+        self.update()
+
+    def push(self, down, up=None):
+        self.times.append(time.monotonic())
+        super().push(down, 0 if up is None else up)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        end = time.monotonic()
+        start = end - self.seconds
+        visible = [(t, a, b) for t, a, b in zip(self.times, self.values, self.values2) if t >= start]
+        peak = max((max(a, b) for _, a, b in visible), default=0.0)
+        raw_bits = max(1000, peak * 8 / 4)
+        scale = 10 ** math.floor(math.log10(raw_bits))
+        step = next(n * scale / 8 for n in (1, 2, 5, 10) if n * scale >= raw_bits)
+        top = p.fontMetrics().height() / 2 + 1
+        left = p.fontMetrics().horizontalAdvance(human_rate(4 * step)) + 8
+        right = self.width() - 3
+        bottom = self.height() - p.fontMetrics().height() - 4
+        if right <= left:
+            p.end()
+            return
+        text = self.palette().text().color()
+        grid = QColor(text)
+        grid.setAlpha(36)
+        for i in range(5):
+            y = bottom - (bottom - top) * i / 4
+            p.setPen(grid)
+            p.drawLine(QPointF(left, y), QPointF(right, y))
+            p.setPen(text)
+            p.drawText(QRectF(0, y - top, left - 5, 2 * top),
+                       Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, human_rate(i * step))
+        count = 4 if right - left >= 280 else 2
+        for i in range(count + 1):
+            fraction = i / count
+            x = left + (right - left) * fraction
+            p.setPen(grid)
+            p.drawLine(QPointF(x, top), QPointF(x, bottom))
+            label = datetime.fromtimestamp(time.time() - self.seconds * (1 - fraction)).strftime("%H:%M")
+            label_width = p.fontMetrics().horizontalAdvance(label)
+            p.setPen(text)
+            p.drawText(QPointF(min(self.width() - label_width, x - label_width / 2),
+                               self.height() - 3), label)
+
+        p.setClipRect(QRectF(left, top, right - left, bottom - top + 1))
+        for index, color in ((1, DOWNLOAD), (2, UPLOAD)):
+            points = [QPointF(left + (row[0] - start) / self.seconds * (right - left),
+                              bottom - row[index] / (4 * step) * (bottom - top))
+                      for row in visible]
+            first = 0
+            for i in range(1, len(points) + 1):
+                if i == len(points) or visible[i][0] - visible[i - 1][0] > 8:
+                    self._draw_series(p, points[first:i], color, top, bottom)
+                    first = i
+        p.end()
+
+    @staticmethod
+    def _draw_series(p, points, color, top, bottom):
+        pen = QPen(QColor(color), 1.8)
+        if len(points) == 1:
+            p.setPen(pen)
+            p.drawEllipse(points[0], 2, 2)
+            return
+        line = QPainterPath(points[0])
+        for point in points[1:]:
+            line.lineTo(point)
+        area = QPainterPath(line)
+        area.lineTo(points[-1].x(), bottom)
+        area.lineTo(points[0].x(), bottom)
+        area.closeSubpath()
+        gradient = QLinearGradient(0, top, 0, bottom)
+        tint = QColor(color)
+        tint.setAlpha(148 if FANCY_CHARTS[0] else 85)
+        gradient.setColorAt(0, tint)
+        tint.setAlpha(18)
+        gradient.setColorAt(1, tint)
+        p.fillPath(area, gradient)
+        p.setPen(pen)
+        p.drawPath(line)
+
+
+class NetworkCard(HCard):
+    def __init__(self, settings):
+        super().__init__("Hálózat", "wifi")
+        self.settings = settings
+        self.chart = NetworkChart()
+        period = QComboBox()
+        period.setAccessibleName("Hálózati grafikon időtartama")
+        for minutes in PERIODS:
+            period.addItem(f"Utolsó {minutes} perc", minutes)
+        period.setCurrentIndex(max(0, period.findData(settings.value("home/network_minutes", 2, type=int))))
+        self._set_period(period.currentData())
+        period.currentIndexChanged.connect(lambda: self._set_period(period.currentData()))
+        self.lay.itemAt(0).layout().addWidget(period)
+        self.content = QHBoxLayout()
+        self.content.setSpacing(12)
+        self.content.addWidget(self.chart, 1)
+        self.rates = QVBoxLayout()
+        self.rates.setSpacing(10)
+        self.down = self._rate("↓ Letöltés", DOWNLOAD)
+        self.up = self._rate("↑ Feltöltés", UPLOAD)
+        self.content.addLayout(self.rates)
+        self.lay.addLayout(self.content)
+
+    def _set_period(self, minutes):
+        self.chart.seconds = 60 * minutes
+        self.chart.update()
+        if self.settings.value("home/network_minutes", 2, type=int) != minutes:
+            self.settings.setValue("home/network_minutes", minutes)
+
+    def _rate(self, title, color):
+        column = QVBoxLayout()
+        column.setSpacing(1)
+        caption = QLabel(title)
+        caption.setStyleSheet(f"color: {color}; font-weight: 600;")
+        column.addWidget(caption)
+        value = QLabel("–")
+        value.setStyleSheet("font-weight: 700; font-size: 15px;")
+        column.addWidget(value)
+        self.rates.addLayout(column)
+        return value
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        wide = self.width() >= 500
+        self.content.setDirection(QBoxLayout.Direction.LeftToRight if wide else QBoxLayout.Direction.TopToBottom)
+        self.rates.setDirection(QBoxLayout.Direction.TopToBottom if wide else QBoxLayout.Direction.LeftToRight)
+
+    def set_sample(self, iface, rates):
+        interface = iface_label(iface) if iface else "Nincs hálózati kapcsolat"
+        address = iface_ipv4(iface) if iface else None
+        self.setToolTip(f"{interface} · {address}" if address else interface)
+        if rates is None:
+            self.down.setText("–")
+            self.up.setText("–")
+            return
+        down, up = rates
+        self.chart.push(down, up)
+        self.down.setText(human_rate(down))
+        self.up.setText(human_rate(up))

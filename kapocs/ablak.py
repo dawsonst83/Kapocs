@@ -10,6 +10,7 @@ from .beallitasok import *  # noqa: F401,F403
 from .rendszer import *  # noqa: F401,F403
 from .idojaras import *  # noqa: F401,F403
 from .kezdolap import *  # noqa: F401,F403
+from .kezdolap_gyors import QuickActionsButton
 from .zar import *  # noqa: F401,F403
 from .telefon import *  # noqa: F401,F403
 from .tisztitas import *  # noqa: F401,F403
@@ -20,7 +21,7 @@ from .router import RouterPage, ROUTER_COLOR  # noqa: F401
 from .porszivo_oldal import VacuumPage, VACUUM_COLOR  # noqa: F401
 from .ebresztes import mac_for  # noqa: F401
 
-from PyQt6.QtGui import QRadialGradient as _QRadialGradient
+from PyQt6.QtGui import QLinearGradient, QRadialGradient as _QRadialGradient
 from PyQt6.QtCore import QPointF as _QPointF
 from PyQt6.QtCore import QVariantAnimation, QEasingCurve, QEvent
 
@@ -154,13 +155,52 @@ class GlassCentral(QWidget):
         p.end()
 
 
+class GlassSidebar(QWidget):
+    """Egybefüggő, lekerekített üvegkeret a navigáció körül."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.glass = False
+        self.setAutoFillBackground(True)
+
+    def set_glass(self, enabled):
+        self.glass = enabled
+        self.setAutoFillBackground(not enabled)
+        inset = 6 if enabled else 0
+        self.layout().setContentsMargins(0, inset, 0, inset)
+        self.update()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if not self.glass:
+            return
+
+        rect = QRectF(self.rect()).adjusted(4.5, 8.5, -4.5, -8.5)
+        if rect.isEmpty():
+            return
+        gradient = QLinearGradient(rect.topLeft(), rect.bottomRight())
+        dark = is_dark()
+        wide = self.width() > SIDE_NARROW
+        if dark:
+            gradient.setColorAt(0, QColor(53, 56, 76, 248 if wide else 174))
+            gradient.setColorAt(1, QColor(14, 17, 26, 247 if wide else 137))
+            border = QColor(230, 229, 255, 104)
+        else:
+            gradient.setColorAt(0, QColor(255, 250, 246, 250 if wide else 166))
+            gradient.setColorAt(1, QColor(255, 240, 240, 246 if wide else 108))
+            border = QColor(255, 255, 255, 216)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setBrush(gradient)
+        painter.setPen(QPen(border, 1.4))
+        painter.drawRoundedRect(rect, 14, 14)
+        painter.end()
+
+
 def glass_qss(dark: bool) -> str:
-    # kicsúszott sáv: majdnem átlátszatlan, hogy a mögötte lévő oldal ne zavarja a neveket
-    wide = ('QWidget#side[wide="true"] { background: rgba(%s); border-right: 1px solid rgba(%s); }'
-            % (("22,26,32,255", "255,255,255,30") if dark else ("246,250,251,255", "0,0,0,35")))
     # vékony, áttetsző görgetősáv a lista- és fájlnézetekben (az üveghatáshoz illik)
     handle = "rgba(255,255,255,70)" if dark else "rgba(0,0,0,55)"
-    wide += ("QAbstractItemView QScrollBar:vertical, QAbstractItemView QScrollBar:horizontal,"
+    scrollbars = ("QAbstractItemView QScrollBar:vertical, QAbstractItemView QScrollBar:horizontal,"
              " QScrollArea QScrollBar:vertical { background: transparent; border: 0;"
              " width: 10px; height: 10px; margin: 2px; }"
              "QAbstractItemView QScrollBar::handle, QScrollArea QScrollBar::handle"
@@ -171,10 +211,10 @@ def glass_qss(dark: bool) -> str:
              " QScrollArea QScrollBar::add-page, QScrollArea QScrollBar::sub-page"
              " { background: transparent; }" % handle)
     if dark:
-        return ("QWidget#side { background: rgba(10,13,17,110); }" + wide +
+        return (scrollbars +
                 "QListWidget, QTreeView, QListView { background: rgba(24,28,34,190); border-radius: 8px; }"
                 "QFrame#card { background: rgba(24,28,34,150); }")
-    return ("QWidget#side { background: rgba(255,255,255,95); }" + wide +
+    return (scrollbars +
             "QListWidget, QTreeView, QListView { background: rgba(255,255,255,170); border-radius: 8px; }"
             "QFrame#card { background: rgba(255,255,255,120); }")
 
@@ -194,11 +234,8 @@ class MainWindow(QMainWindow):
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(0)
 
-        side = QWidget(central)
+        side = GlassSidebar(central)
         side.setObjectName("side")
-        side.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        side.setAutoFillBackground(True)
-        side.setProperty("wide", False)
         # A sáv nincs az elrendezésben: a tartalom fölött lebeg, így kicsúszáskor
         # nem tolja el az oldalt. A helyét egy ugyanilyen széles üres elem tartja.
         side.resize(SIDE_NARROW, 600)
@@ -220,6 +257,8 @@ class MainWindow(QMainWindow):
         col.setContentsMargins(7, 10, 7, 4)
         col.setSpacing(8)
         self.side_scroll.setWidget(side_inner)
+        self.side_scroll.viewport().setAutoFillBackground(False)
+        side_inner.setAutoFillBackground(False)
         side_outer.addWidget(self.side_scroll, 1)
 
         self.stack = QStackedWidget(central)
@@ -373,6 +412,8 @@ class MainWindow(QMainWindow):
         self.gear_btn.clicked.connect(lambda: ctrl.show_settings(self.current_tab()))
         gear_box = QVBoxLayout()
         gear_box.setContentsMargins(7, 4, 7, 10)
+        self.quick_actions_btn = QuickActionsButton(ctrl.settings, self.home_page.c_rgb, parent=side)
+        gear_box.addWidget(self.quick_actions_btn)
         gear_box.addWidget(self.gear_btn)
         side_outer.addLayout(gear_box)
 
@@ -599,6 +640,7 @@ class MainWindow(QMainWindow):
                                str(st.value("glass/theme", DEFAULT_THEME) or DEFAULT_THEME),
                                str(st.value("glass/image", "") or ""))
         self.setStyleSheet(glass_qss(is_dark()) if on else "")
+        self.side.set_glass(on)
         self.lock_screen.apply_look()
         self.home_page.apply_style(on)
         self.phone_page.apply_style(on)
@@ -764,11 +806,6 @@ class MainWindow(QMainWindow):
         self.side_anim.start()
 
     def _set_side_width(self, w: int):
-        wide = w > SIDE_NARROW
-        if self.side.property("wide") != wide:
-            self.side.setProperty("wide", wide)
-            self.side.style().unpolish(self.side)
-            self.side.style().polish(self.side)
         self.side.setGeometry(0, 0, w, self.central.height())
         for b in self.side.findChildren(SideButton):
             b.setFixedWidth(w - 14)

@@ -171,7 +171,7 @@ class SettingsDialog(QDialog):
         self.intro.toggled.connect(self.intro_sound.setEnabled)
         v.addWidget(self.intro_sound)
         row = QHBoxLayout()
-        row.addWidget(QLabel("Háttér:"))
+        row.addWidget(QLabel("Színválasztó"))
         self.bg_combo = QComboBox()
         self.bg_combo.setIconSize(QSize(60, 24))
         for name in BG_THEMES:
@@ -206,12 +206,12 @@ class SettingsDialog(QDialog):
 
         box = QGroupBox(f"Frissítés – jelenlegi verzió: {APP_VERSION}")
         v = QVBoxLayout(box)
-        self.auto_update = QCheckBox("Frissüljön magától a legújabb verzióra (a GitHubról, csak induláskor –\n"
-                                     "    menet közben csak az „Ellenőrzés most” gombbal, hogy ne szakadjon meg semmi)")
-        self.auto_update.setChecked(ctrl.opt("auto_update", True))
-        v.addWidget(self.auto_update)
+        self.update_on_exit = QCheckBox("Telepítse az elérhető frissítést kilépéskor")
+        self.update_on_exit.setChecked(ctrl.opt("update_on_exit", False))
+        self.update_on_exit.setToolTip("Akkor fut, ha a Kapocs ténylegesen kilép és nincs folyamatban átvitel vagy letöltés.")
+        v.addWidget(self.update_on_exit)
         row = QHBoxLayout()
-        b = QPushButton("Ellenőrzés most")
+        b = QPushButton("Frissítés most")
         b.clicked.connect(ctrl.check_update_now)
         row.addWidget(b)
         prev = backup_version()
@@ -650,7 +650,7 @@ class SettingsDialog(QDialog):
         row.addWidget(info, 1)
         t.addLayout(row)
         brow = QHBoxLayout()
-        b = QPushButton("Frissítés keresése")
+        b = QPushButton("Frissítés most")
         b.clicked.connect(ctrl.check_update_now)
         brow.addWidget(b)
         b = QPushButton("Megnyitás a GitHubon")
@@ -808,7 +808,7 @@ class SettingsDialog(QDialog):
         st.setValue("look/mode", self.look.currentData())
         st.setValue("opt/lock_hide", self.lock_hide.isChecked())
         st.setValue("lock/idle", self.lock_idle.value())
-        st.setValue("opt/auto_update", self.auto_update.isChecked())
+        st.setValue("opt/update_on_exit", self.update_on_exit.isChecked())
         m, n = self.bg_combo.currentData()
         if m == "image" and not self.glass_image.text().strip():
             m, n = "theme", DEFAULT_THEME                 # kép nélkül marad a téma

@@ -3,23 +3,26 @@ import os
 import shutil
 
 from PyQt6.QtCore import QProcess, Qt, QUrl
-from PyQt6.QtWidgets import QComboBox, QFileDialog, QHBoxLayout, QInputDialog, QMenu, QPushButton
+from PyQt6.QtWidgets import QComboBox, QFileDialog, QHBoxLayout, QInputDialog, QMenu, QPushButton, QToolButton, QWidgetAction
 
-from .common import open_file_checked
+from .common import QSize, open_file_checked
+from .elemek import SideButton, mac_tile_icon
 from .kezdolap_elemek import HCard
 from .tulajdonsagok import _desktop_dirs
 
 
 class FavoriteActions:
-    def __init__(self, card, settings, key, launch):
+    def __init__(self, card, settings, key, launch, *, layout=None):
         self.settings, self.key = settings, key
+        if layout is None:
+            layout = card.lay
         self.entries = settings.value(key, [], type=list)
         self.items = QComboBox(card)
         self.items.setAccessibleName("Mentett műveletek")
         self.items.setPlaceholderText("Nincs mentett művelet")
-        card.lay.addWidget(self.items)
+        layout.addWidget(self.items)
         self.buttons = QHBoxLayout()
-        card.lay.addLayout(self.buttons)
+        layout.addLayout(self.buttons)
         self.open = QPushButton("Indítás")
         self.remove = QPushButton("Eltávolítás")
         self.open.clicked.connect(lambda: launch(self.entries[self.items.currentIndex()]))
@@ -113,3 +116,17 @@ class QuickActionsCard(HCard):
             self.side.setText(self.rgb.activate_profile(target) or "Állapot az OpenRGB-kártyán.")
         else:
             self.side.setText("A mentett cél nem található.")
+
+
+class QuickActionsButton(SideButton):
+    def __init__(self, settings, rgb, parent=None):
+        super().__init__(mac_tile_icon("zap", "#C4523B", letter="ϟ"), "Gyorsműveletek", parent=parent)
+        self.setAccessibleName("Gyorsműveletek")
+        self.setCheckable(False)
+        self.setIconSize(QSize(26, 26))
+        self.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QMenu(self)
+        action = QWidgetAction(menu)
+        action.setDefaultWidget(QuickActionsCard(settings, rgb))
+        menu.addAction(action)
+        self.setMenu(menu)

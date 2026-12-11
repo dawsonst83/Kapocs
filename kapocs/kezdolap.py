@@ -21,10 +21,10 @@ from .kezdolap_web import *  # noqa: F401,F403
 from .kezdolap_hutes import *  # noqa: F401,F403
 from .kezdolap_openrgb import OpenRGBCard
 from .kezdolap_konsole import KonsoleCard
-from .kezdolap_gyors import QuickActionsCard
+from .kezdolap_halozat import NetworkCard
 from .kezdolap_mentes import BackupStatusCard
 from .folyamatok import ProcessSampler, LoadWatcher  # noqa: F401
-from PyQt6.QtWidgets import QBoxLayout, QWidgetAction  # noqa: E402
+from PyQt6.QtWidgets import QBoxLayout  # noqa: E402
 
 MID_SIDE_BY_SIDE = 1150          # ennél szélesebb ablakban a Programok a meghajtók mellett van
 DISK_SPAN = 4                    # egy külön meghajtókártya alapértelmezett szélessége (⅓)
@@ -40,7 +40,7 @@ class HomePage(QWidget):
         super().__init__(parent)
         self.ctrl = ctrl
         set_fancy_charts(ctrl.opt("fancy_charts", True))
-        self.cpu, self.net, self.gpu = CpuMeter(), NetMeter(), GpuMeter()
+        self.cpu, self.net, self.gpu = CpuMeter(include_cores=True), NetMeter(), GpuMeter()
         self.alerted = set()
         self.health = {}                 # NVMe-egészség: {'nvme0': {...}} (félóránként, háttérben)
         self.disk_sig = None
@@ -95,14 +95,12 @@ class HomePage(QWidget):
         head.addLayout(col, 1)
         # középen: a csatlakozott külső eszközök akkuja (egér, billentyűzet, fejhallgató…)
         self.periph_panel = QWidget()
-        accessory_row = QHBoxLayout(self.periph_panel)
-        accessory_row.setContentsMargins(0, 0, 0, 0)
-        accessory_row.setSpacing(10)
-        self.periph_rows = QVBoxLayout()
+        self.periph_rows = QVBoxLayout(self.periph_panel)
+        self.periph_rows.setContentsMargins(0, 0, 0, 0)
         self.periph_rows.setSpacing(6)
-        accessory_row.addLayout(self.periph_rows, 1)
         self.periph_groups = []
         self.periph_inline = True
+        self.periph_panel.hide()
         head.addWidget(self.periph_panel)
         head.addStretch(1)
         self.periph_chips = {}
@@ -146,14 +144,6 @@ class HomePage(QWidget):
                                     "x1:0, y1:0, x2:1, y2:1, stop:0 #93C5FD, stop:1 #3B82F6); }")
         self.edit_btn.toggled.connect(self.set_editing)
         prow.insertWidget(1, self.edit_btn)
-        theme_button = QToolButton()
-        theme_button.setText("Színek")
-        theme_button.setToolTip("Az üveghatás színtémája")
-        theme_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        theme_menu = QMenu(theme_button)
-        theme_menu.aboutToShow.connect(lambda: self._fill_theme_menu(theme_menu))
-        theme_button.setMenu(theme_menu)
-        prow.insertWidget(2, theme_button)
         rcol.addLayout(prow)
         rcol.addStretch(1)
         credit = QHBoxLayout()
@@ -230,7 +220,21 @@ class HomePage(QWidget):
         self.w_desc.setWordWrap(True)
         wcol.addWidget(self.w_desc)
         wtop.addLayout(wcol, 1)
-        self.weather.lay.addLayout(wtop)
+        self.weather_details_layout = QHBoxLayout()
+        self.weather_details_layout.setSpacing(12)
+        self.weather_details_layout.addLayout(wtop, 1)
+        details = QVBoxLayout()
+        details.setSpacing(3)
+        self.weather_values = {}
+        for key, label in (("feels", "Hőérzet"), ("wind", "Szél"),
+                           ("humidity", "Páratartalom"), ("pressure", "Légnyomás")):
+            value = QLabel(f"{label}: –")
+            value.setTextFormat(Qt.TextFormat.PlainText)
+            value.setProperty("muted", True)
+            details.addWidget(value)
+            self.weather_values[key] = (label, value)
+        self.weather_details_layout.addLayout(details)
+        self.weather.lay.addLayout(self.weather_details_layout)
         wrow = QHBoxLayout()
         wrow.setSpacing(2)
         self.days = [DayWidget() for _ in range(7)]
@@ -294,6 +298,9 @@ class HomePage(QWidget):
         self.cpu_line = Sparkline("#2E86C1")
         self.cpu_line.floor = 20
         self.c_cpu.lay.addWidget(self.cpu_line)
+        self.cpu_cores = CoreBars()
+        self.c_cpu.lay.addWidget(self.cpu_cores)
+        self.cpu_cores.hide()
 
         self.c_gpu = HCard("Videókártya", "gpu")
         self.gpu_name = self._muted(self.gpu.name or "Nem található")
@@ -332,31 +339,14 @@ class HomePage(QWidget):
         self._mem_style()
         self.c_mem.lay.addStretch(1)
 
-        self.c_net = HCard("Hálózat", "wifi")
-        self.net_sub = self._muted("Le / fel")
-        self.c_net.lay.addWidget(self.net_sub)
-        self.net_big = big_label()
-        self.c_net.lay.addWidget(self.net_big)
-        self.net_line = Sparkline("#1E9BA8", fmt=human_rate, color2="#FFB21E")
-        self.c_net.lay.addWidget(self.net_line)
+        self.c_net = NetworkCard(ctrl.settings)
+        self.net_line = self.c_net.chart
 
         # --- CoolerControl hűtéskártya
         self.c_cool = CoolerControlCard(ctrl, self)
         self.c_cool.availability_changed.connect(self._cooling_avail)
         self.c_rgb = OpenRGBCard(self)
         self.c_konsole = KonsoleCard(ctrl.settings, self)
-        self.quick_launcher = QToolButton(self.periph_panel)
-        self.quick_launcher.setObjectName("quickLauncher")
-        self.quick_launcher.setText("⚡ Gyorsműveletek")
-        self.quick_launcher.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
-        self.quick_launcher.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        quick_menu = QMenu(self.quick_launcher)
-        quick_action = QWidgetAction(quick_menu)
-        self.c_quick = QuickActionsCard(ctrl.settings, self.c_rgb)
-        quick_action.setDefaultWidget(self.c_quick)
-        quick_menu.addAction(quick_action)
-        self.quick_launcher.setMenu(quick_menu)
-        accessory_row.addWidget(self.quick_launcher, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight)
         self.c_backup = BackupStatusCard(ctrl.settings, self)
 
         self.hw_cards = [self.c_cpu] + ([self.c_gpu] if self.gpu.vendor else []) + [self.c_mem, self.c_net]
@@ -613,23 +603,6 @@ class HomePage(QWidget):
         st = self.ctrl.settings
         return st.value("glass/theme", DEFAULT_THEME, type=str) if st.value("glass/mode", "theme") == "theme" else ""
 
-    def _fill_theme_menu(self, menu):
-        menu.clear()
-        current = self._glass_theme() if self.ctrl.opt("glass", True) else ""
-        for name in BG_THEMES:
-            action = menu.addAction(QIcon(theme_preview(name, 60, 24)), name)
-            action.setCheckable(True)
-            action.setChecked(name == current)
-            action.triggered.connect(lambda _checked=False, theme=name: self._set_glass_theme(theme))
-
-    def _set_glass_theme(self, theme):
-        st = self.ctrl.settings
-        st.setValue("opt/glass", True)
-        st.setValue("glass/mode", "theme")
-        st.setValue("glass/theme", theme)
-        st.sync()
-        self.ctrl.window.apply_glass()
-
     def apply_style(self, glass: bool):
         self.setStyleSheet(home_style(glass, theme=self._glass_theme()))
         # a jobb felső gombok ikonjai egyszer, induláskor készülnek: világos/sötét váltáskor
@@ -665,8 +638,11 @@ class HomePage(QWidget):
         (self.c_hist if self.phone_id else self.c_phone).hide()
         (self.c_phone if self.phone_id else self.c_hist).show()
         weather_span = effective_span(self.dash.layout_data["span"]["weather"], width)
+        self.weather_details_layout.setDirection(horizontal if width * weather_span >= 500 * COLS else vertical)
         for i, day in enumerate(self.days):
             day.setVisible(width * weather_span >= 470 * COLS or i < 5)
+        cpu_span = self.dash.card_span("cpu", self.dash.layout_data["span"]["cpu"], width)
+        self.cpu_cores.setVisible(cpu_span >= COLS // 2 and width * cpu_span >= 390 * COLS)
         self.dash.place(width)
         self.clean_info.setMaximumHeight(16777215)
         # a Programok, ha egy sorban van más kártyával vagy magasra van állítva: kitölti a magasságot
@@ -794,6 +770,7 @@ class HomePage(QWidget):
                           f"{now.day}. · {week}. hét · {now:%H:%M}")
 
         c = self.cpu.sample()
+        self.cpu_cores.set_loads(self.cpu.per_core)
         if c is not None:
             self.cpu_line.push(c)
             ghz = cpu_freq()
@@ -846,14 +823,8 @@ class HomePage(QWidget):
                 f"<span style='color:#E8C46A'>■</span> gyorsítótár <b>{human_size(cache)}</b><br>"
                 f"<span style='color:#9AA3AE'>■</span> szabad <b>{human_size(free)}</b>")
 
-        n = self.net.sample()
-        self.c_net.title.setText(f"<b>{iface_label(self.net.iface)}</b>")
-        self.c_net.side.setText(iface_ipv4(self.net.iface) or "" if self.net.iface else "nincs kapcsolat")
-        if n is not None:
-            down, up = n
-            self.net_line.push(down, up)
-            self.net_big.setText(f"{human_rate(down)} <span style='font-size:14px;font-weight:400'>"
-                                 f"↓ · {human_rate(up)} ↑</span>")
+        rates = self.net.sample()
+        self.c_net.set_sample(self.net.iface, rates)
 
         self.c_cool.request_refresh()
         self.rebuild_disks()
@@ -1227,7 +1198,22 @@ class HomePage(QWidget):
         self.w_icon.setPixmap(weather_pixmap(data.get("kind", "cloudy"), data.get("night"), 60))
         self.w_place.setText(data.get("place", ""))
         self.w_temp.setText(fmt_temp(data.get("temp")))
-        self.w_desc.setText(f"{data.get('desc', '')} · szél {fmt_wind(data.get('wind'))}")
+        self.w_desc.setText(data.get("desc", ""))
+        wind = data.get("wind")
+        direction = data.get("wind_direction")
+        wind_text = f"{wind * 3.6:.0f} km/h" if wind is not None else "–"
+        if wind is not None and direction is not None:
+            compass = ("É", "ÉK", "K", "DK", "D", "DNy", "Ny", "ÉNy")
+            wind_text += f" ({compass[int((direction + 22.5) % 360 // 45)]})"
+        humidity, pressure = data.get("humidity"), data.get("pressure")
+        values = {
+            "feels": fmt_temp(data.get("feels")),
+            "wind": wind_text,
+            "humidity": f"{humidity:.0f}%" if humidity is not None else "–",
+            "pressure": f"{pressure:.0f} hPa" if pressure is not None else "–",
+        }
+        for key, (label, widget) in self.weather_values.items():
+            widget.setText(f"{label}: {values[key]}")
         for i, w in enumerate(self.days):
             days = data.get("days") or []
             w.set(days[i] if i < len(days) else None, i == 0)
@@ -1295,14 +1281,13 @@ class HomePage(QWidget):
     def _layout_peripherals(self, width):
         devices = {d["name"]: d for d in getattr(self, "periph_last", [])}
         chips = list(self.periph_chips.values())
-        accessory_width = max(1, width - self.quick_launcher.sizeHint().width() - 10)
         for name, chip in self.periph_chips.items():
-            chip.set(devices[name], compact=accessory_width < 200)
+            chip.set(devices[name], compact=width < 200)
 
         gap = 8
         chip_widths = [chip.sizeHint().width() for chip in chips]
         inline_width = self.header_left.minimumSize().width() + self.header_right.minimumSize().width()
-        inline_width += sum(chip_widths) + gap * (len(chips) + 2) + self.quick_launcher.sizeHint().width()
+        inline_width += sum(chip_widths) + gap * (len(chips) + 2)
         inline = width >= 720 and inline_width <= width
         if inline != self.periph_inline:
             old_layout = self.header_layout if self.periph_inline else self.home_body_layout
@@ -1316,7 +1301,7 @@ class HomePage(QWidget):
         groups = []
         row_width = 0
         for chip, chip_width in zip(chips, chip_widths):
-            if not groups or (not inline and row_width + chip_width > accessory_width):
+            if not groups or (not inline and row_width + chip_width > width):
                 groups.append([])
                 row_width = 0
             groups[-1].append(chip)
@@ -1336,6 +1321,7 @@ class HomePage(QWidget):
                 row.addStretch(1)
                 self.periph_rows.addLayout(row)
             self.periph_groups = groups
+        self.periph_panel.setVisible(bool(chips))
 
     # --- gép: zárolás, kijelentkezés, újraindítás, leállítás
     POWER_ASK = {
@@ -1491,8 +1477,8 @@ class HomePage(QWidget):
             extra = "\nA folyamatban lévő letöltések az újraindítás után ott folytatódnak, ahol abbamaradtak."
         if confirm(self.window(), f"Új Kapocs-verzió: {v} (most: {APP_VERSION}).\n\n"
                                   f"Telepíted most? Utána a Kapocs újraindul.{extra}"):
-            self.app_upd.setText("· új Kapocs telepítése…")
-            self.ctrl.check_update_now(confirmed=True)
+            if self.ctrl.check_update_now(confirmed=True):
+                self.app_upd.setText("· új Kapocs telepítése…")
 
     def show_updates(self):
         """A dátum melletti feliratra kattintva: a Frissítések kártyára ugrik."""

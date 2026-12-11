@@ -26,7 +26,7 @@ A Kapocs egy kis asztali program KDE-re (és más Linux-asztalokra): egy helyen 
 - **🧲 Torrent** – magnet link és .torrent fájl a Letöltések között ([libtorrent](https://libtorrent.org/)): előbb megkérdezi, hova töltse le, több fájlnál kiválaszthatod, mi kell; seedek, peerek, le- és feltöltési sebesség, és beállítható, meddig töltsön fel.
 - **▶ YouTube-videó** – a Letöltések oldalra beillesztett YouTube-link MP4 videóként vagy MP3 hangként töltődik le ([yt-dlp](https://github.com/yt-dlp/yt-dlp) és ffmpeg), szünettel és folytatással.
 - **☁ Google Drive** – választhatóan a bal sávban is (KDE Online fiókok vagy rclone).
-- **🔄 Automatikus frissítés** – induláskor (és csak akkor) magától frissül a legújabb verzióra erről a tárolóról, de csak akkor, ha az automatikus próbák (GitHub Actions) zöldek; utána megmutatja, mi változott. A régi verzió egy gombbal visszaállítható.
+- **🔄 Frissítés** – a Kapocs jelzi, ha új verzió érhető el. A telepítés a Kezdőlapról vagy a Beállításokból indítható, és az Általános beállításokban kilépésre is időzíthető. A frissítéshez sikeres GitHub Actions-próbák kellenek. Az előző verzió visszaállítható.
 
 ## Telepítés
 
@@ -40,7 +40,7 @@ bash install.sh --autostart
 
 A telepítő csak a rendszer hivatalos tárolóiból telepít csomagot (PyQt6, Qt WebEngine, qt6-svg, magic-wormhole, openssl, pacman-contrib, 7zip, python-qrcode, libtorrent-rasterbar, yt-dlp, ffmpeg, rclone, fuse3), a programot pedig a saját mappádba teszi (`~/.local/lib/kapocs-app`), így jelszó csak a csomagokhoz kell. Az `--autostart` bejelentkezéskor a tálcán indítja.
 
-Ezután a menüben **Kapocs** néven találod. A további frissítések maguktól jönnek.
+Ezután a menüben **Kapocs** néven találod. Az új verziókról értesítést kapsz.
 
 Kipróbálás telepítés nélkül: `python3 inditas.py`
 

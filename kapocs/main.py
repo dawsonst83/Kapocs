@@ -42,6 +42,7 @@ class Controller:
         self.quitting = False
         self.pages, self.pending, self.popups = set(), set(), set()
         self.last_notification = None
+        self.notification_page = None
         self.settings = QSettings(APP_ID, APP_ID)
         add_new_services(self.settings)             # pl. a Gmail egyszer bekapcsol a frissítés után
         self.services = [Service(**d) for d in enabled_services(self.settings)]
@@ -120,6 +121,8 @@ class Controller:
             a = QAction("Beállítások…", menu)
             a.triggered.connect(self.show_settings)
             menu.addAction(a)
+            menu.addAction("Próbaértesítés",
+                           lambda: self._notify(APP_NAME, "A Kapocs értesítései működnek.", self.app_icon, 5000))
             a = QAction("Névjegy", menu)
             a.triggered.connect(self.show_about)
             menu.addAction(a)
@@ -174,10 +177,9 @@ class Controller:
         self.update_manual = False
         self.update_peek = False
         self.restart_pending = False
-        # Magától csak induláskor frissül (menet közben nem, hogy a letöltések ne szakadjanak meg).
-        # Menet közben 3 óránként csak megnézi, van-e új verzió, és a Kezdőlapon jelzi
-        # (a dátum melletti „a rendszer naprakész” helyén) – telepíteni onnan egy kattintás.
-        QTimer.singleShot(10000, self.auto_update)
+        self.update_on_exit = False
+        # Induláskor és futás közben csak ellenőrizzük, hogy van-e új verzió.
+        QTimer.singleShot(10000, self.peek_update)
         self.peek_timer = QTimer()
         self.peek_timer.timeout.connect(self.peek_update)
         self.peek_timer.start(3 * 60 * 60 * 1000)
@@ -212,32 +214,37 @@ class Controller:
     def on_notification(self, svc: Service, notification):
         if not self.opt("notifications", True):
             return
-        self.last_notification = (svc, notification)
         if self.opt("notif_preview", True) and not self.locked:
             title = f"{svc.name} – {notification.title()}"
             body = notification.message()
         else:
             title, body = svc.name, "Új üzeneted érkezett"
-        self._notify(title, body, svc.icon, 6000)
+        self._notify(title, body, svc.icon, 6000, notification=(svc, notification))
         notification.show()
 
-    def _notify(self, title, body, icon, ms):
+    def _notify(self, title, body, icon, ms, *, notification=None, page=None):
+        self.last_notification = notification
+        self.notification_page = page
         if self.tray is not None and self.tray.supportsMessages():
             self.tray.showMessage(title, body, icon, ms)
         else:
-            QProcess.startDetached("notify-send", ["-a", APP_NAME, title, body])
+            program = shutil.which("notify-send")
+            if program:
+                QProcess.startDetached(program, ["-a", APP_NAME, "-i", APP_ID, "-t", str(ms),
+                                                 "-h", f"string:desktop-entry:{APP_ID}", "--", title, body])
 
     def notify(self, title, body):
         """Fájlküldési értesítés – csak ha az ablak nincs előtérben."""
         if not (self.window.isVisible() and self.window.isActiveWindow()):
-            self.last_notification = None
             self._notify(title, body, self.app_icon, 6000)
 
     def on_message_clicked(self):
-        if self.last_notification is None:
-            self.show_window()
+        notification, self.last_notification = self.last_notification, None
+        page, self.notification_page = self.notification_page, None
+        if notification is None:
+            self.show_window(page)
             return
-        svc, n = self.last_notification
+        svc, n = notification
         self.show_window(self.services.index(svc))
         try:
             n.click()
@@ -269,7 +276,6 @@ class Controller:
     def on_download_done(self, item):
         peer = "torrent" if getattr(item, "kind", "") == "torrent" else (urlsplit(item.url).hostname or "")
         record_transfer("letoltes", "in", item.name, peer, item.path)
-        self.last_notification = None
         self._notify("Letöltés kész", item.name, self.downloads_icon, 5000)
 
     def on_download_verified(self, item):
@@ -778,18 +784,14 @@ class Controller:
             self.lock()
 
     # --- önfrissítés
-    def auto_update(self):
-        if self.restart_pending:
-            self._restart_if_idle()
-        elif self.opt("auto_update", True):
-            self.update_manual = False
-            self.updater.check(install=True)
-
     def check_update_now(self, confirmed=False):
+        if self.updater.busy or self.restart_pending:
+            return False
         self.update_confirmed = confirmed
         self.update_manual = True
         self.update_peek = False
         self.updater.check(install=True)
+        return True
 
     def peek_update(self):
         """Csak megnézi, van-e új verzió (nem telepít); a Kezdőlap jelzi."""
@@ -801,13 +803,28 @@ class Controller:
     def on_update_result(self, state, version, msg):
         manual, self.update_manual = self.update_manual, False
         peek, self.update_peek = self.update_peek, False
+        if self.update_on_exit:
+            self.update_on_exit = False
+            if state == "installed":
+                self._notify("Kapocs frissítve", f"A következő indításkor a {version} verzió nyílik meg.",
+                             self.app_icon, 6000)
+            elif state != "latest":
+                self._notify("A frissítés nem fejeződött be", msg or "Újra megpróbálhatod a Kezdőlapról.",
+                             self.app_icon, 7000)
+            self._finish_quit()
+            return
         home = self.window.home_page
         if state == "available":
-            home.set_app_update(version)            # „új Kapocs: x.y.z” a Kezdőlapon
+            home.set_app_update(version)
+            if not manual and self.settings.value("update/notified_version") != version:
+                self.settings.setValue("update/notified_version", version)
+                self._notify("Új Kapocs-verzió érhető el",
+                             f"Verzió: {version}. A frissítés a Kezdőlapról indítható.",
+                             self.app_icon, 7000, page=self.window.home_index)
         elif state in ("latest", "installed"):
             home.set_app_update(None)
         if peek:
-            return                                  # háttér-ellenőrzés: se ablak, se értesítés
+            return                                  # háttér-ellenőrzésnél nem nyitunk párbeszédablakot
         parent = self._dialog_parent()
         if state == "installed":
             self.restart_pending = True
@@ -885,20 +902,30 @@ class Controller:
         if err:
             QMessageBox.warning(self._dialog_parent(), APP_NAME, err)
             return
-        # vissza ne frissüljön azonnal: az önfrissítés kikapcsol, amíg vissza nem kapcsolod
-        self.settings.setValue("opt/auto_update", False)
+        self.settings.setValue("opt/update_on_exit", False)
         QMessageBox.information(self._dialog_parent(), APP_NAME,
-                                "Visszaállítva. Az automatikus frissítést kikapcsoltam (Beállítások → "
-                                "Általános), hogy ne frissüljön vissza rögtön. A Kapocs újraindul.")
+                                "Visszaállítva. A Kapocs újraindul. A kilépéskori frissítés kikapcsolva.")
         self._restart_if_idle()
 
     def quit(self):
-        if self.quitting:
+        if self.quitting or self.update_on_exit or (self.updater.busy and self.update_manual):
             return
         if self._busy_cards() and not confirm(
                 self._dialog_parent(),
                 "Fájlátvitel van folyamatban. Kilépéskor megszakad.\nBiztosan kilépsz?"):
             return
+        if (self.opt("update_on_exit", False) and self.window.home_page.app_version
+                and not self.updater.busy and not self.restart_pending and not self._busy()
+                and is_installed_copy()):
+            self.update_on_exit = True
+            self.update_confirmed = False
+            self._notify("Kapocs frissítése kilépéskor", "Telepítés után a Kapocs bezárul.",
+                         self.app_icon, 5000)
+            self.updater.check(install=True)
+            return
+        self._finish_quit()
+
+    def _finish_quit(self):
         self.quitting = True
         self.window.settings.setValue("geometry", self.window.saveGeometry())
         self.app.quit()
