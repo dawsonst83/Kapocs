@@ -203,9 +203,23 @@ class MainWindow(QMainWindow):
         side.resize(SIDE_NARROW, 600)
         side_space = QWidget(central)
         side_space.setFixedWidth(SIDE_NARROW)
-        col = QVBoxLayout(side)
-        col.setContentsMargins(7, 10, 7, 10)
+        # sok ikonnál (csevegők, meghajtók) a sáv görgethető – rejtett görgetősávval, egérgörgővel;
+        # a Beállítások (fogaskerék) mindig alul marad
+        side_outer = QVBoxLayout(side)
+        side_outer.setContentsMargins(0, 0, 0, 0)
+        side_outer.setSpacing(0)
+        self.side_scroll = QScrollArea(side)
+        self.side_scroll.setWidgetResizable(True)
+        self.side_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.side_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.side_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.side_scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        side_inner = QWidget()
+        col = QVBoxLayout(side_inner)
+        col.setContentsMargins(7, 10, 7, 4)
         col.setSpacing(8)
+        self.side_scroll.setWidget(side_inner)
+        side_outer.addWidget(self.side_scroll, 1)
 
         self.stack = QStackedWidget(central)
         self.group = QButtonGroup(self)
@@ -356,7 +370,10 @@ class MainWindow(QMainWindow):
         self.gear_btn.setCheckable(False)
         self.gear_btn.setIconSize(QSize(26, 26))
         self.gear_btn.clicked.connect(lambda: ctrl.show_settings(self.current_tab()))
-        col.addWidget(self.gear_btn)
+        gear_box = QVBoxLayout()
+        gear_box.setContentsMargins(7, 4, 7, 10)
+        gear_box.addWidget(self.gear_btn)
+        side_outer.addLayout(gear_box)
 
         line = QFrame(central)
         line.setFrameShape(QFrame.Shape.VLine)
@@ -392,7 +409,7 @@ class MainWindow(QMainWindow):
             last = self.home_index                 # indításkor a Kezdőlap
         if last == self.files_index:
             key = self.settings.value("files/last_drive", "")
-            last = next((i for i, d in self.drive_ids.items() if d.key == key), 0)
+            last = next((i for i, d in self.drive_ids.items() if d.key == key), self.home_index)
         self.select(last)
         self.drive_timer = QTimer(self)
         self.drive_timer.timeout.connect(self.rebuild_drives)
@@ -587,6 +604,9 @@ class MainWindow(QMainWindow):
     def _slide_side(self, wide: bool):
         if wide and not self.side.underMouse():
             return                                   # közben már elment az egér
+        if not wide and QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+            self.side_close_timer.start()            # húzás közben (fájl egy ikonra) ne csukódjon be
+            return
         self.side_anim.stop()
         self.side_anim.setStartValue(self.side.width())
         self.side_anim.setEndValue(SIDE_WIDE if wide else SIDE_NARROW)
@@ -642,7 +662,13 @@ class MainWindow(QMainWindow):
         def holds(d):
             root = os.path.normpath(d.path)
             return root == "/" or folder == root or folder.startswith(root + os.sep)
-        drives = [d for d in mounted_drives() if getattr(d, "usable", True) and holds(d)]
+        candidates = list(mounted_drives())
+        for more in (cloud_drives, ftp_drives):     # Google Drive, FTP / SFTP: ott is helyben jelöli ki
+            try:
+                candidates += more()
+            except Exception:                        # noqa: BLE001 – egy hibás forrás ne vigye el a többit
+                pass
+        drives = [d for d in candidates if getattr(d, "usable", True) and holds(d)]
         if not drives:
             return False
         drive = max(drives, key=lambda d: len(os.path.normpath(d.path)))
