@@ -1,4 +1,6 @@
 """A teljes program felületének indulása (főablak, Kezdőlap, Beállítások minden füllel, zár)."""
+import os
+
 import pytest
 
 
@@ -245,3 +247,85 @@ def test_gmail_belepes_a_kapocs_ablakaban(ctrl, app, monkeypatch):
     m = [s for s in ctrl.services if s.key == "messenger"]
     if m:
         assert not m[0].opens_inline(QUrl("https://www.facebook.com/groupcall/x"))   # a hívásablak marad
+
+
+def test_beallitasok_gorgetheto_es_elfer(ctrl, app):
+    """Minden fül görgethető, és az ablak nem magasabb a képernyőnél (a Mentés gomb látszik)."""
+    from PyQt6.QtWidgets import QScrollArea
+    from kapocs.beallitasok import SettingsDialog
+    d = SettingsDialog(ctrl, None, "general")
+    assert all(isinstance(d.tabs.widget(i), QScrollArea) for i in range(d.tabs.count()))
+    avail = app.primaryScreen().availableGeometry().height()
+    assert d.height() <= avail
+    d.reject()
+
+
+def test_beallitasok_mentes_megse_es_fajlba(ctrl, app, tmp, monkeypatch):
+    from kapocs.beallitasok import SettingsDialog
+    from PyQt6.QtWidgets import QFileDialog, QMessageBox
+    st = ctrl.settings
+    old = st.value("home/name", "")
+    try:
+        d = SettingsDialog(ctrl, None, "general")
+        d.home_name.setText("Mégse-teszt")
+        d.reject()                                            # Mégse: nem ment
+        assert st.value("home/name", "") == old
+        d = SettingsDialog(ctrl, None, "general")
+        d.home_name.setText("Mentés-teszt")
+        d.accept()                                            # Mentés: maga ment
+        assert st.value("home/name") == "Mentés-teszt"
+        out = os.path.join(tmp, "b.json")
+        monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (out, "")))
+        monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: None))
+        d = SettingsDialog(ctrl, None, "general")
+        d.home_name.setText("Fájl-teszt")
+        d.show()
+        d._export()                                           # mentés + bezárás + fájl
+        assert not d.isVisible() and st.value("home/name") == "Fájl-teszt"
+        import json as _json
+        assert _json.load(open(out, encoding="utf-8"))["values"]["home/name"] == "Fájl-teszt"
+    finally:
+        st.setValue("home/name", old)
+
+
+def test_bal_sav_gorgetheto_a_fogaskerek_lent_marad(ctrl, app):
+    """Alacsony ablakban a sáv ikonjai görgethetők, a Beállítások gombja mindig látszik alul."""
+    w = ctrl.window
+    old = w.size()
+    try:
+        w.resize(1100, 420)
+        for _ in range(10):
+            app.processEvents()
+        side = w.side
+        gear = w.gear_btn.geometry()
+        assert gear.bottom() <= side.height() and gear.top() > side.height() // 2
+        assert w.side_scroll.verticalScrollBar().maximum() > 0       # nem fér ki: görgethető
+    finally:
+        w.resize(old)
+        app.processEvents()
+
+
+def test_bal_sav_huzas_kozben_nem_csukodik(ctrl, app, monkeypatch):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtWidgets import QApplication
+    w = ctrl.window
+    monkeypatch.setattr(QApplication, "mouseButtons", staticmethod(lambda: Qt.MouseButton.LeftButton))
+    w.side_close_timer.stop()
+    w._slide_side(False)
+    assert w.side_close_timer.isActive()                 # később újra megnézi
+    w.side_close_timer.stop()
+
+
+def test_mappa_gomb_felhos_meghajton(ctrl, app, tmp, monkeypatch):
+    """A Google Drive / FTP mappában lévő fájlt is a Kapocs fájlkezelőjében jelöli ki."""
+    from kapocs import ablak
+    from kapocs.meghajtok import Drive
+    cloud = os.path.join(tmp, "GoogleDrive")
+    os.makedirs(cloud)
+    f = os.path.join(cloud, "a.pdf")
+    open(f, "w").close()
+    monkeypatch.setattr(ablak, "mounted_drives", lambda: [])
+    monkeypatch.setattr(ablak, "cloud_drives", lambda: [Drive(cloud, cloud, "Google Drive", True, cloud=True)])
+    monkeypatch.setattr(ablak, "ftp_drives", lambda: (_ for _ in ()).throw(OSError("nincs")))
+    assert ctrl.window.show_in_files(f)
+    assert ctrl.window.files_page.current() == cloud

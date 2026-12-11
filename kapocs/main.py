@@ -660,12 +660,7 @@ class Controller:
             return
         parent = self._dialog_parent()
         dlg = SettingsDialog(self, parent, tab)
-        if dlg.exec() == QDialog.DialogCode.Accepted:
-            try:
-                dlg.save()
-            except OSError as e:
-                QMessageBox.warning(parent, APP_NAME,
-                                    f"Nem sikerült menteni az automatikus indítást:\n{e}")
+        if dlg.exec() == QDialog.DialogCode.Accepted:      # a Mentés (accept) maga ment
             self.refresh_counts()
 
     # --- névjegy

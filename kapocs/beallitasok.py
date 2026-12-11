@@ -69,11 +69,20 @@ class SettingsDialog(QDialog):
         self.tabs = QTabWidget()
         lay.addWidget(self.tabs, 1)
 
+        self._pages = []
+
         def new_tab(icon, title):
+            # görgethető: kis kijelzőn / nagy skálázásnál se csússzon le a Mentés gomb
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.Shape.NoFrame)
+            scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
             w = QWidget()
             v = QVBoxLayout(w)
             v.setContentsMargins(12, 12, 12, 12)
-            self.tabs.addTab(w, icon, title)
+            scroll.setWidget(w)
+            self.tabs.addTab(scroll, icon, title)
+            self._pages.append(w)
             return v
 
         # ---------------------------------------------------- Általános
@@ -137,7 +146,6 @@ class SettingsDialog(QDialog):
 
         box = QGroupBox("Megjelenés")
         v = QVBoxLayout(box)
-        from PyQt6.QtWidgets import QComboBox
         row = QHBoxLayout()
         row.addWidget(QLabel("Téma:"))
         self.look = QComboBox()
@@ -159,7 +167,6 @@ class SettingsDialog(QDialog):
         self.intro_sound.setEnabled(self.intro.isChecked())
         self.intro.toggled.connect(self.intro_sound.setEnabled)
         v.addWidget(self.intro_sound)
-        from PyQt6.QtWidgets import QComboBox
         row = QHBoxLayout()
         row.addWidget(QLabel("Háttér:"))
         self.bg_combo = QComboBox()
@@ -221,6 +228,7 @@ class SettingsDialog(QDialog):
         v.addWidget(hint)
         row = QHBoxLayout()
         b = QPushButton("Mentés fájlba…")
+        b.setToolTip("A most beállítottakat el is menti (mint a Mentés gomb), és fájlba írja")
         b.clicked.connect(self._export)
         row.addWidget(b)
         b = QPushButton("Visszatöltés fájlból…")
@@ -660,6 +668,24 @@ class SettingsDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         lay.addWidget(buttons)
+        self._fit_to_screen()
+
+    def _fit_to_screen(self):
+        """A görgethető fülek miatt a magasságot nekünk kell megadni: a legmagasabb fül, de
+        legfeljebb a képernyő (a tálca nélkül)."""
+        need = max((w.sizeHint().height() for w in self._pages), default=400)
+        need += self.tabs.tabBar().sizeHint().height() + 110           # fülsor, gombsor, margók
+        scr = (self.parent().screen() if self.parent() is not None else None) or QApplication.primaryScreen()
+        avail = scr.availableGeometry().height() - 40 if scr is not None else need
+        self.resize(max(self.minimumWidth(), self.sizeHint().width()), max(360, min(need, avail)))
+
+    def accept(self):
+        """Mentés: az ablak maga menti a beállításokat (a hívónak nem kell külön)."""
+        try:
+            self.save()
+        except OSError as e:
+            QMessageBox.warning(self, APP_NAME, f"Nem sikerült menteni az automatikus indítást:\n{e}")
+        super().accept()
 
     def _browse_dir(self):
         d = QFileDialog.getExistingDirectory(self, "Hova kerüljenek a kapott fájlok?",
@@ -686,17 +712,20 @@ class SettingsDialog(QDialog):
         self._lock_widgets(bool(self.ctrl.settings.value("lock/hash", "")))
 
     def _export(self):
+        """A most beállítottak is belekerülnek – ezért ez egyben Mentés is (az ablak bezárul),
+        nem marad félig élesített állapot, amit a Mégse már nem vonna vissza."""
         name = f"kapocs-beallitasok-{datetime.now():%Y-%m-%d}.json"
-        path, _ = QFileDialog.getSaveFileName(self, "Beállítások mentése",
+        path, _ = QFileDialog.getSaveFileName(self, "Beállítások mentése és fájlba írása",
                                               os.path.join(os.path.expanduser("~"), name), "JSON (*.json)")
         if not path:
             return
+        parent = self.parentWidget()
+        self.accept()                                      # mentés + bezárás
         try:
-            self.save()                                    # a most beállítottak is kerüljenek bele
             export_settings(self.ctrl.settings, path)
-            QMessageBox.information(self, APP_NAME, f"Elmentve:\n{path}")
+            QMessageBox.information(parent, APP_NAME, f"Elmentve:\n{path}")
         except OSError as e:
-            QMessageBox.warning(self, APP_NAME, f"Nem sikerült menteni:\n{e}")
+            QMessageBox.warning(parent, APP_NAME, f"Nem sikerült menteni:\n{e}")
 
     def _import(self):
         path, _ = QFileDialog.getOpenFileName(self, "Beállítások visszatöltése", os.path.expanduser("~"),
