@@ -9,12 +9,9 @@ import hashlib
 import os
 import shutil
 import subprocess
-import threading
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
-from urllib.parse import quote
-
-from PyQt6.QtCore import QObject, QSize, pyqtSignal
+from PyQt6.QtCore import QObject, QSize, QUrl, pyqtSignal
 from PyQt6.QtGui import QIcon, QImage, QImageReader, QPixmap, QPainter, QColor, QPen
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".heic", ".heif", ".avif", ".svg"}
@@ -35,8 +32,10 @@ def _cache_root():
 
 def shared_thumb_paths(path: str) -> list:
     """A freedesktop-szabvány szerinti helyek: ~/.cache/thumbnails/{large,normal,x-large}/<md5(URI)>.png"""
-    uri = "file://" + quote(os.path.abspath(path))
-    h = hashlib.md5(uri.encode()).hexdigest()
+    # ugyanaz az URI-forma, amit a Dolphin (KIO) és a GLib hashel: a ( ) , + nincs %-kódolva,
+    # és a kanonikus (linkek nélküli) út
+    uri = bytes(QUrl.fromLocalFile(os.path.realpath(path)).toEncoded())
+    h = hashlib.md5(uri).hexdigest()
     return [os.path.join(_cache_root(), "thumbnails", d, h + ".png") for d in ("large", "x-large", "normal")]
 
 
@@ -100,7 +99,7 @@ def make_thumb(path: str):
 def to_square(img: QImage, video=False) -> QImage:
     """Négyzetes, átlátszó vászon közepére teszi (így a nevek egy vonalba kerülnek, mint a
     mappáknál), vékony kerettel; videónál alul egy kis „filmszalag” jellel. QImage: háttérszálon is jó."""
-    side = max(img.width(), img.height(), 1)
+    side = max(img.width(), img.height(), 64)      # apró képnél se legyen aránytalan a keret
     out = QImage(side, side, QImage.Format.Format_ARGB32_Premultiplied)
     out.fill(0)
     x, y = (side - img.width()) // 2, (side - img.height()) // 2
@@ -137,21 +136,40 @@ class ThumbLoader(QObject):
 
     def __init__(self, workers=3, limit=3000, parent=None):
         super().__init__(parent)
+        self.workers = workers
         self.pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="kapocs-elokep")
         self.icons = OrderedDict()                 # útvonal → QIcon (vagy None: nem készíthető)
         self.limit = limit
-        self.pending = set()
-        self.lock = threading.Lock()
+        self.queue = []                            # várólista – a legutóbb kért kerül sorra először
+        self.queued = set()
+        self.active = set()                        # épp készülők (a háttérszálakon)
         self._done.connect(self._finish)
+
+    @property
+    def pending(self) -> set:
+        return self.queued | self.active
 
     def get(self, path: str):
         if path in self.icons:
             self.icons.move_to_end(path)
             return self.icons[path]
-        if path not in self.pending:
-            self.pending.add(path)
-            self.pool.submit(self._work, path)
+        if path not in self.queued and path not in self.active:
+            self.queued.add(path)
+            self.queue.append(path)
+            self._pump()
         return None
+
+    def clear_pending(self):
+        """Mappaváltáskor: a még el nem kezdett előképek kimaradnak (a látható képek jönnek először)."""
+        self.queue.clear()
+        self.queued.clear()
+
+    def _pump(self):
+        while len(self.active) < self.workers and self.queue:
+            path = self.queue.pop()                # LIFO: gyors görgetésnél a most látható előre
+            self.queued.discard(path)
+            self.active.add(path)
+            self.pool.submit(self._work, path)
 
     def known(self, path: str) -> bool:
         return path in self.icons
@@ -169,7 +187,8 @@ class ThumbLoader(QObject):
             pass
 
     def _finish(self, path, img):
-        self.pending.discard(path)
+        self.active.discard(path)
+        self._pump()
         self.icons[path] = QIcon(QPixmap.fromImage(img)) if img is not None else None
         while len(self.icons) > self.limit:
             self.icons.popitem(last=False)

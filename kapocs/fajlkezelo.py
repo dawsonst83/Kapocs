@@ -900,6 +900,7 @@ class FilesPage(QWidget):
             self.history.append(self.current())
             self.future.clear()
         self.search.clear()
+        self.thumb_loader.clear_pending()           # az előző mappa még el nem kezdett előképei kimaradnak
         idx = self.model.setRootPath(path)
         for v in (self.tree, self.icons):
             v.clearSelection()

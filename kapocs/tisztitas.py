@@ -89,6 +89,14 @@ def trash_dir():
     return os.path.join(os.environ.get("XDG_DATA_HOME") or _home(".local", "share"), "Trash")
 
 
+def thumb_dirs() -> list:
+    """A közös bélyegkép-tár és a Kapocs saját előkép-tárai (a fájlkezelőé és a duplikátumkeresőé).
+    A ~/.cache/kapocs többi része (pl. a csevegők böngészős gyorsítótára) marad."""
+    cd = cache_dir()
+    return [os.path.join(cd, "thumbnails"), os.path.join(cd, "kapocs", "elokep"),
+            os.path.join(cd, "kapocs", "elonezet")]
+
+
 def _own_cache_names():
     """A saját (futó) Kapocs gyorsítótára kimarad, különben a Messenger menet közben elveszítené."""
     try:
@@ -123,8 +131,8 @@ def measure() -> list:
                       desc=f"{cd} – a programok újra létrehozzák, amire szükségük van",
                       size=dir_usage(cd, skip=_own_cache_names()), default=True))
     items.append(dict(key="thumbs", group="home", name="Bélyegképek",
-                      desc="A fájlkezelők előnézeti képei – kell esetén újra elkészülnek",
-                      size=dir_usage(os.path.join(cd, "thumbnails")), default=True))
+                      desc="A fájlkezelők (a Kapocsé is) előnézeti képei – kell esetén újra elkészülnek",
+                      size=sum(dir_usage(d) for d in thumb_dirs()), default=True))
     items.append(dict(key="trash", group="home", name="Kuka ürítése",
                       desc="A kukába tett fájlok végleges törlése",
                       size=dir_usage(trash_dir()), default=True))
@@ -183,7 +191,8 @@ def clean_home(keys, detail):
     if "cache" in keys:
         _empty_dir(cache_dir(), skip=_own_cache_names())
     if "thumbs" in keys:
-        _empty_dir(os.path.join(cache_dir(), "thumbnails"))
+        for d in thumb_dirs():
+            _empty_dir(d)
     if "trash" in keys:
         for sub in ("files", "info", "expunged"):
             _empty_dir(os.path.join(trash_dir(), sub))
