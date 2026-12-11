@@ -1,5 +1,11 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 2.2.12
+- A Hűtés és a Tisztítás kártya negyed szélességre is állítható. Keskeny módban a tartalmuk átrendeződik.
+- A Konsole-kártyán valódi interaktív terminál indítható a Kezdőlapon. Külön Konsole-ablak is nyitható.
+- Fél szélességtől a GPU-kártya mutatja a meghajtó által közölt órajeleket, a fogyasztást, a videómemóriát, a hőmérsékletet, valamint a kódolás és dekódolás terhelését.
+- A széles Hálózat kártya a grafikon fölött megjeleníti az aktív Wi-Fi-kapcsolat jelerősségét és frekvenciáját, ha az illesztőprogram közli.
+
 ## 2.2.11
 - Lekerekített üvegkeret a bal oldali navigáció körül. A Gyorsműveletek villámikonja a Beállítások felett található.
 - A Színválasztó az Általános beállításokba került.

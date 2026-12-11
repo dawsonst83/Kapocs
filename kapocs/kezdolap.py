@@ -22,6 +22,7 @@ from .kezdolap_hutes import *  # noqa: F401,F403
 from .kezdolap_openrgb import OpenRGBCard
 from .kezdolap_konsole import KonsoleCard
 from .kezdolap_halozat import NetworkCard
+from .kezdolap_gpu import GpuDetails
 from .kezdolap_mentes import BackupStatusCard
 from .folyamatok import ProcessSampler, LoadWatcher  # noqa: F401
 from PyQt6.QtWidgets import QBoxLayout  # noqa: E402
@@ -311,6 +312,9 @@ class HomePage(QWidget):
         self.gpu_line = Sparkline("#27AE60")
         self.gpu_line.floor = 20
         self.c_gpu.lay.addWidget(self.gpu_line)
+        self.gpu_details = GpuDetails(frequency_ratio=self.gpu.load_label != "terhelés")
+        self.c_gpu.lay.addWidget(self.gpu_details)
+        self.gpu_details.hide()
 
         self.c_mem = HCard("Memória", "memory-stick")
         self.mem_total = self._muted("")
@@ -444,7 +448,8 @@ class HomePage(QWidget):
         # tisztítás kártya (a mérést a főablak Cleaner-e adja: attach_cleaner)
         self.cleaner = None
         self.c_clean = HCard("Tisztítás", "trash-2")
-        crow = QHBoxLayout()
+        self.c_clean.min_card_width = 215
+        crow = self.clean_summary_layout = QVBoxLayout()
         self.clean_big = big_label("green")
         self.clean_big.setText("…")
         crow.addWidget(self.clean_big)
@@ -456,7 +461,7 @@ class HomePage(QWidget):
         self.clean_info.setWordWrap(True)
         self.c_clean.lay.addWidget(self.clean_info)
         self.c_clean.lay.addStretch(1)
-        cb = QHBoxLayout()
+        cb = self.clean_button_layout = QVBoxLayout()
         self.clean_go = QPushButton("Tisztítás…")
         self.clean_go.setToolTip("A Részletekben bejelölt (alapból javasolt) tételek törlése, kérdés után")
         self.clean_go.clicked.connect(self._quick_clean)
@@ -643,6 +648,16 @@ class HomePage(QWidget):
             day.setVisible(width * weather_span >= 470 * COLS or i < 5)
         cpu_span = self.dash.card_span("cpu", self.dash.layout_data["span"]["cpu"], width)
         self.cpu_cores.setVisible(cpu_span >= COLS // 2 and width * cpu_span >= 390 * COLS)
+        gpu_span = self.dash.card_span("gpu", self.dash.layout_data["span"]["gpu"], width)
+        gpu_wide = gpu_span >= COLS // 2 and width * gpu_span >= 390 * COLS
+        self.gpu_details.setVisible(gpu_wide)
+        self.gpu_big.setVisible(not gpu_wide)
+        net_span = self.dash.card_span("net", self.dash.layout_data["span"]["net"], width)
+        self.c_net.set_wifi_expanded(net_span >= COLS // 2 and width * net_span >= 390 * COLS)
+        clean_span = effective_span(self.dash.layout_data["span"]["clean"], width, self.c_clean.min_card_width)
+        clean_direction = horizontal if width * clean_span >= 315 * COLS else vertical
+        self.clean_summary_layout.setDirection(clean_direction)
+        self.clean_button_layout.setDirection(clean_direction)
         self.dash.place(width)
         self.clean_info.setMaximumHeight(16777215)
         # a Programok, ha egy sorban van más kártyával vagy magasra van állítva: kitölti a magasságot
@@ -788,6 +803,7 @@ class HomePage(QWidget):
 
         if self.gpu.vendor:
             g = self.gpu.sample()
+            self.gpu_details.set_sample(g)
             if g["load"] is not None:
                 self.gpu_line.push(g["load"])
                 lbl = "" if self.gpu.load_label == "terhelés" else \

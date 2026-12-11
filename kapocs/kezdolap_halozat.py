@@ -2,19 +2,27 @@
 from collections import deque
 from datetime import datetime
 import math
+import re
+import shutil
 import time
 
-from PyQt6.QtCore import QPointF, QRectF, Qt
+from PyQt6.QtCore import QPointF, QProcess, QRectF, QTimer, Qt
 from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
-from PyQt6.QtWidgets import QBoxLayout, QComboBox, QHBoxLayout, QLabel, QVBoxLayout
+from PyQt6.QtWidgets import QBoxLayout, QComboBox, QFormLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from .kezdolap_elemek import FANCY_CHARTS, HCard, Sparkline
-from .rendszer import human_rate, iface_ipv4, iface_label
+from .rendszer import human_rate, iface_ipv4, iface_label, is_wifi_iface
 
 
 DOWNLOAD = "#F0643D"
 UPLOAD = "#1DAEAF"
 PERIODS = (2, 10, 30)
+
+
+def parse_wifi_link(output):
+    signal = re.search(r"^\s*signal:\s*(-?\d+(?:\.\d+)?)\s*dBm", output, re.MULTILINE)
+    frequency = re.search(r"^\s*freq:\s*(\d+)\b", output, re.MULTILINE)
+    return float(signal[1]) if signal else None, int(frequency[1]) if frequency else None
 
 
 class NetworkChart(Sparkline):
@@ -122,6 +130,26 @@ class NetworkCard(HCard):
         self._set_period(period.currentData())
         period.currentIndexChanged.connect(lambda: self._set_period(period.currentData()))
         self.lay.itemAt(0).layout().addWidget(period)
+        self.wifi_details = QWidget()
+        wifi_layout = QFormLayout(self.wifi_details)
+        wifi_layout.setContentsMargins(0, 0, 0, 0)
+        wifi_layout.setHorizontalSpacing(12)
+        wifi_layout.setVerticalSpacing(3)
+        self.wifi_signal = QLabel("–")
+        self.wifi_frequency = QLabel("–")
+        wifi_layout.addRow("Jel erőssége", self.wifi_signal)
+        wifi_layout.addRow("Frekvencia", self.wifi_frequency)
+        self.lay.addWidget(self.wifi_details, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.wifi_details.hide()
+        self.wifi_expanded = False
+        self.iface = None
+        self._wifi_poll_at = 0.0
+        self._wifi_request_iface = None
+        self._wifi_process = QProcess(self)
+        self._wifi_process.finished.connect(self._wifi_result)
+        self._wifi_process.errorOccurred.connect(self._wifi_error)
+        self._wifi_timeout = QTimer(self, singleShot=True, interval=2000)
+        self._wifi_timeout.timeout.connect(self._wifi_process.kill)
         self.content = QHBoxLayout()
         self.content.setSpacing(12)
         self.content.addWidget(self.chart, 1)
@@ -156,7 +184,51 @@ class NetworkCard(HCard):
         self.content.setDirection(QBoxLayout.Direction.LeftToRight if wide else QBoxLayout.Direction.TopToBottom)
         self.rates.setDirection(QBoxLayout.Direction.TopToBottom if wide else QBoxLayout.Direction.LeftToRight)
 
+    def set_wifi_expanded(self, expanded):
+        self.wifi_expanded = expanded
+        self._update_wifi_panel()
+
+    def _update_wifi_panel(self):
+        show = self.wifi_expanded and is_wifi_iface(self.iface)
+        self.wifi_details.setVisible(show)
+        if not show or self._wifi_process.state() != QProcess.ProcessState.NotRunning:
+            return
+        now = time.monotonic()
+        if now < self._wifi_poll_at:
+            return
+        self._wifi_poll_at = now + 10
+        program = shutil.which("iw")
+        if program:
+            self._wifi_request_iface = self.iface
+            self._wifi_timeout.start()
+            self._wifi_process.start(program, ["dev", self.iface, "link"])
+
+    def _wifi_error(self, error):
+        if error == QProcess.ProcessError.FailedToStart:
+            self._wifi_timeout.stop()
+            self._show_wifi_link(None, None)
+
+    def _wifi_result(self, code, status):
+        self._wifi_timeout.stop()
+        output = bytes(self._wifi_process.readAllStandardOutput()).decode("utf-8", errors="replace")
+        if self._wifi_request_iface != self.iface:
+            self._update_wifi_panel()
+            return
+        if code == 0 and status == QProcess.ExitStatus.NormalExit:
+            self._show_wifi_link(*parse_wifi_link(output))
+        else:
+            self._show_wifi_link(None, None)
+
+    def _show_wifi_link(self, signal, frequency):
+        self.wifi_signal.setText(f"{signal:.0f} dBm" if signal is not None else "–")
+        self.wifi_frequency.setText(f"{frequency / 1000:.2f} GHz".replace(".", ",") if frequency else "–")
+
     def set_sample(self, iface, rates):
+        if iface != self.iface:
+            self.iface = iface
+            self._wifi_poll_at = 0.0
+            self._show_wifi_link(None, None)
+        self._update_wifi_panel()
         interface = iface_label(iface) if iface else "Nincs hálózati kapcsolat"
         address = iface_ipv4(iface) if iface else None
         self.setToolTip(f"{interface} · {address}" if address else interface)

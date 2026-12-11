@@ -2,7 +2,9 @@
 processzor, memória, hálózat, videókártya, NVMe-hőfokok, meghajtók kiadása."""
 from .fajlkezelo import *  # noqa: F401,F403
 
+import csv as _csv
 import glob as _glob
+import math as _math
 
 
 def _read(path, default=""):
@@ -279,10 +281,14 @@ class NetMeter:
         return None
 
 
+def is_wifi_iface(iface):
+    return bool(iface and (os.path.isdir(f"/sys/class/net/{iface}/wireless") or iface.startswith("wl")))
+
+
 def iface_label(iface):
     if not iface:
         return "Hálózat"
-    if os.path.isdir(f"/sys/class/net/{iface}/wireless") or iface.startswith(("wl", "wlan")):
+    if is_wifi_iface(iface):
         return f"Wifi ({iface})"
     return f"Vezetékes ({iface})"
 
@@ -317,6 +323,34 @@ def _lspci_name(slot):
     return re.sub(r"\s*\(rev [0-9a-f]+\)", "", name)
 
 
+_NVIDIA_BASE = (
+    ("utilization.gpu", "load"), ("temperature.gpu", "temp"),
+    ("memory.used", "vram_used"), ("memory.total", "vram_total"),
+    ("fan.speed", "fan_pct"), ("name", "name"),
+)
+_NVIDIA_DETAIL = (
+    ("clocks.current.graphics", "clock"), ("clocks.max.graphics", "clock_max"),
+    ("power.draw", "power"), ("power.limit", "power_limit"),
+    ("clocks.current.memory", "memory_clock"), ("clocks.max.memory", "memory_clock_max"),
+    ("utilization.encoder", "encoder"), ("utilization.decoder", "decoder"),
+)
+
+
+def _gpu_number(value):
+    try:
+        number = float(value)
+    except (ValueError, TypeError):
+        return None
+    return number if _math.isfinite(number) else None
+
+
+def _amd_clocks(path):
+    entries = re.findall(r"^\s*\d+:\s*(\d+(?:\.\d+)?)\s*MHz(.*)$",
+                         _read(path), re.IGNORECASE | re.MULTILINE)
+    current = next((float(value) for value, flags in entries if "*" in flags), None)
+    return current, max((float(value) for value, _ in entries), default=None)
+
+
 class GpuMeter:
     """A gép videókártyája. A külön kártyát (AMD/NVIDIA) részesíti előnyben a beépítettel
     szemben. sample() -> dict(load, temp, vram_used, vram_total) – ami nem ismert, az None."""
@@ -347,6 +381,7 @@ class GpuMeter:
                     pass
         self.load_label = "terhelés" if self.vendor != "Intel" else "órajel"
         self._nvml = None
+        self._nvidia_detail_supported = True
 
     def _hwmon_temp(self):
         if not self.dev:
@@ -357,38 +392,66 @@ class GpuMeter:
                 return v / 1000
         return None
 
+    def _nvidia_sample(self, program, fields):
+        args = [program, "--query-gpu=" + ",".join(field for field, _ in fields), "--format=csv,noheader,nounits"]
+        if self.dev:
+            slot = os.path.basename(os.path.realpath(self.dev))
+            if re.fullmatch(r"[0-9a-f]{4,8}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]", slot, re.IGNORECASE):
+                args.append(f"--id={slot}")
+        try:
+            result = subprocess.run(args, capture_output=True, text=True, timeout=3)
+        except (OSError, subprocess.SubprocessError):
+            return {}
+        if result.returncode:
+            if len(fields) > len(_NVIDIA_BASE) and "not a valid field" in (result.stdout + result.stderr).lower():
+                self._nvidia_detail_supported = False
+                return self._nvidia_sample(program, _NVIDIA_BASE)
+            return {}
+        row = next(_csv.reader(result.stdout.splitlines(), skipinitialspace=True), [])
+        data = {}
+        for (_, key), raw in zip(fields, row):
+            if key == "name":
+                if self.name in (None, "NVIDIA grafika") and raw.strip():
+                    self.name = raw.strip()
+                continue
+            value = _gpu_number(raw)
+            if value is not None:
+                data[key] = value * 1048576 if key in ("vram_used", "vram_total") else value
+        return data
+
     def sample(self):
         out = dict(load=None, temp=None, vram_used=None, vram_total=None, fan_rpm=None, fan_pct=None)
         if self.vendor == "AMD":
-            for f in _glob.glob(os.path.join(self.dev or "", "hwmon", "hwmon*", "fan1_input")):
-                out["fan_rpm"] = _read_int(f)
+            hwmons = _glob.glob(os.path.join(self.dev, "hwmon", "hwmon*"))
+            for hwmon in hwmons:
+                paths = {
+                    "fan_rpm": ("fan1_input",),
+                    "power": ("power1_average", "power1_input"),
+                    "power_limit": ("power1_cap",),
+                }
+                for key, names in paths.items():
+                    for name in names:
+                        value = _read_int(os.path.join(hwmon, name))
+                        if value is not None:
+                            out[key] = value if key == "fan_rpm" else value / 1e6
+                            break
             out["load"] = _read_int(os.path.join(self.dev, "gpu_busy_percent"))
             out["vram_used"] = _read_int(os.path.join(self.dev, "mem_info_vram_used"))
             out["vram_total"] = _read_int(os.path.join(self.dev, "mem_info_vram_total"))
+            out["clock"], out["clock_max"] = _amd_clocks(os.path.join(self.dev, "pp_dpm_sclk"))
+            out["memory_clock"], out["memory_clock_max"] = _amd_clocks(os.path.join(self.dev, "pp_dpm_mclk"))
             out["temp"] = self._hwmon_temp()
-        elif self.vendor == "NVIDIA" and shutil.which("nvidia-smi"):
-            try:
-                r = subprocess.run(
-                    ["nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu,memory.used,memory.total,"
-                     "fan.speed,name", "--format=csv,noheader,nounits"],
-                    capture_output=True, text=True, timeout=3)
-                p = [x.strip() for x in r.stdout.splitlines()[0].split(",")]
-                out.update(load=float(p[0]), temp=float(p[1]),
-                           vram_used=float(p[2]) * 1048576, vram_total=float(p[3]) * 1048576)
-                try:
-                    out["fan_pct"] = float(p[4])
-                except (IndexError, ValueError):
-                    pass                                    # passzív hűtés: [N/A]
-                if self.name in (None, "NVIDIA grafika") and len(p) > 5:
-                    self.name = p[5]
-            except (OSError, subprocess.SubprocessError, IndexError, ValueError):
-                pass
-            if self._nvml is None:
-                self._nvml = _NvmlFan()
-            if self._nvml.ok:
-                out["fan_rpm"] = self._nvml.rpm()
+        elif self.vendor == "NVIDIA":
+            program = shutil.which("nvidia-smi")
+            if program:
+                fields = _NVIDIA_BASE + _NVIDIA_DETAIL if self._nvidia_detail_supported else _NVIDIA_BASE
+                out.update(self._nvidia_sample(program, fields))
+                if self._nvml is None:
+                    self._nvml = _NvmlFan()
+                if self._nvml.ok:
+                    out["fan_rpm"] = self._nvml.rpm()
         elif self.vendor == "Intel":
-            # Az Intel nem ad terhelést root nélkül: a pillanatnyi órajel a legnagyobbhoz képest
+            # A régi kijelzés órajelarányt mutat azoknál az Intel eszközöknél, amelyek nem adnak terhelést.
             card = os.path.dirname(self.dev)
             pairs = [(os.path.join(card, "gt_act_freq_mhz"), os.path.join(card, "gt_RP0_freq_mhz"))]
             pairs += [(f, f.replace("act_freq", "max_freq"))
@@ -396,7 +459,7 @@ class GpuMeter:
             for act, mx in pairs:
                 a, m = _read_int(act), _read_int(mx)
                 if a is not None and m:
-                    out["load"] = 100.0 * a / m
+                    out.update(load=100.0 * a / m, clock=a, clock_max=m)
                     break
             out["temp"] = self._hwmon_temp()
         return out

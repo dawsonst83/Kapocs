@@ -8,7 +8,7 @@ import urllib.error
 import urllib.request
 from PyQt6.QtCore import QEvent, QObject, QPointF, QUrl, pyqtSignal  # noqa: E402
 from PyQt6.QtGui import QDesktopServices, QPainterPath  # noqa: E402
-from PyQt6.QtWidgets import QGridLayout, QLineEdit  # noqa: E402
+from PyQt6.QtWidgets import QComboBox, QGridLayout, QLineEdit  # noqa: E402
 
 DEFAULT_CC_URL = "http://127.0.0.1:11987"
 DEFAULT_CC_PASS = "coolAdmin"
@@ -346,9 +346,9 @@ class _CoolerControlController(QObject):
         self._alive = None
         self._modes_sig = None
         self._active_uid = None
+        self._modes_available = False
         self._mode_buttons = {}
         self._fan_rows = []
-        self._last_channels = []
         self._fan_icon_dark = None
 
         # ventilátor ikon beszúrása a HCard fejlécének elejére
@@ -368,6 +368,13 @@ class _CoolerControlController(QObject):
         self.mode_lay.setContentsMargins(0, 2, 0, 4)
         self.mode_lay.setSpacing(6)
         card.lay.addWidget(self.mode_wrap)
+        self.mode_picker = QComboBox()
+        self.mode_picker.setAccessibleName("Hűtési mód")
+        self.mode_picker.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.mode_picker.setMinimumContentsLength(8)
+        self.mode_picker.activated.connect(lambda _: self._activate_mode(self.mode_picker.currentData()))
+        card.lay.addWidget(self.mode_picker)
+        self.mode_picker.hide()
 
         # ventilátorok és pumpák rácsa
         self.fans_wrap = QWidget()
@@ -399,8 +406,9 @@ class _CoolerControlController(QObject):
         if obj is self.card:
             if e.type() in (QEvent.Type.PaletteChange, QEvent.Type.StyleChange):
                 self._refresh_fan_icon()
-            elif e.type() == QEvent.Type.Resize and self._last_channels:
-                self._render_channels(self._last_channels)
+            elif e.type() == QEvent.Type.Resize:
+                self._arrange_modes()
+                self._arrange_fans()
         return False
 
     def _refresh_fan_icon(self):
@@ -439,7 +447,8 @@ class _CoolerControlController(QObject):
 
         if not alive:
             self.card.side.setText("nem fut")
-            self.mode_wrap.hide()
+            self._modes_available = False
+            self._arrange_modes()
             self.fans_wrap.hide()
             self.auth_btn.hide()
             self.empty_lbl.setText("A CoolerControl démon nem elérhető.")
@@ -449,7 +458,8 @@ class _CoolerControlController(QObject):
         err = data.get("error") or ""
         if err == "auth":
             self.card.side.setText("jelszó szükséges")
-            self.mode_wrap.hide()
+            self._modes_available = False
+            self._arrange_modes()
             self.fans_wrap.hide()
             self.empty_lbl.setText("A CoolerControl adataihoz add meg a CCAdmin jelszót.")
             self.empty_lbl.show()
@@ -457,7 +467,8 @@ class _CoolerControlController(QObject):
             return
         if err:
             self.card.side.setText("hiba")
-            self.mode_wrap.hide()
+            self._modes_available = False
+            self._arrange_modes()
             self.fans_wrap.hide()
             self.auth_btn.hide()
             self.empty_lbl.setText(f"⚠ CoolerControl API hiba: {err}")
@@ -479,7 +490,8 @@ class _CoolerControlController(QObject):
             self._modes_sig = sig
             self._rebuild_modes(modes)
         self._sync_mode_buttons()
-        self.mode_wrap.setVisible(bool(modes))
+        self._modes_available = bool(modes)
+        self._arrange_modes()
 
         all_channels = data.get("channels") or []
         if self._show_idle():
@@ -491,7 +503,6 @@ class _CoolerControlController(QObject):
                 or (ch.get("rpm") or 0) > 0
                 or (ch.get("rpm") is None and (ch.get("duty") or 0) > 0)
             ]
-        self._last_channels = channels
         self._render_channels(channels)
 
         if not channels and not modes:
@@ -512,11 +523,14 @@ class _CoolerControlController(QObject):
             self.fans_grid.removeWidget(w)
             w.deleteLater()
 
-        cols = 2 if self.card.width() >= 430 and len(channels) > 2 else 1
-        for i, ch in enumerate(channels):
-            row_w = self._fan_rows[i]
-            row_w.update_data(ch)
-            self.fans_grid.addWidget(row_w, i // cols, i % cols)
+        for row, channel in zip(self._fan_rows, channels):
+            row.update_data(channel)
+        self._arrange_fans()
+
+    def _arrange_fans(self):
+        cols = 2 if self.card.width() >= 430 and len(self._fan_rows) > 2 else 1
+        for i, row in enumerate(self._fan_rows):
+            self.fans_grid.addWidget(row, i // cols, i % cols)
         for c in range(2):
             self.fans_grid.setColumnStretch(c, 1 if c < cols else 0)
 
@@ -526,6 +540,7 @@ class _CoolerControlController(QObject):
             if it.widget():
                 it.widget().deleteLater()
         self._mode_buttons.clear()
+        self.mode_picker.clear()
         for m in modes:
             uid = m["uid"]
             b = QToolButton()
@@ -536,10 +551,20 @@ class _CoolerControlController(QObject):
             b.clicked.connect(lambda _=False, u=uid: self._activate_mode(u))
             self.mode_lay.addWidget(b)
             self._mode_buttons[uid] = b
+            self.mode_picker.addItem(m["name"], uid)
         self.mode_lay.addStretch(1)
         self.apply_theme()
 
+    def _arrange_modes(self):
+        margins = self.card.lay.contentsMargins()
+        available = self.card.width() - margins.left() - margins.right()
+        compact = self.card.width() < 340 or self.mode_lay.minimumSize().width() > available
+        self.mode_wrap.setVisible(self._modes_available and not compact)
+        self.mode_picker.setVisible(self._modes_available and compact)
+
     def _sync_mode_buttons(self):
+        self.mode_picker.setCurrentIndex(self.mode_picker.findData(self._active_uid))
+        self.mode_picker.setEnabled(True)
         for uid, b in self._mode_buttons.items():
             b.setChecked(uid == self._active_uid)
             b.setEnabled(True)
@@ -580,6 +605,7 @@ class _CoolerControlController(QObject):
             b.setStyleSheet(btn_style)
 
     def _activate_mode(self, mode_uid: str):
+        self.mode_picker.setEnabled(False)
         for b in self._mode_buttons.values():
             b.setEnabled(False)
 
@@ -639,13 +665,21 @@ class _CoolerControlController(QObject):
                 self.request_refresh()
 
 
-class CoolerControlCard:
-    """Közvetlen HCard példányt hoz létre CoolerControl vezérléssel."""
+class CoolerControlCard(HCard):
+    """Hűtéskártya, amely keskeny helyen egy oszlopba rendezi a csatornákat."""
 
-    def __new__(cls, ctrl, parent=None) -> HCard:
-        card = HCard("Hűtés", None)
-        _CoolerControlController(ctrl, card)
-        return card
+    min_card_width = 215
+
+    def __init__(self, ctrl, parent=None):
+        super().__init__("Hűtés", parent=parent)
+        self.side.setMinimumWidth(55)
+        self.side.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        _CoolerControlController(ctrl, self)
+
+    def minimumSizeHint(self):
+        hint = super().minimumSizeHint()
+        hint.setWidth(self.min_card_width)
+        return hint
 
 
 __all__ = [n for n in list(globals()) if not n.startswith("__")]
