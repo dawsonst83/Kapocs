@@ -1307,6 +1307,11 @@ class FilesPage(QWidget):
             m.addAction("Kivágás\tCtrl+X", lambda: self.copy(True))
         a = m.addAction("Beillesztés ide\tCtrl+V", self.paste)
         a.setEnabled(bool(local_paths_from_mime(QApplication.clipboard().mimeData())))
+        if sel:
+            cp_sub = m.addMenu(lucide_icon("copy", "#5D6166"), "Másolás ide")
+            self._bind_transfer_root_menu(cp_sub, sel, False)
+            mv_sub = m.addMenu(lucide_icon("folder-input", "#5D6166"), "Áthelyezés ide")
+            self._bind_transfer_root_menu(mv_sub, sel, True)
         m.addSeparator()
         if len(sel) == 1:
             m.addAction("Átnevezés\tF2", self.rename)
@@ -1333,6 +1338,104 @@ class FilesPage(QWidget):
         m.addAction(QIcon.fromTheme("document-properties"), "Tulajdonságok\tAlt+Enter",
                     lambda: self.properties(sel or [self.current()]))
         m.exec(self.view.viewport().mapToGlobal(pos))
+
+    def _transfer_roots(self) -> list:
+        roots = []
+        seen = set()
+
+        def add(label: str, path: str):
+            if not path:
+                return
+            norm = os.path.normpath(path)
+            if norm in seen or not os.path.isdir(norm):
+                return
+            seen.add(norm)
+            roots.append((label, norm))
+
+        add("Saját mappa", os.path.expanduser("~"))
+        win = self.window()
+        drive_map = getattr(win, "drive_ids", None)
+        if isinstance(drive_map, dict):
+            for d in drive_map.values():
+                if getattr(d, "usable", True):
+                    add(getattr(d, "label", "") or os.path.basename(d.path), getattr(d, "path", ""))
+        if getattr(self, "drive", None) is not None:
+            add(self.drive.label, self.drive.path)
+        return roots
+
+    def _transfer_to(self, sel: list, dest: str, move: bool):
+        self.ops.run(list(sel), dest, move)
+
+    def _bind_transfer_root_menu(self, menu: QMenu, sel: list, move: bool):
+        menu.addAction("…").setEnabled(False)
+
+        def fill():
+            menu.clear()
+            roots = self._transfer_roots()
+            if not roots:
+                empty = menu.addAction("Nincs elérhető meghajtó")
+                empty.setEnabled(False)
+                return
+            for label, root_path in roots:
+                sub = menu.addMenu(QIcon.fromTheme("folder"), label)
+                self._bind_transfer_folder_menu(sub, root_path, sel, move)
+
+        menu.aboutToShow.connect(fill)
+
+    def _bind_transfer_folder_menu(self, menu: QMenu, folder: str, sel: list, move: bool):
+        menu.addAction("…").setEnabled(False)
+
+        def fill():
+            menu.clear()
+            norm_folder = os.path.normpath(folder)
+            sel_norms = [os.path.normpath(x) for x in sel]
+            same_parent = bool(sel_norms) and all(os.path.dirname(x) == norm_folder for x in sel_norms)
+            into_self = any(norm_folder == x or norm_folder.startswith(x + os.sep) for x in sel_norms)
+
+            here = menu.addAction(
+                lucide_icon("folder-check", "#5D6166"),
+                "Ide (ebbe a mappába)",
+                lambda d=norm_folder: self._transfer_to(sel, d, move),
+            )
+            here.setEnabled(not same_parent and not into_self)
+            menu.addSeparator()
+
+            show_hidden = self.show_hidden.isChecked() if hasattr(self, "show_hidden") else False
+            subdirs = []
+            try:
+                with os.scandir(norm_folder) as it:
+                    for entry in it:
+                        if not show_hidden and entry.name.startswith("."):
+                            continue
+                        try:
+                            if entry.is_dir():
+                                subdirs.append((entry.name, entry.path))
+                        except OSError:
+                            continue
+            except OSError:
+                err = menu.addAction("Nem olvasható mappa")
+                err.setEnabled(False)
+                return
+
+            subdirs.sort(key=lambda item: item[0].lower())
+            if not subdirs:
+                none_act = menu.addAction("Nincs almappa")
+                none_act.setEnabled(False)
+                return
+
+            for name, sub_path in subdirs[:40]:
+                norm_sub = os.path.normpath(sub_path)
+                if any(norm_sub == x or norm_sub.startswith(x + os.sep) for x in sel_norms):
+                    blocked = menu.addAction(QIcon.fromTheme("folder"), name)
+                    blocked.setEnabled(False)
+                else:
+                    child = menu.addMenu(QIcon.fromTheme("folder"), name)
+                    self._bind_transfer_folder_menu(child, norm_sub, sel, move)
+            if len(subdirs) > 40:
+                more = menu.addAction(f"… és még {len(subdirs) - 40} mappa")
+                more.setEnabled(False)
+
+        menu.aboutToShow.connect(fill)
 
     def properties(self, paths=None):
         """Tulajdonságok ablak a kijelöltekhez (ha nincs kijelölés: a megnyitott mappához)."""

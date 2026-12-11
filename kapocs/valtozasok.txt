@@ -1,5 +1,8 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 2.2.5
+- Másolás ide és Áthelyezés ide többszintű mappaválasztó a helyi menüben.
+
 ## 2.2.4
 - Egér oldalsó gombos vissza/előre navigáció a fájlkezelőben, a kétpaneles nézetben és a webes lapokon.
 
