@@ -1,5 +1,13 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 2.2.0
+- Új: Fájltárhelyek (Rapidgator, Nitroflare, 1fichier és társai). A Letöltések oldalra beillesztett link a Kapocs saját kis ablakában nyílik meg: ott kattints a letöltésre és oldd meg a captchát, aztán a letöltés a Kapocs listájában fut tovább. A hirdetéseket és a felugró ablakokat kiszűri, a reklám-átirányítások nem visznek el a fájl oldaláról. A Firefoxban jobb klikk → „Letöltés Kapoccsal” egy ilyen linken is ezt nyitja meg. Ha megszakad vagy újraindítod a Kapocsot, ott folytatja, ahol abbamaradt (prémium fióknál; ingyenesnél a link lejár – ilyenkor ⋯ → „Fájltárhely-oldal megnyitása”).
+- Új: a Fájlkezelőben másoláskor és áthelyezéskor széles panel sebességgörbével (másolás kék, áthelyezés piros), átlagsebességgel, hátralévő idővel, és új Szünet gombbal. A Részletek alatt a forrás és a cél.
+- Új: a Tulajdonságok ablakban videóknál a minőség (pl. Full HD, 4K, HDR10, Dolby Vision), az időtartam, a bitsebesség, a kódolók, az fps, a hangsávok nyelvvel és a feliratok; zenéknél az előadó, a cím és az album is.
+- Új a Telefon oldalon: „Telefon fájljai” (a telefon tárhelye a Kapocs fájlkezelőjében), a telefonon szóló zene vezérlése (előző / szünet / következő, hangerő), válasz az értesítésekre (ahol az app engedi), és „Fotó kérése” (a telefon kamerája nyílik meg, a kép a gépre érkezik).
+- A bal sáv sok ikonnál görgethető, a Beállítások gombja mindig alul marad; fájl ráhúzásakor nem csukódik be. A Beállítások ablak kis képernyőn is elfér.
+- Javítások: lejárt letöltési link folytatásakor a félkész fájl már nem íródik felül; a jelszavas ZIP-eket is kibontja; a .tar.zst egy lépésben kibomlik; a Tulajdonságokban nem vágódnak le a hosszú sorok, és helyes a méret („2,1 GB”); a Tisztítás nem számolja bele a Letöltésekben lévő linkek célmappáját; a duplikátumkereső nem hasonlítja a rendszert a külső mentéshez, sok találatnál is gyors, és a sok másolatot új sorba tördeli; Dreame-alapú porszívóknál (pl. X20+) működik a szobaválasztás.
+
 ## 2.1.9
 - FTP / NAS: Total Commander-szerű gyorsgombok a panelek alatt: F3 Nézet, F4 Szerkesztés, F5 Másolás, F6 Áthelyezés, F7 Könyvtár, F8 Törlés, F9 Terminál, F10 Főoldal (a billentyűkkel is). Mindig az aktív (kékkel jelölt, utoljára kattintott) panelre vonatkoznak; másolásnál és áthelyezésnél a cél a másik panel.
 - Alattuk látszik a folyamatban lévő másolás / áthelyezés (százalék, sebesség, hátralévő idő, Mégse), és a napló: mi, honnan, hová, mekkora, mikor.
