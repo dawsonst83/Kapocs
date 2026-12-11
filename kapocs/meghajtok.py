@@ -9,9 +9,6 @@ from .halozati import network_mounts, parse_mounts, reconnect as reconnect_netwo
 
 
 
-from PyQt6.QtWidgets import QStyledItemDelegate, QStyle, QStyleOptionViewItem  # noqa: E402
-from PyQt6.QtGui import QTextLayout, QTextOption, QPalette  # noqa: E402
-from PyQt6.QtCore import QPointF, QRect  # noqa: E402
 
 
 # ---------------------------------------------------------------- meghajtók
@@ -226,13 +223,17 @@ def fuse_cloud_drives() -> list:
     for _dev, root, fs, _o in mounts:            # (a többi – pl. egy kikapcsolt NAS – nem érdekes itt)
         if fs not in _FUSE_CLOUD:
             continue
-        st = QStorageInfo(root)
-        if not st.isValid():
+        try:                                     # leállt rclone („Transport endpoint is not connected”)
+            st = QStorageInfo(root)
+            if not (st.isValid() and st.isReady()):
+                continue
+            total, free = st.bytesTotal(), st.bytesAvailable()
+        except Exception:                        # noqa: BLE001 – egy hibás csatolás ne vigye el a többit
             continue
         name = os.path.basename(root.rstrip("/")) or root
         google = "google" in name.lower() or "gdrive" in name.lower() or "ocamlfuse" in fs
         label = "Google Drive" if google else name
-        out.append(Drive(root, root, label, True, st.bytesTotal(), st.bytesAvailable(), cloud=True))
+        out.append(Drive(root, root, label, True, total, free, cloud=True))
     return out
 
 
