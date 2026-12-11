@@ -1,5 +1,14 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 2.2.1
+- Javítva: ritka összeomlás a téma (sötét / világos) váltásakor, miután a Beállítások ablak be volt zárva.
+- A Fájlkezelőben KDE-n is megjelennek a képek és videók előképei (eddig a témaikon eltakarta őket); a Dolphin már elkészített bélyegképeit a zárójeles nevű fájloknál is megtalálja; gyors görgetésnél a látható képek készülnek el először.
+- Egyszerre egy fájlművelet fut (másolás, tömörítés, kibontás); ha közben újat indítasz, szól. Átnevezés és törlés után nem marad régi előkép.
+- Fájltárhelyek: az üres lappal nyíló letöltőgombok is működnek; a félkész letöltés FAT / exFAT pendrive-on és hálózati meghajtón is megmarad kilépéskor; a folytatáshoz a fájl oldalának sütijeit is átadja.
+- Frissítés: csak lefutott, zöld próbák után telepít (a feltöltés utáni pillanatban sem); a GitHub lekérdezési korlátjánál ezt írja ki, nem azt, hogy nincs internet. Újraindításnál az ablak megjelenik, ha te kérted – a háttérben frissült, tálcán futó Kapocs rejtve marad.
+- Folyamatok: kevesebb fájlolvasás a videókártya-használathoz, a hibrid laptopok alvó NVIDIA-kártyáját nem ébreszti fel, és a szóközös útvonalú programokat (AppImage, Wine) is felismeri.
+- A Firefoxból indított letöltés gyorsabban jelenik meg, ha a Kapocs még nem futott.
+
 ## 2.2.0
 - Új: Fájltárhelyek (Rapidgator, Nitroflare, 1fichier és társai). A Letöltések oldalra beillesztett link a Kapocs saját kis ablakában nyílik meg: ott kattints a letöltésre és oldd meg a captchát, aztán a letöltés a Kapocs listájában fut tovább. A hirdetéseket és a felugró ablakokat kiszűri, a reklám-átirányítások nem visznek el a fájl oldaláról. A Firefoxban jobb klikk → „Letöltés Kapoccsal” egy ilyen linken is ezt nyitja meg. Ha megszakad vagy újraindítod a Kapocsot, ott folytatja, ahol abbamaradt (prémium fióknál; ingyenesnél a link lejár – ilyenkor ⋯ → „Fájltárhely-oldal megnyitása”).
 - Új: a Fájlkezelőben másoláskor és áthelyezéskor széles panel sebességgörbével (másolás kék, áthelyezés piros), átlagsebességgel, hátralévő idővel, és új Szünet gombbal. A Részletek alatt a forrás és a cél.
