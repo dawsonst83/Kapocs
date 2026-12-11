@@ -1,5 +1,9 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 2.2.3
+- Új: társított alkalmazás megjelenítése a tulajdonságoknál.
+- Javítás: helyfoglalás-elemző bejárási javítások.
+
 ## 2.2.2
 - Új: NAS felébresztése (Wake-on-LAN). Amíg a NAS elérhető, a Kapocs megjegyzi a hálózati címét (MAC); ha később alszik vagy ki van kapcsolva, a meghajtójára kattintva „Ébresztés és csatolás” – a Kapocs felkelti, megvárja, amíg elindul, és csatolja. Az FTP / NAS oldalon is felajánlja, ha a szerver nem válaszol.
 - Új: a telefonod (KDE Connect) az FTP / NAS kétpaneles nézetében is választható, így a telefon és a gép (vagy a NAS) között egyszerűen másolhatsz.
