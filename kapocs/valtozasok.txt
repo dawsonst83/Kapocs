@@ -1,5 +1,16 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 2.2.2
+- Új: NAS felébresztése (Wake-on-LAN). Amíg a NAS elérhető, a Kapocs megjegyzi a hálózati címét (MAC); ha később alszik vagy ki van kapcsolva, a meghajtójára kattintva „Ébresztés és csatolás” – a Kapocs felkelti, megvárja, amíg elindul, és csatolja. Az FTP / NAS oldalon is felajánlja, ha a szerver nem válaszol.
+- Új: a telefonod (KDE Connect) az FTP / NAS kétpaneles nézetében is választható, így a telefon és a gép (vagy a NAS) között egyszerűen másolhatsz.
+- Új: Tömeges átnevezés (Shift+F6, vagy jobb klikk több kijelölt fájlon): keresés és csere, sorszám, dátum, kis- és nagybetű, élő előnézettel. Ütközésnél nem enged tovább, és hiba esetén mindent visszanevez.
+- Új: „Mi foglalja a helyet?” – jobb klikk egy meghajtó kártyáján a Kezdőlapon, vagy egy mappán a Fájlkezelőben. Mappánként mutatja (sávokkal), mi mennyi helyet foglal, és a 15 legnagyobb fájlt; bármelyik egy kattintással megnyílik.
+- Új: képeken jobb klikk → „Kisebb másolat küldéshez”: Full HD-s JPG készül mellé, a helyadatok (EXIF, GPS) nélkül – üzenetben, e-mailben gyorsan elküldhető.
+- FTP / NAS: leszakadt kapcsolat után nem ragad be a csatolási mappa; a kapcsolat bontása a háttérben fut; a Tab a két panel között vált. Az SMB-csatlakozás tovább vár egy lassan ébredő NAS-ra.
+- Hálózati meghajtók: az IPv6-os és az sshfs#-os fstab-sorokat, az egyedi portot is felismeri; a leszakadt sshfs-meghajtónál újracsatolást kínál.
+- Időjárás: pontosabb település-keresés („Budapest, XI. kerület” is), éles ikonok nagy felbontású kijelzőn. Képernyőkép: Xfce-n és Wayland alatt (grim) is működik, és nem írja felül az előzőt.
+- KDE Connect: gyorsabb lekérdezés, több fájl küldése egyszerre; a Kezdőlap kártyáinak ikonjai sötét témában is látszanak.
+
 ## 2.2.1
 - Javítva: ritka összeomlás a téma (sötét / világos) váltásakor, miután a Beállítások ablak be volt zárva.
 - A Fájlkezelőben KDE-n is megjelennek a képek és videók előképei (eddig a témaikon eltakarta őket); a Dolphin már elkészített bélyegképeit a zárójeles nevű fájloknál is megtalálja; gyors görgetésnél a látható képek készülnek el először.
