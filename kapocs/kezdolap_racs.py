@@ -140,21 +140,22 @@ class EditOverlay(QWidget):
     def _fill_sizes(self):
         m = self.size_btn.menu()
         m.clear()
-        cur_span = self.dash.layout_data["span"].get(self.cid)
         cur_h = self.dash.height_of(self.cid)
         cur_rs = self.dash.rowspan_of(self.cid)
         width = self.dash.width() or self.dash.window().width()
 
-        hdr_w = m.addAction("Szélesség")
-        hdr_w.setEnabled(False)
-        for label, n in SIZES:
-            shown = effective_span(n, width)
-            a = m.addAction(label if shown == n else f"{label} – ebben az ablakban szélesebb")
-            a.setCheckable(True)
-            a.setChecked(cur_span == n)
-            a.triggered.connect(lambda _=False, n=n: self.dash.resize_card(self.cid, n))
+        if not self.dash.full_width:
+            cur_span = self.dash.layout_data["span"].get(self.cid)
+            hdr_w = m.addAction("Szélesség")
+            hdr_w.setEnabled(False)
+            for label, n in SIZES:
+                shown = effective_span(n, width)
+                a = m.addAction(label if shown == n else f"{label} – ebben az ablakban szélesebb")
+                a.setCheckable(True)
+                a.setChecked(cur_span == n)
+                a.triggered.connect(lambda _=False, n=n: self.dash.resize_card(self.cid, n))
+            m.addSeparator()
 
-        m.addSeparator()
         hdr_h = m.addAction("Magasság")
         hdr_h.setEnabled(False)
         for label, px in HEIGHTS:
@@ -172,7 +173,7 @@ class EditOverlay(QWidget):
             a.setChecked(cur_rs == rs)
             a.triggered.connect(lambda _=False, rs=rs: self.dash.set_card_rowspan(self.cid, rs))
 
-        if min_span(width) > SIZES[0][1]:
+        if not self.dash.full_width and min_span(width) > SIZES[0][1]:
             m.addSeparator()
             tip = m.addAction("Nagyobb ablakban a kisebb méretek is látszanak")
             tip.setEnabled(False)
@@ -237,10 +238,11 @@ class DashWidget(QWidget):
     """A kártyák rácsa: elhelyezés, húzás-ejtés, méretezés, elrejtés; a változásokat elmenti."""
     changed = pyqtSignal()
 
-    def __init__(self, settings, cards: dict, defaults: dict, parent=None):
+    def __init__(self, settings, cards: dict, defaults: dict, parent=None, *, full_width=False):
         """cards: {azonosító: (widget, megjelenő név)} – defaults: {azonosító: alapméret} (sorrendben)."""
         super().__init__(parent)
         self.settings, self.cards, self.defaults = settings, cards, defaults
+        self.full_width = full_width
         self.grid = QGridLayout(self)
         self.grid.setContentsMargins(0, 0, 0, 0)
         self.grid.setSpacing(14)
@@ -286,7 +288,7 @@ class DashWidget(QWidget):
                 if cid in self._auto_min_h:
                     w.setMinimumHeight(self._auto_min_h.pop(cid))
         self.placed_full = pack(
-            [(c, self.layout_data["span"][c], self.rowspan_of(c)) for c in vis],
+            [(c, COLS if self.full_width else self.layout_data["span"][c], self.rowspan_of(c)) for c in vis],
             width,
         )
         self.placed = [(cid, row, col, span) for cid, row, col, span, _rs in self.placed_full]

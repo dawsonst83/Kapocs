@@ -1,5 +1,13 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 2.2.9
+- Kezdőlap: OpenRGB-kártya eszköz-, mód-, szín- és fényerő-választással, valamint profilkezeléssel.
+- Kezdőlap: Konsole-kártya menthető munkamappákkal és Konsole-profilokkal.
+- Kezdőlap: a kártyák az átméretezhető ablak használható szélességét követik.
+- Mentések: a legutóbbi helyi Borg- és Restic-mentés ideje, valamint a tároló lekérdezési hibái.
+- Gyorsműveletek: kedvenc mappák, alkalmazások és meglévő OpenRGB-profilok egy közös kártyán.
+- Fájlkezelő: javított fájlmegnyitás, másik rendszermegnyitóval és látható hibajelzéssel.
+
 ## 2.2.8
 - Fájlkezelő: Home gomb hozzáadása és elérési út javítás.
 - Fájlkezelő: Új gomb hozzáadása

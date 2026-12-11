@@ -1176,11 +1176,24 @@ class FilesPage(QWidget):
         self.crumb.start_edit()
 
     def _activated(self, idx):
-        p = self.model.filePath(idx)
-        if os.path.isdir(p):
-            self.go(p)
-        else:
-            open_file(p)
+        if idx.isValid():
+            self._open_path(self.model.filePath(idx))
+
+    def _open_path(self, path):
+        if os.path.isdir(path):
+            self.go(path)
+            return
+        if not os.path.exists(path):
+            QMessageBox.warning(self.window(), APP_NAME, f"A fájl nem található: {path}")
+            return
+
+        def failed(details):
+            text = f"Nem sikerült megnyitni: {os.path.basename(path)}"
+            if details:
+                text += f"\n\n{details}"
+            QMessageBox.warning(self.window(), APP_NAME, text)
+
+        open_file_checked(path, self, failed)
 
     # --- szűrés, rejtett fájlok
     def _filter(self, text):
@@ -1583,7 +1596,7 @@ class FilesPage(QWidget):
         m = QMenu(self)
         if sel:
             if len(sel) == 1:
-                m.addAction("Megnyitás", lambda: self._activated(self.model.index(sel[0])))
+                m.addAction("Megnyitás", lambda: self._open_path(sel[0]))
             torrents = [p for p in sel if p.lower().endswith(".torrent") and os.path.isfile(p)]
             if torrents and len(torrents) == len(sel):
                 m.addAction(lucide_icon("download", "#5D6166"), "Letöltés torrentként (Kapocs)",

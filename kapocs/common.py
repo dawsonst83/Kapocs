@@ -51,7 +51,7 @@ except ImportError:
 
 APP_ID = "kapocs"
 APP_NAME = "Kapocs"
-APP_VERSION = "2.2.8"
+APP_VERSION = "2.2.9"
 APP_AUTHORS = "Pezo & Claude"
 AUTOSTART_FILE = os.path.expanduser(f"~/.config/autostart/{APP_ID}.desktop")
 DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
@@ -239,6 +239,47 @@ def open_file(path: str) -> bool:
             if (res[0] if isinstance(res, tuple) else bool(res)):
                 return True
     return QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+
+def open_file_checked(path: str, parent, on_failure):
+    """Próbálja a következő megnyitót is, ha az előző hibával lépett ki."""
+    commands = iter((("xdg-open", [path]), ("gio", ["open", path])))
+    errors = []
+
+    def next_opener():
+        for program, args in commands:
+            executable = shutil.which(program)
+            if executable:
+                break
+        else:
+            if not QDesktopServices.openUrl(QUrl.fromLocalFile(path)):
+                on_failure("\n".join(errors))
+            return
+
+        process = QProcess(parent)
+
+        def finish(message):
+            process.deleteLater()
+            if message is not None:
+                errors.append(f"{program}: {message}")
+                next_opener()
+
+        def exited(code, status):
+            if code == 0 and status == QProcess.ExitStatus.NormalExit:
+                finish(None)
+            else:
+                detail = bytes(process.readAllStandardError()).decode(errors="replace").strip()
+                finish(detail or process.errorString())
+
+        def failed_to_start(error):
+            if error == QProcess.ProcessError.FailedToStart:
+                finish(process.errorString())
+
+        process.finished.connect(exited)
+        process.errorOccurred.connect(failed_to_start)
+        process.start(executable, args)
+
+    next_opener()
 
 
 def save_dir() -> str:

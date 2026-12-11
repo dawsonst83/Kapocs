@@ -19,6 +19,10 @@ from .kezdolap_programok import *  # noqa: F401,F403
 from .kezdolap_racs import *  # noqa: F401,F403
 from .kezdolap_web import *  # noqa: F401,F403
 from .kezdolap_hutes import *  # noqa: F401,F403
+from .kezdolap_openrgb import OpenRGBCard
+from .kezdolap_konsole import KonsoleCard
+from .kezdolap_gyors import QuickActionsCard
+from .kezdolap_mentes import BackupStatusCard
 from .folyamatok import ProcessSampler, LoadWatcher  # noqa: F401
 from PyQt6.QtWidgets import QBoxLayout  # noqa: E402
 
@@ -56,7 +60,7 @@ class HomePage(QWidget):
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        scroll = QScrollArea()
+        scroll = self.home_scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
@@ -68,7 +72,7 @@ class HomePage(QWidget):
         lay.setSpacing(16)
 
         # --- fejléc
-        head = QHBoxLayout()
+        head = self.header_layout = QHBoxLayout()
         col = QVBoxLayout()
         col.setSpacing(2)
         self.hello = QLabel()
@@ -77,7 +81,7 @@ class HomePage(QWidget):
         f.setBold(True)
         self.hello.setFont(f)
         col.addWidget(self.hello)
-        drow = QHBoxLayout()
+        drow = self.date_layout = QHBoxLayout()
         drow.setSpacing(6)
         self.date = QLabel()
         self.date.setProperty("muted", True)
@@ -105,7 +109,6 @@ class HomePage(QWidget):
         self.periph_row = QHBoxLayout()
         self.periph_row.setSpacing(8)
         head.addLayout(self.periph_row)
-        head.addStretch(1)
         self.periph_chips = {}
         self.periph_timer = QTimer(self)
         self.periph_timer.timeout.connect(self.refresh_periph)
@@ -161,7 +164,7 @@ class HomePage(QWidget):
         self.edit_bar.setObjectName("editbar")
         self.edit_bar.setStyleSheet("QFrame#editbar { background: rgba(37,99,235,0.10); "
                                     "border: 1px solid rgba(37,99,235,0.45); border-radius: 10px; }")
-        eb = QHBoxLayout(self.edit_bar)
+        eb = self.edit_layout = QHBoxLayout(self.edit_bar)
         eb.setContentsMargins(12, 6, 8, 6)
         tip = QLabel("✥  Fogd meg és húzd a kártyákat a helyükre. A kártya sarkában: méret és elrejtés.")
         tip.setWordWrap(True)
@@ -224,7 +227,7 @@ class HomePage(QWidget):
         self.c_cal = HCard("Naptár", "calendar")
         self.c_cal.lay.setContentsMargins(16, 12, 16, 12)
         self.c_cal.lay.setSpacing(6)
-        crow = QHBoxLayout()
+        crow = self.calendar_layout = QHBoxLayout()
         crow.setSpacing(12)
         self.month = MonthView()
         self.month.day_selected.connect(lambda _d: self.refresh_calendar_list())
@@ -266,6 +269,7 @@ class HomePage(QWidget):
         # --- gép
         self.c_cpu = HCard("Processzor", "cpu")
         self.cpu_name = self._muted(cpu_model())
+        self.cpu_name.setWordWrap(True)
         self.c_cpu.lay.addWidget(self.cpu_name)
         self.cpu_big = big_label()
         self.c_cpu.lay.addWidget(self.cpu_big)
@@ -275,6 +279,7 @@ class HomePage(QWidget):
 
         self.c_gpu = HCard("Videókártya", "gpu")
         self.gpu_name = self._muted(self.gpu.name or "Nem található")
+        self.gpu_name.setWordWrap(True)
         self.c_gpu.lay.addWidget(self.gpu_name)
         self.gpu_big = big_label("green")
         self.c_gpu.lay.addWidget(self.gpu_big)
@@ -320,6 +325,10 @@ class HomePage(QWidget):
         # --- CoolerControl hűtéskártya
         self.c_cool = CoolerControlCard(ctrl, self)
         self.c_cool.availability_changed.connect(self._cooling_avail)
+        self.c_rgb = OpenRGBCard(self)
+        self.c_konsole = KonsoleCard(ctrl.settings, self)
+        self.c_quick = QuickActionsCard(ctrl.settings, self.c_rgb, self)
+        self.c_backup = BackupStatusCard(ctrl.settings, self)
 
         self.hw_cards = [self.c_cpu] + ([self.c_gpu] if self.gpu.vendor else []) + [self.c_mem, self.c_net]
         self.c_gpu.setVisible(bool(self.gpu.vendor))
@@ -449,17 +458,21 @@ class HomePage(QWidget):
         # --- a testreszabható rács (sorrend, méret, elrejtés: Szerkesztés gomb a jobb felső sarokban)
         hw = 3 if self.gpu.vendor else 4
         self.dash_defaults = {"weather": 6, "calendar": 6, "cpu": hw, "gpu": 3, "mem": hw, "net": hw,
-                              "cooling": 4,
+                              "cooling": 4, "openrgb": 4, "konsole": 3, "quick": 4, "backup": 4,
                               "programs": 5, "history": 6, "devices": 3, "updates": 3, "clean": 3}
         self.dash = DashWidget(ctrl.settings, {
             "weather": (self.weather, "Időjárás"), "calendar": (self.c_cal, "Naptár"),
             "cpu": (self.c_cpu, "Processzor"), "gpu": (self.c_gpu, "Videókártya"),
             "mem": (self.c_mem, "Memória"), "net": (self.c_net, "Hálózat"),
             "cooling": (self.c_cool, "Hűtés (CoolerControl)"),
+            "openrgb": (self.c_rgb, "OpenRGB"),
+            "konsole": (self.c_konsole, "Konsole"),
+            "quick": (self.c_quick, "Gyorsműveletek"),
+            "backup": (self.c_backup, "Mentések"),
             "programs": (self.c_procs, "Programok"),
             "history": (self.hist_slot, "Átvitelek / Telefonom"), "devices": (self.c_devs, "Elérhető eszközök"),
             "updates": (self.c_upd, "Rendszerfrissítések"), "clean": (self.c_clean, "Tisztítás")},
-            self.dash_defaults)
+            self.dash_defaults, full_width=True)
         # egyedi meghajtók és weblap-kártyák regisztrálása a mentett elrendezés betöltése előtt
         for d in mounted_drives():
             if d.key != HOME_KEY:
@@ -544,6 +557,9 @@ class HomePage(QWidget):
         self.refresh_history()
         self.refresh_calendar()
         self.rebuild_disks(force=True)
+        self.reflow_timer = QTimer(self, singleShot=True)
+        self.reflow_timer.timeout.connect(self._reflow)
+        self.home_scroll.viewport().installEventFilter(self)
         self._reflow()
         self.tick()
 
@@ -584,18 +600,26 @@ class HomePage(QWidget):
         self.upd.style().polish(self.upd)
 
     def _reflow(self):
+        margins = self.home_scroll.widget().layout().contentsMargins()
+        width = max(1, self.home_scroll.viewport().width() - margins.left() - margins.right())
+        horizontal = QBoxLayout.Direction.LeftToRight
+        vertical = QBoxLayout.Direction.TopToBottom
+        self.header_layout.setDirection(horizontal if width >= 720 else vertical)
+        self.date_layout.setDirection(horizontal if width >= 620 else vertical)
+        self.edit_layout.setDirection(horizontal if width >= 670 else vertical)
+        self.calendar_layout.setDirection(horizontal if width >= 500 else vertical)
         n = len(getattr(self, "periph_last", []))
-        compact = self.width() < 1100 or n > 3
+        compact = width < 1100 or n > 3
         for d in getattr(self, "periph_last", []):
             if d["name"] in self.periph_chips:
                 chip = self.periph_chips[d["name"]]
                 chip.set(d, compact)
-                chip.setVisible(self.width() > 640 + 110 * n)       # nagyon keskeny ablakban elrejti
+                chip.setVisible(width > 640 + 110 * n)       # nagyon keskeny ablakban elrejti
         self.weather.setMinimumHeight(240)
         self.c_cal.setMinimumHeight(240)
         (self.c_hist if self.phone_id else self.c_phone).hide()
         (self.c_phone if self.phone_id else self.c_hist).show()
-        self.dash.place(self.width())
+        self.dash.place(width)
         self.clean_info.setMaximumHeight(16777215)
         # a Programok, ha egy sorban van más kártyával vagy magasra van állítva: kitölti a magasságot
         prog = self.dash.row_of("programs")
@@ -607,7 +631,7 @@ class HomePage(QWidget):
         )
         if not self.dash.height_of("programs"):
             self.c_procs.setMinimumHeight(0)
-        wide = self.weather.width() > 470
+        wide = width > 470
         for i, d in enumerate(self.days):
             d.setVisible(wide or i < 5)
 
@@ -629,9 +653,10 @@ class HomePage(QWidget):
         self.mem_bar.setVisible(not fancy)
         self.mem_legend.setVisible(not fancy)
 
-    def resizeEvent(self, e):
-        super().resizeEvent(e)
-        self._reflow()
+    def eventFilter(self, watched, event):
+        if watched is self.home_scroll.viewport() and event.type() == event.Type.Resize:
+            self.reflow_timer.start(0)
+        return super().eventFilter(watched, event)
 
     # --- testreszabás (szerkesztés mód)
     def set_editing(self, on: bool):
