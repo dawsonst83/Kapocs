@@ -78,7 +78,7 @@ class Szetcsuszas(QWidget):
         w = cls(window, target, sound)
         w.show()
         w.raise_()
-        QTimer.singleShot(0, w._begin)
+        QTimer.singleShot(50, w._begin)                # az első kirajzolás után fotózza (ne üres hátteret)
         return w
 
     def _begin(self):
@@ -145,11 +145,18 @@ class Szetcsuszas(QWidget):
     def eventFilter(self, obj, ev):
         if ev.type() == ev.Type.Resize and self.isVisible():
             self.setGeometry(self.target.geometry())
+            if self.pix is not None:                   # pl. a KWin közben maximalizálta: új kép, új csíkok
+                self.hide()
+                self.pix = self.target.grab()
+                self.strips = make_strips(self.height(), self._rnd)
+                self.show()
+                self.raise_()
         return False
 
 
 # ---------------------------------------------------------------- hang
 _proc = None
+_proc_lock = threading.Lock()
 _stopped = threading.Event()
 SR = 22050
 
@@ -246,22 +253,32 @@ def play_sound():
 
     def work():
         global _proc
+        path = ""
         try:
             fd, path = tempfile.mkstemp(prefix="kapocs-intro-", suffix=".wav")
             os.close(fd)
             write_wav(path, _sound_samples())
-            if not _stopped.is_set():                  # közben rákattintott: már ne szóljon
-                _proc = subprocess.Popen(cmd + [path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                time.sleep(DURATION + 2)
-            os.remove(path)
-        except Exception:
+            with _proc_lock:                           # a kattintás (stop_sound) ne csússzon közé
+                if _stopped.is_set():                  # közben rákattintott: már ne szóljon
+                    return
+                p = subprocess.Popen(cmd + [path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                _proc = p
+            p.wait(timeout=DURATION + 5)               # a végéig (vagy amíg le nem állítják)
+        except Exception:                              # noqa: BLE001
             pass
+        finally:
+            if path:
+                try:
+                    os.remove(path)                    # ne maradjon a /tmp-ben
+                except OSError:
+                    pass
     threading.Thread(target=work, daemon=True).start()
 
 
 def stop_sound():
     _stopped.set()
-    p = _proc
+    with _proc_lock:
+        p = _proc
     if p is not None and p.poll() is None:
         try:
             p.terminate()
