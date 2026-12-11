@@ -237,17 +237,21 @@ class FilePanel(QFrame):
 
     # --- műveletek
     def new_folder(self):
+        """Új mappa; visszaadja az útját (vagy None-t)."""
         cur = self.current()
         if not cur or self.stack.currentWidget() is not self.tree:
-            return
+            return None
         name, ok = ask_name(self.window(), "Új mappa", "A mappa neve:", "Új mappa")
         name = name.strip().replace("/", "-") if ok else ""
         if not name:
-            return
+            return None
+        target = unique_path(cur, name)
         try:
-            os.mkdir(unique_path(cur, name))
+            os.mkdir(target)
         except OSError as e:
             QMessageBox.warning(self, APP_NAME, f"Nem sikerült létrehozni: {e}")
+            return None
+        return target
 
     def rename(self, path):
         old = os.path.basename(path)
@@ -517,6 +521,8 @@ class FtpPage(QWidget):
             sc = QShortcut(QKeySequence(key), self)
             sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             sc.activated.connect(fn)
+        for pnl in (self.local, self.remote):        # Tab: a másik panelre (mint a Total Commanderben)
+            pnl.tree.installEventFilter(self)
         lay.addLayout(fbar)
 
         # alul: állapot, folyamatjelző, napló (mint a FileZilla átviteli sora)
@@ -543,6 +549,8 @@ class FtpPage(QWidget):
         self.ops.sig_percent.connect(self._percent)
         self.ops.sig_done.connect(self._done)
         self.ops.sig_cancellable.connect(self.stop_btn.setVisible)
+        self.ops.sig_busy.connect(lambda: self.status.setText(
+            "Még fut az előző másolás / áthelyezés – várd meg, vagy állítsd le (Mégse)."))
         self.stop_btn.clicked.connect(self.ops.cancel)
 
         self.local.go(os.path.expanduser("~"))
@@ -716,7 +724,7 @@ class FtpPage(QWidget):
 
     def disconnect_server(self):
         s = self.server()
-        if s is None:
+        if s is None or self.busy:
             return
         mp = os.path.normpath(mount_point(s, self.mount_root))
         for panel in (self.local, self.remote):              # ne a lecsatolt mappában álljon
@@ -725,7 +733,16 @@ class FtpPage(QWidget):
                 panel.set_root("")
                 panel.show_message("")
                 panel.model.setRootPath("")
-        err = unmount(s, self.mount_root)
+        # a háttérben: egy lekapcsolt NAS-nál vagy ürülő írási puffernél a fusermount sokáig tarthat
+        self._set_busy(True, f"Kapcsolat bontása: {s['name']}…")
+        job = _MountJob(self)
+        job.done.connect(lambda err, s=s, job=job: self._disconnected(s, err, job))
+        root = self.mount_root
+        job.start(lambda: unmount(s, root))
+
+    def _disconnected(self, s, err, job):
+        job.deleteLater()
+        self._set_busy(False)
         if err:
             QMessageBox.warning(self, APP_NAME, err)
         else:
@@ -749,6 +766,17 @@ class FtpPage(QWidget):
 
     def other(self):
         return self.remote if self.active is self.local else self.local
+
+    def eventFilter(self, obj, e):
+        """Tab a panel listájában: a másik panelre ugrik (a fókusz ott marad, mint a Total Commanderben)."""
+        if (e.type() == QEvent.Type.KeyPress and e.key() == Qt.Key.Key_Tab
+                and not e.modifiers() & ~Qt.KeyboardModifier.KeypadModifier):
+            dst = self.other() if obj is self.active.tree else (
+                self.local if obj is self.remote.tree else self.remote)
+            self.set_active(dst)
+            dst.tree.setFocus(Qt.FocusReason.TabFocusReason)
+            return True
+        return super().eventFilter(obj, e)
 
     def _selected_files(self):
         return [p for p in self.active.selected() if os.path.isfile(p)]
@@ -787,18 +815,17 @@ class FtpPage(QWidget):
             f"\n… és még {len(paths) - 8}" if len(paths) > 8 else "")
         if not confirm(self.window(), f"{verb} ide: {dst.current()}?\n{names}"):
             return
-        self._log(("⇢ Áthelyezés" if move else "→ Másolás") + f" ({len(paths)} elem, "
-                  f"{human_size(sum(FileOps._size(p) for p in paths))}): {src.current()} → {dst.current()}")
+        # a méretet a másoló szál számolja ki (egy nagy távoli mappánál itt megfagyna az ablak)
+        self._log(("⇢ Áthelyezés" if move else "→ Másolás")
+                  + f" ({len(paths)} elem): {src.current()} → {dst.current()}")
         self.ops.run(paths, dst.current(), move)
 
     def make_dir(self):
         """F7: új könyvtár az aktív panelen."""
         if self.active.showing():
-            before = set(os.listdir(self.active.current()))
-            self.active.new_folder()
-            new = set(os.listdir(self.active.current())) - before
+            new = self.active.new_folder()
             if new:
-                self._log("📁 Új könyvtár: " + os.path.join(self.active.current(), sorted(new)[0]))
+                self._log("📁 Új könyvtár: " + new)
 
     def delete_selected(self):
         """F8: a kijelöltek törlése az aktív panelen (kérdés után)."""

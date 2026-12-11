@@ -10,6 +10,7 @@ A kapcsolatok a DATA_DIR/ftp-szerverek.json fájlban vannak (csak a tulajdonos o
 véletlenül, ránézésre elolvasni. A csatoláskor környezeti változóban kapja meg az rclone, így
 a parancssorban (ps) sem látszik. Qt nélküli modul.
 """
+import errno
 import json
 import os
 import re
@@ -67,7 +68,8 @@ def clean_server(d) -> dict:
     if proto not in FTP_PORTS or not host or any(c.isspace() for c in host) or "/" in host:
         return None
     try:
-        port = int(d.get("port") or FTP_PORTS[proto])
+        raw = d.get("port")
+        port = FTP_PORTS[proto] if isinstance(raw, bool) else int(raw or FTP_PORTS[proto])
     except (TypeError, ValueError):
         port = FTP_PORTS[proto]
     path = "/" + str(d.get("path") or "").strip().strip("/")
@@ -151,8 +153,10 @@ def remote_spec(server: dict) -> str:
 
 def check_args(server: dict) -> list:
     """Gyors próba: kapcsolódik és kilistázza a kezdő mappát (érthető hibaüzenetért csatolás előtt)."""
+    # SMB-nél a régebbi NAS-ok / routerek lassabban ébrednek (megosztások listája): több idő
+    ct = "15s" if server.get("proto") == "smb" else "10s"
     return [rclone_path() or "rclone", "lsf", remote_spec(server), "--max-depth", "1", "--dirs-only",
-            "--contimeout", "10s", "--timeout", "20s", "--low-level-retries", "1", "--retries", "1"]
+            "--contimeout", ct, "--timeout", "20s", "--low-level-retries", "1", "--retries", "1"]
 
 
 def mount_args(server: dict, mp: str) -> list:
@@ -181,7 +185,29 @@ def is_mounted(server: dict, mounts_text: str = None, root: str = None) -> bool:
                 mounts_text = f.read()
         except OSError:
             return False
-    return parse_proc_mounts(mounts_text).get(mount_point(server, root), "").startswith("fuse.rclone")
+    mp = mount_point(server, root)
+    if not parse_proc_mounts(mounts_text).get(mp, "").startswith("fuse.rclone"):
+        return False
+    return not is_stale(mp)                       # leszakadt (alvás, hálózatvesztés): nincs csatolva
+
+
+def is_stale(mp: str) -> bool:
+    """A FUSE-csatolás bejegyzése megvan, de a mappa halott („Transport endpoint is not connected”)."""
+    try:
+        os.stat(mp)
+    except OSError as e:
+        return e.errno in (errno.ENOTCONN, errno.EIO)
+    return False
+
+
+def cleanup_stale(mp: str):
+    """A halott csatolás lusta leválasztása, hogy újra lehessen csatolni."""
+    fm = fusermount_path()
+    if fm and is_stale(mp):
+        try:
+            subprocess.run([fm, "-uz", mp], capture_output=True, timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            pass
 
 
 def error_text(stderr: str) -> str:
@@ -231,6 +257,7 @@ def mount(server: dict, password: str = None, root: str = None) -> str:
     password: ha meg van adva, ezzel (különben a mentett jelszóval)."""
     if not ftp_available():
         return "Az FTP / SFTP-hez telepíteni kell: " + ftp_install_hint()
+    cleanup_stale(mount_point(server, root))      # egy leszakadt csatolás ne akadályozza
     if is_mounted(server, root=root):
         return ""
     try:
@@ -272,12 +299,20 @@ def unmount(server: dict, root: str = None) -> str:
     fm = fusermount_path()
     if not fm:
         return "Hiányzik a fusermount (fuse3 csomag)."
-    r = subprocess.run([fm, "-u", mp], capture_output=True, text=True, timeout=20)
+    env = dict(os.environ, LC_MESSAGES="C")       # angol hibaüzenet („busy”) a felismeréshez
+    env.pop("LANGUAGE", None)
+    if "LC_ALL" in env:
+        env["LC_CTYPE"] = env.pop("LC_ALL")
+    r = subprocess.run([fm, "-u", mp], capture_output=True, text=True, timeout=20, env=env)
     if r.returncode != 0:
         if "busy" in (r.stderr or "").lower():
             return ("A szerver mappája még használatban van (pl. nyitva van benne egy fájl). "
                     "Zárd be, és próbáld újra.")
         return r.stderr.strip() or "Nem sikerült bontani a kapcsolatot."
+    try:
+        os.rmdir(mp)                              # csak ha üres: ne maradjanak üres mappák
+    except OSError:
+        pass
     return ""
 
 

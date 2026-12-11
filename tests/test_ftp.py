@@ -246,4 +246,51 @@ def test_gyorsgombok_f3_f10(app, tmp, monkeypatch):
     assert Win.picked == [7]
     log = "\n".join(page.log.item(i).text() for i in range(page.log.count()))
     assert "Másolás" in log and "Áthelyezés" in log and "Új könyvtár" in log and "Törölve" in log
+    assert os.path.join(left, "Új könyvtár") in log
+    # Tab: a másik panelre ugrik
+    page.set_active(page.local)
+    page.local.tree.setFocus()
+    QTest.keyClick(page.local.tree, Qt.Key.Key_Tab)
+    assert page.active is page.remote
+    QTest.keyClick(page.remote.tree, Qt.Key.Key_Tab)
+    assert page.active is page.local
     page.hide()
+
+
+def test_leszakadt_csatolas_es_bontas(tmp, monkeypatch):
+    """Leszakadt FUSE („Transport endpoint is not connected”): nem csatoltnak számít, és csatoláskor
+    előbb lusta leválasztással eltakarítja; bontás után az üres csatolási mappa sem marad."""
+    import errno
+    from kapocs import ftp
+    s = _srv()
+    mp = ftp.mount_point(s, tmp)
+    os.makedirs(mp)
+    text = f"kapocsx: {mp} fuse.rclone rw 0 0\n"
+    real_stat = os.stat
+    dead = {"on": True}
+
+    def fake_stat(p, *a, **k):
+        if p == mp and dead["on"]:
+            raise OSError(errno.ENOTCONN, "Transport endpoint is not connected")
+        return real_stat(p, *a, **k)
+    monkeypatch.setattr(ftp.os, "stat", fake_stat)
+    assert not ftp.is_mounted(s, text, tmp)
+    runs = []
+    monkeypatch.setattr(ftp, "fusermount_path", lambda: "/usr/bin/fusermount3")
+    monkeypatch.setattr(ftp.subprocess, "run", lambda cmd, **k: runs.append(cmd) or
+                        type("R", (), {"returncode": 0, "stderr": "", "stdout": ""})())
+    ftp.cleanup_stale(mp)
+    assert runs == [["/usr/bin/fusermount3", "-uz", mp]]
+    dead["on"] = False
+    monkeypatch.setattr(ftp, "is_mounted", lambda *a, **k: True)
+    assert ftp.unmount(s, tmp) == "" and not os.path.exists(mp)     # az üres mappa is eltűnt
+    assert runs[-1] == ["/usr/bin/fusermount3", "-u", mp]
+
+
+def test_port_es_smb_idokorlat():
+    from kapocs.ftp import check_args, FTP_PORTS
+    assert _srv(port=True)["port"] == FTP_PORTS["sftp"]              # a True nem 1-es port
+    assert _srv(port="2222")["port"] == 2222 and _srv(port=-5)["port"] == FTP_PORTS["sftp"]
+    smb = _srv(proto="smb", path="/")
+    assert check_args(smb)[check_args(smb).index("--contimeout") + 1] == "15s"
+    assert check_args(_srv())[check_args(_srv()).index("--contimeout") + 1] == "10s"
