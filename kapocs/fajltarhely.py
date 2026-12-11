@@ -192,6 +192,22 @@ def session() -> _Session:
     return _SESSION[0]
 
 
+def shutdown_session():
+    """Kilépéskor: előbb a nyitott ablakok (és oldalaik), aztán a profil – fordítva a QtWebEngine
+    figyelmeztet („Release of profile requested but WebEnginePage still not deleted”), és
+    kilépéskor össze is omolhat."""
+    if not _SESSION:
+        return
+    from PyQt6 import sip
+    s = _SESSION.pop()
+    for w in list(s.windows):
+        if not sip.isdeleted(w):
+            sip.delete(w)
+    s.windows.clear()
+    if not sip.isdeleted(s.profile):
+        sip.delete(s.profile)
+
+
 # ---------------------------------------------------------------- a letöltés
 # A böngészőmotor letöltés közben átmeneti néven ír (a Qt WebEngine „.download”, a Chromium régebben
 # „.crdownload” végződéssel), és csak a végén nevezi át a kért névre.

@@ -920,6 +920,8 @@ class Controller:
         for svc in self.services:
             if svc.profile is not None and not sip.isdeleted(svc.profile):
                 sip.delete(svc.profile)
+        from .fajltarhely import shutdown_session
+        shutdown_session()                    # a fájltárhely-ablakok, aztán a profiljuk
 
 
 def parse_command(data: bytes):

@@ -46,6 +46,7 @@ def shared_ctrl(app):
     app.processEvents()
     yield c
     c.window.hide()
+    c.shutdown()                       # az oldalak a profilok előtt (különben a végén figyelmeztet)
 
 
 @pytest.fixture
