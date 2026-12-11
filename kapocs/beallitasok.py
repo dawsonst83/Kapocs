@@ -60,6 +60,9 @@ class SettingsDialog(QDialog):
     def __init__(self, ctrl, parent=None, tab: str = None):
         super().__init__(parent)
         self.ctrl = ctrl
+        # bezáráskor a Qt törli, kiszámítható pillanatban – különben a Python szemétgyűjtője bontaná
+        # le egy véletlen pillanatban (pl. egy témaváltás közepén), és az összeomláshoz vezethet
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         self.setWindowTitle(f"Beállítások – {APP_NAME}")
         self.setWindowIcon(ctrl.app_icon)
         self.setMinimumWidth(880)

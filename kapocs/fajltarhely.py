@@ -397,9 +397,9 @@ class _PopupPage(QWebEnginePage):
 
 
 class _HosterPage(QWebEnginePage):
-    def __init__(self, win, profile):
-        super().__init__(profile, win)
-        self.win = win
+    def __init__(self, win, profile, view):
+        super().__init__(profile, view)             # a nézeté (mint a Kapocs többi böngészőjében):
+        self.win = win                              # a nézettel együtt, előtte szűnik meg
 
     def createWindow(self, _type):
         p = _PopupPage(self.win, self.profile())
@@ -452,7 +452,7 @@ class HosterWindow(QDialog):
 
         self.view = QWebEngineView(self)
         prof = session().profile
-        self.view.setPage(_HosterPage(self, prof))
+        self.view.setPage(_HosterPage(self, prof, self.view))
         self.back_btn.clicked.connect(self.view.back)
         self.reload_btn.clicked.connect(self.view.reload)
         self.view.urlChanged.connect(self._url_changed)
@@ -508,6 +508,11 @@ class HosterWindow(QDialog):
     def closeEvent(self, e):
         if self in session().windows:
             session().windows.remove(self)
+        try:
+            self.view.urlChanged.disconnect(self._url_changed)
+        except TypeError:
+            pass
+        self.view.stop()                            # ne töltsön tovább, miközben lebontjuk
         for p in self.popups:
             p.deleteLater()
         self.popups = []

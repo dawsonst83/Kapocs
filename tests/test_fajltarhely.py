@@ -106,6 +106,20 @@ def server():
     srv.shutdown()
 
 
+@pytest.fixture(autouse=True)
+def _ablakok_lebontasa(app):
+    """Minden teszt után: a nyitva maradt fájltárhely-ablakok bezárása és a halasztott törlések
+    elvégzése – így egy esetleges hiba ennél a tesztnél derül ki, nem egy későbbinél."""
+    yield
+    from PyQt6.QtCore import QCoreApplication, QEvent
+    from kapocs.fajltarhely import session
+    for w in list(session().windows):
+        w.close()
+    for _ in range(3):
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+        app.processEvents()
+
+
 def _wait(app, cond, secs=15):
     end = time.monotonic() + secs
     while time.monotonic() < end:
