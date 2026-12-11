@@ -42,3 +42,49 @@ def test_megallitas(tmp):
     ev = threading.Event()
     ev.set()
     assert find_duplicates(tmp, None, 1, stop=ev) == []
+
+
+def test_kulso_lemezre_nem_lep_at_de_a_btrfs_alkotetre_igen():
+    from kapocs.duplikatum import foreign_mounts
+    mounts = [("/dev/nvme0n1p2", "/", "btrfs", ""), ("/dev/nvme0n1p2", "/home", "btrfs", "subvol=/@home"),
+              ("/dev/sdb1", "/mnt/backup", "ext4", ""), ("/dev/sdc1", "/run/media/x/PENDRIVE", "vfat", ""),
+              ("/dev/sdb1", "/mnt/backup/regi", "ext4", ""), ("tmpfs", "/tmp", "tmpfs", "")]
+    f = foreign_mounts("/", mounts)
+    assert "/home" not in f and {"/mnt/backup", "/run/media/x/PENDRIVE", "/tmp"} <= f
+    # a külső lemezen belül keresve ugyanaz az eszköz nem „idegen”
+    assert foreign_mounts("/mnt/backup", mounts) == set()
+    assert foreign_mounts("/home/x", mounts) == set()
+
+
+def test_elonezet_kattintas_tordeles_es_fejlec(shared_ctrl, app, tmp, monkeypatch):
+    from PyQt6.QtCore import Qt
+    from kapocs import duplikatum
+    card = shared_ctrl.window.clean_page.dup
+    data = os.urandom(5000)
+    paths = [os.path.join(tmp, f"m{i}.jpg") for i in range(6)]
+    for i, p in enumerate(paths):
+        _w(p, data, 1_600_000_000 + i)
+    monkeypatch.setattr(duplikatum, "load_thumb", lambda p: None)
+    card._done([paths])
+    top = card.tree.topLevelItem(0)
+    assert top.text(0).startswith("6 példány")
+    # 6 másolat: két sorba tördelve (soronként TILE_COLS)
+    assert len(card.tiles) == 6
+    g = card.tile_by_path[paths[0]].parentWidget().layout().itemAt(1).layout()
+    assert g.rowCount() == 2 and g.columnCount() >= duplikatum.TILE_COLS
+    # egy kattintás: csak az az egy csempe frissül, és a méret a lemez nélkül jön
+    calls = []
+    for t in card.tiles:
+        monkeypatch.setattr(t, "refresh", lambda t=t: calls.append(t.path))
+    monkeypatch.setattr(duplikatum.os.path, "getsize", lambda p: (_ for _ in ()).throw(AssertionError("lemez")))
+    top.child(0).setCheckState(0, Qt.CheckState.Checked)
+    assert calls == [paths[0]]
+    assert "6 fájl" in card.sel.text()
+    monkeypatch.undo()
+    # részleges törlés: a fejléc darabszáma frissül
+    for j in range(top.childCount()):
+        top.child(j).setCheckState(0, Qt.CheckState.Checked if j in (1, 2) else Qt.CheckState.Unchecked)
+    monkeypatch.setattr(duplikatum, "confirm", lambda *a: True)
+    card.remove(True)
+    top = card.tree.topLevelItem(0)
+    assert top.childCount() == 4 and top.text(0).startswith("4 példány")

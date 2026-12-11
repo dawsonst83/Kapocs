@@ -5,7 +5,7 @@ csoportból mindig megmarad legalább egy példány."""
 from .kezdolap import *  # noqa: F401,F403
 from .fajlkezelo import *  # noqa: F401,F403
 import hashlib as _hashlib
-from PyQt6.QtWidgets import QTreeWidget, QTreeWidgetItem, QHeaderView, QComboBox
+from PyQt6.QtWidgets import QTreeWidget, QTreeWidgetItem, QHeaderView, QComboBox, QGridLayout
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".heif", ".bmp", ".tif", ".tiff",
              ".raw", ".cr2", ".cr3", ".nef", ".arw", ".dng", ".orf", ".rw2", ".avif", ".jxl"}
@@ -17,6 +17,27 @@ KINDS = [("Képek és videók", IMAGE_EXT | VIDEO_EXT, 1),
          ("Minden fájl (100 KB fölött)", None, 100 * 1024)]
 SKIP_DIRS = {"/proc", "/sys", "/dev", "/run", "/tmp", "/var/lib/docker"}
 PART = 64 * 1024
+TILE_COLS = 4                    # az előnézetben soronként ennyi példány (a többi új sorba kerül)
+SIZE_ROLE = Qt.ItemDataRole.UserRole + 1
+
+
+def foreign_mounts(root: str, mounts=None) -> set:
+    """A root alatti, MÁSIK eszközről csatolt mappák (pl. /mnt/backup egy külső lemezen): ezekbe a
+    keresés nem lép be. A btrfs-alkötetek (pl. /home) ugyanarról az eszközről vannak: azok maradnak
+    (az st_dev ott is más lenne, ezért nem az alapján döntünk)."""
+    if mounts is None:
+        try:
+            with open("/proc/mounts", encoding="utf-8", errors="replace") as f:
+                mounts = parse_mounts(f.read())
+        except OSError:
+            return set()
+    root = os.path.normpath(root)
+    inside = lambda mp: mp == root or root == "/" or mp.startswith(root.rstrip("/") + "/")  # noqa: E731
+    own = max((m for m in mounts if m[1] == "/" or root == m[1] or root.startswith(m[1].rstrip("/") + "/")),
+              key=lambda m: len(m[1]), default=None)
+    own_dev = own[0] if own else None
+    return {os.path.normpath(mp) for dev, mp, _fs, _o in mounts
+            if mp != (own[1] if own else None) and inside(mp) and dev != own_dev}
 
 
 def _hash(path, part=False):
@@ -42,10 +63,11 @@ def find_duplicates(root, exts=None, min_size=1, progress=None, stop=None):
     by_size, seen_inode = {}, set()
     scanned = 0
     root = os.path.normpath(root)
+    skip = SKIP_DIRS | foreign_mounts(root)          # külső lemez, mentés: nem hasonlítjuk a rendszerhez
     for dirpath, dirs, files in os.walk(root, onerror=lambda e: None):
         if stop is not None and stop.is_set():
             return []
-        dirs[:] = [d for d in dirs if os.path.join(dirpath, d) not in SKIP_DIRS
+        dirs[:] = [d for d in dirs if os.path.join(dirpath, d) not in skip
                    and not os.path.islink(os.path.join(dirpath, d))]
         for n in files:
             if exts is not None and os.path.splitext(n)[1].lower() not in exts:
@@ -307,7 +329,7 @@ class DupCard(HCard):
             "QTreeWidget::indicator { width: 15px; height: 15px; border-radius: 4px;"
             " border: 1.5px solid #8A939C; background: #FFFFFF; }"
             "QTreeWidget::indicator:checked { border: 1.5px solid #C0392B; background: #E5574A; }")
-        self.tree.itemChanged.connect(lambda *_: self._update_sel())
+        self.tree.itemChanged.connect(self._item_changed)
         self.tree.itemDoubleClicked.connect(self._open_item)
         self.tree.currentItemChanged.connect(lambda cur, _prev: self.show_preview(cur))
         self.tree.hide()
@@ -445,6 +467,7 @@ class DupCard(HCard):
                     mt = ""
                 ch = QTreeWidgetItem([p, human_size(size), mt])
                 ch.setData(0, Qt.ItemDataRole.UserRole, p)
+                ch.setData(0, SIZE_ROLE, size)               # összesítéshez: ne kelljen a lemezhez nyúlni
                 ch.setToolTip(0, p + ("\n(megtartandó – a legrégebbi)" if i == 0 else ""))
                 ch.setFlags(ch.flags() | Qt.ItemFlag.ItemIsUserCheckable)
                 ch.setCheckState(0, Qt.CheckState.Unchecked if i == 0 else Qt.CheckState.Checked)
@@ -467,7 +490,7 @@ class DupCard(HCard):
             it = self.prev_col.takeAt(0)
             if it.widget():
                 it.widget().deleteLater()
-        self.blocks, self.tiles = {}, []
+        self.blocks, self.tiles, self.tile_by_path = {}, [], {}
         self.preview_gen += 1
         n = self.tree.topLevelItemCount()
         for i in range(min(n, self.GALLERY_MAX)):
@@ -484,13 +507,14 @@ class DupCard(HCard):
         head = QLabel(f"<b>{top.text(0)}</b> · {top.text(1)}")
         head.setTextFormat(Qt.TextFormat.RichText)
         v.addWidget(head)
-        row = QHBoxLayout()
-        row.setSpacing(10)
+        grid = QGridLayout()                              # sok másolatnál új sorba tördel
+        grid.setSpacing(10)
         new = [_Tile(self, top.child(j)) for j in range(top.childCount())]
-        for t in new:
-            row.addWidget(t)
-        row.addStretch(1)
-        v.addLayout(row)
+        for i, t in enumerate(new):
+            grid.addWidget(t, i // TILE_COLS, i % TILE_COLS)
+            self.tile_by_path[t.path] = t
+        grid.setColumnStretch(TILE_COLS, 1)
+        v.addLayout(grid)
         if at is None:
             self.prev_col.addWidget(box)
         else:
@@ -554,31 +578,59 @@ class DupCard(HCard):
                 bad.append(top.text(0))
         return bad
 
-    def _update_sel(self):
+    def _mark(self, ch):
+        mt = ch.text(2).split("  · ")[0]
+        ch.setText(2, mt + ("  · törlésre" if ch.checkState(0) == Qt.CheckState.Checked else "  · megmarad"))
+
+    def _item_changed(self, item, _col=0):
+        """Egy pipa változott: csak azt a sort és a hozzá tartozó előnézetet frissíti
+        (több ezer duplikátumnál se akadjon meg a kattintás)."""
+        p = item.data(0, Qt.ItemDataRole.UserRole)
+        if not p:
+            return
         self.tree.blockSignals(True)
-        for i in range(self.tree.topLevelItemCount()):
-            top = self.tree.topLevelItem(i)
-            for j in range(top.childCount()):
-                ch = top.child(j)
-                mt = ch.text(2).split("  · ")[0]
-                ch.setText(2, mt + ("  · törlésre" if ch.checkState(0) == Qt.CheckState.Checked
-                                    else "  · megmarad"))
+        self._mark(item)
         self.tree.blockSignals(False)
-        for t in self.tiles:
+        t = self.tile_by_path.get(p)
+        if t is not None:
             try:
                 t.refresh()
             except RuntimeError:
                 pass
-        paths = self._checked()
-        size = sum(os.path.getsize(p) for p in paths if os.path.exists(p))
+        self._update_sel(all_rows=False)
+
+    def _update_sel(self, all_rows=True):
+        if all_rows:
+            self.tree.blockSignals(True)
+            for i in range(self.tree.topLevelItemCount()):
+                top = self.tree.topLevelItem(i)
+                for j in range(top.childCount()):
+                    self._mark(top.child(j))
+            self.tree.blockSignals(False)
+            for t in self.tiles:
+                try:
+                    t.refresh()
+                except RuntimeError:
+                    pass
+        paths, size = [], 0
+        for i in range(self.tree.topLevelItemCount()):
+            top = self.tree.topLevelItem(i)
+            for j in range(top.childCount()):
+                ch = top.child(j)
+                if ch.checkState(0) == Qt.CheckState.Checked:
+                    paths.append(ch.data(0, Qt.ItemDataRole.UserRole))
+                    size += int(ch.data(0, SIZE_ROLE) or 0)
         self.sel.setText(f"Kijelölve: {len(paths)} fájl, {human_size(size)}")
         self.trash_btn.setEnabled(bool(paths))
         self.del_btn.setEnabled(bool(paths))
 
     def _open_item(self, item, _col):
         p = item.data(0, Qt.ItemDataRole.UserRole)
-        if p:
-            open_file(os.path.dirname(p))
+        if not p:
+            return
+        win = getattr(self.ctrl, "window", None) if getattr(self, "ctrl", None) is not None else None
+        if win is None or not hasattr(win, "show_in_files") or not win.show_in_files(p):
+            open_file(os.path.dirname(p))                # a Kapocs fájlkezelőjében, ha a meghajtóján van
 
     def remove(self, permanent):
         paths = self._checked()
@@ -606,6 +658,9 @@ class DupCard(HCard):
                     top.removeChild(top.child(j))
             if top.childCount() < 2:
                 self.tree.takeTopLevelItem(i)
+            else:                                        # a fejléc darabszáma is frissül
+                first = top.child(0).data(0, Qt.ItemDataRole.UserRole)
+                top.setText(0, f"{top.childCount()} példány · {os.path.basename(first)}")
         self.build_gallery()
         where = "véglegesen törölve" if permanent else "a Kukában"
         self.status.setText(f"✅ {ok} fájl {where} ({human_size(freed)})."
