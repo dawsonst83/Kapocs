@@ -440,6 +440,130 @@ class MainWindow(QMainWindow):
         for i in range(n):
             sc([f"Ctrl+{i + 1}"], lambda i=i: self.select(i))
 
+        self._init_mouse_nav()
+
+    def _init_mouse_nav(self):
+        self._nav_history = []
+        self._nav_future = []
+        self._nav_restoring = False
+        self._nav_current = self.stack.currentIndex()
+        self.stack.currentChanged.connect(self._on_nav_changed)
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self)
+
+    def _on_nav_changed(self, idx: int):
+        if getattr(self, "_nav_restoring", False):
+            self._nav_current = idx
+            return
+        prev = getattr(self, "_nav_current", None)
+        if prev is not None and idx != prev:
+            self._nav_history.append(prev)
+            self._nav_future.clear()
+        self._nav_current = idx
+
+    def _restore_nav_index(self, target: int):
+        if target == self.files_index:
+            self.stack.setCurrentIndex(self.files_index)
+            cur_key = self.files_page.drive.key if getattr(self.files_page, "drive", None) else ""
+            for bid, d in self.drive_ids.items():
+                if d.key == cur_key:
+                    btn = self.group.button(bid)
+                    if btn is not None:
+                        btn.setChecked(True)
+                    break
+            self.settings.setValue("last", self.files_index)
+        else:
+            self.select(target)
+
+    def _nav_back(self) -> bool:
+        if not getattr(self, "_nav_history", None):
+            return False
+        cur = self.stack.currentIndex()
+        target = self._nav_history.pop()
+        self._nav_future.append(cur)
+        self._nav_restoring = True
+        try:
+            self._restore_nav_index(target)
+        finally:
+            self._nav_restoring = False
+        return True
+
+    def _nav_forward(self) -> bool:
+        if not getattr(self, "_nav_future", None):
+            return False
+        cur = self.stack.currentIndex()
+        target = self._nav_future.pop()
+        self._nav_history.append(cur)
+        self._nav_restoring = True
+        try:
+            self._restore_nav_index(target)
+        finally:
+            self._nav_restoring = False
+        return True
+
+    def _handle_mouse_nav(self, obj, button) -> bool:
+        forward = button == Qt.MouseButton.ForwardButton
+        win = obj.window() if isinstance(obj, QWidget) else QApplication.activeWindow()
+        if win is not None and win is not self:
+            view = getattr(win, "view", None)
+            if view is not None and hasattr(view, "history"):
+                if forward and view.history().canGoForward():
+                    view.forward()
+                elif not forward and view.history().canGoBack():
+                    view.back()
+                return True
+            return False
+        if win is not self or self.ctrl.locked:
+            return False
+        cur = self.stack.currentWidget()
+        if cur is self.files_page:
+            if forward:
+                if self.files_page.future:
+                    self.files_page.forward()
+                else:
+                    self._nav_forward()
+            else:
+                if self.files_page.history:
+                    self.files_page.back()
+                else:
+                    self._nav_back()
+            return True
+        if cur is getattr(self, "ftp_page", None):
+            panel = self.ftp_page.panel_at(obj)
+            if panel is not None:
+                if panel is not self.ftp_page.active:
+                    self.ftp_page.set_active(panel)
+                if forward:
+                    if panel.future:
+                        panel.forward()
+                    else:
+                        self._nav_forward()
+                else:
+                    if panel.history:
+                        panel.back()
+                    else:
+                        self._nav_back()
+                return True
+        svc = self.current_service()
+        if svc is not None and hasattr(svc, "view"):
+            if forward:
+                if svc.view.history().canGoForward():
+                    svc.view.forward()
+                else:
+                    self._nav_forward()
+            else:
+                if svc.view.history().canGoBack():
+                    svc.view.back()
+                else:
+                    self._nav_back()
+            return True
+        if forward:
+            self._nav_forward()
+        else:
+            self._nav_back()
+        return True
+
     def update_sidebar(self):
         want_remote = self.ctrl.opt("show_remote", True)
         want_nearby = self.ctrl.opt("show_nearby", True)
@@ -606,6 +730,17 @@ class MainWindow(QMainWindow):
     # --- zárolás
     # --- kicsúszó bal sáv
     def eventFilter(self, obj, event):
+        t = event.type()
+        if t in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease):
+            btn = event.button()
+            if btn in (Qt.MouseButton.BackButton, Qt.MouseButton.ForwardButton):
+                if t == QEvent.Type.MouseButtonPress:
+                    if self._handle_mouse_nav(obj, btn):
+                        return True
+                else:
+                    win = obj.window() if isinstance(obj, QWidget) else QApplication.activeWindow()
+                    if win is self or (win is not None and hasattr(win, "view")):
+                        return True
         if obj is self.side and self.ctrl.opt("side_expand", True):
             t = event.type()
             if t == QEvent.Type.Enter:
@@ -764,6 +899,9 @@ class MainWindow(QMainWindow):
         self.settings.setValue(f"zoom/{svc.key}", z)
 
     def closeEvent(self, event):
+        app = QApplication.instance()
+        if app is not None:
+            app.removeEventFilter(self)
         self.settings.setValue("geometry", self.saveGeometry())
         if (self.ctrl.tray is not None and not self.ctrl.quitting
                 and self.ctrl.opt("close_to_tray", True)):

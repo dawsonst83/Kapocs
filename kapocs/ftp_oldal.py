@@ -146,6 +146,8 @@ class FilePanel(QFrame):
         self.empty.setStyleSheet("color: palette(placeholder-text);")
         self.stack.addWidget(self.empty)
         lay.addWidget(self.stack, 1)
+        self.history = []
+        self.future = []
         self.show_message("")                          # amíg nincs kiválasztott mappa
 
     def eventFilter(self, obj, e):
@@ -209,12 +211,16 @@ class FilePanel(QFrame):
         self.stack.setCurrentWidget(self.empty)
         self.path.setEnabled(False)
 
-    def go(self, path: str):
+    def go(self, path: str, remember: bool = True):
         path = os.path.normpath(path or "")
         if not os.path.isdir(path):
             return False
         if self.root and not (path == self.root or path.startswith(self.root + os.sep)):
             path = self.root
+        prev = self.current() if self.showing() else ""
+        if remember and prev and path != prev:
+            self.history.append((prev, self.root))
+            self.future.clear()
         self.stack.setCurrentWidget(self.tree)
         self.path.setEnabled(True)
         idx = self.model.setRootPath(path)
@@ -223,6 +229,24 @@ class FilePanel(QFrame):
         self.up_btn.setEnabled(path != (self.root or "/"))
         self._sync_place()
         return True
+
+    def back(self):
+        if not self.history:
+            return False
+        if self.showing():
+            self.future.append((self.current(), self.root))
+        path, root = self.history.pop()
+        self.set_root(root)
+        return self.go(path, remember=False)
+
+    def forward(self):
+        if not self.future:
+            return False
+        if self.showing():
+            self.history.append((self.current(), self.root))
+        path, root = self.future.pop()
+        self.set_root(root)
+        return self.go(path, remember=False)
 
     def up(self):
         cur = self.current()
@@ -862,6 +886,12 @@ class FtpPage(QWidget):
 
     def other(self):
         return self.remote if self.active is self.local else self.local
+
+    def panel_at(self, obj):
+        for p in (self.local, self.remote):
+            if obj is p or (isinstance(obj, QWidget) and p.isAncestorOf(obj)):
+                return p
+        return self.active
 
     def eventFilter(self, obj, e):
         """Tab a panel listájában: a másik panelre ugrik (a fókusz ott marad, mint a Total Commanderben)."""
