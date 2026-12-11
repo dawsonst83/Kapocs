@@ -1,8 +1,8 @@
-"""Kezdőlap – testreszabható rács: a kártyák sorrendje, mérete (12 oszlopos rácsban) és elrejtése.
+"""Kezdőlap – testreszabható rács: a kártyák sorrendje, szélessége, magassága és elrejtése.
 
 Szerkesztés módban (a Kezdőlap jobb felső sarkában a rács-ikon) minden kártya fölé egy átlátszó
-réteg kerül: a kártya megfogható és áthúzható, a jobb felső sarkában a méret (Kicsi … Teljes) és az
-elrejtés gombja van. Az elrendezés a beállításokba kerül (home/layout).
+réteg kerül: a kártya megfogható és áthúzható, a jobb felső sarkában a méret (szélesség, magasság,
+rácssorok) és az elrejtés gombja van. Az elrendezés a beállításokba kerül (home/layout).
 """
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
@@ -15,6 +15,14 @@ from PyQt6.QtCore import QMimeData as _QMimeData, QRectF as _QRectF  # noqa: E40
 COLS = 12
 MIME = "application/x-kapocs-kartya"
 SIZES = (("Kicsi (¼)", 3), ("Közepes (⅓)", 4), ("Fél (½)", 6), ("Nagy (⅔)", 8), ("Teljes szélesség", 12))
+HEIGHTS = (
+    ("Automatikus (alap)", 0),
+    ("Nagyon kompakt (215 px)", 215),
+    ("Kompakt (240 px)", 240),
+    ("Közepes (270 px)", 270),
+    ("Normál (300 px)", 300),
+)
+ROWSPANS = (("1 sor magas", 1), ("2 sor magas (dupla)", 2))
 MIN_CARD_PX = 270                 # ennél keskenyebb kártya nem lesz (kisebb ablakban szélesebbek a kártyák)
 SNAP = (3, 4, 6, 8, 12)           # ha a kártyát szélesíteni kell, ezek közül a legközelebbi nagyobb
 
@@ -37,22 +45,37 @@ def effective_span(span: int, width: int) -> int:
 
 
 def pack(items, width: int) -> list:
-    """[(azonosító, beállított méret)] → [(azonosító, sor, oszlop, szélesség)]; sorfolytonosan, ami nem fér
-    ki a sor végére, az új sorba kerül."""
-    out, row, col = [], 0, 0
-    for cid, span in items:
+    """[(azonosító, szélesség[, sor_db])] → [(azonosító, sor, oszlop, szélesség, sor_db)];
+    2D rácsba pakolva, megtartva a kártyák sorrendjét."""
+    out, occupied = [], set()
+    cur_r, cur_c = 0, 0
+    for item in items:
+        cid, span = item[0], item[1]
+        rs = max(1, min(2, int(item[2]))) if len(item) > 2 else 1
         s = effective_span(span, width)
-        if col + s > COLS:
-            row, col = row + 1, 0
-        out.append((cid, row, col, s))
-        col += s
-        if col >= COLS:
-            row, col = row + 1, 0
+        r, c = cur_r, cur_c
+        while True:
+            if c + s > COLS:
+                r += 1
+                c = 0
+                continue
+            if all((rr, cc) not in occupied for rr in range(r, r + rs) for cc in range(c, c + s)):
+                break
+            c += 1
+        for rr in range(r, r + rs):
+            for cc in range(c, c + s):
+                occupied.add((rr, cc))
+        out.append((cid, r, c, s, rs))
+        cur_r = r
+        cur_c = c + s
+        if cur_c >= COLS:
+            cur_r += 1
+            cur_c = 0
     return out
 
 
 def load_layout(settings, defaults: dict) -> dict:
-    """{"order": [...], "span": {...}, "hidden": [...]} – a hiányzó / új kártyák az alapértelmezés szerint."""
+    """{"order": [...], "span": {...}, "height": {...}, "rowspan": {...}, "hidden": [...]}"""
     try:
         d = json.loads(str(settings.value("home/layout", "") or "{}"))
     except ValueError:
@@ -60,8 +83,12 @@ def load_layout(settings, defaults: dict) -> dict:
     order = [c for c in d.get("order", []) if c in defaults]
     order += [c for c in defaults if c not in order]          # új kártya (újabb verzióból): a végére
     span = {c: int(d.get("span", {}).get(c, defaults[c])) for c in defaults}
+    raw_h = d.get("height", {})
+    height = {c: int(raw_h[c]) for c in defaults if int(raw_h.get(c, 0)) > 0}
+    raw_rs = d.get("rowspan", {})
+    rowspan = {c: max(1, min(2, int(raw_rs[c]))) for c in defaults if int(raw_rs.get(c, 1)) > 1}
     hidden = [c for c in d.get("hidden", []) if c in defaults]
-    return dict(order=order, span=span, hidden=hidden)
+    return dict(order=order, span=span, height=height, rowspan=rowspan, hidden=hidden)
 
 
 def save_layout(settings, layout: dict):
@@ -91,7 +118,7 @@ class EditOverlay(QWidget):
         row.addStretch(1)
         self.size_btn = QToolButton(self)
         self.size_btn.setText("⤢ Méret")
-        self.size_btn.setToolTip("A kártya szélessége")
+        self.size_btn.setToolTip("A kártya szélessége és magassága")
         self.size_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.size_btn.setMenu(QMenu(self.size_btn))
         self.size_btn.menu().aboutToShow.connect(self._fill_sizes)
@@ -113,14 +140,38 @@ class EditOverlay(QWidget):
     def _fill_sizes(self):
         m = self.size_btn.menu()
         m.clear()
-        cur = self.dash.layout_data["span"].get(self.cid)
+        cur_span = self.dash.layout_data["span"].get(self.cid)
+        cur_h = self.dash.height_of(self.cid)
+        cur_rs = self.dash.rowspan_of(self.cid)
         width = self.dash.width() or self.dash.window().width()
+
+        hdr_w = m.addAction("Szélesség")
+        hdr_w.setEnabled(False)
         for label, n in SIZES:
             shown = effective_span(n, width)
             a = m.addAction(label if shown == n else f"{label} – ebben az ablakban szélesebb")
             a.setCheckable(True)
-            a.setChecked(cur == n)
+            a.setChecked(cur_span == n)
             a.triggered.connect(lambda _=False, n=n: self.dash.resize_card(self.cid, n))
+
+        m.addSeparator()
+        hdr_h = m.addAction("Magasság")
+        hdr_h.setEnabled(False)
+        for label, px in HEIGHTS:
+            a = m.addAction(label)
+            a.setCheckable(True)
+            a.setChecked(cur_h == px)
+            a.triggered.connect(lambda _=False, px=px: self.dash.set_card_height(self.cid, px))
+
+        m.addSeparator()
+        hdr_r = m.addAction("Rácssorok")
+        hdr_r.setEnabled(False)
+        for label, rs in ROWSPANS:
+            a = m.addAction(label)
+            a.setCheckable(True)
+            a.setChecked(cur_rs == rs)
+            a.triggered.connect(lambda _=False, rs=rs: self.dash.set_card_rowspan(self.cid, rs))
+
         if min_span(width) > SIZES[0][1]:
             m.addSeparator()
             tip = m.addAction("Nagyobb ablakban a kisebb méretek is látszanak")
@@ -200,7 +251,16 @@ class DashWidget(QWidget):
         self.overlays = {}
         self.extra_hidden = set()                  # a program rejti el (pl. nincs videókártya)
         self.placed = []
+        self.placed_full = []
+        self._auto_min_h = {}
         self.setAcceptDrops(True)
+
+    # --- lekérdezők
+    def height_of(self, cid: str) -> int:
+        return int(self.layout_data.get("height", {}).get(cid, 0))
+
+    def rowspan_of(self, cid: str) -> int:
+        return max(1, min(2, int(self.layout_data.get("rowspan", {}).get(cid, 1))))
 
     # --- elhelyezés
     def visible_ids(self) -> list:
@@ -215,9 +275,23 @@ class DashWidget(QWidget):
         vis = self.visible_ids()
         for cid, (w, _t) in self.cards.items():
             w.setVisible(cid in vis)
-        self.placed = pack([(c, self.layout_data["span"][c]) for c in vis], width)
-        for cid, row, col, span in self.placed:
-            self.grid.addWidget(self.cards[cid][0], row, col, 1, span)
+            h = self.height_of(cid)
+            if h > 0:
+                if cid not in self._auto_min_h:
+                    self._auto_min_h[cid] = w.minimumHeight()
+                w.setMinimumHeight(h)
+                w.setMaximumHeight(h)
+            else:
+                w.setMaximumHeight(16777215)
+                if cid in self._auto_min_h:
+                    w.setMinimumHeight(self._auto_min_h.pop(cid))
+        self.placed_full = pack(
+            [(c, self.layout_data["span"][c], self.rowspan_of(c)) for c in vis],
+            width,
+        )
+        self.placed = [(cid, row, col, span) for cid, row, col, span, _rs in self.placed_full]
+        for cid, row, col, span, rs in self.placed_full:
+            self.grid.addWidget(self.cards[cid][0], row, col, rs, span)
         for ov in self.overlays.values():
             ov.raise_()
 
@@ -247,6 +321,23 @@ class DashWidget(QWidget):
         self.layout_data["span"][cid] = span
         self._store()
 
+    def set_card_height(self, cid: str, px: int):
+        heights = self.layout_data.setdefault("height", {})
+        if px > 0:
+            heights[cid] = int(px)
+        else:
+            heights.pop(cid, None)
+        self._store()
+
+    def set_card_rowspan(self, cid: str, rs: int):
+        rowspans = self.layout_data.setdefault("rowspan", {})
+        rs = max(1, min(2, int(rs)))
+        if rs > 1:
+            rowspans[cid] = rs
+        else:
+            rowspans.pop(cid, None)
+        self._store()
+
     def hide_card(self, cid):
         if cid not in self.layout_data["hidden"]:
             self.layout_data["hidden"].append(cid)
@@ -257,7 +348,8 @@ class DashWidget(QWidget):
         self._store()
 
     def reset(self):
-        self.layout_data = dict(order=list(self.defaults), span=dict(self.defaults), hidden=[])
+        self.layout_data = dict(order=list(self.defaults), span=dict(self.defaults),
+                                height={}, rowspan={}, hidden=[])
         self.settings.remove("home/layout")
         self.changed.emit()
 
@@ -287,7 +379,10 @@ class DashWidget(QWidget):
         self.defaults.pop(cid, None)
         self.layout_data["order"] = [c for c in self.layout_data["order"] if c != cid]
         self.layout_data["span"].pop(cid, None)
+        self.layout_data.get("height", {}).pop(cid, None)
+        self.layout_data.get("rowspan", {}).pop(cid, None)
         self.layout_data["hidden"] = [c for c in self.layout_data["hidden"] if c != cid]
+        self._auto_min_h.pop(cid, None)
         ov = self.overlays.pop(cid, None)
         if ov is not None:
             ov.deleteLater()

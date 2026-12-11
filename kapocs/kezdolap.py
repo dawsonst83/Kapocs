@@ -1,4 +1,4 @@
-"""Kezdőlap: köszönés és dátum, időjárás, gépterhelés (CPU, GPU, memória, hálózat),
+"""Kezdőlap: köszönés és dátum, időjárás, gépterhelés (CPU, GPU, memória, hálózat, hűtés),
 tárolók (pendrive is, kiadás gombbal), átvitelek és letöltések, elérhető eszközök, Messenger."""
 from .idojaras import *  # noqa: F401,F403
 from .naptar import *  # noqa: F401,F403
@@ -18,16 +18,30 @@ from .kezdolap_lemezek import *  # noqa: F401,F403
 from .kezdolap_programok import *  # noqa: F401,F403
 from .kezdolap_racs import *  # noqa: F401,F403
 from .kezdolap_web import *  # noqa: F401,F403
+from .kezdolap_hutes import *  # noqa: F401,F403
 from .folyamatok import ProcessSampler, LoadWatcher  # noqa: F401
 from PyQt6.QtWidgets import QBoxLayout  # noqa: E402
 
 MID_SIDE_BY_SIDE = 1150          # ennél szélesebb ablakban a Programok a meghajtók mellett van
-
+DISK_SPAN = 4                    # egy külön meghajtókártya alapértelmezett szélessége (⅓)
 
 
 def _hdr_icon_color() -> str:
     """A Kezdőlap jobb felső ikongombjainak színe az aktuális (világos/sötét) módhoz."""
     return "#C9D3DA" if is_dark() else "#3B4350"
+
+from pathlib import Path
+import re
+
+
+def aktualis_verzio() -> str:
+    valtozasok = Path(__file__).resolve().parent.parent / "valtozasok.txt"
+    if valtozasok.exists():
+        m = re.search(r"^##\s+v?([0-9]+(?:\.[0-9]+)+)", valtozasok.read_text(encoding="utf-8"), re.M)
+        if m:
+            return f"v{m.group(1)}"
+    return "v2.2.6"
+
 
 class HomePage(QWidget):
     def __init__(self, ctrl, parent=None):
@@ -135,7 +149,7 @@ class HomePage(QWidget):
         prow.insertWidget(1, self.edit_btn)
         rcol.addLayout(prow)
         rcol.addStretch(1)
-        self.host = QLabel("Created by Pezo")
+        self.host = QLabel(f"Created by Pezo   {aktualis_verzio()}")
         self.host.setProperty("muted", True)
         self.host.setToolTip(f"Gép: {socket.gethostname().split('.')[0]}")
         rcol.addWidget(self.host, 0, Qt.AlignmentFlag.AlignRight)
@@ -173,10 +187,12 @@ class HomePage(QWidget):
 
         # --- időjárás (bal fele) és naptár (jobb fele)
         self.weather = HCard()
+        self.weather.lay.setContentsMargins(16, 12, 16, 12)
+        self.weather.lay.setSpacing(6)
         wtop = QHBoxLayout()
-        wtop.setSpacing(16)
+        wtop.setSpacing(12)
         self.w_icon = QLabel()
-        self.w_icon.setFixedSize(76, 76)
+        self.w_icon.setFixedSize(56, 56)
         wtop.addWidget(self.w_icon)
         wcol = QVBoxLayout()
         wcol.setSpacing(0)
@@ -185,7 +201,7 @@ class HomePage(QWidget):
         wcol.addWidget(self.w_place)
         self.w_temp = QLabel()
         f = self.w_temp.font()
-        f.setPixelSize(40)
+        f.setPixelSize(32)
         f.setBold(True)
         self.w_temp.setFont(f)
         wcol.addWidget(self.w_temp)
@@ -195,24 +211,27 @@ class HomePage(QWidget):
         wcol.addWidget(self.w_desc)
         wtop.addLayout(wcol, 1)
         self.weather.lay.addLayout(wtop)
-        self.weather.lay.addSpacing(6)
         wrow = QHBoxLayout()
         wrow.setSpacing(2)
         self.days = [DayWidget() for _ in range(7)]
         for d in self.days:
+            if d.layout() is not None:
+                d.layout().setContentsMargins(4, 4, 4, 4)
+                d.layout().setSpacing(1)
             wrow.addWidget(d, 1)
         self.weather.lay.addLayout(wrow)
-        self.weather.lay.addStretch(1)
 
         self.c_cal = HCard("Naptár", "calendar")
+        self.c_cal.lay.setContentsMargins(16, 12, 16, 12)
+        self.c_cal.lay.setSpacing(6)
         crow = QHBoxLayout()
-        crow.setSpacing(14)
+        crow.setSpacing(12)
         self.month = MonthView()
         self.month.day_selected.connect(lambda _d: self.refresh_calendar_list())
         self.month.day_double.connect(self.add_reminder)
         crow.addWidget(self.month, 5)
         rcol = QVBoxLayout()
-        rcol.setSpacing(4)
+        rcol.setSpacing(2)
         rh = QHBoxLayout()
         self.cal_head = QLabel("<b>Emlékeztetők</b>")
         rh.addWidget(self.cal_head, 1)
@@ -225,8 +244,9 @@ class HomePage(QWidget):
         rcol.addLayout(rh)
         self.cal_list = QListWidget()
         self.cal_list.setFrameShape(QFrame.Shape.NoFrame)
-        self.cal_list.setStyleSheet("QListWidget { background: transparent; }")
-        self.cal_list.setIconSize(QSize(14, 14))
+        self.cal_list.setStyleSheet("QListWidget { background: transparent; }"
+                                    "QListWidget::item { padding: 1px 0px; }")
+        self.cal_list.setIconSize(QSize(13, 13))
         self.cal_list.setWordWrap(True)
         self.cal_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.cal_list.customContextMenuRequested.connect(self._cal_menu)
@@ -297,6 +317,10 @@ class HomePage(QWidget):
         self.net_line = Sparkline("#1E9BA8", fmt=human_rate, color2="#FFB21E")
         self.c_net.lay.addWidget(self.net_line)
 
+        # --- CoolerControl hűtéskártya
+        self.c_cool = CoolerControlCard(ctrl, self)
+        self.c_cool.availability_changed.connect(self._cooling_avail)
+
         self.hw_cards = [self.c_cpu] + ([self.c_gpu] if self.gpu.vendor else []) + [self.c_mem, self.c_net]
         self.c_gpu.setVisible(bool(self.gpu.vendor))
 
@@ -306,12 +330,9 @@ class HomePage(QWidget):
         self.load_sampler = ProcessSampler(gpu=False)      # percenkénti figyeléshez (háttérben is)
         self.load_watch = LoadWatcher(cores=1.0, minutes=3)
 
-        # --- tárolók (a meghajtókártyák saját rácsban; a Programok mellett alapból)
-        self.disk_box = QWidget()
-        self.disk_grid = QGridLayout(self.disk_box)
-        self.disk_grid.setContentsMargins(0, 0, 0, 0)
-        self.disk_grid.setSpacing(14)
+        # --- tárolók (minden meghajtó önállóan mozgatható és méretezhető kártya)
         self.disk_cards = []
+        self._disk_by_key = {}
 
         # --- alsó sor: előzmények, eszközök, Messenger
         self.c_hist = HCard("Átvitelek és letöltések", "arrow-down")
@@ -428,16 +449,21 @@ class HomePage(QWidget):
         # --- a testreszabható rács (sorrend, méret, elrejtés: Szerkesztés gomb a jobb felső sarokban)
         hw = 3 if self.gpu.vendor else 4
         self.dash_defaults = {"weather": 6, "calendar": 6, "cpu": hw, "gpu": 3, "mem": hw, "net": hw,
-                              "programs": 5, "disks": 7, "history": 6, "devices": 3, "updates": 3, "clean": 3}
+                              "cooling": 4,
+                              "programs": 5, "history": 6, "devices": 3, "updates": 3, "clean": 3}
         self.dash = DashWidget(ctrl.settings, {
             "weather": (self.weather, "Időjárás"), "calendar": (self.c_cal, "Naptár"),
             "cpu": (self.c_cpu, "Processzor"), "gpu": (self.c_gpu, "Videókártya"),
             "mem": (self.c_mem, "Memória"), "net": (self.c_net, "Hálózat"),
-            "programs": (self.c_procs, "Programok"), "disks": (self.disk_box, "Meghajtók"),
+            "cooling": (self.c_cool, "Hűtés (CoolerControl)"),
+            "programs": (self.c_procs, "Programok"),
             "history": (self.hist_slot, "Átvitelek / Telefonom"), "devices": (self.c_devs, "Elérhető eszközök"),
             "updates": (self.c_upd, "Rendszerfrissítések"), "clean": (self.c_clean, "Tisztítás")},
             self.dash_defaults)
-        # weblap-kártyák (a mentett helyükön, méretükkel): {azonosító: WebCard}
+        # egyedi meghajtók és weblap-kártyák regisztrálása a mentett elrendezés betöltése előtt
+        for d in mounted_drives():
+            if d.key != HOME_KEY:
+                self.dash_defaults[f"disk:{d.key}"] = DISK_SPAN
         self.web_cards = {}
         saved = load_webcards(ctrl.settings)
         for d in saved:
@@ -447,6 +473,9 @@ class HomePage(QWidget):
             self._attach_webcard(d, store=False)
         if not self.gpu.vendor:
             self.dash.extra_hidden.add("gpu")
+        if not self.c_cool.client.is_alive():
+            self.dash.extra_hidden.add("cooling")
+
         # egyszeri átállás: az Átvitelek és letöltések alapból kétszer olyan széles (3 → 6); ha valaki
         # a régi alapméreten hagyta, az övé is kiszélesedik, a kézzel beállított méreteket nem bántja
         st = ctrl.settings
@@ -524,6 +553,15 @@ class HomePage(QWidget):
         lbl.setProperty("muted", True)
         return lbl
 
+    def _cooling_avail(self, alive: bool):
+        was_hidden = "cooling" in self.dash.extra_hidden
+        if alive:
+            self.dash.extra_hidden.discard("cooling")
+        else:
+            self.dash.extra_hidden.add("cooling")
+        if was_hidden != ("cooling" in self.dash.extra_hidden):
+            self._reflow()
+
     def city(self) -> str:
         return str(self.ctrl.settings.value("weather/city", "") or "")
 
@@ -537,33 +575,13 @@ class HomePage(QWidget):
         if hasattr(self, "days"):
             for d in self.days:
                 d.update()
+        if hasattr(self, "c_cool"):
+            self.c_cool.apply_theme()
 
     def _set_upd_warn(self, on: bool):
         self.upd.setProperty("warn", on)
         self.upd.style().unpolish(self.upd)
         self.upd.style().polish(self.upd)
-
-    def _place_cols(self, grid, widgets, cols):
-        while grid.count():
-            grid.takeAt(0)
-        for i, w in enumerate(widgets):
-            grid.addWidget(w, i // cols, i % cols)
-        for c in range(8):
-            grid.setColumnStretch(c, 1 if c < cols else 0)
-        rows = (len(widgets) + cols - 1) // cols
-        for r in range(12):                          # a kártyák felülre kerülnek, alattuk üres hely
-            grid.setRowStretch(r, 1 if r == rows else 0)
-
-    def _place(self, grid, widgets, min_w):
-        while grid.count():
-            grid.takeAt(0)
-        for r in range(12):
-            grid.setRowStretch(r, 0)
-        cols = max(1, min(len(widgets), (self.width() - 52 + 14) // (min_w + 14))) if widgets else 1
-        for i, w in enumerate(widgets):
-            grid.addWidget(w, i // cols, i % cols)
-        for c in range(8):
-            grid.setColumnStretch(c, 1 if c < cols else 0)
 
     def _reflow(self):
         n = len(getattr(self, "periph_last", []))
@@ -573,57 +591,28 @@ class HomePage(QWidget):
                 chip = self.periph_chips[d["name"]]
                 chip.set(d, compact)
                 chip.setVisible(self.width() > 640 + 110 * n)       # nagyon keskeny ablakban elrejti
-        self.weather.setMinimumHeight(300)
-        self.c_cal.setMinimumHeight(300)
+        self.weather.setMinimumHeight(240)
+        self.c_cal.setMinimumHeight(240)
         (self.c_hist if self.phone_id else self.c_phone).hide()
         (self.c_phone if self.phone_id else self.c_hist).show()
-        width = self.width()
-        # a Tisztítás a meghajtók mellé kerül (az utolsó után), ha 4-nél kevesebb meghajtó van
-        clean_in_disks = self.clean_with_disks()
-        self.disk_grid.removeWidget(self.c_clean)
-        if clean_in_disks:
-            self.dash.extra_hidden.add("clean")
-        else:
-            self.dash.extra_hidden.discard("clean")
-        self.dash.place(width)
-        # a meghajtók a saját helyükön oszlopokban (a hely szélessége szerint)
-        pos = self.dash.row_of("disks")
-        span = pos[2] if pos else 12
-        avail = (width - 52) * span // 12
-        disk_items = self.disk_cards + ([self.c_clean] if clean_in_disks else [])
-        dcols = max(1, min(len(disk_items) or 1, avail // 290))
-        self._place_cols(self.disk_grid, disk_items, dcols)
-        if clean_in_disks or "clean" in self.dash.visible_ids():
-            self.c_clean.show()
-        self.disk_items = disk_items
-        dh = self.equalize_disks()
-        # a Programok, ha egy sorban van a meghajtókkal: olyan magas, mint a meghajtók (legalább két sor)
+        self.dash.place(self.width())
+        self.clean_info.setMaximumHeight(16777215)
+        # a Programok, ha egy sorban van más kártyával vagy magasra van állítva: kitölti a magasságot
         prog = self.dash.row_of("programs")
-        side = bool(pos and prog and pos[0] == prog[0] and prog[2] < 12)
-        self.c_procs.set_fill(side)
-        if side:
-            rows = max(2, (len(disk_items) + dcols - 1) // dcols)     # ahány meghajtósor, legalább kettő
-            self.c_procs.setMinimumHeight(rows * dh + (rows - 1) * self.disk_grid.spacing())
-        else:
+        same_row = [c for c, r, _col, _s in self.dash.placed if prog and r == prog[0] and c != "programs"]
+        self.c_procs.set_fill(
+            bool(same_row)
+            or self.dash.height_of("programs") > 0
+            or self.dash.rowspan_of("programs") > 1
+        )
+        if not self.dash.height_of("programs"):
             self.c_procs.setMinimumHeight(0)
         wide = self.weather.width() > 470
         for i, d in enumerate(self.days):
             d.setVisible(wide or i < 5)
 
     def equalize_disks(self) -> int:
-        """A meghajtók rácsában (a Tisztítással együtt) minden kártya egyforma magas: a legmagasabbhoz
-        igazodnak. A Tisztítás szövege ott legfeljebb két sor. Visszaadja a közös magasságot."""
-        items = [w for w in getattr(self, "disk_items", []) if w is self.c_clean or w in self.disk_cards]
-        in_disks = self.c_clean in items
-        for w in [self.c_clean] + self.disk_cards:
-            w.setMinimumHeight(0)
-            w.setMaximumHeight(16777215)
-        self.clean_info.setMaximumHeight(2 * self.clean_info.fontMetrics().lineSpacing() + 2
-                                         if in_disks else 16777215)
-        h = max([w.sizeHint().height() for w in items] or [140])
-        for w in items:
-            w.setFixedHeight(h)
-        return h
+        return 140
 
     def apply_chart_style(self, fancy: bool):
         """Élénk/térbeli vagy egyszerű grafikonok (Beállítások → Kezdőlap) – azonnal átrajzol."""
@@ -640,13 +629,6 @@ class HomePage(QWidget):
         self.mem_bar.setVisible(not fancy)
         self.mem_legend.setVisible(not fancy)
 
-    def clean_with_disks(self) -> bool:
-        """A Tisztítás a meghajtók rácsában van-e: ha nincs negyedik meghajtó, és egyik kártya sincs
-        elrejtve. Szerkesztés módban a saját helyén marad, hogy mozgatható és méretezhető legyen."""
-        hidden = self.dash.layout_data["hidden"]
-        return (len(self.disk_cards) < 4 and not self.dash.editing
-                and "clean" not in hidden and "disks" not in hidden)
-
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self._reflow()
@@ -657,7 +639,7 @@ class HomePage(QWidget):
         self.dash.set_editing(on)
         self._reflow()
         if on:
-            self.dash.set_editing(True)              # a _reflow által visszarakott kártyák (pl. Tisztítás) is
+            self.dash.set_editing(True)
         if self.edit_btn.isChecked() != on:
             self.edit_btn.setChecked(on)
 
@@ -801,11 +783,11 @@ class HomePage(QWidget):
             self.net_big.setText(f"{human_rate(down)} <span style='font-size:14px;font-weight:400'>"
                                  f"↓ · {human_rate(up)} ↑</span>")
 
+        self.c_cool.request_refresh()
         self.rebuild_disks()
         temps = nvme_temps()
         for dc in self.disk_cards:
             dc.refresh(temps)
-        self.equalize_disks()
         self.refresh_history()                  # a folyamatban lévő átvitelek és letöltések állása
         self.refresh_devices()
         self.proc_feed.request()
@@ -816,13 +798,36 @@ class HomePage(QWidget):
         if sig == self.disk_sig and not force:
             return
         self.disk_sig = sig
-        for dc in self.disk_cards:
-            dc.deleteLater()
-        self.disk_cards = [DiskCard(self, d) for d in drives]
+        wanted = {d.key for d in drives}
+        for key in list(self._disk_by_key):
+            if key not in wanted:
+                dc = self._disk_by_key.pop(key)
+                cid = f"disk:{key}"
+                self.dash.cards.pop(cid, None)
+                self.dash.defaults.pop(cid, None)
+                ov = self.dash.overlays.pop(cid, None)
+                if ov is not None:
+                    ov.deleteLater()
+                self.dash.grid.removeWidget(dc)
+                dc.deleteLater()
+        ordered = []
+        for d in drives:
+            cid = f"disk:{d.key}"
+            dc = self._disk_by_key.get(d.key)
+            if dc is None:
+                dc = DiskCard(self, d)
+                self._disk_by_key[d.key] = dc
+                self.dash.add_card(cid, dc, d.label, DISK_SPAN, store=False)
+            else:
+                self.dash.rename_card(cid, d.label)
+            ordered.append(dc)
+        self.disk_cards = ordered
         temps = nvme_temps()
         for dc in self.disk_cards:
             dc.refresh(temps)
         self._reflow()
+        if self.dash.editing:
+            self.dash.set_editing(True)
 
     def open_drive(self, drive):
         w = self.ctrl.window
@@ -1147,7 +1152,7 @@ class HomePage(QWidget):
             self.w_desc.setText(f"⚠ {err}")
 
     def _show_weather(self, data):
-        self.w_icon.setPixmap(weather_pixmap(data.get("kind", "cloudy"), data.get("night"), 84))
+        self.w_icon.setPixmap(weather_pixmap(data.get("kind", "cloudy"), data.get("night"), 60))
         self.w_place.setText(data.get("place", ""))
         self.w_temp.setText(fmt_temp(data.get("temp")))
         self.w_desc.setText(f"{data.get('desc', '')} · szél {fmt_wind(data.get('wind'))}")
@@ -1245,7 +1250,6 @@ class HomePage(QWidget):
         top = sorted((i for i in items if i["key"] in keys and i["size"]), key=lambda i: -i["size"])[:3]
         self.clean_info.setText(" · ".join(f"{i['name']} {human_size(i['size'])}" for i in top)
                                 or "Nincs mit takarítani. ✨")
-        self.equalize_disks()
 
     def _quick_clean(self):
         page = getattr(self.ctrl.window, "clean_page", None)
@@ -1379,7 +1383,6 @@ class HomePage(QWidget):
         temps = nvme_temps()
         for dc in self.disk_cards:
             dc.refresh(temps)
-        self.equalize_disks()
         self.alert_health()
 
     def alert_health(self):

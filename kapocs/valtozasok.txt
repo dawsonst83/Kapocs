@@ -1,5 +1,10 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 2.2.6
+- Kezdőlap: 2D-s rácspakolás `rowspan` és kártyamagasság-állítás támogatással, kompaktabb kártyaméretekkel és elrendezésmentéssel.
+- Kezdőlap: új CoolerControl kártya, valamint önálló meghajtó- és tisztításkártyák.
+- Fejléc: a futó verziószám automatikus megjelenítése a készítői felirat mellett.
+
 ## 2.2.5
 - Másolás ide és Áthelyezés ide többszintű mappaválasztó a helyi menüben.
 
