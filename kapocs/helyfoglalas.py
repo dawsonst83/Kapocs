@@ -47,7 +47,7 @@ def scan(root: str, stop=None, progress=None, skip=None):
         here = 0
         try:
             with os.scandir(d) as it:
-                for e in it:
+                for e in sorted(it, key=lambda e: e.name, reverse=True):
                     try:
                         if e.is_dir(follow_symlinks=False):
                             p = e.path
