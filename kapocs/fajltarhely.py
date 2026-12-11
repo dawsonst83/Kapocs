@@ -326,7 +326,10 @@ class WebDownload(Download):
             if os.path.lexists(keep):
                 os.remove(keep)
             if src:
-                os.link(src, keep)
+                try:
+                    os.link(src, keep)              # ext4, btrfs: helyet sem foglal
+                except OSError:
+                    os.replace(src, keep)           # FAT / exFAT / SMB: nincs hard link – átnevezés
         except OSError:
             keep = ""
         self.req = None
@@ -376,6 +379,8 @@ class _PopupPage(QWebEnginePage):
         QTimer.singleShot(POPUP_KEEP_MS, self._drop)
 
     def _first_url(self, url):
+        if url.toString() in ("", "about:blank"):
+            return                                  # window.open("") – a valódi címet még megkapja
         self.urlChanged.disconnect(self._first_url)
         if url.scheme() not in ("http", "https") or is_ad_url(url):
             self.win.popup_blocked()
@@ -500,7 +505,10 @@ class HosterWindow(QDialog):
                            referrer=self.view.url().toString(), page=self.start_url,
                            ua=session().profile.httpUserAgent(), source="fájltárhely")
         item.attach(req)
-        item.cookies = session().cookies_for(item.url)
+        # a fájl gyakran egy másik (al)domainről jön: a fájl oldalának sütijei is kellenek a folytatáshoz
+        both = {(c["domain"], c["name"], c["path"]): c for c in session().cookies_for(self.start_url)}
+        both.update({(c["domain"], c["name"], c["path"]): c for c in session().cookies_for(item.url)})
+        item.cookies = list(both.values())[:300]
         self.taken = item
         self.mgr.add_item(item)
         QTimer.singleShot(300, self.close)

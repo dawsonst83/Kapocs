@@ -42,6 +42,16 @@ class _Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if self.path.startswith("/ureslap"):          # window.open("") – a címet csak később kapja
+            body = (b"<html><body><script>setTimeout(function(){var w = window.open('', '_blank');"
+                    b"setTimeout(function(){w.location.href = '/oldal';}, 300);}, 200);"
+                    b"</script></body></html>")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path.startswith("/felugro"):
             body = (b"<html><body><script>setTimeout(function(){window.open('/oldal')}, 200);"
                     b"</script></body></html>")
@@ -346,7 +356,21 @@ def test_rendes_letoltesnel_a_nem_206_folytatas_elolrol_kezd(app, tmp, server):
     mgr.shutdown()
 
 
-def test_kilepeskor_a_bongeszomotor_letoltese_megmarad(app, tmp, server):
+def test_ures_felugro_ablak_kivarja_a_cimet(app, tmp, server):
+    from kapocs.letoltes import DownloadManager
+    from kapocs.fajltarhely import open_hoster_window
+    mgr = DownloadManager(store=os.path.join(tmp, "dl.json"), autostart=False)
+    open_hoster_window(mgr, server + "/ureslap", folder=tmp)
+    assert _wait(app, lambda: mgr.items, 30)
+    assert _wait(app, lambda: mgr.items[0].state == "done", 30)
+    mgr.shutdown()
+
+
+@pytest.mark.parametrize("hardlink", [True, False])
+def test_kilepeskor_a_bongeszomotor_letoltese_megmarad(app, tmp, server, monkeypatch, hardlink):
+    if not hardlink:                                   # FAT / exFAT / SMB: nincs hard link
+        from kapocs import fajltarhely
+        monkeypatch.setattr(fajltarhely.os, "link", lambda a, b: (_ for _ in ()).throw(OSError(1, "nem")))
     """Kilépés futó böngészőmotoros letöltés közben: a .part megmarad, a lista „sorban áll”-ként menti,
     és a következő indításkor a rendes letöltő folytatja."""
     from kapocs.letoltes import DownloadManager
