@@ -7,7 +7,7 @@ import urllib.parse as _uparse
 import urllib.request as _ureq
 
 from PyQt6.QtCore import QPointF, QRectF
-from PyQt6.QtGui import QPainterPath, QLinearGradient, QRadialGradient
+from PyQt6.QtGui import QPainterPath, QLinearGradient, QRadialGradient, QPolygonF, QGuiApplication
 
 # WMO időjárás-kód → (fajta, magyar leírás)
 WMO = {
@@ -37,13 +37,17 @@ def _get_json(url, timeout=10):
 
 def geocode(city: str):
     """(szélesség, hosszúság, megjelenő név) vagy None."""
-    q = _uparse.urlencode({"name": city, "count": 1, "language": "hu", "format": "json"})
-    data = _get_json("https://geocoding-api.open-meteo.com/v1/search?" + q)
-    res = (data or {}).get("results") or []
-    if not res:
-        return None
-    r = res[0]
-    return float(r["latitude"]), float(r["longitude"]), r.get("name") or city
+    # „Sopron, HU” / „Bécs, Ausztria”: a kereső a vesszős formát nem bontja – másodjára a vessző előtti név
+    for query in dict.fromkeys((city, city.split(",", 1)[0].strip())):
+        if not query:
+            continue
+        q = _uparse.urlencode({"name": query, "count": 1, "language": "hu", "format": "json"})
+        data = _get_json("https://geocoding-api.open-meteo.com/v1/search?" + q)
+        res = (data or {}).get("results") or []
+        if res:
+            r = res[0]
+            return float(r["latitude"]), float(r["longitude"]), r.get("name") or query
+    return None
 
 
 def forecast(lat, lon) -> dict:
@@ -54,6 +58,11 @@ def forecast(lat, lon) -> dict:
         "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
     })
     return _get_json("https://api.open-meteo.com/v1/forecast?" + q)
+
+
+def _at(seq, i, default=None):
+    """seq[i], ha van ilyen elem (egy hiányos / üres napi lista ne dobjon IndexError-t)."""
+    return seq[i] if isinstance(seq, list) and 0 <= i < len(seq) else default
 
 
 def parse_forecast(data: dict, place: str) -> dict:
@@ -70,44 +79,57 @@ def parse_forecast(data: dict, place: str) -> dict:
             wd = datetime.strptime(day, "%Y-%m-%d").weekday()
         except ValueError:
             continue
-        k, d = wmo((daily.get("weather_code") or [0])[i])
+        k, d = wmo(_at(daily.get("weather_code"), i, 0))
         out["days"].append(dict(
             name="Ma" if i == 0 else DAY_NAMES[wd], kind=k, desc=d,
-            hi=(daily.get("temperature_2m_max") or [None])[i],
-            lo=(daily.get("temperature_2m_min") or [None])[i],
-            rain=(daily.get("precipitation_probability_max") or [None])[i]))
+            hi=_at(daily.get("temperature_2m_max"), i),
+            lo=_at(daily.get("temperature_2m_min"), i),
+            rain=_at(daily.get("precipitation_probability_max"), i)))
     return out
 
 
 class WeatherFetcher(QObject):
     """Háttérszálon kéri le az időjárást; a felület a `done` jelzést kapja."""
     done = pyqtSignal(object, str)          # (adatok vagy None, hibaüzenet)
+    _save = pyqtSignal(str, str, object)    # háttérszálból: (kulcs, koordináta-JSON, adatok) – a fő szálon ment
 
     def __init__(self, settings, parent=None):
         super().__init__(parent)
         self.settings = settings
         self.busy = False
+        self._save.connect(self._persist)
+
+    def _persist(self, key, geo_json, data):
+        """A QSettings nem szálbiztos: csak a fő szálon írjuk."""
+        if key and geo_json:
+            self.settings.setValue(key, geo_json)
+        self.settings.setValue("weather/last", json.dumps(data))
 
     def fetch(self, city: str):
-        if self.busy or not city.strip():
+        city = city.strip()
+        if self.busy or not city:
             return
         self.busy = True
-        threading.Thread(target=self._work, args=(city.strip(),), daemon=True).start()
+        key = f"weather/geo/{city.lower()}"
+        cached = self.settings.value(key)            # a fő szálon olvassuk
+        threading.Thread(target=self._work, args=(city, key, cached), daemon=True).start()
 
-    def _work(self, city):
+    def _work(self, city, key, cached):
         try:
-            key = f"weather/geo/{city.lower()}"
-            geo = self.settings.value(key)
-            if geo:
-                lat, lon, name = json.loads(geo)
+            geo_json = ""
+            if cached:
+                lat, lon, name = json.loads(cached)
             else:
                 g = geocode(city)
                 if not g:
                     raise ValueError(f"Nem találom ezt a várost: {city}")
                 lat, lon, name = g
-                self.settings.setValue(key, json.dumps([lat, lon, name]))
+                geo_json = json.dumps([lat, lon, name])
             data = parse_forecast(forecast(lat, lon), name)
-            self.settings.setValue("weather/last", json.dumps(data))
+            try:
+                self._save.emit(key, geo_json, data)
+            except RuntimeError:
+                pass
             self._emit(data, "")
         except (OSError, ValueError, KeyError, TypeError) as e:
             self._emit(None, str(e) if isinstance(e, ValueError) else "Nincs internetkapcsolat.")
@@ -212,12 +234,17 @@ def draw_weather(p: QPainter, x: float, y: float, s: float, kind: str, night: bo
         pts = [(0.52, 0.5), (0.42, 0.7), (0.52, 0.7), (0.46, 0.92), (0.66, 0.62), (0.55, 0.62), (0.61, 0.5)]
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor("#FFC93C"))
-        p.drawPolygon(QPolygon([QPoint(int(x + s * a), int(y + s * b)) for a, b in pts]))
+        p.drawPolygon(QPolygonF([QPointF(x + s * a, y + s * b) for a, b in pts]))   # élsimítva
     p.restore()
 
 
-def weather_pixmap(kind: str, night: bool, px: int) -> QPixmap:
-    pm = QPixmap(px, px)
+def weather_pixmap(kind: str, night: bool, px: int, dpr: float = None) -> QPixmap:
+    """Éles ikon nagyított kijelzőn is (125–150%): a képernyő pixelarányával rajzol."""
+    if dpr is None:
+        scr = QGuiApplication.primaryScreen() if QGuiApplication.instance() else None
+        dpr = scr.devicePixelRatio() if scr is not None else 1.0
+    pm = QPixmap(max(1, round(px * dpr)), max(1, round(px * dpr)))
+    pm.setDevicePixelRatio(dpr)
     pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)
     draw_weather(p, 0, 0, px, kind, night)
