@@ -875,7 +875,7 @@ class Controller:
 
     def _restart_now(self):
         self.restart_pending = False
-        restart_app()
+        restart_app(show=self.window.isVisible())     # tálcán futott: rejtve is marad
         self.quitting = True
         self.window.settings.setValue("geometry", self.window.saveGeometry())
         self.app.quit()

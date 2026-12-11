@@ -6,6 +6,7 @@ from .common import *  # noqa: F401,F403
 import tarfile as _tarfile
 import py_compile as _py_compile
 import urllib.request as _ureq
+import urllib.error as _uerr
 
 UPDATE_REPO = "dawsonst83/Kapocs"
 UPDATE_BRANCH = "main"
@@ -126,7 +127,7 @@ def _install_from_tarball(data: bytes) -> str:
             m = re.search(r'^APP_VERSION\s*=\s*"([^"]+)"', f.read(), re.M)
         new_version = m.group(1) if m else "?"
         # csere: a régi megy félre (visszaállítható), az új a helyére
-        shutil.rmtree(BACKUP_DIR, ignore_errors=True)
+        _force_remove(BACKUP_DIR)
         os.rename(PKG_DIR, BACKUP_DIR)
         try:
             os.rename(new_pkg, PKG_DIR)
@@ -136,6 +137,22 @@ def _install_from_tarball(data: bytes) -> str:
         return new_version
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _force_remove(path):
+    """A régi mentés biztosan eltűnik a csere előtt (írásvédett fájl, vagy fájl a mappa helyén is)."""
+    if not os.path.lexists(path):
+        return
+    if os.path.islink(path) or not os.path.isdir(path):
+        os.unlink(path)
+        return
+    for root, dirs, files in os.walk(path):
+        for n in dirs + files:
+            try:
+                os.chmod(os.path.join(root, n), 0o700)
+            except OSError:
+                pass
+    shutil.rmtree(path, ignore_errors=True)
 
 
 def rollback() -> str:
@@ -162,13 +179,25 @@ def backup_version():
         return None
 
 
-def restart_app():
+def restart_command(show: bool = True, argv=None) -> list:
+    """Az újraindítás parancsa. show: az új példány ablakkal induljon (a felhasználó kérte), vagy
+    rejtve, a tálcán (háttérben frissült, miközben az ablak nem látszott)."""
+    import shlex as _shlex  # noqa: F401
+    argv = list(sys.argv if argv is None else argv)
+    args = [a for a in argv[1:] if a != "--hidden"] + ([] if show else ["--hidden"])
+    prog = os.path.realpath(argv[0]) if argv else ""
+    if prog and not prog.startswith(PKG_DIR + os.sep):
+        return [sys.executable, prog] + args              # indító (~/.local/bin/kapocs, inditas.py)
+    # a csomagon belüli fájlból (python -m kapocs) közvetlenül nem indítható: a csomagot töltjük be
+    code = f"import sys; sys.path.insert(0, {APP_DIR!r}); from kapocs.main import main; sys.exit(main())"
+    return [sys.executable, "-c", code] + args
+
+
+def restart_app(show: bool = True):
     """Újraindítás: a régi példány kilép, az új 2 mp múlva indul (az egypéldányos zár miatt)."""
-    prog = os.path.realpath(sys.argv[0])
-    args = " ".join(f"'{a}'" for a in sys.argv[1:] if "'" not in a)
-    cmd = f"sleep 2; exec '{sys.executable}' '{prog}' {args}" if "'" not in prog else ""
-    if cmd:
-        QProcess.startDetached("sh", ["-c", cmd])
+    import shlex as _shlex
+    cmd = "sleep 2; exec " + " ".join(_shlex.quote(x) for x in restart_command(show))
+    QProcess.startDetached("sh", ["-c", cmd])
 
 
 class Updater(QObject):
@@ -201,7 +230,12 @@ class Updater(QObject):
                 self._emit("latest", rv, "")
             else:
                 ci = ci_status(sha)
-                if ci == "fut":
+                if ci == "nincs":
+                    # a feltöltés utáni pár másodpercben a GitHub még nem hozta létre a próbákat:
+                    # próba nélkül nem telepítünk (csak zöld próbák után)
+                    self._emit("waiting", rv, "Az új verzió próbái még nem indultak el a GitHubon – "
+                                              "később újra megnézem.")
+                elif ci == "fut":
                     self._emit("waiting", rv, "Az új verzió próbái még futnak a GitHubon – később újra megnézem.")
                 elif ci == "piros":
                     self._emit("blocked", rv, "Az új verzió nem ment át az automatikus próbákon, "
@@ -214,6 +248,10 @@ class Updater(QObject):
         except _py_compile.PyCompileError:
             self._emit("error", "", "A letöltött új verzió hibás, ezért nem telepítettem. "
                                     "A mostani változat marad.")
+        except _uerr.HTTPError as e:
+            msg = ("A GitHub óránkénti lekérdezési korlátja most betelt – később újra megnézem."
+                   if e.code in (403, 429) else f"A GitHub hibát adott (HTTP {e.code}).")
+            self._emit("error", "", msg)
         except (OSError, ValueError, KeyError, _tarfile.TarError) as e:
             msg = "Nincs internetkapcsolat, vagy a GitHub most nem elérhető." if isinstance(e, OSError) \
                 and not isinstance(e, PermissionError) else str(e)

@@ -249,3 +249,81 @@ def test_oldalsav_gomb_pixeles_betuvel_es_ejtoterulet(app):
     assert not any("Point size <= 0" in m for m in msgs)
     assert DropArea("x", lambda p: None).cursor().shape() != Qt.CursorShape.PointingHandCursor
     assert DropArea("x", lambda p: None, on_click=lambda: None).cursor().shape() == Qt.CursorShape.PointingHandCursor
+
+
+def test_ujrainditas_parancsa():
+    import sys
+    from kapocs import frissites as f
+    launcher = "/home/x/.local/bin/kapocs"
+    assert f.restart_command(True, [launcher, "--hidden"]) == [sys.executable, launcher]
+    assert f.restart_command(False, [launcher]) == [sys.executable, launcher, "--hidden"]
+    inside = os.path.join(f.PKG_DIR, "__main__.py")             # python -m kapocs
+    cmd = f.restart_command(True, [inside])
+    assert cmd[:2] == [sys.executable, "-c"] and "from kapocs.main import main" in cmd[2]
+
+
+def test_frissites_proba_nelkul_nem_telepit(monkeypatch):
+    """A feltöltés utáni pillanatban (még nincs próba) nem telepít, vár."""
+    from kapocs import frissites as f
+    got = []
+    u = f.Updater()
+    monkeypatch.setattr(f, "latest_commit", lambda: "abc")
+    monkeypatch.setattr(f, "remote_version", lambda sha: "99.0.0")
+    monkeypatch.setattr(f, "ci_status", lambda sha: "nincs")
+    monkeypatch.setattr(f, "is_installed_copy", lambda: True)
+    monkeypatch.setattr(f, "_install_from_tarball", lambda data: got.append("TELEPÍTVE") or "99.0.0")
+    monkeypatch.setattr(u, "_emit", lambda *a: got.append(a[0]))
+    u._work(True)
+    assert got == ["waiting"]
+
+
+def test_frissites_korlat_uzenet(monkeypatch):
+    import urllib.error
+    from kapocs import frissites as f
+    got = []
+    u = f.Updater()
+    monkeypatch.setattr(f, "latest_commit", lambda: (_ for _ in ()).throw(
+        urllib.error.HTTPError("u", 403, "rate limit", {}, None)))
+    monkeypatch.setattr(u, "_emit", lambda *a: got.append(a))
+    u._work(False)
+    assert got[0][0] == "error" and "korlát" in got[0][2]
+
+
+def test_regi_mentes_irasvedett_fajllal(tmp):
+    from kapocs.frissites import _force_remove
+    d = os.path.join(tmp, "kapocs.elozo", "al")
+    os.makedirs(d)
+    p = os.path.join(d, "f.py")
+    open(p, "w").close()
+    os.chmod(p, 0o400)
+    os.chmod(d, 0o500)
+    _force_remove(os.path.join(tmp, "kapocs.elozo"))
+    assert not os.path.exists(os.path.join(tmp, "kapocs.elozo"))
+    f = os.path.join(tmp, "fajl-a-helyen")
+    open(f, "w").close()
+    _force_remove(f)
+    assert not os.path.exists(f)
+
+
+def test_folyamatok_exec_szokozzel_es_drm(tmp, monkeypatch):
+    from kapocs import folyamatok as fo
+    apps = os.path.join(tmp, "applications")
+    os.makedirs(apps)
+    with open(os.path.join(apps, "prog.desktop"), "w") as fh:
+        fh.write('[Desktop Entry]\nName=Prog\nExec=env A=1 "/home/x/My Apps/prog" --flag %U\nIcon=p\n')
+    monkeypatch.setattr(fo, "_desktop_dirs", lambda: [apps])
+    monkeypatch.setitem(fo._DESKTOP, "index", None)
+    idx = fo.desktop_index()
+    assert idx.get("prog", ("",))[0] == "Prog" and "\"/home/x/my" not in idx    # nem vágta ketté
+    monkeypatch.setitem(fo._DESKTOP, "index", None)
+    # DRM: csak a /dev/dri/ leírókat olvassa
+    proc = os.path.join(tmp, "proc")
+    os.makedirs(os.path.join(proc, "7", "fdinfo"))
+    os.makedirs(os.path.join(proc, "7", "fd"))
+    for fd, target, info in (("3", "/dev/dri/renderD128",
+                               "drm-client-id: 5\\ndrm-engine-gfx: 1000 ns\\ndrm-memory-vram: 4 MiB\\n"),
+                              ("4", "socket:[123]", "drm-client-id: 6\\ndrm-engine-gfx: 999999 ns\\n")):
+        os.symlink(target, os.path.join(proc, "7", "fd", fd))
+        with open(os.path.join(proc, "7", "fdinfo", fd), "w") as fh:
+            fh.write(info)
+    assert fo.drm_fdinfo("7", proc=proc) == (1000, 4 * 1048576)
