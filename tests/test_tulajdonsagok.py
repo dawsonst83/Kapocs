@@ -204,3 +204,29 @@ def test_tulajdonsagok_valodi_videoval_es_nem_vagja_le_a_sorokat(app, tmp):
             dlg.reject()
     finally:
         app.setFont(old)
+
+
+def test_tarsitott_alkalmazas_megjelenitese(app, tmp, monkeypatch):
+    from kapocs import tulajdonsagok
+    from kapocs.tulajdonsagok import PropertiesDialog, associated_app
+    from PyQt6.QtWidgets import QLabel
+    apps = os.path.join(tmp, "apps")
+    os.makedirs(apps)
+    with open(os.path.join(apps, "bongeszo.desktop"), "w", encoding="utf-8") as f:
+        f.write(chr(10).join(["[Desktop Entry]", "Name=Web Browser", "Name[hu]=Minta Böngésző", "Icon=web-browser", ""]))
+    monkeypatch.setattr(tulajdonsagok, "_default_desktop_id", lambda m: "bongeszo.desktop" if m == "text/html" else "")
+    assert associated_app("text/html", app_dirs=[apps]) == ("Minta Böngésző", "web-browser")
+    assert associated_app("application/octet-stream", app_dirs=[apps]) == ("", "")
+    monkeypatch.setattr(tulajdonsagok, "associated_app", lambda m, app_dirs=None: ("Minta Böngésző", "") if m == "text/html" else ("", ""))
+    html = os.path.join(tmp, "oldal.html")
+    open(html, "w").close()
+    dlg = PropertiesDialog([html])
+    texts = [w.text() for w in dlg.findChildren(QLabel)]
+    assert "Társítva:" in texts and "Minta Böngésző" in texts
+    dlg.reject()
+    binf = os.path.join(tmp, "ismeretlen.bin")
+    open(binf, "wb").write(bytes([0, 1, 2]))
+    dlg2 = PropertiesDialog([binf])
+    texts2 = [w.text() for w in dlg2.findChildren(QLabel)]
+    assert "Társítva:" in texts2 and "Nincs társítva" in texts2
+    dlg2.reject()

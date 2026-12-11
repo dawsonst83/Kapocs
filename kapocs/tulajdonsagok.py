@@ -3,6 +3,7 @@ tulajdonos és jogosultságok (a sajátjainál módosítható). Több kijelölt 
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 
+import configparser
 import grp as _grp
 import pwd as _pwd
 import stat as _stat
@@ -267,6 +268,84 @@ def media_rows(data: dict):
     return ("Videó" if video else "Hang"), rows
 
 
+def _desktop_dirs():
+    home = os.path.expanduser("~")
+    xdg = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+    bases = [os.path.join(home, ".local/share"), os.path.join(home, ".local/share/flatpak/exports/share"), "/var/lib/flatpak/exports/share"] + [d for d in xdg.split(":") if d]
+    out = []
+    for b in bases:
+        ad = os.path.join(b, "applications")
+        if os.path.isdir(ad) and ad not in out:
+            out.append(ad)
+    return out
+
+
+def _read_desktop(did, app_dirs=None):
+    if not did:
+        return "", ""
+    if not did.endswith(".desktop"):
+        did += ".desktop"
+    rel = did.replace("-", "/")
+    for d in (app_dirs if app_dirs is not None else _desktop_dirs()):
+        for cand in (os.path.join(d, did), os.path.join(d, rel)):
+            if os.path.isfile(cand):
+                cp = configparser.ConfigParser(interpolation=None, strict=False)
+                try:
+                    cp.read(cand, encoding="utf-8")
+                except (OSError, configparser.Error):
+                    continue
+                if cp.has_section("Desktop Entry"):
+                    sec = cp["Desktop Entry"]
+                    lang = (os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "hu").split(".")[0].lower()
+                    keys = [f"name[{lang}]", f"name[{lang.split(chr(95))[0]}]", "name[hu]", "name"]
+                    name = next((sec.get(k) for k in keys if sec.get(k)), "")
+                    if name:
+                        return name.strip(), (sec.get("icon") or "").strip()
+    return did[:-8], ""
+
+
+def _default_desktop_id(mime):
+    exe = shutil.which("xdg-mime")
+    if exe:
+        try:
+            out = subprocess.run([exe, "query", "default", mime], capture_output=True, text=True, timeout=2, check=False).stdout.strip()
+            if out:
+                return out.split(";")[0].strip()
+        except (OSError, subprocess.SubprocessError):
+            pass
+    home = os.path.expanduser("~")
+    for path in (os.path.join(home, ".config/mimeapps.list"), os.path.join(home, ".local/share/applications/mimeapps.list"), "/etc/xdg/mimeapps.list", "/usr/share/applications/mimeapps.list"):
+        if not os.path.isfile(path):
+            continue
+        cp = configparser.ConfigParser(interpolation=None, strict=False)
+        try:
+            cp.read(path, encoding="utf-8")
+        except (OSError, configparser.Error):
+            continue
+        for sec in ("Default Applications", "Added Associations"):
+            if cp.has_section(sec) and cp[sec].get(mime):
+                first = cp[sec][mime].split(";")[0].strip()
+                if first:
+                    return first
+    return ""
+
+
+def associated_app(mime, app_dirs=None):
+    if not mime:
+        return "", ""
+    mt = QMimeDatabase().mimeTypeForName(mime)
+    chain = [mime]
+    if mt.isValid():
+        for parent in mt.parentMimeTypes():
+            if parent != "application/octet-stream" and parent not in chain:
+                chain.append(parent)
+    for m in chain:
+        did = _default_desktop_id(m)
+        if did:
+            return _read_desktop(did, app_dirs=app_dirs)
+    return "", ""
+
+
 def _when(dt) -> str:
     return dt.toString("yyyy.MM.dd. HH:mm:ss") if dt is not None and dt.isValid() else "–"
 
@@ -306,6 +385,7 @@ class PropertiesDialog(QDialog):
 
         form = QFormLayout()
         form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
 
         def row(label, text):
             lab = QLabel(text)
@@ -327,6 +407,9 @@ class PropertiesDialog(QDialog):
             row("Típus", kind)
             if info.isSymLink():
                 row("Ide mutat", info.symLinkTarget() or os.readlink(p))
+            elif info.isFile():
+                app_name, app_icon = associated_app(mt.name())
+                self._add_app_row(form, row, app_name, app_icon)
         else:
             row("Típus", f"{len(folders)} mappa, {len(self.paths) - len(folders)} fájl"
                 if folders else f"{len(self.paths)} fájl")
@@ -353,6 +436,7 @@ class PropertiesDialog(QDialog):
             self.media_box = QGroupBox("Videó" if mime.startswith("video/") else "Hang")
             self.media_form = QFormLayout(self.media_box)
             self.media_form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
+            self.media_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
             wait = QLabel("Beolvasás…" if shutil.which("ffprobe") else
                           "A videó adataihoz telepíteni kell az ffmpeg csomagot.")
             wait.setStyleSheet("color: palette(placeholder-text);")
@@ -412,6 +496,29 @@ class PropertiesDialog(QDialog):
             threading.Thread(target=self._measure, daemon=True).start()
         else:
             self._on_sized(*tree_size(self.paths), True)
+
+    @staticmethod
+    def _add_app_row(form, row, app_name, app_icon):
+        if not app_name:
+            row("Társítva", "Nincs társítva")
+            return
+        ic = QIcon.fromTheme(app_icon) if app_icon else QIcon()
+        if ic.isNull():
+            row("Társítva", app_name)
+            return
+        box = QWidget()
+        h = QHBoxLayout(box)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(6)
+        ic_lab = QLabel()
+        ic_lab.setPixmap(ic.pixmap(16, 16))
+        h.addWidget(ic_lab)
+        txt = QLabel(app_name)
+        txt.setTextFormat(Qt.TextFormat.PlainText)
+        txt.setWordWrap(True)
+        txt.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        h.addWidget(txt, 1)
+        form.addRow("Társítva:", box)
 
     # --- méret a háttérben
     def _measure(self):
