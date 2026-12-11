@@ -163,3 +163,89 @@ def test_hibafogo_naplozza_es_nem_allitja_le_a_programot(app, tmp, monkeypatch):
     with open(log, encoding="utf-8") as f:
         assert "ValueError: próba hiba" in f.read()
     assert shown and "a Kapocs fut tovább" in shown[0]
+
+
+def test_leallt_rclone_csatolas_nem_jelenik_meg(app, monkeypatch):
+    """Leállt rclone („Transport endpoint is not connected”): kimarad, a többi felhő-mappa megmarad."""
+    import PyQt6.QtCore as qc
+    from kapocs import meghajtok as m
+    monkeypatch.setattr(m, "parse_mounts", lambda text: [
+        ("gd", "/home/x/GoogleDrive", "fuse.rclone", ""), ("halott", "/mnt/halott", "fuse.rclone", ""),
+        ("rossz", "/mnt/rossz", "fuse.rclone", ""), ("sda1", "/mnt/adat", "ext4", "")])
+
+    class Info:
+        def __init__(self, root):
+            if root == "/mnt/rossz":
+                raise OSError("Transport endpoint is not connected")
+            self.root = root
+
+        def isValid(self):
+            return True
+
+        def isReady(self):
+            return self.root != "/mnt/halott"
+
+        def bytesTotal(self):
+            return 100
+
+        def bytesAvailable(self):
+            return 40
+    monkeypatch.setattr(qc, "QStorageInfo", Info)
+    drives = m.fuse_cloud_drives()
+    assert [(d.path, d.label, d.cloud) for d in drives] == [("/home/x/GoogleDrive", "Google Drive", True)]
+
+
+def test_mentesi_mappa_ha_eltunt(tmp, monkeypatch):
+    from kapocs.common import QSettings, APP_ID, save_dir, downloads_dir
+    st = QSettings(APP_ID, APP_ID)
+    old = st.value("save/dir", "")
+    try:
+        st.setValue("save/dir", tmp)
+        assert save_dir() == tmp
+        st.setValue("save/dir", os.path.join(tmp, "lehuzott-pendrive", "Kapott"))
+        assert save_dir() == downloads_dir()             # nem egy nem létező helyre
+    finally:
+        st.setValue("save/dir", old)
+
+
+def test_csempe_ikon_gyorsitotar_es_kitoltott_lucide(app):
+    from kapocs.common import mac_tile_icon, lucide_pixmap, _svg_cache
+    from PyQt6.QtGui import QColor
+    a = mac_tile_icon("wifi", "#123456")
+    assert mac_tile_icon("wifi", "#123456") is a            # ugyanaz, nem rajzolja újra
+    assert mac_tile_icon("wifi", "#654321") is not a
+    # fill="currentColor" is a megadott színt kapja (pl. egy pötty)
+    import kapocs.common as c
+    d = os.path.join(os.path.dirname(c.__file__), "ikonok")
+    path = os.path.join(d, "_teszt_potty.svg")
+    with open(path, "w") as f:
+        f.write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor">'
+                '<circle cx="12" cy="12" r="10" fill="currentColor"/></svg>')
+    try:
+        pm = lucide_pixmap("_teszt_potty", 24, "#FF0000")
+        col = pm.toImage().pixelColor(12, 12)
+        assert col.red() > 200 and col.green() < 60 and col.blue() < 60
+    finally:
+        os.remove(path)
+        _svg_cache.pop(("_teszt_potty", 24, "#FF0000", 2.0), None)
+
+
+def test_oldalsav_gomb_pixeles_betuvel_es_ejtoterulet(app):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtGui import QFont, QIcon
+    from PyQt6.QtCore import QtMsgType, qInstallMessageHandler
+    from kapocs.elemek import SideButton, DropArea
+    msgs = []
+    old = qInstallMessageHandler(lambda t, ctx, m: msgs.append(m))
+    try:
+        b = SideButton(QIcon(), "Teszt gomb")
+        f = QFont(b.font())
+        f.setPixelSize(13)                                # pontméret nélkül (-1)
+        b.setFont(f)
+        b.resize(220, 44)
+        b.grab()                                          # a név kirajzolása
+    finally:
+        qInstallMessageHandler(old)
+    assert not any("Point size <= 0" in m for m in msgs)
+    assert DropArea("x", lambda p: None).cursor().shape() != Qt.CursorShape.PointingHandCursor
+    assert DropArea("x", lambda p: None, on_click=lambda: None).cursor().shape() == Qt.CursorShape.PointingHandCursor

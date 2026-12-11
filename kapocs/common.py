@@ -51,7 +51,7 @@ except ImportError:
 
 APP_ID = "kapocs"
 APP_NAME = "Kapocs"
-APP_VERSION = "2.1.9"
+APP_VERSION = "2.2.0"
 APP_AUTHORS = "Pezo & Claude"
 AUTOSTART_FILE = os.path.expanduser(f"~/.config/autostart/{APP_ID}.desktop")
 DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
@@ -83,6 +83,7 @@ SERVICE_CATALOG = [
          desc="Bejelentkezés QR-kóddal vagy telefonszámmal"),
     dict(key="gmessages", name="Google Üzenetek", url="https://messages.google.com/web/",
          domains=("messages.google.com", "google.com", "gstatic.com"), color="#1A73E8", letter="G",
+         ua="firefox",                     # a Google-fiókos párosításnál a Google is tiltja a QtWebEngine-t
          desc="Az androidos telefonod SMS-ei: olvasás és válasz (telefonon: Üzenetek → Eszközpárosítás)"),
     dict(key="discord", name="Discord", url="https://discord.com/app",
          domains=("discord.com", "discordapp.com", "discord.gg", "discordapp.net"), color="#5865F2",
@@ -243,7 +244,11 @@ def open_file(path: str) -> bool:
 def save_dir() -> str:
     """A kapott fájlok mappája (Beállítások → Mentési mappa); alapból a Letöltések."""
     d = str(QSettings(APP_ID, APP_ID).value("save/dir", "") or "").strip()
-    return os.path.expanduser(d) if d else downloads_dir()
+    if d:
+        d = os.path.expanduser(d)
+        if os.path.isdir(d):
+            return d                     # lehúzott meghajtó / törölt mappa: inkább a Letöltések
+    return downloads_dir()
 
 
 def short_path(path: str) -> str:
@@ -434,7 +439,8 @@ def lucide_pixmap(name: str, px: int, color: str = "#232629", width: float = 2.0
     try:
         with open(os.path.join(ICON_DIR, name + ".svg"), encoding="utf-8") as f:
             svg = f.read()
-        svg = svg.replace('stroke="currentColor"', f'stroke="{color}"')
+        svg = (svg.replace('stroke="currentColor"', f'stroke="{color}"')
+               .replace('fill="currentColor"', f'fill="{color}"'))        # a pöttyös ikonoknál
         svg = re.sub(r'stroke-width="[\d.]+"', f'stroke-width="{width}"', svg, count=1)
         data = svg.encode()
         if QSvgRenderer is not None:
@@ -499,12 +505,18 @@ def squircle_path(x: float, y: float, size: float, n: float = 5.0, steps: int = 
 GLASS_ICONS = [False]         # üveg csempék: kipróbálva, a sima változat maradt
 
 
+_tile_cache = {}
+
+
 def mac_tile_icon(glyph: str = None, color: str = "#0A7CFF", letter: str = None, fallback=None,
                   glass: bool = None) -> QIcon:
     """Modern, Mac-stílusú csempe: színátmenet, finom árnyék és fény, fehér jel vagy betű.
     Üveg módban áttetsző, színezett „üveglap” fényes peremmel."""
     if glass is None:
         glass = GLASS_ICONS[0]
+    key = (glyph, color, (letter or "")[:2], bool(glass))
+    if key in _tile_cache:                               # a bal sáv 3 mp-enként újraépül: ne rajzolja újra
+        return _tile_cache[key]
     from PyQt6.QtGui import QLinearGradient
     from PyQt6.QtCore import QPointF
     pm_glyph = lucide_pixmap(glyph, 34, "#FFFFFF", 2.1) if glyph else None
@@ -547,7 +559,9 @@ def mac_tile_icon(glyph: str = None, color: str = "#0A7CFF", letter: str = None,
         from PyQt6.QtCore import QRect
         p.drawText(QRect(x, y, sz, sz), Qt.AlignmentFlag.AlignCenter, (letter or "?")[:2])
     p.end()
-    return QIcon(pm)
+    icon = QIcon(pm)
+    _tile_cache[key] = icon
+    return icon
 
 
 def badge_icon(base: QIcon, count: int) -> QIcon:
