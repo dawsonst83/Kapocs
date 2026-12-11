@@ -57,7 +57,66 @@ def test_meghajto_allapota():
 def test_ujracsatolas_pkexec_nelkul(monkeypatch):
     from kapocs import halozati as H
     monkeypatch.setattr(H.shutil, "which", lambda n: None)
+    fail = type("R", (), {"returncode": 32, "stderr": "mount: only root can do that", "stdout": ""})()
+    monkeypatch.setattr(H.subprocess, "run", lambda *a, **k: fail)
     assert "sudo mount /mnt/nas" in H.reconnect("/mnt/nas", False)
+
+
+def test_ujracsatolas_elobb_felhasznalokent(monkeypatch):
+    """sshfs / user-opciós sor: a felhasználó nevében csatol (saját SSH-kulcs), jelszókérés nélkül."""
+    from kapocs import halozati as H
+    calls = []
+    ok = type("R", (), {"returncode": 0, "stderr": "", "stdout": ""})()
+    monkeypatch.setattr(H.subprocess, "run", lambda cmd, **k: calls.append(cmd) or ok)
+    assert H.reconnect("/mnt/sshfs", True) == ""
+    assert len(calls) == 1 and calls[0][0] == "sh"                    # nem pkexec
+
+
+def test_port_ipv6_es_sshfs_elotag():
+    from kapocs.halozati import server_of, port_of
+    assert server_of("sshfs#pezo@nas:/home", "fuse.sshfs") == "nas"
+    assert server_of("sshfs#nas:/home", "fuse.sshfs") == "nas"
+    assert server_of("//[fd00::1]/share", "cifs") == "fd00::1"
+    assert server_of("[fd00::2]:/export", "nfs4") == "fd00::2"
+    assert port_of("fuse.sshfs", "rw,port=2222,_netdev") == 2222
+    assert port_of("cifs", "port=4445") == 4445
+    assert port_of("cifs", "rw") == 445 and port_of("cifs", "port=99999") == 445
+
+
+def test_ismeretlen_szerver_nem_varakoztat(monkeypatch):
+    """Egy még ismeretlen szervernél (lassú DNS, .local) a hívó nem vár: a háttérszál nézi meg."""
+    import time
+    from kapocs import halozati as H
+    slow = threading.Event()
+
+    def reach(host, port, timeout=0.8):
+        slow.wait(3)
+        return True
+    monkeypatch.setattr(H, "reachable", reach)
+    st = H.NetStatus()
+    t = time.monotonic()
+    assert st.is_up("nas.local", 445) is False
+    assert time.monotonic() - t < 0.2
+    slow.set()
+    end = time.monotonic() + 3
+    while not st.is_up("nas.local", 445) and time.monotonic() < end:
+        time.sleep(0.02)
+    assert st.is_up("nas.local", 445)
+
+
+def test_leszakadt_sshfs_ujracsatolast_kinal(monkeypatch):
+    import errno
+    from kapocs import halozati as H
+    monkeypatch.setattr(H.STATUS, "is_up", lambda host, port: True)
+    real = H.os.stat
+
+    def fake_stat(p, *a, **k):
+        if p == "/mnt/ssh":
+            raise OSError(errno.ENOTCONN, "Transport endpoint is not connected")
+        return real(p, *a, **k)
+    monkeypatch.setattr(H.os, "stat", fake_stat)
+    got = {n["path"]: n for n in H.network_mounts("pezo@nas:/home /mnt/ssh fuse.sshfs rw 0 0\n", "")}
+    assert got["/mnt/ssh"]["mounted"] is False and got["/mnt/ssh"]["port"] == 22
 
 
 def test_mounted_drives_nem_kerdezi_a_halott_nast(app, monkeypatch):

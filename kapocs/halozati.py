@@ -5,7 +5,9 @@ A gond, amit megold: ha a NAS ki van kapcsolva vagy elment a háló, a csatolt m
 állapotban mutatja. Az elérhetőséget a szerver portjára (SMB 445, NFS 2049, SSH 22) tett rövid
 kapcsolódással nézi, a háttérben, 20 mp-enként. Qt nélküli modul.
 """
+import errno
 import os
+import re
 import shlex
 import shutil
 import socket
@@ -40,11 +42,33 @@ def parse_mounts(text: str) -> list:
 def server_of(dev: str, fs: str) -> str:
     """//192.168.50.8/video → 192.168.50.8;  nas:/export → nas;  user@host:/x → host"""
     if fs in ("cifs", "smb3") and dev.startswith("//"):
-        return dev[2:].split("/", 1)[0]
+        return dev[2:].split("/", 1)[0].strip("[]")       # //[fd00::1]/share is
+    if dev.startswith("sshfs#"):                           # régi fstab-forma: sshfs#user@host:/út
+        dev = dev[len("sshfs#"):]
+    if dev.startswith("["):                                # [fd00::1]:/export
+        return dev[1:].split("]", 1)[0]
     if ":" in dev:
         host = dev.split(":", 1)[0]
         return host.rsplit("@", 1)[-1].strip("[]")
     return ""
+
+
+def port_of(fs: str, opts: str) -> int:
+    """Az fstab / mounts opcióiban megadott port (pl. port=2222), különben a szokásos."""
+    m = re.search(r"(?:^|,)port=(\d+)(?:,|$)", opts or "")
+    if m and 0 < int(m.group(1)) < 65536:
+        return int(m.group(1))
+    return NET_FS[fs]
+
+
+def fuse_dead(path: str) -> bool:
+    """Leszakadt FUSE-csatolás (sshfs): a bejegyzés megvan, a mappa ENOTCONN-t ad. Csak FUSE-ra
+    szabad hívni – egy leszakadt SMB/NFS-en maga az os.stat is percekig elakadhat."""
+    try:
+        os.stat(path)
+    except OSError as e:
+        return e.errno in (errno.ENOTCONN, errno.EIO)
+    return False
 
 
 def _read(path):
@@ -71,30 +95,35 @@ def reachable(host: str, port: int, timeout=TIMEOUT) -> bool:
 
 
 class NetStatus:
-    """Szerverenként: elérhető-e. Az első kérdésre azonnal megnézi (legfeljebb ~1 mp), utána a
-    háttérben 20 mp-enként frissít – a hívó (pl. a 3 mp-es meghajtófrissítés) soha nem vár sokat."""
+    """Szerverenként: elérhető-e. A hívó (pl. a 3 mp-es meghajtófrissítés) sosem vár: egy még
+    ismeretlen szervert a háttérszál azonnal megnéz (egy .local név feloldása vagy egy lassú DNS
+    akár 5–10 mp is lehet), addig „nem elérhető”; utána 20 mp-enként frissít."""
 
     def __init__(self):
         self.state = {}                 # (host, port) → (elérhető?, idő)
         self.lock = threading.Lock()
+        self.wake = threading.Event()
         self.thread = None
 
     def is_up(self, host: str, port: int) -> bool:
+        if not host:
+            return False
         key = (host, port)
         with self.lock:
             st = self.state.get(key)
+            if st is None:
+                self.state[key] = (False, 0.0)
         if st is None:
-            ok = reachable(host, port)
-            with self.lock:
-                self.state[key] = (ok, time.monotonic())
             self._ensure_thread()
-            return ok
+            self.wake.set()
+            return False
         return st[0]
 
     def forget(self, host=None):
         with self.lock:
             for k in [k for k in self.state if host is None or k[0] == host]:
                 self.state.pop(k, None)
+        self.wake.set()
 
     def _ensure_thread(self):
         if self.thread is None or not self.thread.is_alive():
@@ -103,13 +132,15 @@ class NetStatus:
 
     def _loop(self):
         while True:
-            time.sleep(CHECK_EVERY)
+            self.wake.wait(CHECK_EVERY)
+            self.wake.clear()
             with self.lock:
                 keys = list(self.state)
             for host, port in keys:
                 ok = reachable(host, port)
                 with self.lock:
-                    self.state[(host, port)] = (ok, time.monotonic())
+                    if (host, port) in self.state:
+                        self.state[(host, port)] = (ok, time.monotonic())
 
 
 STATUS = NetStatus()
@@ -118,18 +149,21 @@ STATUS = NetStatus()
 def network_mounts(mounts_text: str = None, fstab_text: str = None) -> list:
     """Minden ismert hálózati meghajtó: dict(dev, path, fs, host, port, mounted, online).
     A csatoltakat a /proc/mounts, a beállított, de épp nem csatoltakat az fstab adja."""
-    mounted = {m: (d, fs) for d, m, fs, _o in parse_mounts(_read("/proc/mounts") if mounts_text is None
-                                                           else mounts_text) if fs in NET_FS}
+    mounted = {m: (d, fs, o) for d, m, fs, o in parse_mounts(_read("/proc/mounts") if mounts_text is None
+                                                              else mounts_text) if fs in NET_FS}
+    fst = parse_mounts(_read("/etc/fstab") if fstab_text is None else fstab_text)
+    fst_opts = {m: o for _d, m, fs, o in fst if fs in NET_FS}
     out, seen = [], set()
-    for m, (d, fs) in mounted.items():
-        host, port = server_of(d, fs), NET_FS[fs]
-        out.append(dict(dev=d, path=m, fs=fs, host=host, port=port, mounted=True,
+    for m, (d, fs, o) in mounted.items():
+        host = server_of(d, fs)
+        port = port_of(fs, fst_opts.get(m) or o)       # az fstab-ban megadott port (a mounts nem mindig írja)
+        dead = fs.startswith("fuse.") and fuse_dead(m)  # leszakadt sshfs: újracsatolást kínálunk
+        out.append(dict(dev=d, path=m, fs=fs, host=host, port=port, mounted=not dead,
                         online=STATUS.is_up(host, port)))
         seen.add(m)
-    fst = parse_mounts(_read("/etc/fstab") if fstab_text is None else fstab_text)
-    for d, m, fs, _o in fst:
+    for d, m, fs, o in fst:
         if fs in NET_FS and m not in seen:
-            host, port = server_of(d, fs), NET_FS[fs]
+            host, port = server_of(d, fs), port_of(fs, o)
             out.append(dict(dev=d, path=m, fs=fs, host=host, port=port, mounted=False,
                             online=STATUS.is_up(host, port)))
             seen.add(m)
@@ -139,10 +173,19 @@ def network_mounts(mounts_text: str = None, fstab_text: str = None) -> list:
 def reconnect(path: str, mounted: bool) -> str:
     """Újracsatolás grafikus jelszókéréssel (pkexec). Ha be volt csatolva (de beragadt), előbb
     lecsatolja. Visszaad: hibaszöveg, vagy ''."""
-    if not shutil.which("pkexec"):
-        return "Nincs pkexec – terminálban:  sudo mount " + path
     q = shlex.quote(path)
     script = (f"umount -l {q} 2>/dev/null; " if mounted else "") + f"mount {q}"
+    # előbb a felhasználó nevében: az sshfs a saját ~/.ssh kulcsaival, a user/users opciós
+    # fstab-sorok pedig jelszó nélkül csatolódnak; csak ha ez nem megy, kérünk jelszót
+    try:
+        r = subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=30)
+        if r.returncode == 0:
+            STATUS.forget()
+            return ""
+    except (OSError, subprocess.SubprocessError):
+        pass
+    if not shutil.which("pkexec"):
+        return "Nincs pkexec – terminálban:  sudo mount " + path
     try:
         r = subprocess.run(["pkexec", "sh", "-c", script], capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.SubprocessError) as e:
