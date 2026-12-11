@@ -656,6 +656,8 @@ class HomePage(QWidget):
         self.edit_bar.setVisible(on)
         self.dash.set_editing(on)
         self._reflow()
+        if on:
+            self.dash.set_editing(True)              # a _reflow által visszarakott kártyák (pl. Tisztítás) is
         if self.edit_btn.isChecked() != on:
             self.edit_btn.setChecked(on)
 
@@ -861,7 +863,7 @@ class HomePage(QWidget):
         if sig != getattr(self, "kdc_sig", None):
             self.kdc_sig = sig
             others = [p for p in getattr(self, "periph_last", []) if p.get("kind") not in ("smartphone", "tablet")]
-            self._periph_done(others)
+            self._periph_done(others, kdc_devs=devs)   # a friss listával (ne kérdezzen még egyszer)
 
     def _phone_send(self):
         if not self.phone_id:
@@ -1154,13 +1156,15 @@ class HomePage(QWidget):
             w.set(days[i] if i < len(days) else None, i == 0)
 
     # --- külső eszközök akkuja
-    def _kdc_batteries(self, have) -> list:
-        """A KDE Connecttel párosított telefon / tablet akkuja (a fő szálon: D-Bus)."""
+    def _kdc_batteries(self, have, devs=None) -> list:
+        """A KDE Connecttel párosított telefon / tablet akkuja (a fő szálon: D-Bus). devs: ha a hívó
+        épp most kérdezte le, azt használja."""
         out = []
-        try:
-            devs = self.ctrl.kdc.devices()
-        except Exception:                                   # noqa: BLE001
-            return out
+        if devs is None:
+            try:
+                devs = self.ctrl.kdc.devices()
+            except Exception:                               # noqa: BLE001
+                return out
         for d in devs:
             pct = d.get("charge")
             if not isinstance(pct, int) or pct < 0 or d.get("name") in have:
@@ -1187,9 +1191,9 @@ class HomePage(QWidget):
             self.periph_bridge.emit(devs)
         threading.Thread(target=work, daemon=True).start()
 
-    def _periph_done(self, devs):
+    def _periph_done(self, devs, kdc_devs=None):
         self.periph_busy = False
-        devs = list(devs or []) + self._kdc_batteries([d["name"] for d in devs or []])
+        devs = list(devs or []) + self._kdc_batteries([d["name"] for d in devs or []], kdc_devs)
         self.periph_last = devs
         names = [d["name"] for d in devs]
         for n in list(self.periph_chips):
@@ -1421,6 +1425,8 @@ class HomePage(QWidget):
             return
         temps = nvme_temps()
         for d in usable_drives():
+            if getattr(d, "network", "") or getattr(d, "cloud", False):
+                continue                     # NAS / felhő: a statvfs elakadhat, és a szabad hely nem a miénk
             try:
                 st = os.statvfs(d.path)
             except OSError:

@@ -327,3 +327,84 @@ def test_folyamatok_exec_szokozzel_es_drm(tmp, monkeypatch):
         with open(os.path.join(proc, "7", "fdinfo", fd), "w") as fh:
             fh.write(info)
     assert fo.drm_fdinfo("7", proc=proc) == (1000, 4 * 1048576)
+
+
+def test_idojaras_hianyos_adat_vesszos_varos_es_szalbiztos_mentes(app, monkeypatch):
+    import threading
+    import time
+    from kapocs import idojaras as I
+    # hiányos napi listák: nem dob IndexError-t
+    d = I.parse_forecast({"current": {}, "daily": {"time": ["2026-12-11", "2026-12-12"],
+                                                   "temperature_2m_max": [], "weather_code": [3]}}, "X")
+    assert len(d["days"]) == 2 and d["days"][1]["hi"] is None
+    # „Sopron, HU”: másodjára a vessző előtti névvel
+    asked = []
+
+    def fake_json(url):
+        asked.append(url)
+        return {"results": [{"latitude": 47.7, "longitude": 16.6, "name": "Sopron"}]} if "name=Sopron&" in url else {}
+    monkeypatch.setattr(I, "_get_json", fake_json)
+    assert I.geocode("Sopron, HU") == (47.7, 16.6, "Sopron") and len(asked) == 2
+    # a QSettings-t csak a fő szál írja / olvassa
+    main = threading.get_ident()
+
+    class S:
+        def __init__(self):
+            self.d, self.threads = {}, set()
+
+        def value(self, k, default=None):
+            self.threads.add(threading.get_ident())
+            return self.d.get(k, default)
+
+        def setValue(self, k, v):
+            self.threads.add(threading.get_ident())
+            self.d[k] = v
+    st = S()
+    monkeypatch.setattr(I, "forecast", lambda lat, lon: {"current": {"temperature_2m": 3}, "daily": {}})
+    f = I.WeatherFetcher(st)
+    got = []
+    f.done.connect(lambda data, err: got.append((data, err)))
+    f.fetch("Sopron, HU")
+    end = time.time() + 5
+    while not got and time.time() < end:
+        app.processEvents()
+        time.sleep(0.01)
+    app.processEvents()
+    assert got and got[0][1] == "" and "weather/last" in st.d and "weather/geo/sopron, hu" in st.d
+    assert st.threads == {main}
+    pm = I.weather_pixmap("storm", False, 20, dpr=2.0)
+    assert pm.width() == 40 and pm.devicePixelRatio() == 2.0
+
+
+def test_kezdolap_elemek_sotet_ikon_hosszu_nev_keskeny_oszlop(app):
+    from PyQt6.QtGui import QFont, QFontMetrics
+    from kapocs import common
+    from kapocs.kezdolap_elemek import HCard, PeriphChip, DayWidget
+    common.set_dark(False)
+    c = HCard("Processzor", "cpu")
+    light = c._icon_lbl.pixmap().toImage()
+    common.set_dark(True)
+    c._update_icon()
+    assert c._icon_lbl.pixmap().toImage() != light                 # sötét módban más (világosabb)
+    common.set_dark(False)
+    chip = PeriphChip()
+    chip.set(dict(name="Logitech MX Master 3S Wireless", kind="mouse", pct=80))
+    assert "…" in chip.text.text() and "Logitech MX Master 3S Wireless" in chip.toolTip()
+    day = DayWidget()
+    day.set(dict(name="Sze", kind="rain", desc="Eső", hi=5, lo=1, rain=100), False)
+    day.resize(46, 120)
+    day.grab()                                                      # keskeny oszlop: kirajzolja, nem dob
+
+
+def test_szabad_hely_figyelo_nem_nezi_a_nast(shared_ctrl, monkeypatch):
+    from kapocs import kezdolap
+    from kapocs.meghajtok import Drive
+    home = shared_ctrl.window.home_page
+    nas = Drive("/mnt/nas", "/mnt/nas", "NAS", True, network="192.168.1.10")
+    asked = []
+    monkeypatch.setattr(kezdolap, "usable_drives", lambda: [nas])
+    monkeypatch.setattr(kezdolap.os, "statvfs", lambda p: asked.append(p) or os.statvfs("/"))
+    monkeypatch.setattr(kezdolap, "nvme_temps", lambda: {})
+    monkeypatch.setattr(home, "alert_load", lambda: None)
+    home.check_alerts()
+    assert asked == []

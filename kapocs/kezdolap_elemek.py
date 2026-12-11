@@ -11,6 +11,7 @@ from PyQt6.QtCore import QRectF as _QRectF, QPointF as _QPointF
 from PyQt6.QtWidgets import QGridLayout, QSizePolicy, QDateEdit, QTimeEdit
 from PyQt6.QtCore import QDate as _QDate, QTime as _QTime
 from datetime import date as _dt_date, timedelta as _dt_td
+from PyQt6.QtCore import QEvent  # noqa: E402
 
 HU_DAYS = ("hétfő", "kedd", "szerda", "csütörtök", "péntek", "szombat", "vasárnap")
 HU_MONTHS = ("január", "február", "március", "április", "május", "június", "július",
@@ -66,6 +67,7 @@ class HCard(QFrame):
     def __init__(self, title: str = None, icon: str = None, parent=None):
         super().__init__(parent)
         self.setObjectName("hcard")
+        self._icon_name, self._icon_lbl, self._icon_dark = icon, None, None
         self.lay = QVBoxLayout(self)
         self.lay.setContentsMargins(16, 14, 16, 14)
         self.lay.setSpacing(4)
@@ -73,17 +75,30 @@ class HCard(QFrame):
             head = QHBoxLayout()
             head.setSpacing(8)
             if icon:
-                ic = QLabel()
-                pm = lucide_pixmap(icon, 18, "#5D6166", 2)
-                if pm is not None:
-                    ic.setPixmap(pm)
-                head.addWidget(ic)
+                self._icon_lbl = QLabel()
+                head.addWidget(self._icon_lbl)
+                self._update_icon()
             self.title = QLabel(f"<b>{title}</b>")
             head.addWidget(self.title, 1)
             self.side = QLabel()
             self.side.setProperty("muted", True)
             head.addWidget(self.side)
             self.lay.addLayout(head)
+
+
+    def _update_icon(self):
+        """A fejléc ikonja: sötét módban világosabb (különben alig látszik), témaváltáskor újraszínez."""
+        if self._icon_lbl is None or not self._icon_name or self._icon_dark == is_dark():
+            return
+        self._icon_dark = is_dark()
+        pm = lucide_pixmap(self._icon_name, 18, "#C9D3DA" if self._icon_dark else "#5D6166", 2)
+        if pm is not None:
+            self._icon_lbl.setPixmap(pm)
+
+    def changeEvent(self, e):
+        super().changeEvent(e)
+        if e.type() in (QEvent.Type.PaletteChange, QEvent.Type.StyleChange):
+            self._update_icon()
 
 
 WIFI_COLOR = "#0FA3A3"               # wifin (telefonnal, közeli géppel) zajló átvitelek ikonja: türkiz
@@ -211,7 +226,9 @@ class PhoneStatus(QWidget):
         if not self.did:
             return
         who = x["title"] or x["app"] or "értesítés"
-        text, ok = QInputDialog.getText(self.window(), "Válasz", f"Válasz – {x['app']}: {who}\n\n{x['text']}")
+        msg = str(x["text"] or "")
+        preview = msg[:240] + ("…" if len(msg) > 240 else "")          # egy hosszú levél ne nyújtsa szét
+        text, ok = QInputDialog.getText(self.window(), "Válasz", f"Válasz – {x['app']}: {who}\n\n{preview}")
         if not ok or not text.strip():
             return
         if not self.kdc.reply(self.did, x["reply"], text.strip()):
@@ -261,7 +278,9 @@ class PeriphChip(QFrame):
         pct = d["pct"]
         col = BATTERY_COLORS[battery_level(pct)]
         extra = " ⚡" if d.get("charging") else ""
-        name = "" if compact else f"<b>{_html.escape(d['name'])}</b>&nbsp; "
+        full = str(d["name"])
+        short = full if len(full) <= 18 else full[:17].rstrip() + "…"   # a felső sor ne nyúljon szét
+        name = "" if compact else f"<b>{_html.escape(short)}</b>&nbsp; "
         self.text.setText(f"{name}<span style='color:{col}'><b>{pct}%</b></span>{extra}")
         self.bar.setValue(pct)
         if compact != self.compact:
@@ -443,7 +462,8 @@ class Sparkline(QWidget):
         vals = list(self.values)
         peak = max(range(len(vals)), key=lambda i: vals[i])
         last = len(vals) - 1
-        if vals[peak] > 0 and peak < last - 3:                    # a csúcs, ha nem a mostani érték
+        # a csúcs buboréka, ha nem a mostani érték – és elfér mellette (pixelben, nem mintában mérve)
+        if vals[peak] > 0 and peak != last and pts[last].x() - pts[peak].x() > 44:
             self._bubble(p, pts[peak], self.fmt(vals[peak]), main, bottom)
         self._bubble(p, pts[last], self.fmt(vals[last]), main, bottom)
         if has2:
@@ -653,7 +673,10 @@ class DayWidget(QWidget):
         p.setFont(f)
         if self.d.get("rain") is not None:
             p.setPen(QColor("#6CB8F0" if is_dark() else "#2471A3"))
-            p.drawText(0, 62, w, 16, Qt.AlignmentFlag.AlignHCenter, f"{self.d['rain']}% eső")
+            label = f"{self.d['rain']}% eső"
+            if QFontMetrics(f).horizontalAdvance(label) > w - 2:      # keskeny oszlop: csak a szám
+                label = f"{self.d['rain']}%"
+            p.drawText(0, 62, w, 16, Qt.AlignmentFlag.AlignHCenter, label)
         f.setBold(True)
         f.setPixelSize(13)
         p.setFont(f)
