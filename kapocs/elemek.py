@@ -243,6 +243,12 @@ from PyQt6.QtGui import QRadialGradient as _QRadialGradient
 from PyQt6.QtCore import QPointF as _QPointF
 
 BG_THEMES = {        # saját, kóddal rajzolt hátterek: (alapszín, [(x, y, sugár, szín), …])
+    "Naplemente": ("#FFE2C9", [(0.04, 0.06, 0.68, "#FFBE6A"), (0.98, 0.08, 0.76, "#F885A3"),
+                               (0.84, 1.02, 0.72, "#FF7859"), (0.12, 1.0, 0.54, "#EA447D")]),
+    "Kristály": ("#DAF3FF", [(0.02, 0.12, 0.68, "#78DFFE"), (0.9, 0.06, 0.65, "#B4A7FF"),
+                             (0.91, 0.96, 0.74, "#45D9EA"), (0.12, 1.0, 0.54, "#8BA6F5")]),
+    "Sarki fény": ("#DCECF8", [(0.04, 0.08, 0.62, "#A28AFE"), (0.87, 0.0, 0.62, "#4DCFBF"),
+                               (0.95, 1.0, 0.78, "#718DFF"), (0.10, 1.0, 0.52, "#EA77D9")]),
     "Lagúna": ("#E4F2EF", [(0.0, 0.05, 0.6, "#7EC8E3"), (0.97, 0.05, 0.55, "#A8D5A2"),
                           (0.5, 1.1, 0.6, "#7FD6C2"), (0.8, 0.9, 0.35, "#9FC9F5")]),
     "Levendula": ("#ECEAF3", [(0.05, 0.0, 0.55, "#F7B7CF"), (0.95, 0.15, 0.5, "#9FC9F5"), (0.5, 1.05, 0.55, "#C9B6F2")]),
@@ -252,7 +258,12 @@ BG_THEMES = {        # saját, kóddal rajzolt hátterek: (alapszín, [(x, y, su
     "Homok": ("#F5EFE6", [(0.1, 0.0, 0.6, "#F2D3A8"), (0.9, 0.1, 0.5, "#E8C1A0"), (0.5, 1.1, 0.6, "#F5E1B8")]),
     "Grafit": ("#E6E8EC", [(0.05, 0.0, 0.6, "#B8C2D1"), (0.95, 0.1, 0.5, "#C9D3E0"), (0.5, 1.1, 0.6, "#A9B4C4")]),
 }
-DEFAULT_THEME = "Lagúna"
+DEFAULT_THEME = "Naplemente"
+GLASS_ACCENTS = {
+    "Naplemente": ("#8E274D", "#A13C51", "#CB5239", "#FFCA9F"),
+    "Kristály": ("#154681", "#1D5A9B", "#08778B", "#ACEBF7"),
+    "Sarki fény": ("#552999", "#6537AB", "#187665", "#C9B0FF"),
+}
 
 
 def _mix(c1: str, c2: str, t: float) -> QColor:

@@ -9,7 +9,7 @@ from .elemek import *  # noqa: F401,F403
 
 from PyQt6.QtGui import QDrag, QPainterPath  # noqa: E402
 from PyQt6.QtCore import QEvent  # noqa: E402
-from PyQt6.QtWidgets import QGridLayout  # noqa: E402
+from PyQt6.QtWidgets import QGridLayout, QRubberBand  # noqa: E402
 from PyQt6.QtCore import QMimeData as _QMimeData, QRectF as _QRectF  # noqa: E402
 
 COLS = 12
@@ -27,18 +27,18 @@ MIN_CARD_PX = 270                 # ennél keskenyebb kártya nem lesz (kisebb a
 SNAP = (3, 4, 6, 8, 12)           # ha a kártyát szélesíteni kell, ezek közül a legközelebbi nagyobb
 
 
-def min_span(width: int) -> int:
+def min_span(width: int, minimum: int = MIN_CARD_PX) -> int:
     """A legkisebb szélesség (oszlopban), amivel egy kártya még elfér ebben az ablakszélességben."""
     width = max(1, int(width))
-    need = -(-MIN_CARD_PX * COLS // width)          # felfelé kerekítve
+    need = -(-minimum * COLS // width)          # felfelé kerekítve
     return max(1, min(COLS, need))
 
 
-def effective_span(span: int, width: int) -> int:
+def effective_span(span: int, width: int, minimum: int = MIN_CARD_PX) -> int:
     """A beállított méret a mostani ablakszélességhez igazítva: amíg elfér, a beállított marad; ha nem,
     a legkisebb elférő méret (keskenyebb ablakban így is látszik a különbség a méretek között)."""
     span = max(1, min(COLS, int(span)))
-    low = min_span(width)
+    low = min_span(width, minimum)
     if span >= low:
         return span
     return next(s for s in SNAP if s >= low)
@@ -113,6 +113,11 @@ class EditOverlay(QWidget):
         self.card, self.cid, self.title, self.dash = card, cid, title, dash
         self.setCursor(Qt.CursorShape.OpenHandCursor)
         self.press = None
+        self.resize_origin = None
+        self.resize_axes = (False, False)
+        self.preview = None
+        self.setMouseTracking(True)
+        self.setToolTip("A jobb és az alsó szél húzásával állíthatod a kártya méretét.")
         row = QHBoxLayout(self)
         row.setContentsMargins(10, 8, 10, 8)
         row.addStretch(1)
@@ -140,22 +145,26 @@ class EditOverlay(QWidget):
     def _fill_sizes(self):
         m = self.size_btn.menu()
         m.clear()
+        cur_span = self.dash.layout_data["span"].get(self.cid)
         cur_h = self.dash.height_of(self.cid)
         cur_rs = self.dash.rowspan_of(self.cid)
         width = self.dash.width() or self.dash.window().width()
 
-        if not self.dash.full_width:
-            cur_span = self.dash.layout_data["span"].get(self.cid)
-            hdr_w = m.addAction("Szélesség")
-            hdr_w.setEnabled(False)
-            for label, n in SIZES:
-                shown = effective_span(n, width)
-                a = m.addAction(label if shown == n else f"{label} – ebben az ablakban szélesebb")
-                a.setCheckable(True)
-                a.setChecked(cur_span == n)
-                a.triggered.connect(lambda _=False, n=n: self.dash.resize_card(self.cid, n))
-            m.addSeparator()
+        hdr_w = m.addAction("Szélesség")
+        hdr_w.setEnabled(False)
+        for label, n in SIZES:
+            shown = self.dash.card_span(self.cid, n, width)
+            a = m.addAction(label if shown == n else f"{label} – ebben az ablakban szélesebb")
+            a.setCheckable(True)
+            a.setChecked(cur_span == n)
+            a.triggered.connect(lambda _=False, n=n: self.dash.resize_card(self.cid, n))
 
+        if cur_span not in {n for _, n in SIZES}:
+            custom = m.addAction(f"Egyéni ({cur_span}/{COLS})")
+            custom.setCheckable(True)
+            custom.setChecked(True)
+
+        m.addSeparator()
         hdr_h = m.addAction("Magasság")
         hdr_h.setEnabled(False)
         for label, px in HEIGHTS:
@@ -163,6 +172,11 @@ class EditOverlay(QWidget):
             a.setCheckable(True)
             a.setChecked(cur_h == px)
             a.triggered.connect(lambda _=False, px=px: self.dash.set_card_height(self.cid, px))
+
+        if cur_h not in {px for _, px in HEIGHTS}:
+            custom = m.addAction(f"Egyéni ({cur_h} px)")
+            custom.setCheckable(True)
+            custom.setChecked(True)
 
         m.addSeparator()
         hdr_r = m.addAction("Rácssorok")
@@ -173,7 +187,7 @@ class EditOverlay(QWidget):
             a.setChecked(cur_rs == rs)
             a.triggered.connect(lambda _=False, rs=rs: self.dash.set_card_rowspan(self.cid, rs))
 
-        if not self.dash.full_width and min_span(width) > SIZES[0][1]:
+        if self.dash.card_span(self.cid, SIZES[0][1], width) > SIZES[0][1]:
             m.addSeparator()
             tip = m.addAction("Nagyobb ablakban a kisebb méretek is látszanak")
             tip.setEnabled(False)
@@ -206,19 +220,84 @@ class EditOverlay(QWidget):
         p.fillPath(pp, QColor(37, 99, 235, 235))
         p.setPen(QColor("white"))
         p.drawText(pill, Qt.AlignmentFlag.AlignCenter, text)
+        p.setPen(QPen(QColor(37, 99, 235), 2))
+        w, h = self.width(), self.height()
+        p.drawLine(w - 6, h // 2 - 7, w - 6, h // 2 + 7)
+        p.drawLine(w // 2 - 7, h - 6, w // 2 + 7, h - 6)
+        p.drawLine(w - 15, h - 6, w - 6, h - 15)
+        p.drawLine(w - 10, h - 6, w - 6, h - 10)
         p.end()
+
+    def _edges(self, pos):
+        return pos.x() >= self.width() - 12, pos.y() >= self.height() - 12
+
+    def _hover_cursor(self, pos):
+        right, bottom = self._edges(pos)
+        cursors = {
+            (True, True): Qt.CursorShape.SizeFDiagCursor,
+            (True, False): Qt.CursorShape.SizeHorCursor,
+            (False, True): Qt.CursorShape.SizeVerCursor,
+            (False, False): Qt.CursorShape.OpenHandCursor,
+        }
+        self.setCursor(cursors[right, bottom])
+
+    def _requested_size(self, position):
+        delta = position - self.resize_origin
+        right, bottom = self.resize_axes
+        dash_width = max(1, self.dash.width())
+        span = None
+        if right and delta.x():
+            current = self.dash.row_of(self.cid)[2]
+            span = max(1, min(COLS, current + round(delta.x() * COLS / dash_width)))
+            if span == current:
+                span = None
+        height = max(1, self.card.height() + delta.y()) if bottom and delta.y() else None
+        return span, height
 
     def mousePressEvent(self, e):
         if e.button() == Qt.MouseButton.LeftButton:
-            self.press = e.position().toPoint()
-            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            pos = e.position().toPoint()
+            self.resize_axes = self._edges(pos)
+            if any(self.resize_axes):
+                self.resize_origin = e.globalPosition().toPoint()
+                self.preview = QRubberBand(QRubberBand.Shape.Rectangle, self.dash)
+                self.destroyed.connect(self.preview.deleteLater)
+                self.preview.setGeometry(self.card.geometry())
+                self.preview.show()
+                self._hover_cursor(pos)
+            else:
+                self.press = pos
+                self.setCursor(Qt.CursorShape.ClosedHandCursor)
 
     def mouseReleaseEvent(self, e):
+        if self.resize_origin is not None and e.button() == Qt.MouseButton.LeftButton:
+            span, height = self._requested_size(e.globalPosition().toPoint())
+            self.resize_origin = None
+            self.preview.hide()
+            self.preview.deleteLater()
+            self.preview = None
+            if span is not None or height is not None:
+                self.dash.resize_card(self.cid, span, height)
         self.press = None
-        self.setCursor(Qt.CursorShape.OpenHandCursor)
+        self._hover_cursor(e.position().toPoint())
 
     def mouseMoveEvent(self, e):
-        if self.press is None or (e.position().toPoint() - self.press).manhattanLength() < 8:
+        if self.resize_origin is not None:
+            span, height = self._requested_size(e.globalPosition().toPoint())
+            geometry = self.card.geometry()
+            if span is not None:
+                width = self.dash.width()
+                actual_span = self.dash.card_span(self.cid, span, width)
+                geometry.setWidth(round(width * actual_span / COLS))
+                geometry.moveLeft(min(geometry.left(), width - geometry.width()))
+            if height is not None:
+                geometry.setHeight(max(height, self.dash.minimum_card_height(self.cid, geometry.width())))
+            self.preview.setGeometry(geometry)
+            return
+        if self.press is None:
+            self._hover_cursor(e.position().toPoint())
+            return
+        if (e.position().toPoint() - self.press).manhattanLength() < 8:
             return
         drag = QDrag(self)
         md = _QMimeData()
@@ -238,11 +317,10 @@ class DashWidget(QWidget):
     """A kártyák rácsa: elhelyezés, húzás-ejtés, méretezés, elrejtés; a változásokat elmenti."""
     changed = pyqtSignal()
 
-    def __init__(self, settings, cards: dict, defaults: dict, parent=None, *, full_width=False):
+    def __init__(self, settings, cards: dict, defaults: dict, parent=None):
         """cards: {azonosító: (widget, megjelenő név)} – defaults: {azonosító: alapméret} (sorrendben)."""
         super().__init__(parent)
         self.settings, self.cards, self.defaults = settings, cards, defaults
-        self.full_width = full_width
         self.grid = QGridLayout(self)
         self.grid.setContentsMargins(0, 0, 0, 0)
         self.grid.setSpacing(14)
@@ -269,28 +347,46 @@ class DashWidget(QWidget):
         hid = set(self.layout_data["hidden"]) | self.extra_hidden
         return [c for c in self.layout_data["order"] if c not in hid and c in self.cards]
 
+    def card_span(self, cid, span: int, width: int) -> int:
+        card = self.cards[cid][0]
+        minimum = max(MIN_CARD_PX, card.minimumWidth(), card.minimumSizeHint().width())
+        return effective_span(span, width, minimum)
+
+    def minimum_card_height(self, cid, width: int) -> int:
+        card = self.cards[cid][0]
+        baseline = self._auto_min_h.get(cid, card.minimumHeight())
+        layout = card.layout()
+        if layout is None:
+            return max(baseline, card.minimumSizeHint().height())
+        return max(baseline, layout.totalMinimumSize().height(), layout.minimumHeightForWidth(width))
+
     def place(self, width: int):
         while self.grid.count():
             self.grid.takeAt(0)
         for r in range(40):
             self.grid.setRowStretch(r, 0)
         vis = self.visible_ids()
+        self.placed_full = pack(
+            [(c, self.card_span(c, self.layout_data["span"][c], width), self.rowspan_of(c))
+             for c in vis],
+            width,
+        )
+        spans = {cid: span for cid, _, _, span, _ in self.placed_full}
         for cid, (w, _t) in self.cards.items():
             w.setVisible(cid in vis)
             h = self.height_of(cid)
             if h > 0:
                 if cid not in self._auto_min_h:
                     self._auto_min_h[cid] = w.minimumHeight()
-                w.setMinimumHeight(h)
-                w.setMaximumHeight(h)
+                card_width = round(width * spans.get(cid, COLS) / COLS)
+                height = max(h, self.minimum_card_height(cid, card_width))
+                w.setMaximumHeight(16777215)
+                w.setMinimumHeight(height)
+                w.setMaximumHeight(height)
             else:
                 w.setMaximumHeight(16777215)
                 if cid in self._auto_min_h:
                     w.setMinimumHeight(self._auto_min_h.pop(cid))
-        self.placed_full = pack(
-            [(c, COLS if self.full_width else self.layout_data["span"][c], self.rowspan_of(c)) for c in vis],
-            width,
-        )
         self.placed = [(cid, row, col, span) for cid, row, col, span, _rs in self.placed_full]
         for cid, row, col, span, rs in self.placed_full:
             self.grid.addWidget(self.cards[cid][0], row, col, rs, span)
@@ -317,19 +413,22 @@ class DashWidget(QWidget):
 
     def _store(self):
         save_layout(self.settings, self.layout_data)
+        self.settings.sync()
         self.changed.emit()
 
-    def resize_card(self, cid, span):
-        self.layout_data["span"][cid] = span
+    def resize_card(self, cid, span=None, height=None):
+        if span is not None:
+            self.layout_data["span"][cid] = span
+        if height is not None:
+            heights = self.layout_data.setdefault("height", {})
+            if height > 0:
+                heights[cid] = int(height)
+            else:
+                heights.pop(cid, None)
         self._store()
 
     def set_card_height(self, cid: str, px: int):
-        heights = self.layout_data.setdefault("height", {})
-        if px > 0:
-            heights[cid] = int(px)
-        else:
-            heights.pop(cid, None)
-        self._store()
+        self.resize_card(cid, height=px)
 
     def set_card_rowspan(self, cid: str, rs: int):
         rowspans = self.layout_data.setdefault("rowspan", {})

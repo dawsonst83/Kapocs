@@ -24,7 +24,7 @@ from .kezdolap_konsole import KonsoleCard
 from .kezdolap_gyors import QuickActionsCard
 from .kezdolap_mentes import BackupStatusCard
 from .folyamatok import ProcessSampler, LoadWatcher  # noqa: F401
-from PyQt6.QtWidgets import QBoxLayout  # noqa: E402
+from PyQt6.QtWidgets import QBoxLayout, QWidgetAction  # noqa: E402
 
 MID_SIDE_BY_SIDE = 1150          # ennél szélesebb ablakban a Programok a meghajtók mellett van
 DISK_SPAN = 4                    # egy külön meghajtókártya alapértelmezett szélessége (⅓)
@@ -33,18 +33,6 @@ DISK_SPAN = 4                    # egy külön meghajtókártya alapértelmezett
 def _hdr_icon_color() -> str:
     """A Kezdőlap jobb felső ikongombjainak színe az aktuális (világos/sötét) módhoz."""
     return "#C9D3DA" if is_dark() else "#3B4350"
-
-from pathlib import Path
-import re
-
-
-def aktualis_verzio() -> str:
-    valtozasok = Path(__file__).resolve().parent / "valtozasok.txt"
-    if valtozasok.exists():
-        m = re.search(r"^##\s+v?([0-9]+(?:\.[0-9]+)+)", valtozasok.read_text(encoding="utf-8"), re.M)
-        if m:
-            return f"v{m.group(1)}"
-    return "v2.2.6"
 
 
 class HomePage(QWidget):
@@ -67,13 +55,13 @@ class HomePage(QWidget):
         outer.addWidget(scroll)
         body = QWidget()
         scroll.setWidget(body)
-        lay = QVBoxLayout(body)
+        lay = self.home_body_layout = QVBoxLayout(body)
         lay.setContentsMargins(26, 20, 26, 24)
         lay.setSpacing(16)
 
         # --- fejléc
         head = self.header_layout = QHBoxLayout()
-        col = QVBoxLayout()
+        col = self.header_left = QVBoxLayout()
         col.setSpacing(2)
         self.hello = QLabel()
         f = self.hello.font()
@@ -106,16 +94,24 @@ class HomePage(QWidget):
         col.addLayout(drow)
         head.addLayout(col, 1)
         # középen: a csatlakozott külső eszközök akkuja (egér, billentyűzet, fejhallgató…)
-        self.periph_row = QHBoxLayout()
-        self.periph_row.setSpacing(8)
-        head.addLayout(self.periph_row)
+        self.periph_panel = QWidget()
+        accessory_row = QHBoxLayout(self.periph_panel)
+        accessory_row.setContentsMargins(0, 0, 0, 0)
+        accessory_row.setSpacing(10)
+        self.periph_rows = QVBoxLayout()
+        self.periph_rows.setSpacing(6)
+        accessory_row.addLayout(self.periph_rows, 1)
+        self.periph_groups = []
+        self.periph_inline = True
+        head.addWidget(self.periph_panel)
+        head.addStretch(1)
         self.periph_chips = {}
         self.periph_timer = QTimer(self)
         self.periph_timer.timeout.connect(self.refresh_periph)
         self.periph_timer.start(60000)
         QTimer.singleShot(1500, self.refresh_periph)
         # jobb felső sarok: zárolás / kijelentkezés / újraindítás / leállítás, alatta a felirat
-        rcol = QVBoxLayout()
+        rcol = self.header_right = QVBoxLayout()
         rcol.setSpacing(6)
         prow = QHBoxLayout()
         prow.setSpacing(4)
@@ -150,12 +146,32 @@ class HomePage(QWidget):
                                     "x1:0, y1:0, x2:1, y2:1, stop:0 #93C5FD, stop:1 #3B82F6); }")
         self.edit_btn.toggled.connect(self.set_editing)
         prow.insertWidget(1, self.edit_btn)
+        theme_button = QToolButton()
+        theme_button.setText("Színek")
+        theme_button.setToolTip("Az üveghatás színtémája")
+        theme_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        theme_menu = QMenu(theme_button)
+        theme_menu.aboutToShow.connect(lambda: self._fill_theme_menu(theme_menu))
+        theme_button.setMenu(theme_menu)
+        prow.insertWidget(2, theme_button)
         rcol.addLayout(prow)
         rcol.addStretch(1)
-        self.host = QLabel(f"Created by Pezo   {aktualis_verzio()}")
+        credit = QHBoxLayout()
+        credit.setSpacing(6)
+        credit.addStretch(1)
+        self.host = QLabel("Created by Pezo")
         self.host.setProperty("muted", True)
         self.host.setToolTip(f"Gép: {socket.gethostname().split('.')[0]}")
-        rcol.addWidget(self.host, 0, Qt.AlignmentFlag.AlignRight)
+        credit.addWidget(self.host)
+        self.version_button = QPushButton(f"v{APP_VERSION}")
+        self.version_button.setFlat(True)
+        self.version_button.setObjectName("upd")
+        self.version_button.setEnabled(False)
+        self.version_button.clicked.connect(self.install_app_update)
+        credit.addWidget(self.version_button)
+        rcol.addLayout(credit)
+        self.version_blink = QTimer(self, interval=750)
+        self.version_blink.timeout.connect(self._blink_version)
         head.addLayout(rcol)
         lay.addLayout(head)
 
@@ -166,7 +182,7 @@ class HomePage(QWidget):
                                     "border: 1px solid rgba(37,99,235,0.45); border-radius: 10px; }")
         eb = self.edit_layout = QHBoxLayout(self.edit_bar)
         eb.setContentsMargins(12, 6, 8, 6)
-        tip = QLabel("✥  Fogd meg és húzd a kártyákat a helyükre. A kártya sarkában: méret és elrejtés.")
+        tip = QLabel("✥ Húzd a kártyát az átrendezéshez, a jobb vagy alsó szélét az átméretezéshez.")
         tip.setWordWrap(True)
         eb.addWidget(tip, 1)
         self.hidden_btn = QToolButton()
@@ -190,6 +206,7 @@ class HomePage(QWidget):
 
         # --- időjárás (bal fele) és naptár (jobb fele)
         self.weather = HCard()
+        self.weather.setMinimumHeight(240)
         self.weather.lay.setContentsMargins(16, 12, 16, 12)
         self.weather.lay.setSpacing(6)
         wtop = QHBoxLayout()
@@ -225,6 +242,7 @@ class HomePage(QWidget):
         self.weather.lay.addLayout(wrow)
 
         self.c_cal = HCard("Naptár", "calendar")
+        self.c_cal.setMinimumHeight(240)
         self.c_cal.lay.setContentsMargins(16, 12, 16, 12)
         self.c_cal.lay.setSpacing(6)
         crow = self.calendar_layout = QHBoxLayout()
@@ -327,7 +345,18 @@ class HomePage(QWidget):
         self.c_cool.availability_changed.connect(self._cooling_avail)
         self.c_rgb = OpenRGBCard(self)
         self.c_konsole = KonsoleCard(ctrl.settings, self)
-        self.c_quick = QuickActionsCard(ctrl.settings, self.c_rgb, self)
+        self.quick_launcher = QToolButton(self.periph_panel)
+        self.quick_launcher.setObjectName("quickLauncher")
+        self.quick_launcher.setText("⚡ Gyorsműveletek")
+        self.quick_launcher.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self.quick_launcher.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        quick_menu = QMenu(self.quick_launcher)
+        quick_action = QWidgetAction(quick_menu)
+        self.c_quick = QuickActionsCard(ctrl.settings, self.c_rgb)
+        quick_action.setDefaultWidget(self.c_quick)
+        quick_menu.addAction(quick_action)
+        self.quick_launcher.setMenu(quick_menu)
+        accessory_row.addWidget(self.quick_launcher, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight)
         self.c_backup = BackupStatusCard(ctrl.settings, self)
 
         self.hw_cards = [self.c_cpu] + ([self.c_gpu] if self.gpu.vendor else []) + [self.c_mem, self.c_net]
@@ -458,7 +487,7 @@ class HomePage(QWidget):
         # --- a testreszabható rács (sorrend, méret, elrejtés: Szerkesztés gomb a jobb felső sarokban)
         hw = 3 if self.gpu.vendor else 4
         self.dash_defaults = {"weather": 6, "calendar": 6, "cpu": hw, "gpu": 3, "mem": hw, "net": hw,
-                              "cooling": 4, "openrgb": 4, "konsole": 3, "quick": 4, "backup": 4,
+                              "cooling": 4, "openrgb": 4, "konsole": 3, "backup": 4,
                               "programs": 5, "history": 6, "devices": 3, "updates": 3, "clean": 3}
         self.dash = DashWidget(ctrl.settings, {
             "weather": (self.weather, "Időjárás"), "calendar": (self.c_cal, "Naptár"),
@@ -467,12 +496,11 @@ class HomePage(QWidget):
             "cooling": (self.c_cool, "Hűtés (CoolerControl)"),
             "openrgb": (self.c_rgb, "OpenRGB"),
             "konsole": (self.c_konsole, "Konsole"),
-            "quick": (self.c_quick, "Gyorsműveletek"),
             "backup": (self.c_backup, "Mentések"),
             "programs": (self.c_procs, "Programok"),
             "history": (self.hist_slot, "Átvitelek / Telefonom"), "devices": (self.c_devs, "Elérhető eszközök"),
             "updates": (self.c_upd, "Rendszerfrissítések"), "clean": (self.c_clean, "Tisztítás")},
-            self.dash_defaults, full_width=True)
+            self.dash_defaults)
         # egyedi meghajtók és weblap-kártyák regisztrálása a mentett elrendezés betöltése előtt
         for d in mounted_drives():
             if d.key != HOME_KEY:
@@ -502,7 +530,7 @@ class HomePage(QWidget):
         lay.addWidget(self.dash)
         lay.addStretch(1)
 
-        self.setStyleSheet(home_style(ctrl.opt("glass", True)))
+        self.setStyleSheet(home_style(ctrl.opt("glass", True), theme=self._glass_theme()))
 
         # időzítők: gépadatok 2 mp-enként, de csak amíg a Kezdőlap látszik
         self.timer = QTimer(self)
@@ -581,8 +609,29 @@ class HomePage(QWidget):
     def city(self) -> str:
         return str(self.ctrl.settings.value("weather/city", "") or "")
 
+    def _glass_theme(self):
+        st = self.ctrl.settings
+        return st.value("glass/theme", DEFAULT_THEME, type=str) if st.value("glass/mode", "theme") == "theme" else ""
+
+    def _fill_theme_menu(self, menu):
+        menu.clear()
+        current = self._glass_theme() if self.ctrl.opt("glass", True) else ""
+        for name in BG_THEMES:
+            action = menu.addAction(QIcon(theme_preview(name, 60, 24)), name)
+            action.setCheckable(True)
+            action.setChecked(name == current)
+            action.triggered.connect(lambda _checked=False, theme=name: self._set_glass_theme(theme))
+
+    def _set_glass_theme(self, theme):
+        st = self.ctrl.settings
+        st.setValue("opt/glass", True)
+        st.setValue("glass/mode", "theme")
+        st.setValue("glass/theme", theme)
+        st.sync()
+        self.ctrl.window.apply_glass()
+
     def apply_style(self, glass: bool):
-        self.setStyleSheet(home_style(glass))
+        self.setStyleSheet(home_style(glass, theme=self._glass_theme()))
         # a jobb felső gombok ikonjai egyszer, induláskor készülnek: világos/sötét váltáskor
         # újra kell rajzolni őket, különben sötét módú (halvány) ikon marad világos háttéren
         color = _hdr_icon_color()
@@ -599,26 +648,25 @@ class HomePage(QWidget):
         self.upd.style().unpolish(self.upd)
         self.upd.style().polish(self.upd)
 
+    def _home_width(self):
+        margins = self.home_body_layout.contentsMargins()
+        return max(1, self.home_scroll.viewport().width() - margins.left() - margins.right())
+
     def _reflow(self):
-        margins = self.home_scroll.widget().layout().contentsMargins()
-        width = max(1, self.home_scroll.viewport().width() - margins.left() - margins.right())
+        width = self._home_width()
         horizontal = QBoxLayout.Direction.LeftToRight
         vertical = QBoxLayout.Direction.TopToBottom
         self.header_layout.setDirection(horizontal if width >= 720 else vertical)
         self.date_layout.setDirection(horizontal if width >= 620 else vertical)
         self.edit_layout.setDirection(horizontal if width >= 670 else vertical)
-        self.calendar_layout.setDirection(horizontal if width >= 500 else vertical)
-        n = len(getattr(self, "periph_last", []))
-        compact = width < 1100 or n > 3
-        for d in getattr(self, "periph_last", []):
-            if d["name"] in self.periph_chips:
-                chip = self.periph_chips[d["name"]]
-                chip.set(d, compact)
-                chip.setVisible(width > 640 + 110 * n)       # nagyon keskeny ablakban elrejti
-        self.weather.setMinimumHeight(240)
-        self.c_cal.setMinimumHeight(240)
+        calendar_span = effective_span(self.dash.layout_data["span"]["calendar"], width)
+        self.calendar_layout.setDirection(horizontal if width * calendar_span >= 500 * COLS else vertical)
+        self._layout_peripherals(width)
         (self.c_hist if self.phone_id else self.c_phone).hide()
         (self.c_phone if self.phone_id else self.c_hist).show()
+        weather_span = effective_span(self.dash.layout_data["span"]["weather"], width)
+        for i, day in enumerate(self.days):
+            day.setVisible(width * weather_span >= 470 * COLS or i < 5)
         self.dash.place(width)
         self.clean_info.setMaximumHeight(16777215)
         # a Programok, ha egy sorban van más kártyával vagy magasra van állítva: kitölti a magasságot
@@ -631,9 +679,6 @@ class HomePage(QWidget):
         )
         if not self.dash.height_of("programs"):
             self.c_procs.setMinimumHeight(0)
-        wide = width > 470
-        for i, d in enumerate(self.days):
-            d.setVisible(wide or i < 5)
 
     def equalize_disks(self) -> int:
         return 140
@@ -730,12 +775,14 @@ class HomePage(QWidget):
         super().showEvent(e)
         self.tick()
         self.timer.start(2000)
+        self._sync_version_button()
         if not self.fetcher.cached() or time.time() - (self.fetcher.cached() or {}).get("fetched", 0) > 1800:
             self.refresh_weather()
 
     def hideEvent(self, e):
         super().hideEvent(e)
         self.timer.stop()
+        self.version_blink.stop()
 
     # --- frissítés
     def tick(self):
@@ -1228,15 +1275,12 @@ class HomePage(QWidget):
         names = [d["name"] for d in devs]
         for n in list(self.periph_chips):
             if n not in names:
-                self.periph_chips.pop(n).deleteLater()
-        compact = self.width() < 1100 or len(devs) > 3
+                chip = self.periph_chips.pop(n)
+                chip.hide()
+                chip.deleteLater()
         for d in devs:
-            chip = self.periph_chips.get(d["name"])
-            if chip is None:
-                chip = self.periph_chips[d["name"]] = PeriphChip()
-                self.periph_row.addWidget(chip, 0, Qt.AlignmentFlag.AlignVCenter)
-            chip.set(d, compact)
-            chip.setVisible(self.width() > 640 + 110 * len(devs))
+            if d["name"] not in self.periph_chips:
+                self.periph_chips[d["name"]] = PeriphChip(self.periph_panel)
             # lemerülőben: egyszer szól (újra, ha közben fel lett töltve)
             key = "periph:" + d["name"]
             if d["pct"] <= 15 and not d.get("charging"):
@@ -1246,6 +1290,52 @@ class HomePage(QWidget):
                                       self.ctrl.app_icon, 8000)
             elif d["pct"] > 20 or d.get("charging"):
                 _LOW_WARNED.discard(key)
+        self._layout_peripherals(self._home_width())
+
+    def _layout_peripherals(self, width):
+        devices = {d["name"]: d for d in getattr(self, "periph_last", [])}
+        chips = list(self.periph_chips.values())
+        accessory_width = max(1, width - self.quick_launcher.sizeHint().width() - 10)
+        for name, chip in self.periph_chips.items():
+            chip.set(devices[name], compact=accessory_width < 200)
+
+        gap = 8
+        chip_widths = [chip.sizeHint().width() for chip in chips]
+        inline_width = self.header_left.minimumSize().width() + self.header_right.minimumSize().width()
+        inline_width += sum(chip_widths) + gap * (len(chips) + 2) + self.quick_launcher.sizeHint().width()
+        inline = width >= 720 and inline_width <= width
+        if inline != self.periph_inline:
+            old_layout = self.header_layout if self.periph_inline else self.home_body_layout
+            old_layout.removeWidget(self.periph_panel)
+            if inline:
+                self.header_layout.insertWidget(1, self.periph_panel)
+            else:
+                self.home_body_layout.insertWidget(1, self.periph_panel)
+            self.periph_inline = inline
+
+        groups = []
+        row_width = 0
+        for chip, chip_width in zip(chips, chip_widths):
+            if not groups or (not inline and row_width + chip_width > accessory_width):
+                groups.append([])
+                row_width = 0
+            groups[-1].append(chip)
+            row_width += chip_width + gap
+        if groups != self.periph_groups:
+            while self.periph_rows.count():
+                row = self.periph_rows.takeAt(0).layout()
+                while row.count():
+                    row.takeAt(0)
+                row.deleteLater()
+            for group in groups:
+                row = QHBoxLayout()
+                row.setSpacing(gap)
+                for chip in group:
+                    row.addWidget(chip, 0, Qt.AlignmentFlag.AlignVCenter)
+                    chip.show()
+                row.addStretch(1)
+                self.periph_rows.addLayout(row)
+            self.periph_groups = groups
 
     # --- gép: zárolás, kijelentkezés, újraindítás, leállítás
     POWER_ASK = {
@@ -1355,6 +1445,31 @@ class HomePage(QWidget):
         """A vezérlő hívja: van új Kapocs-verzió (version), vagy nincs (None)."""
         self.app_version = version or None
         self._place_app_update()
+        self._sync_version_button()
+
+    def _set_version_highlight(self, highlighted):
+        button = self.version_button
+        button.setProperty("warn", highlighted)
+        button.style().unpolish(button)
+        button.style().polish(button)
+        button.update()
+
+    def _blink_version(self):
+        self._set_version_highlight(not self.version_button.property("warn"))
+
+    def _sync_version_button(self):
+        available = bool(self.app_version)
+        self.version_button.setEnabled(available)
+        self.version_button.setCursor(Qt.CursorShape.PointingHandCursor if available else Qt.CursorShape.ArrowCursor)
+        if available:
+            self.version_button.setToolTip(f"Új verzió: {self.app_version}. Kattints a frissítéshez.")
+        else:
+            self.version_button.setToolTip("A Kapocs futó verziója.")
+        self._set_version_highlight(available)
+        if available and self.isVisible():
+            self.version_blink.start()
+        else:
+            self.version_blink.stop()
 
     def _place_app_update(self):
         v = self.app_version

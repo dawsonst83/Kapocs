@@ -35,7 +35,7 @@ def greeting(hour: int) -> str:
             else "Jó estét" if 18 <= hour < 23 else "Jó éjszakát")
 
 
-def home_style(glass: bool, dark: bool = None) -> str:
+def home_style(glass: bool, dark: bool = None, theme="") -> str:
     """A Kezdőlap teljes színezése egy helyen (világos / sötét, üveg / sima)."""
     if dark is None:
         dark = is_dark()
@@ -49,6 +49,24 @@ def home_style(glass: bool, dark: bool = None) -> str:
         border = "rgba(255,255,255,200)" if glass else "rgba(0,0,0,30)"
         muted, blue, green, pink, warn = "#50565E", "#1D6FA5", "#1E8449", "#B03A7A", "#C0571F"
         amber, red = "#B7791F", "#C0392B"
+    accents = GLASS_ACCENTS.get(theme) if glass else None
+    themed_style = ""
+    if accents:
+        ink, start, end, lit = accents
+        if dark:
+            bg = "rgba(25,27,42,188)"
+            border = "rgba(255,255,255,76)"
+            blue = lit
+        else:
+            bg = "qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,205), stop:1 rgba(255,255,255,113))"
+            border = "rgba(255,255,255,220)"
+            blue = ink
+        themed_style = (
+            f"QToolButton#quickLauncher {{ color: white; border: 1px solid {start}; border-radius: 12px;"
+            f" padding: 8px 13px; font-weight: 600; background: qlineargradient("
+            f"x1:0, y1:0, x2:1, y2:0, stop:0 {start}, stop:1 {end}); }}"
+            f"QToolButton#quickLauncher:hover {{ border-color: {lit}; }}"
+        )
     return (f"QFrame#hcard {{ background: {bg}; border: 1px solid {border}; border-radius: 14px; }}"
             "QFrame#hcard QLabel { background: transparent; }"
             f"QFrame#pchip {{ background: {bg}; border: 1px solid {border}; border-radius: 12px; }}"
@@ -60,7 +78,7 @@ def home_style(glass: bool, dark: bool = None) -> str:
             f'QLabel[warn="true"] {{ color: {red}; font-weight: 600; }}'
             f"QPushButton#upd {{ border: 0; padding: 0; text-align: left; color: {muted}; background: transparent; }}"
             f'QPushButton#upd[warn="true"] {{ color: {warn}; }}'
-            "QPushButton#upd:hover { text-decoration: underline; }")
+            "QPushButton#upd:hover { text-decoration: underline; }" + themed_style)
 
 
 class HCard(QFrame):

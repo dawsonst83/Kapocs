@@ -1,5 +1,11 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 2.2.10
+- Kezdőlap: Naplemente, Kristály és Sarki fény üvegtéma, a fejlécből választható és megjegyzett színekkel.
+- A Gyorsműveletek gomb az akkumulátorjelzők mellé került. Szűk ablakban az akkumulátorjelzők több sorba törnek.
+- A kártyák szélessége és magassága egérrel is állítható. A Kapocs megjegyzi a méreteket, és a rács követi az ablak szélességét.
+- Új verziónál villog a futó verziószám. Rákattintva, megerősítés után elindítható a frissítés.
+
 ## 2.2.9
 - Kezdőlap: OpenRGB-kártya eszköz-, mód-, szín- és fényerő-választással, valamint profilkezeléssel.
 - Kezdőlap: Konsole-kártya menthető munkamappákkal és Konsole-profilokkal.
