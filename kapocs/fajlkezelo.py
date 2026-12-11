@@ -16,6 +16,8 @@ from .tulajdonsagok import PropertiesDialog  # noqa: E402
 from .archivum import *  # noqa: F401,F403
 from .elokep import ThumbLoader, kind_of, video_tool_missing  # noqa: F401
 from .atvitel import TransferPanel  # noqa: E402
+from .kepkicsi import can_shrink, shrink_image  # noqa: E402
+from .atnevezes import BulkRenameDialog  # noqa: E402
 
 NAME_LINES = 3  # ennyi sorban fér ki a fájlnév az ikonnézetben
 
@@ -391,6 +393,10 @@ class FileOps(QObject):
         else:
             self._emit(self.sig_done, f"⚠ {verb}: {errors} elem nem sikerült." if errors
                        else f"✅ {verb} kész ({len(jobs)} elem).")
+
+
+class _ShrinkBridge(QObject):
+    done = pyqtSignal(list, list)            # (elkészültek, hibák) – a háttérszálból a fő szálra
 
 
 class HuFileModel(QFileSystemModel):
@@ -833,6 +839,7 @@ class FilesPage(QWidget):
         key(["Alt+Left"], self.back)
         key(["Alt+Right"], self.forward)
         key(["F2"], self.rename)
+        key(["Shift+F6"], self.bulk_rename)
         key(["Alt+Return", "Alt+Enter"], self.properties)
         key(["Delete"], self.delete_key)
         key(["Shift+Delete"], self.delete_forever)
@@ -1046,6 +1053,50 @@ class FilesPage(QWidget):
             self.bar.setValue(pct)
             self.bar.show()
 
+    def bulk_rename(self, paths=None):
+        """Shift+F6: a kijelöltek átnevezése mintával, előnézettel."""
+        paths = paths or self.selected()
+        if not paths:
+            return
+        dlg = BulkRenameDialog(paths, self.window())
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            for p in paths:
+                self.thumb_loader.forget(p)
+            self._set_status(f"✏ Átnevezve: {len(paths)} elem")
+
+    def disk_usage(self, folder=None):
+        """„Mi foglalja a helyet?” ablak a mappára (alapból a megnyitottra)."""
+        from .helyfoglalas import UsageDialog
+        UsageDialog(folder or self.current(), self.ctrl, self.window()).show()
+
+    def shrink_images(self, paths):
+        """Kisebb JPG-másolatok a háttérben; a végén az első kijelölve, a fájlkezelőben."""
+        if not hasattr(self, "_shrink_bridge"):
+            self._shrink_bridge = _ShrinkBridge(self)
+            self._shrink_bridge.done.connect(self._shrink_done)
+        self._set_status(f"Kisebb másolat készül: {len(paths)} kép…")
+        bridge = self._shrink_bridge
+
+        def work():
+            made, bad = [], []
+            for p in paths:
+                try:
+                    made.append(shrink_image(p))
+                except ValueError as e:
+                    bad.append(str(e))
+            try:
+                bridge.done.emit(made, bad)
+            except RuntimeError:
+                pass
+        threading.Thread(target=work, daemon=True).start()
+
+    def _shrink_done(self, made, bad):
+        before = sum(os.path.getsize(p) for p in made if os.path.exists(p))
+        self._set_status(f"✅ Kisebb másolat: {len(made)} kép ({human_size(before)})"
+                         + (f"  ⚠ {len(bad)} nem sikerült: {bad[0]}" if bad else ""))
+        if made:
+            self.reveal(made[0])
+
     def _ops_done(self, text):
         self.transfer.finish(text)
         self.bar.hide()
@@ -1236,6 +1287,11 @@ class FilesPage(QWidget):
             if find_wormhole():
                 m.addAction(self.ctrl.remote_icon, "Küldés távolra (kóddal)",
                             lambda: self.send_remote(sel))
+            pics = [p for p in sel if can_shrink(p)]
+            if pics:
+                m.addAction(lucide_icon("send", "#5D6166"),
+                            "Kisebb másolat küldéshez (Full HD JPG, helyadat nélkül)",
+                            lambda: self.shrink_images(pics))
             m.addSeparator()
             sub = m.addMenu(lucide_icon("download", "#5D6166"), "Tömörítés")
             sub.addAction("ZIP-be (Windowson, telefonon is megnyílik)", lambda: self.compress(sel, "zip"))
@@ -1254,6 +1310,8 @@ class FilesPage(QWidget):
         m.addSeparator()
         if len(sel) == 1:
             m.addAction("Átnevezés\tF2", self.rename)
+        if len(sel) > 1:
+            m.addAction("Tömeges átnevezés…\tShift+F6", self.bulk_rename)
         if sel:
             use_trash = self.ctrl.opt("files_trash", False)
             if use_trash:
@@ -1264,6 +1322,10 @@ class FilesPage(QWidget):
             m.addAction("Elérési út másolása",
                         lambda: QApplication.clipboard().setText("\n".join(sel)))
         m.addAction("Új mappa…", self.new_folder)
+        target = sel[0] if len(sel) == 1 and os.path.isdir(sel[0]) else (None if sel else self.current())
+        if target:
+            m.addAction(lucide_icon("hard-drive", "#5D6166"), "Mi foglalja a helyet?",
+                        lambda: self.disk_usage(target))
         m.addAction("Megnyitás a Dolphinban",
                     lambda: open_file(
                         sel[0] if len(sel) == 1 and os.path.isdir(sel[0]) else self.current()))

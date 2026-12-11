@@ -55,9 +55,27 @@ class DiskCard(HCard):
         row.addLayout(col, 1)
         self.lay.addLayout(row)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip(f"{drive.path}\nKattints a megnyitáshoz a fájlkezelőben.")
+        self.setToolTip(f"{drive.path}\nKattints a megnyitáshoz a fájlkezelőben.\n"
+                        "Jobb klikk: mi foglalja a helyet?")
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._menu)
+
+    def _menu(self, pos):
+        m = QMenu(self)
+        if self.drive.usable:
+            m.addAction("Megnyitás a fájlkezelőben", lambda: self.page.open_drive(self.drive))
+            m.addAction(lucide_icon("hard-drive", "#5D6166"), "Mi foglalja a helyet?", self.usage)
+        else:
+            m.addAction("Újracsatolás", lambda: self.page.ctrl.window.reconnect_drive(self.drive))
+        m.exec(self.mapToGlobal(pos))
+
+    def usage(self):
+        from .helyfoglalas import UsageDialog
+        UsageDialog(self.drive.path, self.page.ctrl, self.window()).show()
 
     def mousePressEvent(self, e):
+        if e.button() != Qt.MouseButton.LeftButton:
+            return super().mousePressEvent(e)
         if not self.drive.usable:
             self.page.ctrl.window.reconnect_drive(self.drive)
             return
