@@ -18,6 +18,7 @@ from .programok import *  # noqa: F401,F403
 from .ftp_oldal import FtpPage, ftp_drives, FTP_COLOR  # noqa: F401
 from .router import RouterPage, ROUTER_COLOR  # noqa: F401
 from .porszivo_oldal import VacuumPage, VACUUM_COLOR  # noqa: F401
+from .ebresztes import mac_for  # noqa: F401
 
 from PyQt6.QtGui import QRadialGradient as _QRadialGradient
 from PyQt6.QtCore import QPointF as _QPointF
@@ -539,13 +540,28 @@ class MainWindow(QMainWindow):
             return
         why = ("nem válaszol – lehet, hogy ki van kapcsolva, vagy nincs hálózat" if not d.online
                else "nincs csatolva")
-        if not confirm(self, f"{d.label} ({d.network}) {why}.\n\nMegpróbáljam újracsatolni? "
-                             "A rendszer kéri a jelszavad."):
+        wake = False
+        if not d.online and mac_for(d.network):          # ismerjük a MAC-et: fel is tudjuk ébreszteni
+            box = QMessageBox(QMessageBox.Icon.Question, APP_NAME,
+                              f"{d.label} ({d.network}) {why}.\n\nFelébresszem (Wake-on-LAN), és utána "
+                              "újracsatoljam? Az indulás egy-két percig is eltarthat.", parent=self)
+            b_wake = box.addButton("Ébresztés és csatolás", QMessageBox.ButtonRole.AcceptRole)
+            b_mount = box.addButton("Csak újracsatolás", QMessageBox.ButtonRole.ActionRole)
+            box.addButton("Mégse", QMessageBox.ButtonRole.RejectRole)
+            box.setDefaultButton(b_wake)
+            box.exec()
+            if box.clickedButton() not in (b_wake, b_mount):
+                return
+            wake = box.clickedButton() is b_wake
+        elif not confirm(self, f"{d.label} ({d.network}) {why}.\n\nMegpróbáljam újracsatolni? "
+                               "A rendszer kéri a jelszavad."):
             return
         self._reconnecting = True
+        if wake:
+            self.ctrl.notify("Ébresztés", f"{d.label}: ébresztő csomag elküldve, várom, hogy elinduljon…")
         job = ReconnectJob(self)
         job.done.connect(lambda err, d=d, job=job: self._reconnected(d, err, job))
-        job.start(d)
+        job.start(d, wake=wake)
 
     def _reconnected(self, d, err, job):
         self._reconnecting = False

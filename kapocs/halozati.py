@@ -15,6 +15,8 @@ import subprocess
 import threading
 import time
 
+from .ebresztes import learn as learn_mac
+
 NET_FS = {"cifs": 445, "smb3": 445, "nfs": 2049, "nfs4": 2049, "fuse.sshfs": 22}
 CHECK_EVERY = 20                    # mp
 TIMEOUT = 0.8                       # egy kapcsolódási próba ideje
@@ -104,6 +106,7 @@ class NetStatus:
         self.lock = threading.Lock()
         self.wake = threading.Event()
         self.thread = None
+        self.learned = {}               # host → mikor olvastuk ki utoljára a MAC-címét (Wake-on-LAN)
 
     def is_up(self, host: str, port: int) -> bool:
         if not host:
@@ -141,6 +144,18 @@ class NetStatus:
                 with self.lock:
                     if (host, port) in self.state:
                         self.state[(host, port)] = (ok, time.monotonic())
+                if ok:
+                    self._learn(host)
+
+    def _learn(self, host):
+        """Az elérhető NAS MAC-címe a későbbi felébresztéshez (10 percenként újranézi)."""
+        if time.monotonic() - self.learned.get(host, -1e9) < 600:
+            return
+        self.learned[host] = time.monotonic()
+        try:
+            learn_mac(host)
+        except Exception:                                   # noqa: BLE001 – csak kényelmi funkció
+            pass
 
 
 STATUS = NetStatus()
@@ -168,6 +183,15 @@ def network_mounts(mounts_text: str = None, fstab_text: str = None) -> list:
                             online=STATUS.is_up(host, port)))
             seen.add(m)
     return out
+
+
+def port_for(path: str) -> tuple:
+    """A meghajtó szervere és portja: (host, port), vagy ('', 0)."""
+    path = os.path.normpath(path)
+    for n in network_mounts():
+        if os.path.normpath(n["path"]) == path:
+            return n["host"], n["port"]
+    return "", 0
 
 
 def reconnect(path: str, mounted: bool) -> str:

@@ -298,9 +298,17 @@ class ReconnectJob(QObject):
     """Hálózati meghajtó újracsatolása a háttérben (a jelszót a rendszer grafikusan kéri)."""
     done = pyqtSignal(str)                               # hibaszöveg, vagy '' ha sikerült
 
-    def start(self, drive: Drive):
+    def start(self, drive: Drive, wake: bool = False):
         def work():
-            err = reconnect_network(drive.path, drive.mounted)
+            err = ""
+            if wake:                                     # Wake-on-LAN: előbb felébresztjük a NAS-t
+                from .halozati import port_for
+                from .ebresztes import wake as wol
+                host, port = port_for(drive.path)
+                err = wol(host or drive.network, port or 445)
+                NET_STATUS.forget(host or drive.network)
+            if not err:
+                err = reconnect_network(drive.path, drive.mounted)
             try:
                 self.done.emit(err)
             except RuntimeError:

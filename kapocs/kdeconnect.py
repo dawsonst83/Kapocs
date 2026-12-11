@@ -130,6 +130,20 @@ class KDEConnect:
             out.append(d)
         return out
 
+    def sftp_devices(self) -> list:
+        """A fájlmegosztásra kész (elérhető, párosított, SFTP-bővítményes) telefonok, könnyű
+        lekérdezéssel (az értesítések, a médialejátszó nélkül): [(azonosító, név)]."""
+        if not self.available():
+            return []
+        out = []
+        for did in self._call(BASE, "org.kde.kdeconnect.daemon", "devices", True, True) or []:
+            did = str(did)
+            if not self._has_plugin(did, "kdeconnect_sftp"):
+                continue
+            name = self._prop(f"{BASE}/devices/{did}", "org.kde.kdeconnect.device", "name")
+            out.append((did, str(name or "Telefon")))
+        return out
+
     def _has_plugin(self, did, name) -> bool:
         return bool(self._call(f"{BASE}/devices/{did}", "org.kde.kdeconnect.device", "hasPlugin", name))
 

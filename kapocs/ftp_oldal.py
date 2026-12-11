@@ -9,6 +9,8 @@ from .elemek import *  # noqa: F401,F403
 from .fajlkezelo import FileOps, HuFileModel, ask_name, move_to_trash  # noqa: F401
 from .meghajtok import Drive, usable_drives, HOME_KEY
 from .ftp import *  # noqa: F401,F403
+from .halozati import reachable  # noqa: E402
+from .ebresztes import learn as learn_mac, mac_for, wake as wake_host  # noqa: E402
 
 from PyQt6.QtWidgets import QSplitter, QComboBox, QStackedWidget  # noqa: E402
 from PyQt6.QtCore import QDir, QEvent  # noqa: E402
@@ -66,11 +68,16 @@ class DropTree(QTreeView):
             self.dropped.emit(paths)
 
 
+PHONE_MARK = "kdc:"                       # a helylistában: még nem csatolt telefon
+PHONE_WAIT_S = 20
+
+
 class FilePanel(QFrame):
     """Egy oldal: fejléc, útvonal, fel / frissítés / új mappa, és a fájllista."""
     dropped = pyqtSignal(list)            # ide húzott fájlok
     activated = pyqtSignal(object)        # a panel lett az aktív (kattintás / fókusz)
     send = pyqtSignal(list)               # a kijelöltek másolása a másik oldalra
+    phone_wanted = pyqtSignal(str)        # egy még nem csatolt telefont választottak (KDE Connect)
 
     def __init__(self, title: str, send_label: str, parent=None):
         super().__init__(parent)
@@ -180,6 +187,10 @@ class FilePanel(QFrame):
     def _place_chosen(self, i):
         if 0 <= i < len(self._place_list):
             _n, path, root = self._place_list[i]
+            if path.startswith(PHONE_MARK):             # a telefont előbb csatolni kell
+                self._sync_place()
+                self.phone_wanted.emit(path[len(PHONE_MARK):])
+                return
             self.open_place(path, root)
 
     # --- navigáció
@@ -442,7 +453,8 @@ class FtpPage(QWidget):
                     "Kétpaneles nézet, mint a FileZillában: bal oldalt a géped, jobb oldalt a szerver (pl. a NAS vagy a "
                     "routerbe dugott USB-s meghajtó). "
                     "A panelek fölötti listából bármelyik meghajtót választhatod, így két meghajtó között is "
-                    "másolhatsz. Húzd át a fájlokat, vagy használd a nyilakat.", lay)
+                    "másolhatsz – a KDE Connecttel párosított telefonod is ott van. "
+                    "Húzd át a fájlokat, vagy használd a nyilakat.", lay)
         top = QHBoxLayout()
         top.addWidget(QLabel("Szerver:"))
         self.combo = QComboBox()
@@ -499,6 +511,8 @@ class FtpPage(QWidget):
         self.remote.send.connect(self.download)
         self.remote.dropped.connect(self.upload)
         self.local.dropped.connect(self.download)
+        for panel in (self.local, self.remote):
+            panel.phone_wanted.connect(lambda did, p=panel: self.mount_phone(p, did))
 
         # Total Commander-szerű gyorsgombok (F3–F10); az aktív panelre vonatkoznak, a cél a másik panel
         self.active = self.local
@@ -523,6 +537,9 @@ class FtpPage(QWidget):
             sc.activated.connect(fn)
         for pnl in (self.local, self.remote):        # Tab: a másik panelre (mint a Total Commanderben)
             pnl.tree.installEventFilter(self)
+        sc = QShortcut(QKeySequence("Shift+F6"), self)  # tömeges átnevezés az aktív panelen
+        sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        sc.activated.connect(self.bulk_rename)
         lay.addLayout(fbar)
 
         # alul: állapot, folyamatjelző, napló (mint a FileZilla átviteli sora)
@@ -619,7 +636,62 @@ class FtpPage(QWidget):
             if self._mounted(s):
                 mp = mount_point(s, self.mount_root)
                 out.append((f"🗄 {s['name']} ({s['proto'].upper()})", mp, mp))
+        out += self.phone_places()
         return out
+
+    def phone_places(self) -> list:
+        """A KDE Connecttel párosított telefonok: a csatoltak a belső tárhelyükkel, a többi
+        „csatolás” jelöléssel (kiválasztáskor csatolja)."""
+        kdc = getattr(self.ctrl, "kdc", None) if self.ctrl is not None else None
+        if kdc is None:
+            return []
+        out = []
+        try:
+            for did, name in kdc.sftp_devices():
+                st = kdc.sftp_status(did)
+                if st["mounted"] and st["point"] and os.path.isdir(st["point"]):
+                    out.append((f"📱 {name}", self._phone_start(st), st["point"]))
+                else:
+                    out.append((f"📱 {name} – csatolás…", PHONE_MARK + did, ""))
+        except Exception:                                      # noqa: BLE001 – a D-Bus hibája ne vigye el az oldalt
+            return out
+        return out
+
+    @staticmethod
+    def _phone_start(st) -> str:
+        dirs = [p for p in st["dirs"] if os.path.isdir(p)]
+        return dirs[0] if dirs else st["point"]            # a belső tárhely (nem a csatolás gyökere)
+
+    def mount_phone(self, panel, did):
+        """A telefon fájljainak csatolása (KDE Connect SFTP), és ha kész, megnyitása a panelen."""
+        kdc = getattr(self.ctrl, "kdc", None)
+        if kdc is None or self.busy:
+            return
+        kdc.sftp_mount(did)
+        self._set_busy(True, "A telefon fájljainak csatolása…")
+        self._phone_job = (panel, did, time.monotonic() + PHONE_WAIT_S)
+        if not hasattr(self, "_phone_timer"):
+            self._phone_timer = QTimer(self)
+            self._phone_timer.setInterval(500)
+            self._phone_timer.timeout.connect(self._phone_poll)
+        self._phone_timer.start()
+
+    def _phone_poll(self):
+        panel, did, deadline = self._phone_job
+        st = self.ctrl.kdc.sftp_status(did)
+        if st["mounted"] and st["point"] and os.path.isdir(st["point"]):
+            self._phone_timer.stop()
+            self._set_busy(False)
+            self.refresh_places()
+            panel.open_place(self._phone_start(st), st["point"])
+            self._log("📱 Telefon csatolva: " + st["point"])
+        elif time.monotonic() > deadline:
+            self._phone_timer.stop()
+            self._set_busy(False)
+            QMessageBox.warning(self, APP_NAME, "Nem sikerült elérni a telefon fájljait."
+                                + (f"\n\n{st['error']}" if st.get("error") else
+                                   "\n\nEngedélyezd a telefonon a KDE Connect appban a "
+                                   "„Fájlrendszer megosztása” bővítményt."))
 
     def refresh_places(self):
         pl = self.places()
@@ -703,15 +775,39 @@ class FtpPage(QWidget):
             if not ok:
                 return
             password = pw
-        self._set_busy(True, f"Kapcsolódás: {s['host']}…")
-        job = _MountJob(self)
-        job.done.connect(lambda err, s=s, job=job: self._connected(s, err, job))
-        root = self.mount_root
-        job.start(lambda: mount(s, password, root))
+        self._start_mount(s, password)
 
-    def _connected(self, s, err, job):
+    def _start_mount(self, s, password=None, wake=False):
+        self._set_busy(True, (f"Ébresztés: {s['host']} – várom, hogy elinduljon…" if wake
+                              else f"Kapcsolódás: {s['host']}…"))
+        job = _MountJob(self)
+        job.done.connect(lambda err, s=s, job=job, pw=password, w=wake: self._connected(s, err, job, pw, w))
+        root = self.mount_root
+
+        def run():
+            if wake:
+                err = wake_host(s["host"], s["port"])
+                if err:
+                    return err
+            err = mount(s, password, root)
+            if not err:
+                try:
+                    learn_mac(s["host"])         # a MAC-cím a későbbi felébresztéshez (Wake-on-LAN)
+                except Exception:                # noqa: BLE001
+                    pass
+            return err
+        job.start(run)
+
+    def _connected(self, s, err, job, password=None, woke=False):
         job.deleteLater()
         self._set_busy(False)
+        if err and not woke and mac_for(s["host"]) and not reachable(s["host"], s["port"]):
+            self._log(f"⚠ {s['name']}: {err}")
+            if confirm(self.window(), f"{s['name']} ({s['host']}) nem válaszol – lehet, hogy alszik vagy ki "
+                                      "van kapcsolva.\n\nFelébresszem (Wake-on-LAN), és utána csatlakozzak? "
+                                      "Az indulás egy-két percig is eltarthat."):
+                self._start_mount(s, password, wake=True)
+                return
         if err:
             self._log(f"⚠ {s['name']}: {err}")
             QMessageBox.warning(self, APP_NAME, f"{s['name']}: {err}")
@@ -819,6 +915,16 @@ class FtpPage(QWidget):
         self._log(("⇢ Áthelyezés" if move else "→ Másolás")
                   + f" ({len(paths)} elem): {src.current()} → {dst.current()}")
         self.ops.run(paths, dst.current(), move)
+
+    def bulk_rename(self):
+        """Shift+F6: az aktív panel kijelöltjeinek átnevezése mintával (pl. fotók sorszámozása)."""
+        paths = self.active.selected()
+        if not paths:
+            self.status.setText("Shift+F6: jelölj ki valamit.")
+            return
+        from .atnevezes import BulkRenameDialog
+        if BulkRenameDialog(paths, self.window()).exec() == QDialog.DialogCode.Accepted:
+            self._log(f"✏ Tömeges átnevezés: {len(paths)} elem ({self.active.current()})")
 
     def make_dir(self):
         """F7: új könyvtár az aktív panelen."""
