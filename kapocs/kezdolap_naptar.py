@@ -28,7 +28,7 @@ class MonthView(QWidget):
         today = _dt_date.today()
         self.year, self.month, self.selected = today.year, today.month, today
         self.marks = {}                     # dátum -> (google?, saját?)
-        self.setMinimumSize(270, 236)
+        self.setMinimumSize(250, 165)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
         self.setMouseTracking(True)
 
@@ -49,7 +49,7 @@ class MonthView(QWidget):
 
     def _grid(self):
         w, h = self.width(), self.height()
-        head = 30
+        head = 24 if h < 210 else 28
         cols, rows = 8, 7                   # hét-oszlop + 7 nap; fejléc + 6 sor
         cw = w / cols
         ch = (h - head) / rows
@@ -63,22 +63,25 @@ class MonthView(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         head, cw, ch = self._grid()
+        compact = ch < 24
         pal = self.palette()
         txt, muted = pal.text().color(), pal.placeholderText().color()
         accent = QColor("#3D8BD9")
         sunday = QColor("#E06C75" if is_dark() else "#C0392B")
         f = self.font()
-        f.setPixelSize(14)
+        f.setPixelSize(13 if compact else 14)
         f.setBold(True)
         p.setFont(f)
         p.setPen(txt)
         p.drawText(_QRectF(0, 0, self.width(), head), Qt.AlignmentFlag.AlignCenter,
                    f"{self.year}. {HU_MONTHS[self.month - 1]}")
+        ic_sz = 15 if compact else 17
         for i, ic in ((0, "chevron-left"), (1, "chevron-right")):
-            pm = lucide_pixmap(ic, 18, txt.name(), 2)
+            pm = lucide_pixmap(ic, ic_sz, txt.name(), 2)
             if pm is not None:
-                p.drawPixmap(int(6 if i == 0 else self.width() - 24), int(head / 2 - 9), pm)
-        f.setPixelSize(11)
+                p.drawPixmap(int(6 if i == 0 else self.width() - ic_sz - 6),
+                             int((head - ic_sz) / 2), pm)
+        f.setPixelSize(10 if compact else 11)
         p.setFont(f)
         p.setPen(muted)
         p.drawText(_QRectF(0, head, cw, ch), Qt.AlignmentFlag.AlignCenter, "hét")
@@ -90,14 +93,14 @@ class MonthView(QWidget):
         for r in range(6):
             y = head + (r + 1) * ch
             f.setBold(False)
-            f.setPixelSize(11)
+            f.setPixelSize(10 if compact else 11)
             p.setFont(f)
             p.setPen(muted)
             p.drawText(_QRectF(0, y, cw, ch), Qt.AlignmentFlag.AlignCenter, str(d.isocalendar()[1]))
             for c in range(7):
                 x = (c + 1) * cw
                 cell = _QRectF(x, y, cw, ch)
-                rad = min(cw, ch) * 0.42
+                rad = min(cw, ch) * (0.45 if compact else 0.42)
                 center = cell.center()
                 other = d.month != self.month
                 if d == today:
@@ -105,10 +108,10 @@ class MonthView(QWidget):
                     p.setBrush(accent)
                     p.drawEllipse(center, rad, rad)
                 elif d == self.selected:
-                    p.setPen(QPen(accent, 1.6))
+                    p.setPen(QPen(accent, 1.5))
                     p.setBrush(Qt.BrushStyle.NoBrush)
                     p.drawEllipse(center, rad, rad)
-                f.setPixelSize(13)
+                f.setPixelSize(11 if compact else 13)
                 f.setBold(d == today)
                 p.setFont(f)
                 col = QColor("white") if d == today else (sunday if c == 6 else txt)
@@ -123,11 +126,12 @@ class MonthView(QWidget):
                            [QColor("#E67E22") for _ in range(1 if mk[1] else 0)]
                     if d == today:
                         dots = [QColor("white")] * len(dots)
+                    dot_r = 1.8 if compact else 2.2
                     for k, dc in enumerate(dots):
                         p.setPen(Qt.PenStyle.NoPen)
                         p.setBrush(dc)
-                        dx = (k - (len(dots) - 1) / 2) * 6
-                        p.drawEllipse(_QPointF(center.x() + dx, center.y() + rad * 0.72), 2.2, 2.2)
+                        dx = (k - (len(dots) - 1) / 2) * (5 if compact else 6)
+                        p.drawEllipse(_QPointF(center.x() + dx, center.y() + rad * 0.74), dot_r, dot_r)
                 d += _dt_td(days=1)
         p.end()
 

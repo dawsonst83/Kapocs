@@ -1,18 +1,43 @@
-"""Kezdőlap testreszabás: rács-elhelyezés, sorrend, méret, elrejtés, alaphelyzet."""
+"""Kezdőlap testreszabás: rács-elhelyezés, sorrend, méret, magasság, rácssorok, elrejtés, alaphelyzet."""
 
 
 def test_elhelyezes_sorokba():
     from kapocs.kezdolap_racs import pack
     items = [("a", 6), ("b", 6), ("c", 3), ("d", 3), ("e", 3), ("f", 3), ("g", 5), ("h", 7), ("i", 8), ("j", 6)]
     got = pack(items, 1600)
-    assert got[:2] == [("a", 0, 0, 6), ("b", 0, 6, 6)]
+    assert [(r[0], r[1], r[2], r[3]) for r in got[:2]] == [("a", 0, 0, 6), ("b", 0, 6, 6)]
     assert [g[1] for g in got[2:6]] == [1, 1, 1, 1]
-    assert got[6:8] == [("g", 2, 0, 5), ("h", 2, 5, 7)]
-    assert got[8] == ("i", 3, 0, 8) and got[9] == ("j", 4, 0, 6)      # a 6-os már nem fér a 8-as mellé
+    assert [(r[0], r[1], r[2], r[3]) for r in got[6:8]] == [("g", 2, 0, 5), ("h", 2, 5, 7)]
+    assert got[8][:4] == ("i", 3, 0, 8) and got[9][:4] == ("j", 4, 0, 6)   # a 6-os már nem fér a 8-as mellé
+    assert all(g[4] == 1 for g in got)
     mid = pack([("x", 3), ("y", 3), ("z", 8)], 1000)                   # közepes ablak: legalább ⅓
     assert [g[3] for g in mid] == [4, 4, 8]
     assert [g[3] for g in pack([("a", 3), ("b", 6), ("c", 8), ("d", 12)], 800)] == [6, 6, 8, 12]
     assert all(g[3] == 12 for g in pack(items, 300))                   # nagyon keskeny: mind teljes
+
+
+def test_rowspan_es_magassag_mentes(app):
+    from kapocs.common import QSettings
+    from kapocs.kezdolap_racs import pack, load_layout, save_layout
+    placed = pack([("weather", 6, 1), ("calendar", 6, 2), ("cpu", 3, 1), ("gpu", 3, 1)], 1200)
+    assert placed[0][:4] == ("weather", 0, 0, 6)
+    assert placed[1] == ("calendar", 0, 6, 6, 2)
+    assert placed[2][:4] == ("cpu", 1, 0, 3)
+    assert placed[3][:4] == ("gpu", 1, 3, 3)
+
+    st = QSettings("kapocs-teszt-racs-h", "x")
+    st.clear()
+    save_layout(st, {
+        "order": ["weather", "calendar"],
+        "span": {"weather": 6, "calendar": 6},
+        "height": {"calendar": 215},
+        "rowspan": {"calendar": 2},
+        "hidden": [],
+    })
+    lay = load_layout(st, {"weather": 6, "calendar": 6})
+    assert lay["height"]["calendar"] == 215
+    assert lay["rowspan"]["calendar"] == 2
+    st.clear()
 
 
 def test_meret_kisebb_ablakban_is_hat():
@@ -64,32 +89,18 @@ def test_kezdolap_szerkesztes(ctrl_home):
     assert h.edit_bar.isHidden() and not h.dash.overlays
 
 
-def test_tisztitas_a_meghajtok_mellett(ctrl_home):
-    from PyQt6.QtWidgets import QWidget
+def test_tisztitas_es_meghajtok_a_racsban(ctrl_home):
     h, app = ctrl_home
-    real = h.disk_cards
-    try:
-        h.disk_cards = [QWidget() for _ in range(3)]        # 3 meghajtó: a 4. helyen a Tisztítás
-        h._reflow()
-        assert h.c_clean.parent() is h.disk_box and "clean" in h.dash.extra_hidden
-        assert h.disk_grid.indexOf(h.c_clean) == 3 and not h.c_clean.isHidden()
-        assert "clean" not in h.dash.hidden_ids()            # nem kerül a „Rejtett kártyák” közé
-        hs = {w.minimumHeight() for w in h.disk_items} | {w.maximumHeight() for w in h.disk_items}
-        assert len(hs) == 1 and hs.pop() > 0                  # mind egyforma magas
-        h.set_editing(True)                                  # szerkesztéskor a saját helyén
-        assert h.disk_grid.indexOf(h.c_clean) == -1 and h.dash.row_of("clean")
-        h.set_editing(False)
-        assert h.disk_grid.indexOf(h.c_clean) == 3
-        h.disk_cards = [QWidget() for _ in range(4)]        # 4 meghajtó: a saját helyére megy vissza
-        h._reflow()
-        assert h.disk_grid.indexOf(h.c_clean) == -1 and h.dash.row_of("clean")
-        assert not h.c_clean.isHidden()
-        assert h.c_clean.maximumHeight() > 10000             # a saját helyén szabad a magassága
-    finally:
-        for w in h.disk_cards:
-            w.deleteLater()
-        h.disk_cards = real
-        h._reflow()
+    h.rebuild_disks(force=True)
+    h._reflow()
+    assert "clean" in h.dash.cards
+    assert "clean" not in h.dash.extra_hidden
+    assert h.c_clean.parent() is h.dash
+    assert h.c_clean.maximumHeight() > 10000
+    assert h.dash.row_of("clean") is not None
+    for cid in h.dash.cards:
+        if cid.startswith("disk:"):
+            assert h.dash.cards[cid][0].parent() is h.dash
 
 
 def test_elenk_es_egyszeru_grafikonok_valtasa(ctrl_home):
