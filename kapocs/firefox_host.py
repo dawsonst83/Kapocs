@@ -55,12 +55,13 @@ def clean_download(msg) -> dict:
             cookies.append({k: c.get(k) for k in ("name", "value", "domain", "path", "secure", "hostOnly")})
         if len(cookies) >= 300:
             break
-    return {"url": url, "filename": str(msg.get("filename") or "")[:255], "folder": folder[:4096],
+    fname = os.path.basename(str(msg.get("filename") or "").replace("\\", "/"))[:255]   # csak a név
+    return {"url": url, "filename": fname, "folder": folder[:4096],
             "referrer": str(msg.get("referrer") or "")[:8192], "ua": str(msg.get("ua") or "")[:400],
             "cookies": cookies, "source": "firefox"}
 
 
-def send_to_kapocs(payload: bytes, wait_ms=400) -> bool:
+def send_to_kapocs(payload: bytes, wait_ms=150) -> bool:
     from PyQt6.QtNetwork import QLocalSocket
     sock = QLocalSocket()
     sock.connectToServer(APP_ID)
@@ -113,7 +114,7 @@ def handle(msg) -> dict:
     launch_kapocs()
     deadline = time.monotonic() + 25                   # a Kapocs indulása pár másodperc
     while time.monotonic() < deadline:
-        time.sleep(0.4)
+        time.sleep(0.15)                                 # amint a Kapocs megnyitotta a socketet
         if send_to_kapocs(payload):
             return {"ok": True, "started": True}
     return {"ok": False, "error": "a Kapocs nem indult el"}
