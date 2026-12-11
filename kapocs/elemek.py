@@ -25,7 +25,8 @@ class DropArea(QFrame):
         self.on_drop, self.on_click = on_drop, on_click
         self.setAcceptDrops(True)
         self.setMinimumHeight(110)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        if on_click:                                     # csak ha kattintani is lehet rá
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setObjectName("drop")
         self._style(False)
         lay = QVBoxLayout(self)
@@ -187,7 +188,11 @@ class SideButton(QToolButton):
             col.setAlphaF(min(1.0, room / 90))           # becsúszás közben fokozatosan jelenik meg
             p.setPen(col)
             f = QFont(self.font())
-            f.setPointSizeF(f.pointSizeF() * 1.05)
+            ps = f.pointSizeF()
+            if ps > 0:
+                f.setPointSizeF(ps * 1.05)
+            elif f.pixelSize() > 0:                      # pixelben megadott betű (ott nincs pontméret)
+                f.setPixelSize(round(f.pixelSize() * 1.05))
             if hot or self.isChecked():
                 f.setWeight(QFont.Weight.DemiBold)
             p.setFont(f)
@@ -205,7 +210,10 @@ class SideButton(QToolButton):
             event.ignore()
 
     def dragMoveEvent(self, event):
-        self.dragEnterEvent(event)
+        if self._drag:                                   # már elfogadtuk: ne elemezze újra minden mozdulatnál
+            event.acceptProposedAction()
+        else:
+            self.dragEnterEvent(event)
 
     def dragLeaveEvent(self, event):
         self._drag = False
