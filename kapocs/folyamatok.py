@@ -10,6 +10,7 @@ A /proc alapján, rendszergazdai jog nélkül, csak a saját felhasználó progr
 import glob
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -135,8 +136,12 @@ def desktop_index() -> dict:
                 elif k == "Icon":
                     icon = v
                 elif k == "Exec" and not execn:
-                    parts = [p for p in v.split() if "=" not in p or p.startswith("/")]
-                    if parts and parts[0] in ("env", "flatpak") and len(parts) > 1:
+                    try:                                # idézőjeles, szóközös út (AppImage, Wine)
+                        words = shlex.split(v)
+                    except ValueError:
+                        words = v.split()
+                    parts = [p for p in words if "=" not in p or p.startswith("/")]
+                    while parts and parts[0] in ("env", "flatpak", "run") and len(parts) > 1:
                         parts = parts[1:]
                     execn = os.path.basename(parts[0].strip('"')) if parts else ""
                 elif k == "StartupWMClass":
@@ -172,8 +177,11 @@ def pretty(key: str):
 # ---------------------------------------------------------------- videókártya programonként
 def nvidia_pmon(timeout=4):
     """{pid: (sm%, fb_MiB)} az nvidia-smi pmon egyetlen mintájából; None, ha nincs NVIDIA."""
-    if not shutil.which("nvidia-smi"):
+    if not shutil.which("nvidia-smi") or not os.path.isdir("/proc/driver/nvidia"):
         return None
+    for st in glob.glob("/sys/bus/pci/drivers/nvidia/*/power/runtime_status"):
+        if _read(st).strip() == "suspended":
+            return {}                                   # alszik (hibrid laptop): ne ébresszük fel
     try:
         r = subprocess.run(["nvidia-smi", "pmon", "-c", "1", "-s", "um"],
                            capture_output=True, text=True, timeout=timeout)
@@ -212,12 +220,18 @@ def parse_pmon(text: str) -> dict:
 def drm_fdinfo(pid: str, proc="/proc"):
     """(GPU-idő ns, VRAM bájt) a /proc/<pid>/fdinfo DRM-soraiból (AMD, Intel; kliensenként egyszer)."""
     base = os.path.join(proc, pid, "fdinfo")
+    fd_dir = os.path.join(proc, pid, "fd")
     try:
         fds = os.listdir(base)
     except OSError:
         return 0, 0
     seen, busy, vram = set(), 0, 0
     for fd in fds:
+        try:                                            # csak a videókártya-eszközök (a többi socket stb.)
+            if not os.readlink(os.path.join(fd_dir, fd)).startswith("/dev/dri/"):
+                continue
+        except OSError:
+            continue
         t = _read(os.path.join(base, fd))
         if "drm-client-id" not in t:
             continue
