@@ -99,6 +99,12 @@ class Photo(QDBusAbstractAdaptor):
         print(f"PHOTO {QUrl(url).toLocalFile()}", flush=True)
 
 
+@pyqtClassInfo("D-Bus Interface", "org.kde.kdeconnect.device.share")
+class Share(QDBusAbstractAdaptor):                 # régebbi KDE Connect: csak shareUrl (shareUrls nincs)
+    @pyqtSlot(str)
+    def shareUrl(self, url): print(f"SHARE {url}", flush=True)
+
+
 @pyqtClassInfo("D-Bus Interface", "org.kde.kdeconnect.device.findmyphone")
 class Find(QDBusAbstractAdaptor):
     @pyqtSlot()
@@ -117,6 +123,7 @@ export("/modules/kdeconnect/devices/abc123/notifications/n2", Note)
 export("/modules/kdeconnect/devices/abc123/mprisremote", Mpris)
 export("/modules/kdeconnect/devices/abc123/sftp", Sftp)
 export("/modules/kdeconnect/devices/abc123/photo", Photo)
+export("/modules/kdeconnect/devices/abc123/share", Share)
 assert bus.registerService("org.kde.kdeconnect")
 print("fake kdeconnect ready", flush=True)
 app.exec()

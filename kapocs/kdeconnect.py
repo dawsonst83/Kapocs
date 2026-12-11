@@ -4,14 +4,19 @@ nincs telepítve vagy nem fut, minden függvény csendben üres eredményt ad.""
 from .common import *  # noqa: F401,F403
 
 try:
-    from PyQt6.QtDBus import QDBusConnection, QDBusInterface, QDBusMessage
+    from PyQt6.QtDBus import QDBus, QDBusConnection, QDBusInterface, QDBusMessage
 except ImportError:                       # QtDBus nélkül nincs KDE Connect
-    QDBusConnection = QDBusInterface = QDBusMessage = None
+    QDBus = QDBusConnection = QDBusInterface = QDBusMessage = None
 
 
 def _ok(msg) -> bool:
     """Igaz, ha a D-Bus válasz nem hiba (pl. a telefon nem ad térerőt: nincs ilyen objektum)."""
     return msg.type() != QDBusMessage.MessageType.ErrorMessage
+
+def _is_int(v) -> bool:
+    """Egész szám, de nem bool (a True is int Pythonban: ne látsszon 1% akkunak)."""
+    return isinstance(v, int) and not isinstance(v, bool)
+
 
 SERVICE = "org.kde.kdeconnect"
 NOTIF_IF = "org.kde.kdeconnect.device.notifications.notification"
@@ -33,6 +38,19 @@ class KDEConnect:
         i.setTimeout(1500)
         return i if i.isValid() else None
 
+    def _msg(self, path, iface, method, *args):
+        """Közvetlen D-Bus-hívás: a QDBusInterface minden példánya egy rejtett Introspect-kérés is
+        lenne – a 5–10 mp-enkénti frissítésnél ez a forgalom fele."""
+        if not self.bus:
+            self._last_ok = False
+            return None
+        m = QDBusMessage.createMethodCall(SERVICE, path, iface, method)
+        if args:
+            m.setArguments(list(args))
+        rep = self.bus.call(m, QDBus.CallMode.Block, 1500)
+        self._last_ok = _ok(rep)
+        return rep if self._last_ok else None
+
     def available(self) -> bool:
         if not self.bus:
             return False
@@ -49,46 +67,30 @@ class KDEConnect:
                     or os.path.exists("/usr/lib/kdeconnectd"))
 
     def _call(self, path, iface, method, *args):
-        i = self._iface(path, iface)
-        if i is None:
-            self._last_ok = False
+        rep = self._msg(path, iface, method, *args)
+        if rep is None:
             return None
-        msg = i.call(method, *args)
-        self._last_ok = _ok(msg)
-        if not self._last_ok:
-            return None
-        a = msg.arguments()
+        a = rep.arguments()
         return a[0] if a else None
 
     def _prop(self, path, iface, name):
         """Egy D-Bus-tulajdonság a szabványos Properties.Get hívással. (A QDBusInterface.property()
         PyQt6-ban nem működik a távoli tulajdonságokra – ezért látszott csak „Telefon”.)"""
-        if not self.bus:
+        rep = self._msg(path, "org.freedesktop.DBus.Properties", "Get", iface, name)
+        if rep is None or not rep.arguments():
             return None
-        props = QDBusInterface(SERVICE, path, "org.freedesktop.DBus.Properties", self.bus)
-        props.setTimeout(1500)
-        msg = props.call("Get", iface, name)
-        if not _ok(msg):
-            return None
-        args = msg.arguments()
-        if not args:
-            return None
-        v = args[0]
+        v = rep.arguments()[0]
         if hasattr(v, "variant"):                      # QDBusVariant → a benne lévő érték
             v = v.variant()
         return v
 
     def _all(self, path, iface) -> dict:
         """Egy objektum összes D-Bus-tulajdonsága egyetlen hívással."""
-        if not self.bus:
-            return {}
-        props = QDBusInterface(SERVICE, path, "org.freedesktop.DBus.Properties", self.bus)
-        props.setTimeout(1500)
-        msg = props.call("GetAll", iface)
-        if not _ok(msg) or not msg.arguments():
+        rep = self._msg(path, "org.freedesktop.DBus.Properties", "GetAll", iface)
+        if rep is None or not rep.arguments():
             return {}
         out = {}
-        for k, v in dict(msg.arguments()[0]).items():
+        for k, v in dict(rep.arguments()[0]).items():
             out[str(k)] = v.variant() if hasattr(v, "variant") else v
         return out
 
@@ -100,14 +102,15 @@ class KDEConnect:
         out = []
         for did in ids:
             p = f"{BASE}/devices/{did}"
-            d = dict(id=did, name=self._prop(p, "org.kde.kdeconnect.device", "name") or "Telefon",
-                     type=self._prop(p, "org.kde.kdeconnect.device", "type") or "smartphone")
-            d["charge"] = self._prop(p + "/battery", "org.kde.kdeconnect.device.battery", "charge")
-            d["charging"] = bool(self._prop(p + "/battery", "org.kde.kdeconnect.device.battery", "isCharging"))
-            d["signal"] = self._prop(p + "/connectivity_report",
-                                     "org.kde.kdeconnect.device.connectivity_report", "cellularNetworkStrength")
-            d["net"] = self._prop(p + "/connectivity_report",
-                                  "org.kde.kdeconnect.device.connectivity_report", "cellularNetworkType") or ""
+            dev = self._all(p, "org.kde.kdeconnect.device")           # objektumonként egy GetAll
+            bat = self._all(p + "/battery", "org.kde.kdeconnect.device.battery")
+            con = self._all(p + "/connectivity_report", "org.kde.kdeconnect.device.connectivity_report")
+            d = dict(id=did, name=str(dev.get("name") or "Telefon"), type=str(dev.get("type") or "smartphone"))
+            d["charge"] = bat.get("charge") if _is_int(bat.get("charge")) else None
+            d["charging"] = bool(bat.get("isCharging"))
+            sig = con.get("cellularNetworkStrength")
+            d["signal"] = sig if _is_int(sig) else None
+            d["net"] = str(con.get("cellularNetworkType") or "")
             notes = self._call(p + "/notifications", "org.kde.kdeconnect.device.notifications",
                                "activeNotifications")
             d["notifications"] = len(notes) if isinstance(notes, (list, tuple)) else None
@@ -138,11 +141,11 @@ class KDEConnect:
             return None
         title, artist = str(pr.get("title") or ""), str(pr.get("artist") or "")
         player = str(pr.get("player") or "")
-        if not (title or artist):
+        if not player or not (title or artist):        # bezárt lejátszó: a régi cím még ott maradhat
             return None
         vol = pr.get("volume")
         return dict(player=player, title=title, artist=artist, playing=bool(pr.get("isPlaying")),
-                    volume=int(vol) if isinstance(vol, int) and 0 <= vol <= 100 else None)
+                    volume=int(vol) if _is_int(vol) and 0 <= vol <= 100 else None)
 
     def media_action(self, did, action):
         if action in MEDIA_ACTIONS:
@@ -196,14 +199,22 @@ class KDEConnect:
         self._call(f"{BASE}/devices/{did}/ping", "org.kde.kdeconnect.device.ping", "sendPing")
 
     def share(self, did, paths):
-        for path in paths:
-            self._call(f"{BASE}/devices/{did}/share", "org.kde.kdeconnect.device.share",
-                       "shareUrl", QUrl.fromLocalFile(path).toString())
+        """Egy átvitelként (shareUrls, újabb KDE Connect), különben fájlonként (shareUrl)."""
+        urls = [QUrl.fromLocalFile(p).toString() for p in paths]
+        if not urls:
+            return
+        path, iface = f"{BASE}/devices/{did}/share", "org.kde.kdeconnect.device.share"
+        if len(urls) > 1:
+            self._call(path, iface, "shareUrls", urls)
+            if self._last_ok:
+                return
+        for u in urls:
+            self._call(path, iface, "shareUrl", u)
 
 
 def battery_level(charge) -> str:
     """Az akku színe: green (50% fölött), amber (16–50%), red (15% és alatta)."""
-    if not isinstance(charge, int) or charge < 0:
+    if not _is_int(charge) or charge < 0:
         return "green"
     return "green" if charge > 50 else "amber" if charge > 15 else "red"
 
@@ -213,7 +224,7 @@ def network_text(d) -> str:
     sig = d.get("signal")
     net = str(d.get("net") or "")
     has_mobile = net and net.lower() not in ("unknown", "none", "no signal")
-    if not (isinstance(sig, int) and sig >= 0 and (has_mobile or sig > 0)):
+    if not (_is_int(sig) and sig >= 0 and (has_mobile or sig > 0)):
         return ""
     bars = "▂▄▆█"
     return f"{net or 'Mobilhálózat'}  " + "".join(bars[i] if i < sig else "·" for i in range(4)) + f"  ({sig}/4)"
@@ -222,13 +233,10 @@ def network_text(d) -> str:
 def kdc_summary(d) -> str:
     """Rövid szöveg: „87% (tölt) · 4G ▂▄▆_ · 3 értesítés”."""
     parts = []
-    if isinstance(d.get("charge"), int) and d["charge"] >= 0:
+    if _is_int(d.get("charge")) and d["charge"] >= 0:
         parts.append(f"{d['charge']}%" + (" (tölt)" if d.get("charging") else ""))
-    sig = d.get("signal")
-    net = str(d.get("net") or "")
-    has_mobile = net and net.lower() not in ("unknown", "none", "no signal")
-    if isinstance(sig, int) and sig >= 0 and (has_mobile or sig > 0):   # wifis tabletnél nincs térerő
-        bars = "▂▄▆█"
+    if network_text(d):                          # wifis tabletnél nincs térerő
+        sig, bars = d["signal"], "▂▄▆█"
         parts.append(f"{d.get('net') or 'térerő'} " + "".join(bars[i] if i < sig else "·" for i in range(4)))
     n = d.get("notifications")
     if isinstance(n, int):

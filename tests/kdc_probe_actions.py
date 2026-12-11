@@ -23,4 +23,5 @@ out["before_mount"] = k.sftp_status("abc123")["mounted"]
 k.sftp_mount("abc123")
 out["after_mount"] = k.sftp_status("abc123")
 k.request_photo("abc123", "/tmp/kép 1.jpg")
+k.share("abc123", ["/tmp/a.jpg", "/tmp/b.jpg"])
 print(json.dumps(out, ensure_ascii=False))

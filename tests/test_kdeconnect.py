@@ -46,3 +46,11 @@ def test_kdeconnect_media_valasz_sftp_foto(tmp_path):
     assert st["mounted"] and st["point"] == str(tmp_path / "mnt")
     assert st["dirs"] == {str(tmp_path / "mnt") + "/storage/emulated/0": "Belső tárhely"}
     assert "PHOTO /tmp/kép 1.jpg" in out
+    assert "SHARE file:///tmp/a.jpg" in out and "SHARE file:///tmp/b.jpg" in out   # visszalépés fájlonként
+
+
+def test_bool_nem_szam_es_bezart_lejatszo():
+    from kapocs.kdeconnect import battery_level, network_text, kdc_summary
+    assert battery_level(True) == "green"                    # nem „1%”
+    assert network_text(dict(signal=True, net="4G")) == ""
+    assert kdc_summary(dict(charge=True, signal=True, net="4G", notifications=None)) == ""
