@@ -1,5 +1,11 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 2.2.8
+- Fájlkezelő: Home gomb hozzáadása és elérési út javítás.
+- Fájlkezelő: Új gomb hozzáadása
+- Fájlkezelő: Program hozzárendelhetősége lehetőség
+- Fejléc: a futó verziószám automatikus megjelenítése a készítői felirat mellett.
+
 ## 2.2.7
 - Kezdőlap: 2D-s rácspakolás `rowspan` és kártyamagasság-állítás támogatással, kompaktabb kártyaméretekkel és elrendezésmentéssel.
 - Kezdőlap: új CoolerControl kártya, valamint önálló meghajtó- és tisztításkártyák.

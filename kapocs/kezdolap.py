@@ -35,7 +35,7 @@ import re
 
 
 def aktualis_verzio() -> str:
-    valtozasok = Path(__file__).resolve().parent.parent / "valtozasok.txt"
+    valtozasok = Path(__file__).resolve().parent / "valtozasok.txt"
     if valtozasok.exists():
         m = re.search(r"^##\s+v?([0-9]+(?:\.[0-9]+)+)", valtozasok.read_text(encoding="utf-8"), re.M)
         if m:

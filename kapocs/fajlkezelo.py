@@ -6,13 +6,13 @@ from .localsend import *  # noqa: F401,F403
 from .tavoli import *  # noqa: F401,F403
 from .kozeli import *  # noqa: F401,F403
 
-
-
+from configparser import ConfigParser, Error as ConfigError
+from PyQt6.QtCore import QMimeDatabase
 from PyQt6.QtWidgets import QStyledItemDelegate, QStyle, QStyleOptionViewItem  # noqa: E402
 from PyQt6.QtGui import QTextLayout, QTextOption, QPalette  # noqa: E402
-from PyQt6.QtCore import QPointF, QRect  # noqa: E402
+from PyQt6.QtCore import QPointF, QRect, QVariantAnimation as _QVA, QEasingCurve as _QEC, QDir as _QDir  # noqa: E402
 from .meghajtok import *  # noqa: F401,F403
-from .tulajdonsagok import PropertiesDialog  # noqa: E402
+from .tulajdonsagok import PropertiesDialog, _desktop_dirs, _default_desktop_id  # noqa: E402
 from .archivum import *  # noqa: F401,F403
 from .elokep import ThumbLoader, kind_of, video_tool_missing  # noqa: F401
 from .atvitel import TransferPanel  # noqa: E402
@@ -27,14 +27,12 @@ class IconNameDelegate(QStyledItemDelegate):
     és csak az utolsó sor rövidül középen, hogy a vége (pl. .part1.rar) látsszon."""
 
     def sizeHint(self, option, index):
-        # a rácsot a FilesPage._set_icon_size adja meg; az elem töltse ki a cellát
         view = self.parent()
         if isinstance(view, QListView) and view.gridSize().isValid():
             return view.gridSize() - QSize(4, 4)
         return super().sizeHint(option, index)
 
     def _lines(self, text, fm, width):
-        # aláhúzás, kötőjel és pont után is törhet a sor (mint a Dolphinban)
         zw = "\u200b"
         text = re.sub(r"([_\-.])", r"\1" + zw, text)
         opt = QTextOption()
@@ -122,8 +120,17 @@ class FileOps(QObject):
         super().__init__(parent)
         self._cancel = threading.Event()
         self._pause = threading.Event()
-        self._job = {}
+        self._reset_stats()
         self._busy = False
+
+    def _reset_stats(self):
+        self._job = {}
+        self._total = 0
+        self._done_b = 0
+        self._t0 = 0.0
+        self._last = 0.0
+        self._paused_s = 0.0
+        self._recent = deque()
 
     @property
     def busy(self) -> bool:
@@ -140,11 +147,14 @@ class FileOps(QObject):
         self._busy = True
         self._cancel.clear()
         self._pause.clear()
+        self._reset_stats()
 
         def wrapped():
             try:
                 target(*args)
             finally:
+                self._reset_stats()
+                self._pause.clear()
                 self._busy = False
         threading.Thread(target=wrapped, daemon=True).start()
         return True
@@ -173,7 +183,7 @@ class FileOps(QObject):
         t = time.monotonic()
         while self._pause.is_set() and not self._cancel.is_set():
             time.sleep(0.1)
-        self._paused_s += time.monotonic() - t          # a szünet nem számít bele az átlagba
+        self._paused_s += time.monotonic() - t
         self._recent.clear()
 
     def compress(self, paths, target, fmt):
@@ -193,7 +203,6 @@ class FileOps(QObject):
         return True
 
     def extract(self, archives, folder, own_folder=True, password=None):
-        # darabolt archívumból csak egyszer (az első részből) bont ki
         firsts = list(dict.fromkeys(first_volume(a) for a in archives))
 
         def work():
@@ -212,7 +221,7 @@ class FileOps(QObject):
                     extract_archive(a, dest, password, prog)
                 except PasswordNeeded:
                     if own_folder:
-                        shutil.rmtree(dest, ignore_errors=True)     # félkész mappa ne maradjon
+                        shutil.rmtree(dest, ignore_errors=True)
                     try:
                         self.sig_password.emit(a, folder, own_folder, password is not None)
                     except RuntimeError:
@@ -232,7 +241,6 @@ class FileOps(QObject):
         except RuntimeError:
             pass
 
-    # --- másolás / áthelyezés, százalékkal, sebességgel, megszakíthatóan
     @staticmethod
     def _size(path) -> int:
         try:
@@ -260,16 +268,14 @@ class FileOps(QObject):
 
     def _tick(self, verb, name):
         now = time.monotonic()
-        recent = getattr(self, "_recent", None)
-        if recent is not None:
-            recent.append((now, self._done_b))
-            while len(recent) > 2 and now - recent[0][0] > 1.5:
-                recent.popleft()
+        self._recent.append((now, self._done_b))
+        while len(self._recent) > 2 and now - self._recent[0][0] > 1.5:
+            self._recent.popleft()
         if now - self._last < 0.25 and self._done_b < self._total:
             return
         self._last = now
         pct = int(self._done_b * 100 / self._total) if self._total else 100
-        el = now - self._t0 - getattr(self, "_paused_s", 0.0)
+        el = now - self._t0 - self._paused_s
         speed = self._done_b / el if el > 0.5 else 0
         parts = [f"{verb}… {pct}%"]
         if speed:
@@ -278,8 +284,8 @@ class FileOps(QObject):
         parts.append(name)
         self._emit(self.sig_progress, " – ".join(parts))
         self._emit(self.sig_percent, pct)
-        if self._job and recent:
-            t0, d0 = recent[0]
+        if self._job and self._recent:
+            t0, d0 = self._recent[0]
             cur = (self._done_b - d0) / (now - t0) if now - t0 > 0.2 else speed
             avg = self._done_b / max(el, 0.001)
             st = dict(self._job, done=self._done_b, total=self._total, speed=cur, avg=avg,
@@ -311,8 +317,7 @@ class FileOps(QObject):
             try:
                 shutil.copystat(src, dst)
             except OSError:
-                pass                    # pl. FTP-n / FAT-on nem állítható a dátum vagy a jog: a fájl jó
-
+                pass
         except BaseException:
             try:
                 os.remove(dst)
@@ -337,15 +342,14 @@ class FileOps(QObject):
         verb = "Áthelyezés" if move else "Másolás"
         errors, cancelled = 0, False
         dest_n = os.path.normpath(dest)
-        # ugyanazon a meghajtón az áthelyezés csak átnevezés (azonnali) – az nem számít a méretbe
         jobs = []
         for src in paths:
             src_n = os.path.normpath(src)
             if dest_n == src_n or dest_n.startswith(src_n + os.sep):
-                errors += 1                     # mappát önmagába nem lehet
+                errors += 1
                 continue
             if move and os.path.dirname(src_n) == dest_n:
-                continue                        # ugyanoda áthelyezés: nincs teendő
+                continue
             rename = move and self._same_fs(src_n, dest_n)
             jobs.append((src_n, rename))
         self._total = sum(self._size(s) for s, rename in jobs if not rename) or 0
@@ -372,7 +376,7 @@ class FileOps(QObject):
                     try:
                         self._copy_tree(src_n, target, verb)
                     except BaseException:
-                        shutil.rmtree(target, ignore_errors=True)     # félkész mappa ne maradjon
+                        shutil.rmtree(target, ignore_errors=True)
                         raise
                     if move:
                         shutil.rmtree(src_n)
@@ -396,7 +400,7 @@ class FileOps(QObject):
 
 
 class _ShrinkBridge(QObject):
-    done = pyqtSignal(list, list)            # (elkészültek, hibák) – a háttérszálból a fő szálra
+    done = pyqtSignal(list, list)
 
 
 class HuFileModel(QFileSystemModel):
@@ -404,7 +408,6 @@ class HuFileModel(QFileSystemModel):
     HEADERS = ("Név", "Méret", "Típus", "Módosítva")
 
     def set_thumbs(self, loader):
-        """Előképek be (ThumbLoader) vagy ki (None)."""
         old = getattr(self, "thumbs", None)
         if old is loader:
             return
@@ -435,12 +438,11 @@ class HuFileModel(QFileSystemModel):
                 return "" if self.isDir(index) else human_size(self.size(index))
             return self.lastModified(index).toString("yyyy.MM.dd. HH:mm")
         if role == Qt.ItemDataRole.DecorationRole and index.column() == 0:
-            # előbb az előkép: a témaikon (pl. image-jpeg) mindig van, az nem nyomhatja el
             th = getattr(self, "thumbs", None)
             if th is not None and not self.isDir(index):
                 p = self.filePath(index)
                 if kind_of(p):
-                    t = th.get(p)                       # kész előkép, vagy most kezdi el (háttérben)
+                    t = th.get(p)
                     if t is not None:
                         return t
             ic = super().data(index, role)
@@ -467,10 +469,6 @@ def move_to_trash(path: str) -> bool:
     if gio:
         return subprocess.run([gio, "trash", path], capture_output=True).returncode == 0
     return False
-
-
-
-from PyQt6.QtCore import QVariantAnimation as _QVA, QEasingCurve as _QEC, QDir as _QDir  # noqa: E402
 
 
 class _TreeHandle(QWidget):
@@ -521,7 +519,6 @@ class FolderTreePanel(QFrame):
         self.tree.setFrameShape(QFrame.Shape.NoFrame)
         self.tree.setMouseTracking(True)
         self.tree.clicked.connect(self._clicked)
-        # a fa fölött: cím és rögzítő gomb
         self.body = QWidget(self)
         bl = QVBoxLayout(self.body)
         bl.setContentsMargins(4, 4, 2, 2)
@@ -579,7 +576,6 @@ class FolderTreePanel(QFrame):
             "QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }"
             "QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }")
 
-    # --- elhelyezés a fájlnézet jobb szélén
     def place(self):
         v = self.page.views.geometry()
         self.setGeometry(v.right() + 1 - self._w, v.top(), self._w, v.height())
@@ -636,7 +632,6 @@ class FolderTreePanel(QFrame):
         self.open_timer.stop()
         self.close_timer.start()
 
-    # --- tartalom
     def set_root(self, path):
         path = os.path.normpath(path or "/")
         if path == self.root:
@@ -661,6 +656,160 @@ class FolderTreePanel(QFrame):
             self.page.go(path)
 
 
+class PathBreadcrumbBar(QFrame):
+    """Dolphin-szerű kattintható elérési út sáv; üres részre vagy gombra kattintva kézzel szerkeszthető."""
+
+    path_clicked = pyqtSignal(str)
+    edit_requested = pyqtSignal()
+
+    def __init__(self, line_edit: QLineEdit, parent=None):
+        super().__init__(parent)
+        self._line_edit = line_edit
+        self._editing = False
+        self._current_path = ""
+
+        self.setObjectName("crumb_bar")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(4, 1, 4, 1)
+        lay.setSpacing(0)
+
+        self._scroll = QScrollArea(self)
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._scroll.setStyleSheet("background: transparent;")
+
+        self._inner = QWidget(self._scroll)
+        self._inner.setStyleSheet("background: transparent;")
+        self._crumb_lay = QHBoxLayout(self._inner)
+        self._crumb_lay.setContentsMargins(2, 0, 2, 0)
+        self._crumb_lay.setSpacing(1)
+        self._scroll.setWidget(self._inner)
+
+        self._edit_btn = QToolButton(self)
+        ic = lucide_icon("pencil", "#5D6166")
+        if ic.isNull():
+            self._edit_btn.setText("✎")
+        else:
+            self._edit_btn.setIcon(ic)
+            self._edit_btn.setIconSize(QSize(15, 15))
+        self._edit_btn.setAutoRaise(True)
+        self._edit_btn.setToolTip("Útvonal kézi szerkesztése (Ctrl+L)")
+        self._edit_btn.clicked.connect(self.start_edit)
+
+        lay.addWidget(self._scroll, 1)
+        lay.addWidget(self._line_edit, 1)
+        lay.addWidget(self._edit_btn, 0)
+
+        self._line_edit.hide()
+        self._apply_style()
+
+    def _apply_style(self):
+        dark = is_dark()
+        bg = "rgba(255,255,255,0.06)" if dark else "rgba(255,255,255,0.72)"
+        border = "rgba(255,255,255,0.16)" if dark else "rgba(0,0,0,0.14)"
+        self.setStyleSheet(
+            f"QFrame#crumb_bar {{ background: {bg}; border: 1px solid {border}; border-radius: 8px; }}"
+        )
+
+    def set_path(self, path: str):
+        self._current_path = os.path.normpath(path) if path else ""
+        self._apply_style()
+        if not self._editing:
+            self._rebuild()
+
+    def _clear(self):
+        while self._crumb_lay.count():
+            item = self._crumb_lay.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+
+    def _rebuild(self):
+        self._clear()
+        if not self._current_path:
+            return
+
+        parts = os.path.normpath(self._current_path).split(os.sep)
+        nodes = []
+        if self._current_path.startswith(os.sep):
+            nodes.append(("/", "/"))
+            acc = ""
+            for p in parts[1:]:
+                if not p:
+                    continue
+                acc = f"{acc}/{p}" if acc else f"/{p}"
+                nodes.append((p, acc))
+        else:
+            acc = ""
+            for p in parts:
+                if not p:
+                    continue
+                acc = os.path.join(acc, p) if acc else p
+                nodes.append((p, acc))
+
+        dark = is_dark()
+        hover_bg = "rgba(255,255,255,0.14)" if dark else "rgba(0,0,0,0.08)"
+        sep_col = "rgba(255,255,255,0.45)" if dark else "rgba(0,0,0,0.40)"
+
+        for i, (label, target) in enumerate(nodes):
+            btn = QPushButton(label, self._inner)
+            btn.setFlat(True)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setToolTip(target)
+            is_last = i == len(nodes) - 1
+            weight = "600" if is_last else "400"
+            btn.setStyleSheet(
+                f"QPushButton {{ background: transparent; border: none; border-radius: 5px;"
+                f" padding: 3px 6px; font-weight: {weight}; min-height: 16px; }}"
+                f"QPushButton:hover {{ background: {hover_bg}; }}"
+            )
+            btn.clicked.connect(lambda _=False, dest=target: self.path_clicked.emit(dest))
+            self._crumb_lay.addWidget(btn)
+
+            if not is_last:
+                sep = QLabel("›", self._inner)
+                sep.setStyleSheet(f"color: {sep_col}; padding: 0 1px; background: transparent;")
+                self._crumb_lay.addWidget(sep)
+
+        self._crumb_lay.addStretch(1)
+        QTimer.singleShot(0, lambda: self._scroll.horizontalScrollBar().setValue(
+            self._scroll.horizontalScrollBar().maximum()
+        ))
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and not self._editing:
+            self.start_edit()
+            return
+        super().mousePressEvent(event)
+
+    def start_edit(self):
+        if self._editing:
+            return
+        self._editing = True
+        self._scroll.hide()
+        self._edit_btn.hide()
+        self._line_edit.setText(self._current_path)
+        self._line_edit.show()
+        self._line_edit.setFocus()
+        self._line_edit.selectAll()
+        self.edit_requested.emit()
+
+    def end_edit(self, submit: bool = False):
+        if not self._editing:
+            return
+        self._editing = False
+        self._line_edit.hide()
+        self._scroll.show()
+        self._edit_btn.show()
+        self._rebuild()
+        if submit:
+            self.path_clicked.emit(os.path.expanduser(self._line_edit.text().strip()))
+
+
 class FilesPage(QWidget):
     """Egyszerű fájlkezelő: böngészés, megnyitás, küldés, másolás, átnevezés, kuka."""
 
@@ -670,12 +819,13 @@ class FilesPage(QWidget):
         self.drive = None
         self.history, self.future = [], []
         self.cut_mode = False
-        self.ops = FileOps()
+        self._can_cancel = False
+        self.ops = FileOps(self)
         self.ops.sig_progress.connect(self._set_status)
         self.ops.sig_done.connect(self._ops_done)
         self.ops.sig_percent.connect(self._set_percent)
         self.ops.sig_password.connect(self._ask_archive_password)
-        self.ops.sig_cancellable.connect(lambda on: self.stop_btn.setVisible(on and not self.transfer.active))
+        self.ops.sig_cancellable.connect(self._set_cancellable)
         self.ops.sig_stats.connect(self._transfer_stats)
         self.ops.sig_busy.connect(lambda: QMessageBox.information(
             self.window(), APP_NAME, "Még fut az előző fájlművelet. Várd meg, vagy állítsd le (Mégse)."))
@@ -701,7 +851,7 @@ class FilesPage(QWidget):
         st = self.style()
 
         lucide_for = {"go-previous": "arrow-left", "go-next": "arrow-right", "go-up": "arrow-up",
-                      "view-list-icons": "layout-grid", "view-list-details": "list",
+                      "go-home": "house", "view-list-icons": "layout-grid", "view-list-details": "list",
                       "folder-new": "folder-plus", "system-file-manager": "folder-open"}
 
         def tbtn(sp, theme, tip, fn):
@@ -714,14 +864,22 @@ class FilesPage(QWidget):
             b.clicked.connect(fn)
             bar.addWidget(b)
             return b
+
         SP = QStyle.StandardPixmap
         self.b_back = tbtn(SP.SP_ArrowBack, "go-previous", "Vissza (Alt+Bal)", self.back)
         self.b_fwd = tbtn(SP.SP_ArrowForward, "go-next", "Előre (Alt+Jobb)", self.forward)
         self.b_up = tbtn(SP.SP_ArrowUp, "go-up", "Fel egy szintet (Backspace)", self.up)
+
+        self.b_home = tbtn(SP.SP_DirHomeIcon, "go-home", "Ugrás a meghajtó gyökerébe", self.go_drive_root)
+
         self.path = QLineEdit()
         self.path.setToolTip("Írj be egy útvonalat, és nyomj Entert")
-        self.path.returnPressed.connect(lambda: self.go(os.path.expanduser(self.path.text().strip())))
-        bar.addWidget(self.path, 1)
+        self.path.returnPressed.connect(self._submit_path_edit)
+
+        self.crumb = PathBreadcrumbBar(self.path, self)
+        self.crumb.path_clicked.connect(self.go)
+        bar.addWidget(self.crumb, 1)
+
         self.search = QLineEdit()
         self.search.setPlaceholderText("🔍 Szűrés ebben a mappában…")
         self.search.setClearButtonEnabled(True)
@@ -758,7 +916,7 @@ class FilesPage(QWidget):
         self.model.setReadOnly(True)
         self.model.setNameFilterDisables(False)
         self._apply_hidden()
-        # két nézet ugyanazon az adaton: részletes lista és ikonok (mint a Dolphinban)
+
         self.tree = QTreeView()
         self.tree.setModel(self.model)
         self.tree.setSortingEnabled(True)
@@ -784,6 +942,7 @@ class FilesPage(QWidget):
         self.icons.setUniformItemSizes(True)
         self.icons.setSpacing(6)
         self.icons.viewport().installEventFilter(self)
+        self.path.installEventFilter(self)
         self._set_icon_size(int(ctrl.settings.value("files/icon_size", 64)))
 
         for v in (self.tree, self.icons):
@@ -799,7 +958,7 @@ class FilesPage(QWidget):
         self.views.addWidget(self.tree)
         self.views.addWidget(self.icons)
         lay.addWidget(self.views, 1)
-        # kicsúszó mappafa a jobb szélen; a nézetek jobbról helyet hagynak a fülének
+
         self.ftree = FolderTreePanel(self)
         self.ftree.set_hidden(self.b_hidden.isChecked())
         self.apply_tree_opt()
@@ -813,12 +972,13 @@ class FilesPage(QWidget):
         self.bar.setFixedHeight(16)
         self.bar.setFormat("%p%")
         self.bar.hide()
-        # másolás / áthelyezés közben: széles panel sebességgörbével (atvitel.py)
+
         self.transfer = TransferPanel(self)
         self.transfer.pause_requested.connect(self.ops.pause)
         self.transfer.cancel_requested.connect(self.ops.cancel)
         self.transfer.open_dest.connect(lambda d: d and os.path.isdir(d) and self.go(d))
         lay.addWidget(self.transfer)
+
         status_row = QHBoxLayout()
         status_row.setContentsMargins(0, 0, 0, 0)
         status_row.addWidget(self.status, 1)
@@ -854,6 +1014,19 @@ class FilesPage(QWidget):
         self._update_nav()
         self.set_mode(str(ctrl.settings.value("files/view", "icons")))
 
+    def _sync_cancel_ui(self):
+        self.stop_btn.setVisible(self._can_cancel and not self.transfer.active)
+
+    def _set_cancellable(self, on: bool):
+        self._can_cancel = bool(on)
+        self._sync_cancel_ui()
+
+    def _submit_path_edit(self):
+        raw = self.path.text().strip()
+        self.crumb.end_edit(submit=False)
+        if raw:
+            self.go(os.path.expanduser(raw))
+
     # --- nézet: ikonok / részletek
     def set_mode(self, mode):
         mode = "details" if mode == "details" else "icons"
@@ -876,12 +1049,15 @@ class FilesPage(QWidget):
         self.ctrl.settings.setValue("files/icon_size", px)
 
     def eventFilter(self, obj, event):
-        # Ctrl + egérgörgő az ikonnézetben: ikonméret (mint a Dolphinban)
         if (obj is self.icons.viewport() and event.type() == event.Type.Wheel
                 and event.modifiers() & Qt.KeyboardModifier.ControlModifier):
             step = 16 if event.angleDelta().y() > 0 else -16
             self._set_icon_size(self.icons.iconSize().width() + step)
             return True
+        if obj is self.path and event.type() == event.Type.FocusOut:
+            crumb = getattr(self, "crumb", None)
+            if crumb is not None:
+                crumb.end_edit(submit=False)
         return super().eventFilter(obj, event)
 
     # --- navigáció
@@ -930,19 +1106,21 @@ class FilesPage(QWidget):
         if not path or not os.path.isdir(path):
             self._set_status(f"⚠ Nem található mappa: {path}")
             self.path.setText(self.current())
+            self.crumb.set_path(self.current())
             return
         path = os.path.normpath(path)
         if remember and self.model.rootPath() and path != self.current():
             self.history.append(self.current())
             self.future.clear()
         self.search.clear()
-        self.thumb_loader.clear_pending()           # az előző mappa még el nem kezdett előképei kimaradnak
+        self.thumb_loader.clear_pending()
         idx = self.model.setRootPath(path)
         for v in (self.tree, self.icons):
             v.clearSelection()
             v.setRootIndex(idx)
             v.scrollToTop()
         self.path.setText(path)
+        self.crumb.set_path(path)
         self.ftree.sync(path)
         self.view.setFocus()
         self._update_nav()
@@ -957,7 +1135,7 @@ class FilesPage(QWidget):
             if idx.isValid() and self.current() == os.path.dirname(os.path.normpath(path)):
                 self.view.setCurrentIndex(idx)
                 self.view.scrollTo(idx, QAbstractItemView.ScrollHint.PositionAtCenter)
-        for ms in (150, 600, 1500):                 # a fájlrendszer-modell a háttérben tölt
+        for ms in (150, 600, 1500):
             QTimer.singleShot(ms, sel)
 
     def back(self):
@@ -979,6 +1157,10 @@ class FilesPage(QWidget):
             if idx.isValid():
                 self.view.setCurrentIndex(idx)
 
+    def go_drive_root(self):
+        if self.drive is not None:
+            self.go(self.drive.path)
+
     def refresh(self):
         self.go(self.current(), remember=False)
         self._update_free()
@@ -986,11 +1168,12 @@ class FilesPage(QWidget):
     def _update_nav(self):
         self.b_back.setEnabled(bool(self.history))
         self.b_fwd.setEnabled(bool(self.future))
-        self.b_up.setEnabled(self.current().rstrip(os.sep) != "")
+        current = self.current()
+        self.b_up.setEnabled(current.rstrip(os.sep) != "")
+        self.b_home.setEnabled(self.drive is not None and current != os.path.normpath(self.drive.path))
 
     def _focus_path(self):
-        self.path.setFocus()
-        self.path.selectAll()
+        self.crumb.start_edit()
 
     def _activated(self, idx):
         p = self.model.filePath(idx)
@@ -1034,15 +1217,15 @@ class FilesPage(QWidget):
 
     def _set_status(self, text):
         if self.transfer.active:
-            return                          # a másolás adatai a panelen látszanak
+            return
         self.status.setText(text)
 
     def _transfer_stats(self, st):
         if not self.transfer.active and st.get("done", 0) >= st.get("total", 0):
-            return                          # pillanatok alatt kész (kis fájl): nem kell panel
+            return
         self.bar.hide()
-        self.stop_btn.hide()
         self.transfer.update_stats(st)
+        self._sync_cancel_ui()
 
     def _set_percent(self, pct):
         if self.transfer.active:
@@ -1098,8 +1281,10 @@ class FilesPage(QWidget):
             self.reveal(made[0])
 
     def _ops_done(self, text):
+        self._can_cancel = False
         self.transfer.finish(text)
         self.bar.hide()
+        self.stop_btn.hide()
         self.status.setText(text)
         self._update_free()
         QTimer.singleShot(5000, self._update_status)
@@ -1124,6 +1309,135 @@ class FilesPage(QWidget):
         except OSError as e:
             QMessageBox.warning(self.window(), APP_NAME, f"Nem sikerült létrehozni:\n{e}")
 
+    def _choose_application(self, title, prompt, mime=""):
+        applications = {}
+        seen = set()
+        for directory in _desktop_dirs():
+            for root, _, files in os.walk(directory):
+                for name in sorted(files):
+                    if not name.endswith(".desktop"):
+                        continue
+                    path = os.path.join(root, name)
+                    desktop_id = os.path.relpath(path, directory).replace(os.sep, "-")
+                    if desktop_id in seen:
+                        continue
+                    seen.add(desktop_id)
+                    config = ConfigParser(interpolation=None, strict=False)
+                    try:
+                        with open(path, encoding="utf-8") as entry:
+                            config.read_file(entry)
+                    except (OSError, ValueError, ConfigError):
+                        continue
+                    if not config.has_section("Desktop Entry"):
+                        continue
+                    data = config["Desktop Entry"]
+                    if data.get("Type") != "Application" or data.get("Hidden", "").lower() == "true":
+                        continue
+                    app_name = data.get("Name")
+                    if not app_name:
+                        continue
+                    supported = mime in data.get("MimeType", "").split(";")
+                    if supported or data.get("NoDisplay", "").lower() != "true":
+                        applications[f"{app_name} ({desktop_id})"] = (desktop_id, path, supported)
+        if not applications:
+            QMessageBox.information(self.window(), APP_NAME, "Nem található választható alkalmazás.")
+            return None, None
+        labels = sorted(applications, key=lambda label: (not applications[label][2], label.casefold()))
+        current_id = _default_desktop_id(mime) if mime else ""
+        current = next((i for i, label in enumerate(labels) if applications[label][0] == current_id), 0)
+        choice, ok = QInputDialog.getItem(self.window(), title, prompt, labels, current, False)
+        return applications[choice][:2] if ok else (None, None)
+
+    def _associate_application(self, path):
+        tool = shutil.which("xdg-mime")
+        if not tool:
+            QMessageBox.warning(self.window(), APP_NAME, "A társításhoz az xdg-mime szükséges.")
+            return
+        file_type = QMimeDatabase().mimeTypeForFile(path)
+        mime = file_type.name()
+        if not file_type.isValid() or file_type.isDefault():
+            QMessageBox.warning(self.window(), APP_NAME, "A fájltípus nem azonosítható.")
+            return
+        title = "Program hozzárendelése"
+        desktop_id, _ = self._choose_application(
+            title, f"Alapértelmezett alkalmazás minden ilyen típusú fájlhoz ({mime}):", mime)
+        if not desktop_id:
+            return
+        try:
+            subprocess.run([tool, "default", desktop_id, mime], capture_output=True, check=True, timeout=5)
+            if _default_desktop_id(mime) != desktop_id:
+                raise RuntimeError("A rendszer nem alkalmazta a kiválasztott társítást.")
+        except (OSError, RuntimeError, subprocess.SubprocessError) as e:
+            QMessageBox.warning(self.window(), title, f"Nem sikerült beállítani a társítást:\n{e}")
+            return
+        self._set_status(f"Alapértelmezett alkalmazás beállítva ({mime}).")
+
+    def _new_item(self, kind, extension="", contents=b""):
+        folder = self.current()
+        link_target = None
+        default_name = "Új fájl" + extension
+        if kind == "Internet-cím":
+            address, ok = QInputDialog.getText(self.window(), kind, "Webcím:")
+            if not ok or not address.strip():
+                return
+            url = QUrl.fromUserInput(address.strip())
+            if not url.isValid() or url.scheme() not in ("http", "https") or not url.host():
+                QMessageBox.warning(self.window(), kind, "Adj meg egy érvényes HTTP- vagy HTTPS-címet.")
+                return
+            contents = b"[Desktop Entry]\nType=Link\nName=Internet-cim\nIcon=internet-web-browser\nURL=" + bytes(url.toEncoded()) + b"\n"
+            default_name = "Új internet-cím.desktop"
+        elif kind == "Link fájlra vagy mappára":
+            target, ok = QInputDialog.getText(self.window(), kind, "A célfájl vagy -mappa elérési útja:")
+            if not ok or not target.strip():
+                return
+            link_target = os.path.abspath(os.path.join(folder, os.path.expanduser(target.strip())))
+            if not os.path.exists(link_target):
+                QMessageBox.warning(self.window(), kind, "A megadott cél nem található.")
+                return
+            default_name = os.path.basename(link_target) + " (link)" if link_target != os.sep else "Gyökér (link)"
+        elif kind == "Alkalmazásra mutató link":
+            _, launcher = self._choose_application(kind, "Melyik alkalmazásra mutasson a link?")
+            if not launcher:
+                return
+            try:
+                with open(launcher, "rb") as entry:
+                    contents = entry.read()
+            except OSError as e:
+                QMessageBox.warning(self.window(), kind, f"Nem sikerült beolvasni az indítót:\n{e}")
+                return
+            default_name = os.path.basename(launcher)
+
+        name, ok = ask_name(self.window(), kind, "Név:", default_name)
+        name = name.strip().replace("/", "-")
+        if not ok or name in ("", ".", ".."):
+            return
+        if extension and not name.lower().endswith(extension):
+            name += extension
+        target = unique_path(folder, name)
+        try:
+            if link_target is not None:
+                os.symlink(link_target, target)
+            else:
+                with open(target, "xb") as item:
+                    item.write(contents)
+        except OSError as e:
+            QMessageBox.warning(self.window(), kind, f"Nem sikerült létrehozni:\n{e}")
+
+    def _add_new_menu(self, menu):
+        sub = menu.addMenu(lucide_icon("plus", "#5D6166"), "Új")
+        sub.addAction("Könyvtár…\tCtrl+Shift+N", self.new_folder)
+        sub.addSeparator()
+        sub.addAction("Szöveges fájl…", lambda: self._new_item("Szöveges fájl", ".txt"))
+        sub.addAction("Üres fájl…", lambda: self._new_item("Üres fájl"))
+        sub.addAction("HTML-fájl…", lambda: self._new_item(
+            "HTML-fájl", ".html",
+            b'<!doctype html>\n<html lang="hu">\n<head>\n  <meta charset="utf-8">\n'
+            b'  <title></title>\n</head>\n<body>\n</body>\n</html>\n'))
+        sub.addSeparator()
+        sub.addAction("Internet-cím (URL)…", lambda: self._new_item("Internet-cím", ".desktop"))
+        sub.addAction("Link fájlra vagy mappára…", lambda: self._new_item("Link fájlra vagy mappára"))
+        sub.addAction("Alkalmazásra mutató link…", lambda: self._new_item("Alkalmazásra mutató link", ".desktop"))
+
     def rename(self):
         sel = self.selected()
         if len(sel) != 1:
@@ -1143,7 +1457,7 @@ class FilesPage(QWidget):
         except OSError as e:
             QMessageBox.warning(self.window(), APP_NAME, f"Nem sikerült átnevezni:\n{e}")
             return
-        self.thumb_loader.forget(old)                    # a régi előkép ne maradjon a régi néven
+        self.thumb_loader.forget(old)
         self.thumb_loader.forget(new)
 
     def delete_key(self):
@@ -1221,7 +1535,6 @@ class FilesPage(QWidget):
             return
         md = QMimeData()
         md.setUrls([QUrl.fromLocalFile(p) for p in sel])
-        # a Dolphin/KDE is így jelzi a kivágást
         md.setData("application/x-kde-cutselection", b"1" if cut else b"0")
         QApplication.clipboard().setMimeData(md)
         self.cut_mode = cut
@@ -1326,7 +1639,9 @@ class FilesPage(QWidget):
                         self.delete_forever)
             m.addAction("Elérési út másolása",
                         lambda: QApplication.clipboard().setText("\n".join(sel)))
-        m.addAction("Új mappa…", self.new_folder)
+        self._add_new_menu(m)
+        if len(sel) == 1 and os.path.isfile(sel[0]):
+            m.addAction("Program hozzárendelése…", lambda: self._associate_application(sel[0]))
         target = sel[0] if len(sel) == 1 and os.path.isdir(sel[0]) else (None if sel else self.current())
         if target:
             m.addAction(lucide_icon("hard-drive", "#5D6166"), "Mi foglalja a helyet?",
@@ -1400,7 +1715,7 @@ class FilesPage(QWidget):
             here.setEnabled(not same_parent and not into_self)
             menu.addSeparator()
 
-            show_hidden = self.show_hidden.isChecked() if hasattr(self, "show_hidden") else False
+            show_hidden = self.b_hidden.isChecked() if hasattr(self, "b_hidden") else False
             subdirs = []
             try:
                 with os.scandir(norm_folder) as it:
@@ -1443,7 +1758,3 @@ class FilesPage(QWidget):
         dlg = PropertiesDialog(paths, self)
         dlg.exec()
         dlg.deleteLater()
-
-
-# a többi modul innen importál mindent (az aláhúzásos neveket is)
-__all__ = [n for n in list(globals()) if not n.startswith("__")]
