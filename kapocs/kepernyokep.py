@@ -5,6 +5,7 @@ képernyőkép-készítőjét hívja: KDE – Spectacle, Cinnamon/GNOME – gnom
 (+ slurp), X11 – scrot vagy ImageMagick import. A kép a Képek/Képernyőképek mappába kerül.
 """
 import os
+import shlex
 import shutil
 import subprocess
 import threading
@@ -22,21 +23,36 @@ def screenshot_dir() -> str:
 
 
 def new_path() -> str:
-    return os.path.join(screenshot_dir(), time.strftime("Kapocs-%Y-%m-%d-%H%M%S.png"))
+    """Egy másodpercen belüli második kép se írja felül az elsőt."""
+    d = screenshot_dir()
+    stem = time.strftime("Kapocs-%Y-%m-%d-%H%M%S")
+    path, n = os.path.join(d, stem + ".png"), 2
+    while os.path.exists(path):
+        path, n = os.path.join(d, f"{stem}-{n}.png"), n + 1
+    return path
 
 
-def commands(out: str, region: bool, desktop: str = None, which=shutil.which) -> list:
+def commands(out: str, region: bool, desktop: str = None, which=shutil.which, wayland: bool = None) -> list:
     """A kipróbálandó parancsok sorrendben (az asztali környezethez illő előre kerül)."""
     desktop = (desktop if desktop is not None else os.environ.get("XDG_CURRENT_DESKTOP", "")).lower()
+    wayland = bool(os.environ.get("WAYLAND_DISPLAY")) if wayland is None else wayland
     cands = []
     spectacle = ["spectacle", "-b", "-n", "-o", out, "-r" if region else "-f"]
     gnome = ["gnome-screenshot", "-f", out] + (["-a"] if region else [])
+    xfce = ["xfce4-screenshooter", "-r" if region else "-f", "-s", out]
+    # a slurp megszakításakor (Escape) ne fusson le a grim üres területtel; a fájlnév idézve
+    grim = (["sh", "-c", f'g=$(slurp) && grim -g "$g" {shlex.quote(out)}']
+            if region and which("slurp") else ["grim", out])
     if "kde" in desktop:
         cands += [spectacle, gnome]
+    elif "xfce" in desktop:
+        cands += [xfce, gnome, spectacle]
+    elif wayland and which("grim") and "gnome" not in desktop:      # Sway, Hyprland
+        cands += [grim, gnome, spectacle]
     else:
         cands += [gnome, spectacle]
-    if which("grim"):
-        cands.append(["sh", "-c", f'grim -g "$(slurp)" "{out}"'] if region and which("slurp") else ["grim", out])
+    if which("grim") and grim not in cands:
+        cands.append(grim)
     cands.append(["scrot"] + (["-s"] if region else []) + [out])
     cands.append(["import"] + ([] if region else ["-window", "root"]) + [out])
     return [c for c in cands if which(c[0])]
@@ -53,15 +69,20 @@ def capture(region=False, out=None, timeout=90) -> tuple:
     for cmd in cmds:
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return "", "A képernyőkép készítése túllépte az időkorlátot."
         except (OSError, subprocess.SubprocessError) as e:
-            last = str(e)
+            last = str(e)                               # nem indult el: a következővel próbáljuk
             continue
         if os.path.isfile(out) and os.path.getsize(out) > 0:
             return out, ""
-        last = (r.stderr or r.stdout or "").strip().splitlines()[-1:] or [""]
-        last = last[0]
-        if region and r.returncode == 0:
-            return "", "Megszakítottad a kijelölést."
+        lines = (r.stderr or r.stdout or "").strip().splitlines()
+        last = lines[-1] if lines else ""
+        if region:
+            # a kijelölő elindult, de nincs kép: Escape-pel megszakította – ne ugorjon fel egy másik
+            if not last or "cancel" in last.lower() or r.returncode in (0, 1):
+                return "", "Megszakítottad a kijelölést."
+            return "", last
     return "", last or "Nem sikerült a képernyőkép."
 
 
