@@ -145,3 +145,33 @@ def test_bélyegkép_tisztitas_a_kapocs_sajatjat_is(tmp, monkeypatch):
     assert os.listdir(os.path.join(cache, "kapocs", "elokep")) == []
     assert os.listdir(os.path.join(cache, "kapocs", "elonezet")) == []
     assert os.path.exists(os.path.join(cache, "kapocs", "QtWebEngine", "f"))      # a többi marad
+
+
+def test_temaikon_nem_nyomja_el_az_elokepet(app, tmp, monkeypatch):
+    """KDE-n a témaikon (image-png) mindig van: az előkép mégis előtte jön."""
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtGui import QIcon, QPixmap
+    from PyQt6.QtGui import QFileSystemModel
+    from kapocs.fajlkezelo import HuFileModel
+    from kapocs.elokep import ThumbLoader
+    p = os.path.join(tmp, "kep.png")
+    _png(p)
+    pm = QPixmap(16, 16)
+    pm.fill()
+    theme = QIcon(pm)                                   # mint egy témaikon: nem üres, van mérete
+    orig = QFileSystemModel.data
+    monkeypatch.setattr(QFileSystemModel, "data", lambda self, idx, role=Qt.ItemDataRole.DisplayRole:
+                        theme if role == Qt.ItemDataRole.DecorationRole else orig(self, idx, role))
+    m = HuFileModel()
+    m.setRootPath(tmp)
+    ld = ThumbLoader()
+    m.set_thumbs(ld)
+    end = time.time() + 10
+    while time.time() < end and not ld.known(p):
+        app.processEvents()
+        idx = m.index(p)
+        if idx.isValid():
+            m.data(idx, Qt.ItemDataRole.DecorationRole)
+        time.sleep(0.01)
+    assert m.data(m.index(p), Qt.ItemDataRole.DecorationRole) is ld.get(p)
+    ld.shutdown()

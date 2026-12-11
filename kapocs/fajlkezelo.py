@@ -112,6 +112,7 @@ class FileOps(QObject):
     sig_password = pyqtSignal(str, str, bool, bool)   # (archívum, célmappa, saját mappa?, hibás volt?)
     sig_cancellable = pyqtSignal(bool)                 # a „Mégse” gomb látszódjon-e (másolás közben)
     sig_stats = pyqtSignal(dict)                       # másolás / áthelyezés adatai az átvitel-panelnek
+    sig_busy = pyqtSignal()                            # új művelet jött, de még fut az előző
 
     CHUNK = 4 * 1024 * 1024
 
@@ -120,11 +121,34 @@ class FileOps(QObject):
         self._cancel = threading.Event()
         self._pause = threading.Event()
         self._job = {}
+        self._busy = False
 
-    def run(self, paths, dest, move):
+    @property
+    def busy(self) -> bool:
+        return self._busy
+
+    def _start(self, target, *args) -> bool:
+        """Egyszerre egy művelet: a számlálók és a Mégse közösek, két szál összeakadna."""
+        if self._busy:
+            try:
+                self.sig_busy.emit()
+            except RuntimeError:
+                pass
+            return False
+        self._busy = True
         self._cancel.clear()
         self._pause.clear()
-        threading.Thread(target=self._work, args=(list(paths), dest, move), daemon=True).start()
+
+        def wrapped():
+            try:
+                target(*args)
+            finally:
+                self._busy = False
+        threading.Thread(target=wrapped, daemon=True).start()
+        return True
+
+    def run(self, paths, dest, move) -> bool:
+        return self._start(self._work, list(paths), dest, move)
 
     def cancel(self):
         self._cancel.set()
@@ -161,8 +185,10 @@ class FileOps(QObject):
                 self._emit(self.sig_done, f"✅ Elkészült: {name} ({human_size(os.path.getsize(target))})")
             except (OSError, ValueError) as e:
                 self._emit(self.sig_done, f"⚠ A tömörítés nem sikerült: {e}")
+        if not self._start(work):
+            return False
         self._emit(self.sig_progress, f"Tömörítés… {os.path.basename(target)}")
-        threading.Thread(target=work, daemon=True).start()
+        return True
 
     def extract(self, archives, folder, own_folder=True, password=None):
         # darabolt archívumból csak egyszer (az első részből) bont ki
@@ -196,7 +222,7 @@ class FileOps(QObject):
                     continue
             self._emit(self.sig_done, f"⚠ Kibontás: {bad} archívum nem sikerült." if bad
                        else "✅ Kibontás kész.")
-        threading.Thread(target=work, daemon=True).start()
+        return self._start(work)
 
     def _emit(self, sig, value):
         try:
@@ -403,9 +429,7 @@ class HuFileModel(QFileSystemModel):
                 return "" if self.isDir(index) else human_size(self.size(index))
             return self.lastModified(index).toString("yyyy.MM.dd. HH:mm")
         if role == Qt.ItemDataRole.DecorationRole and index.column() == 0:
-            ic = super().data(index, role)
-            if isinstance(ic, QIcon) and not ic.isNull() and ic.availableSizes():
-                return ic
+            # előbb az előkép: a témaikon (pl. image-jpeg) mindig van, az nem nyomhatja el
             th = getattr(self, "thumbs", None)
             if th is not None and not self.isDir(index):
                 p = self.filePath(index)
@@ -413,6 +437,9 @@ class HuFileModel(QFileSystemModel):
                     t = th.get(p)                       # kész előkép, vagy most kezdi el (háttérben)
                     if t is not None:
                         return t
+            ic = super().data(index, role)
+            if isinstance(ic, QIcon) and not ic.isNull() and ic.availableSizes():
+                return ic
             if not hasattr(self, "_fallback"):
                 st = QApplication.style()
                 self._fallback = (QIcon.fromTheme("folder", st.standardIcon(QStyle.StandardPixmap.SP_DirIcon)),
@@ -644,6 +671,8 @@ class FilesPage(QWidget):
         self.ops.sig_password.connect(self._ask_archive_password)
         self.ops.sig_cancellable.connect(lambda on: self.stop_btn.setVisible(on and not self.transfer.active))
         self.ops.sig_stats.connect(self._transfer_stats)
+        self.ops.sig_busy.connect(lambda: QMessageBox.information(
+            self.window(), APP_NAME, "Még fut az előző fájlművelet. Várd meg, vagy állítsd le (Mégse)."))
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 14, 16, 10)
@@ -1062,6 +1091,9 @@ class FilesPage(QWidget):
             os.rename(old, new)
         except OSError as e:
             QMessageBox.warning(self.window(), APP_NAME, f"Nem sikerült átnevezni:\n{e}")
+            return
+        self.thumb_loader.forget(old)                    # a régi előkép ne maradjon a régi néven
+        self.thumb_loader.forget(new)
 
     def delete_key(self):
         """Del: alapból végleges törlés; kukába csak, ha a Beállításokban be van kapcsolva."""
@@ -1078,6 +1110,9 @@ class FilesPage(QWidget):
         if not confirm(self.window(), f"Kukába teszed: {what}?"):
             return
         bad = [p for p in sel if not move_to_trash(p)]
+        for p in sel:
+            if p not in bad:
+                self.thumb_loader.forget(p)
         if not bad:
             self._set_status(f"🗑 Kukába téve: {what}")
             return
@@ -1120,6 +1155,7 @@ class FilesPage(QWidget):
                     shutil.rmtree(p)
                 else:
                     os.remove(p)
+                self.thumb_loader.forget(p)
             except OSError as e:
                 bad.append(f"{os.path.basename(p)}: {e.strerror or e}")
         if bad:

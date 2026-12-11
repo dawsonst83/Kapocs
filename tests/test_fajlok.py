@@ -267,3 +267,29 @@ def test_angol_uzenetek_de_utf8_fajlnevek():
     assert e["LC_MESSAGES"] == "C" and e["LC_CTYPE"] == "hu_HU.UTF-8"
     assert "LC_ALL" not in e and "LANGUAGE" not in e and e["PATH"] == "/bin"
     assert english_messages_env({"LANG": "C"})["LC_CTYPE"] == "C.UTF-8"     # ékezet miatt UTF-8
+
+
+def test_egyszerre_egy_fajlmuvelet(app, tmp):
+    """Futó művelet közben a második nem indul el (közös számlálók), hanem szól; utána már mehet."""
+    import threading
+    import time as _t
+    from kapocs.fajlkezelo import FileOps
+    ops = FileOps()
+    gate, ran = threading.Event(), []
+    ops._work = lambda paths, dest, move: (ran.append(dest), gate.wait(10))
+    busy = []
+    ops.sig_busy.connect(lambda: busy.append(1))
+    assert ops.run(["a"], "elso", False)
+    _t.sleep(0.05)
+    assert ops.busy and not ops.run(["b"], "masodik", False)
+    assert not ops.compress(["c"], os.path.join(tmp, "x.zip"), "zip") and busy == [1, 1]
+    gate.set()
+    end = _t.time() + 5
+    while ops.busy and _t.time() < end:
+        _t.sleep(0.01)
+    assert not ops.busy and ran == ["elso"]
+    assert ops.run(["b"], "masodik", False)
+    end = _t.time() + 5
+    while ops.busy and _t.time() < end:
+        _t.sleep(0.01)
+    assert ran == ["elso", "masodik"]
