@@ -1,4 +1,4 @@
-# Kapocs 3.0.1
+# Kapocs 3.0.2
 
 **Csevegés, fájlküldés és fájlkezelés egy ablakban – Linuxra.**
 
@@ -14,11 +14,14 @@ A Kapocs egy kis asztali program KDE-re (és más Linux-asztalokra): egy helyen 
 - **💬 Üzenetküldés** – Messenger, WhatsApp, Telegram, Google Üzenetek (SMS), Discord, Instagram, Teams, Slack: amelyiket kiválasztod, saját ikont kap, tartós bejelentkezéssel, asztali értesítésekkel és olvasatlan-számlálóval. A Viber gombja a telepített Vibert indítja.
 - **🗄 FTP / NAS** – kétpaneles, FileZilla-szerű nézet: bal oldalt a gép, jobb oldalt a szerver (SFTP, FTP, FTPS – [rclone](https://rclone.org/)), vagy két meghajtó egymás mellett; másolás áthúzással vagy nyilakkal.
 - **✉ Gmail** – a leveleid a bal sávban, saját ikonnal: olvasás, írás, válasz, olvasatlan-számláló, tartós bejelentkezés.
-- **🌍 Fájlküldés neten** – fájl vagy mappa bárhová az interneten át, egy rövid kóddal ([Magic Wormhole](https://magic-wormhole.readthedocs.io/)), titkosítva, méretkorlát nélkül.
-- **📡 Fájlküldés wifin** – küldés és fogadás a közös wifin lévő telefonokkal és gépekkel, kód nélkül. Kompatibilis a [LocalSend](https://localsend.org/) appal (Android, iPhone, Windows, Mac). A saját eszközeidtől kérdés nélkül is fogadhat – a felismerés a titkosító tanúsítványuk alapján történik, így nem hamisítható.
+- **Webkártyák** – a Kezdőlapra felvett webkártyán címet írhatsz be vagy kereshetsz. Van Vissza és Előre gomb, és több lapot is megnyithatsz ugyanabban a kártyában.
+- **Gyorsműveletek** – a Beállítások Kezdőlap fülén felvett mappák, alkalmazások és OpenRGB-profilok saját ikont kapnak a bal oldali sávban.
+- **Fájlküldés** – a bal oldali sávból egy helyen érhető el mindkét mód.
+  - **Wi-Fi** – küldés és fogadás a közös wifin lévő telefonokkal és gépekkel, kód nélkül. Kompatibilis a [LocalSend](https://localsend.org/) appal (Android, iPhone, Windows, Mac). A saját eszközeidtől kérdés nélkül is fogadhat – a felismerés a titkosító tanúsítványuk alapján történik, így nem hamisítható.
+  - **Internet** – fájl vagy mappa bárhová egy rövid kóddal, titkosítva és méretkorlát nélkül. [Magic Wormhole](https://magic-wormhole.readthedocs.io/)
 - **🟦 Fájlkezelő** – minden meghajtó saját betűs ikont kap (pendrive is); ikon- és listanézet, küldés jobb klikkel, vágólap közösen a Dolphinnal.
 - **📅 Naptár** – a Kezdőlapon a hónap a hetek számával és a közelgő emlékeztetők; a Google Naptár olvasható a titkos iCal-címével, saját emlékeztetők és értesítések.
-- **🧹 Tisztítás** – megmutatja, mennyi hely szabadítható fel (gyorsítótár, Kuka, régi csomagverziók, árva csomagok, régi naplók), és egy kattintással takarít; a rendszerhez egyszer kér jelszót.
+- **🧹 Tisztítás** – megmutatja, mennyi hely szabadítható fel (gyorsítótár, Kuka, régi csomagverziók, árva csomagok, régi naplók), és egy kattintással takarít. A rendszerhez egyszer kér jelszót. Az oldal alján a Xiaomi robotporszívó vezérlése található.
 - **🌙 Sötét mód** – követi a KDE témáját, vagy állandóan világos/sötét.
 - **📋 Vágólap megosztása** – egy kattintással a telefonra; a saját eszközödről érkező szöveg egyenesen a vágólapra kerül.
 - **🐬 Dolphin** – jobb klikk → „Küldés Kapoccsal”.
@@ -32,7 +35,7 @@ A Kapocs egy kis asztali program KDE-re (és más Linux-asztalokra): egy helyen 
 
 ## Asztali mód KDE Plasma Wayland alatt
 
-A Kapocs a többi ablak mögötti asztali rétegen fut, működő bal oldali menüvel és fejlécgombokkal. A Plasma panel és az alkalmazásindító továbbra is használható. A **szabad** nézetben a KDE háttérképe látszik a Kezdőlap kártyái között. Ultraszéles kijelzőn a teljes szélességű asztali módból megnyitott oldalak a bal félben jelennek meg (3440 pixelen 1720 px). A Gmail és a Messenger ilyenkor 120%-os nagyítással indul. A Hálózat kártya a grafikon fölött megjeleníti az aktív Wi-Fi nevét, jelerősségét és frekvenciáját, ha az `iw` elérhető és a kártya elég széles.
+A Kapocs a többi ablak mögötti asztali rétegen fut, működő bal oldali menüvel és fejlécgombokkal. A Plasma panel és az alkalmazásindító továbbra is használható. A **szabad** nézetben a KDE háttérképe látszik a Kezdőlap kártyái között. Ultraszéles kijelzőn a teljes szélességű asztali módból megnyitott oldalak a bal félben jelennek meg (3440 pixelen 1720 px). A Hálózat kártya a grafikon fölött megjeleníti az aktív Wi-Fi nevét, jelerősségét és frekvenciáját, ha az `iw` elérhető és a kártya elég széles.
 
 CachyOS / Arch Linuxon így az asztali mód lesz a Kapocs menüindítójának alapértelmezése:
 
@@ -89,4 +92,4 @@ Próbák: `pip install pytest PyQt6 PyQt6-WebEngine`, majd `python -m pytest -q 
 [MIT](LICENSE) – szabadon használható, módosítható és terjeszthető.
 Az ikonok a [Lucide](https://lucide.dev) készletből valók (ISC licenc).
 
-Készítette: **Pezo**, Claude közreműködésével.
+Készítette **Pezo**.

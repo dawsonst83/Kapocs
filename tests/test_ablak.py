@@ -329,3 +329,61 @@ def test_mappa_gomb_felhos_meghajton(ctrl, app, tmp, monkeypatch):
     monkeypatch.setattr(ablak, "ftp_drives", lambda: (_ for _ in ()).throw(OSError("nincs")))
     assert ctrl.window.show_in_files(f)
     assert ctrl.window.files_page.current() == cloud
+
+
+def test_fajlkuldes_es_tisztitas_egyesitett_oldalai(ctrl, app, monkeypatch):
+    w = ctrl.window
+    opt = ctrl.opt
+    monkeypatch.setattr(ctrl, "opt", lambda name, default=None:
+                        True if name in ("show_remote", "show_nearby") else opt(name, default))
+    w.update_sidebar()
+    try:
+        w.send_btn.click()
+        app.processEvents()
+        assert w.send_btn.text_label() == "Fájlküldés"
+        assert w.stack.currentWidget() is w.send_scroll
+        assert w.send_scroll.widget().layout().indexOf(w.nearby_page) < w.send_scroll.widget().layout().indexOf(w.remote_page)
+        assert w.send_scroll.verticalScrollBar().value() == 0
+
+        w.select(w.remote_index)
+        app.processEvents()
+        assert w.stack.currentWidget() is w.send_scroll
+        scrollbar = w.send_scroll.verticalScrollBar()
+        assert scrollbar.value() == min(w.remote_page.y(), scrollbar.maximum())
+        assert w.send_btn.isChecked()
+
+        w.select(w.vacuum_index)
+        app.processEvents()
+        assert w.stack.currentWidget() is w.clean_page
+        assert w.clean_page.lay.indexOf(w.vacuum_page) > w.clean_page.lay.indexOf(w.clean_page.dup)
+        assert w.clean_btn.isChecked()
+    finally:
+        w.select(w.home_index)
+        monkeypatch.undo()
+        w.update_sidebar()
+
+
+def test_gyorsmuvelet_ikonja_frissul_a_bal_savban(ctrl, app, tmp_path, monkeypatch):
+    from kapocs.beallitasok import SettingsDialog
+    from kapocs.kezdolap_gyors import QUICK_ACTIONS_KEY
+
+    window = ctrl.window
+    dialog = SettingsDialog(ctrl, None, "home")
+    favorites = dialog.quick_actions.favorites
+    old_entries = favorites.entries[:]
+    folder = {"kind": "folder", "label": "Próbamappa", "target": str(tmp_path)}
+    opened = []
+    monkeypatch.setattr(window, "open_folder", lambda *args: opened.append(args))
+    try:
+        favorites.add(folder)
+        button = window.quick_actions_col.itemAt(window.quick_actions_col.count() - 1).widget()
+        assert button.text_label() == folder["label"]
+        button.click()
+        assert opened == [(folder["target"], folder["label"])]
+        favorites.remove.click()
+        assert ctrl.settings.value(QUICK_ACTIONS_KEY, [], type=list) == old_entries
+        assert window.quick_actions_col.count() == len(old_entries)
+    finally:
+        ctrl.settings.setValue(QUICK_ACTIONS_KEY, old_entries)
+        window.rebuild_quick_actions()
+        dialog.reject()

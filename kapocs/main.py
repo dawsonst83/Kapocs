@@ -107,14 +107,10 @@ class Controller:
                     a.triggered.connect(lambda _=False, i=i: self.show_window(i))
                     menu.addAction(a)
             menu.addSeparator()
-            self.tray_remote = QAction(self.remote_icon, "Fájlküldés neten", menu)
-            self.tray_remote.triggered.connect(
-                lambda: self.show_window(self.window.remote_index))
-            menu.addAction(self.tray_remote)
-            self.tray_nearby = QAction(self.nearby_icon, "Fájlküldés wifin", menu)
-            self.tray_nearby.triggered.connect(
-                lambda: self.show_window(self.window.nearby_index))
-            menu.addAction(self.tray_nearby)
+            self.tray_send = QAction(self.remote_icon, "Fájlküldés", menu)
+            self.tray_send.triggered.connect(
+                lambda: self.show_window(self.window.first_send_index()))
+            menu.addAction(self.tray_send)
             self.tray_clip = menu.addMenu(self.nearby_icon, "Vágólap küldése")
             self.tray_clip.aboutToShow.connect(self._fill_clip_menu)
             shot = menu.addMenu(self.phone_icon, "Képernyőkép a telefonra")
@@ -193,8 +189,7 @@ class Controller:
     def _update_tray_menu(self):
         self.tray_clip.menuAction().setVisible(self.ls_core is not None)
         self.tray_lock.setVisible(self.lock_enabled() and not self.locked)
-        self.tray_remote.setVisible(self.opt("show_remote", True))
-        self.tray_nearby.setVisible(self.opt("show_nearby", True))
+        self.tray_send.setVisible(self.opt("show_remote", True) or self.opt("show_nearby", True))
 
     # --- olvasatlan számlálók
     def on_title(self, svc: Service, title: str):

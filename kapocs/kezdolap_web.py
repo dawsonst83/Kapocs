@@ -5,6 +5,10 @@ hasonlóan a „Méret” gombbal állítható, a magasság, a nagyítás és az
 „⋯” menüjéből. A lista a beállításokba kerül (home/webcards); a weblapok sütijei egy közös, tartós
 profilban maradnak meg (~/.local/share/kapocs/QtWebEngine/weblapok), így a bejelentkezés is megmarad.
 """
+from urllib.parse import urlencode
+
+from PyQt6.QtWidgets import QSizePolicy
+
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .kezdolap_elemek import HCard
@@ -104,22 +108,24 @@ def web_profile() -> QWebEngineProfile:
     return _PROFILE[0]
 
 
-class _ExternalPage(QWebEnginePage):
-    """Új ablakot kérő link (target=_blank): a rendes böngészőben nyílik meg, nem a kártyában."""
-
-    def __init__(self, profile, parent=None):
-        super().__init__(profile, parent)
-        self.urlChanged.connect(self._open)
-
-    def _open(self, url):
-        if url.scheme() in ("http", "https"):
-            QDesktopServices.openUrl(url)
-        self.deleteLater()
+def address_url(text: str) -> QUrl:
+    text = text.strip()
+    if not text:
+        return QUrl()
+    url = normalize_url(text)
+    if url:
+        return QUrl(url)
+    return QUrl("https://www.google.com/search?" + urlencode({"q": text}))
 
 
 class WebCardPage(QWebEnginePage):
-    def createWindow(self, _type):
-        return _ExternalPage(self.profile(), self)
+    def __init__(self, profile, parent, open_tab):
+        super().__init__(profile, parent)
+        self.open_tab = open_tab
+
+    def createWindow(self, window_type):
+        background = window_type == QWebEnginePage.WebWindowType.WebBrowserBackgroundTab
+        return self.open_tab(make_current=not background).page()
 
 
 # ---------------------------------------------------------------- a kártya
@@ -148,14 +154,107 @@ class WebCard(HCard):
         self.menu_btn.setMenu(QMenu(self.menu_btn))
         self.menu_btn.menu().aboutToShow.connect(self._fill_menu)
         head.addWidget(self.menu_btn)
-        self.view = QWebEngineView(self)
-        self.view.setPage(WebCardPage(web_profile(), self.view))
-        install_local_handlers(self.view.page(), self.window)   # router / NAS: saját tanúsítvány, jelszóablak
-        self.view.page().loadFinished.connect(self._loaded)
-        self.lay.addWidget(self.view, 1)
+        navigation = QHBoxLayout()
+        navigation.setSpacing(4)
+        self.back_btn = self._navigation_button("arrow-left", "Vissza", lambda: self.view.back())
+        self.forward_btn = self._navigation_button("arrow-right", "Előre", lambda: self.view.forward())
+        navigation.addWidget(self.back_btn)
+        navigation.addWidget(self.forward_btn)
+        self.address = QLineEdit()
+        self.address.setAccessibleName("Webcím vagy keresés")
+        self.address.setPlaceholderText("Webcím vagy keresés")
+        self.address.setMinimumWidth(0)
+        self.address.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.address.returnPressed.connect(self._open_address)
+        navigation.addWidget(self.address, 1)
+        navigation.addWidget(self._navigation_button("plus", "Új lap", self._open_new_tab))
+        self.lay.addLayout(navigation)
+
+        self.tabs = QTabWidget()
+        self.tabs.setDocumentMode(True)
+        self.tabs.setMovable(True)
+        self.tabs.setElideMode(Qt.TextElideMode.ElideRight)
+        self.tabs.currentChanged.connect(self._sync_navigation)
+        self.tabs.tabCloseRequested.connect(self._close_tab)
+        self.lay.addWidget(self.tabs, 1)
+        self.start_view = self._new_tab()
         self.timer = QTimer(self)
-        self.timer.timeout.connect(self.reload)
+        self.timer.timeout.connect(self._reload_start_tab)
         self.apply()
+
+    @property
+    def view(self):
+        return self.tabs.currentWidget()
+
+    def _navigation_button(self, icon, label, action):
+        button = QToolButton()
+        button.setIcon(lucide_icon(icon, "#5D6166", 40))
+        button.setIconSize(QSize(16, 16))
+        button.setToolTip(label)
+        button.setAccessibleName(label)
+        button.setAutoRaise(True)
+        button.clicked.connect(action)
+        return button
+
+    def _new_tab(self, *, make_current=True):
+        view = QWebEngineView(self.tabs)
+        page = WebCardPage(web_profile(), view, self._new_tab)
+        view.setPage(page)
+        install_local_handlers(page, self.window)
+        view.setZoomFactor(self.data["zoom"] / 100)
+        self.tabs.addTab(view, "Új lap")
+        self.tabs.setTabsClosable(self.tabs.count() > 1)
+        view.titleChanged.connect(lambda title: self._update_tab_title(view, title))
+        view.urlChanged.connect(lambda _url: self._update_address(view))
+        page.loadFinished.connect(lambda ok: self._loaded(view, ok))
+        for action in (page.WebAction.Back, page.WebAction.Forward):
+            page.action(action).changed.connect(self._sync_history_buttons)
+        if make_current:
+            self.tabs.setCurrentWidget(view)
+        return view
+
+    def _open_new_tab(self):
+        view = self._new_tab()
+        view.setUrl(QUrl(self.data["url"]))
+        self.address.setFocus()
+        self.address.selectAll()
+
+    def _update_tab_title(self, view, title):
+        index = self.tabs.indexOf(view)
+        if index >= 0:
+            self.tabs.setTabText(index, title.replace("&", "&&") or "Új lap")
+            self.tabs.setTabToolTip(index, title)
+
+    def _close_tab(self, index):
+        if self.tabs.count() <= 1:
+            return
+        view = self.tabs.widget(index)
+        view.stop()
+        self.tabs.removeTab(index)
+        view.deleteLater()
+        if view is self.start_view:
+            self.start_view = self.tabs.widget(0)
+        self.tabs.setTabsClosable(self.tabs.count() > 1)
+
+    def _open_address(self):
+        url = address_url(self.address.text())
+        if self.view is not None and not url.isEmpty():
+            self.view.setUrl(url)
+            self.view.setFocus()
+
+    def _sync_history_buttons(self):
+        view = self.view
+        self.back_btn.setEnabled(view is not None and view.history().canGoBack())
+        self.forward_btn.setEnabled(view is not None and view.history().canGoForward())
+
+    def _update_address(self, view):
+        if view is self.view and not (self.address.hasFocus() and self.address.isModified()):
+            self.address.setText(view.url().toDisplayString())
+
+    def _sync_navigation(self):
+        self._sync_history_buttons()
+        view = self.view
+        self.address.setText(view.url().toDisplayString() if view is not None else "")
 
     # --- beállítások
     def apply(self):
@@ -163,7 +262,8 @@ class WebCard(HCard):
         self.title.setText(f"<b>{_esc(d['title'])}</b>")
         self.title.setToolTip(d["url"])
         self.setFixedHeight(d["height"])
-        self.view.setZoomFactor(d["zoom"] / 100)
+        for index in range(self.tabs.count()):
+            self.tabs.widget(index).setZoomFactor(d["zoom"] / 100)
         if d["refresh"]:
             self.timer.start(d["refresh"] * 60 * 1000)
         else:
@@ -174,7 +274,7 @@ class WebCard(HCard):
         self.data.update(kw)
         self.apply()
         if url_changed and self.loaded:
-            self.view.setUrl(QUrl(self.data["url"]))
+            self.start_view.setUrl(QUrl(self.data["url"]))
         self.changed.emit(dict(self.data))
 
     # --- betöltés: csak ha először látszik (a rejtett kártya nem tölt)
@@ -183,10 +283,16 @@ class WebCard(HCard):
         if not self.loaded:
             self.loaded = True
             self.side.setText("Betöltés…")
-            self.view.setUrl(QUrl(self.data["url"]))
+            self.start_view.setUrl(QUrl(self.data["url"]))
 
-    def _loaded(self, ok):
-        self.side.setText("" if ok else "Nem sikerült betölteni")
+    def _loaded(self, view, ok):
+        if view is self.view:
+            self._sync_history_buttons()
+            self.side.setText("" if ok else "Nem sikerült betölteni")
+
+    def _reload_start_tab(self):
+        if self.loaded:
+            self.start_view.reload()
 
     def reload(self):
         if not self.loaded:
@@ -228,7 +334,8 @@ class WebCard(HCard):
 
     def shutdown(self):
         self.timer.stop()
-        self.view.stop()
+        for index in range(self.tabs.count()):
+            self.tabs.widget(index).stop()
 
 
 def _esc(s: str) -> str:

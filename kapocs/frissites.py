@@ -263,7 +263,7 @@ def about_html() -> str:
     gh = f"https://github.com/{UPDATE_REPO}"
     return (f"<h2 style='margin-bottom:0'>{APP_NAME} {APP_VERSION}</h2>"
             "<p style='margin-top:4px'>Csevegés, fájlküldés és fájlkezelés egy ablakban, Linuxra.</p>"
-            f"<p><b>Készítette:</b> Pezo, Claude közreműködésével<br>"
+            f"<p><b>Készítette:</b> Pezo<br>"
             f"<b>Forráskód és frissítések:</b> <a href='{gh}'>{gh.replace('https://', '')}</a><br>"
             f"<b>Licenc:</b> MIT – szabadon használható és terjeszthető</p>"
             "<p><b>Felhasznált szabad szoftverek és szolgáltatások</b><br>"

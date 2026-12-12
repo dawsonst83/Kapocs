@@ -143,3 +143,34 @@ def test_wifi_card_shows_connection_details(app, tmp_path):
     assert card.wifi_frequency.text() == "5,50 GHz"
     card._show_wifi_link(None, None)
     assert card.wifi_ssid.text() == card.wifi_signal.text() == card.wifi_frequency.text() == "–"
+
+
+def test_webcard_keeps_gap_next_to_positioned_cards(app, tmp_path):
+    from PyQt6.QtCore import QRect
+
+    settings = QSettings(str(tmp_path / "cards.ini"), QSettings.Format.IniFormat)
+    disk = QLabel("Meghajtó")
+    web = QLabel("Weblap")
+    disk.setFixedSize(200, 150)
+    web.setFixedSize(400, 400)
+    dashboard = DesktopDashboard(settings, {"disk:test": (disk, "Meghajtó"), "web-test": (web, "Weblap")},
+                                 {"disk:test": 3, "web-test": 6})
+    dashboard.resize(640, 480)
+    dashboard.viewport_height = 480
+    dashboard.positions = {"disk:test": (0, 0), "web-test": (198, 0)}
+    dashboard.place(640)
+    dashboard.grid.setGeometry(QRect(0, 0, 640, 480))
+
+    assert disk.x() == 0
+    assert web.x() == disk.width() + dashboard.grid.spacing()
+    assert web.y() == 0
+    assert dashboard.positions["web-test"] == (198, 0)
+
+
+def test_webcard_can_move_below_when_no_gap_is_wide_enough():
+    from PyQt6.QtCore import QPoint, QRect
+    from kapocs.desktop.szabad_racs import free_webcard_position
+
+    target = QRect(0, 0, 500, 300)
+    occupied = [QRect(0, 0, 500, 450)]
+    assert free_webcard_position(target, occupied, QRect(0, 0, 500, 600), 14) == QPoint(0, 464)

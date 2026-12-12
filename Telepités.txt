@@ -328,7 +328,7 @@ A FIREFOX-BŐVÍTMÉNY („Kapocs letöltő”) – egyszer kell beállítani
  2. API-kulcs: jelentkezz be a Firefox-fiókoddal itt:
        https://addons.mozilla.org/developers/addon/api/key/
     és kattints a „Generate new credentials” gombra (JWT kibocsátó + JWT titok).
-    A titkot senkinek ne add oda (Claude-nak se) – csak a terminálba írd be.
+    A titkot senkinek ne add oda – csak a terminálba írd be.
  3. Kell hozzá Node.js:  sudo pacman -S nodejs npm
  4. Aláírás (a Kapocs mappájában):  bash kapocs/firefox/alairas.sh
     Bekéri a kulcsot, aláíratja (pár perc), és a Firefox felajánlja a telepítést → Hozzáadás.

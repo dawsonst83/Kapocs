@@ -1,6 +1,6 @@
 """
 Kapocs – csevegés, fájlküldés és fájlkezelés egy ablakban, Linuxra.
-Created by Pezo & Claude
+Created by Pezo
 
 Csak hivatalos Arch/CachyOS csomagokat használ:
     sudo pacman -S --needed python-pyqt6 python-pyqt6-webengine magic-wormhole openssl

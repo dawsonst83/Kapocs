@@ -229,7 +229,7 @@ class NearbyPage(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 20, 24, 20)
         lay.setSpacing(10)
-        page_header("📡 Fájlküldés wifin",
+        page_header("Wi-Fi",
                     "Küldés és fogadás a közös wifin lévő telefonokkal és gépekkel, kód nélkül, "
                     "titkosítva. A másik eszközön a LocalSend app (vagy egy másik Kapocs) "
                     "legyen megnyitva.", lay)

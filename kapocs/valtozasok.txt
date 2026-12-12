@@ -1,5 +1,14 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.0.2
+- A szabad asztali elrendezés a webkártyákat a többi kártyától szabályos hézaggal helyezi el.
+- A webkártyák címsort, Vissza és Előre gombot, valamint fülsávot kaptak. A weboldalak új lapjai is megnyithatók a kártyán belül.
+- Hosszú fájlnévnél az Átvitelek és letöltések kártya a név végét rövidíti, így a százalék, a sebesség és a hátralévő idő látható marad.
+- A Gyorsműveletek a Beállítások Kezdőlap fülének aljára kerültek. Minden felvett elem külön ikont kap a bal oldali sávban.
+- A Fájlküldés oldalon felül a Wi-Fi-s, alul az internetes küldés található.
+- A robotporszívó vezérlése a Tisztítás oldal aljára került.
+- A Gmail és a Messenger asztali módban 100%-os nagyítással indul.
+
 ## 3.0.1
 - Ultraszéles kijelzőn az asztali módból megnyitott oldalak a bal félben jelennek meg. A Gmail és a Messenger 120%-os nagyítással indul.
 - A Hálózat kártyán a grafikon fölött középen látszik az aktív Wi-Fi neve, jele és frekvenciája.

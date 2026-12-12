@@ -9,7 +9,7 @@ from .lemezallapot import nvme_health, detail_text, GOOD, WARN, BAD  # noqa: F40
 import pwd as _pwd
 import html as _html
 from PyQt6.QtCore import QRectF as _QRectF, QPointF as _QPointF
-from PyQt6.QtWidgets import QGridLayout, QSizePolicy, QDateEdit, QTimeEdit
+from PyQt6.QtWidgets import QGridLayout, QSizePolicy, QDateEdit, QTimeEdit, QStyledItemDelegate, QStyle
 from PyQt6.QtCore import QDate as _QDate, QTime as _QTime
 from datetime import date as _dt_date, timedelta as _dt_td
 from .kezdolap_elemek import *  # noqa: F401,F403
@@ -34,6 +34,31 @@ DISK_SPAN = 4                    # egy külön meghajtókártya alapértelmezett
 def _hdr_icon_color() -> str:
     """A Kezdőlap jobb felső ikongombjainak színe az aktuális (világos/sötét) módhoz."""
     return "#C9D3DA" if is_dark() else "#3B4350"
+
+
+class TransferHistoryDelegate(QStyledItemDelegate):
+    PartsRole = Qt.ItemDataRole.UserRole + 1
+
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        parts = index.data(self.PartsRole)
+        if not parts or option.rect.isEmpty() or option.widget is None:
+            return
+
+        style = option.widget.style()
+        text_rect = style.subElementRect(QStyle.SubElement.SE_ItemViewItemText, option, option.widget)
+        margin = style.pixelMetric(QStyle.PixelMetric.PM_FocusFrameHMargin, option, option.widget) + 1
+        width = max(0, text_rect.width() - 2 * margin)
+        name, details = parts
+        metrics = option.fontMetrics
+        details_width = metrics.horizontalAdvance(details)
+        if details_width >= width:
+            option.text = metrics.elidedText(details, Qt.TextElideMode.ElideLeft, width)
+        else:
+            separator = "   "
+            name_width = width - details_width - metrics.horizontalAdvance(separator)
+            shown_name = metrics.elidedText(name, Qt.TextElideMode.ElideRight, max(0, name_width))
+            option.text = f"{shown_name}{separator}{details}" if shown_name else details
 
 
 class HomePage(QWidget):
@@ -374,6 +399,8 @@ class HomePage(QWidget):
         self.hist_list.setFrameShape(QFrame.Shape.NoFrame)
         self.hist_list.setStyleSheet("QListWidget { background: transparent; }")
         self.hist_list.setIconSize(QSize(20, 20))
+        self.hist_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.hist_list.setItemDelegate(TransferHistoryDelegate(self.hist_list))
         self.hist_list.setMinimumHeight(150)
         self.hist_list.itemDoubleClicked.connect(self._open_hist)
         self.hist_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -1021,9 +1048,9 @@ class HomePage(QWidget):
         for a in active:
             way = "↓" if a["dir"] == "in" else "↑"
             bits = [f"{a['pct']}%" if a["pct"] >= 0 else "folyamatban"] + ([a["extra"]] if a["extra"] else [])
-            text = f"{a['name']}   {way} " + (f"{a['peer']} · " if a["peer"] else "") + " · ".join(bits)
+            details = f"{way} " + (f"{a['peer']} · " if a["peer"] else "") + " · ".join(bits)
             color = WIFI_COLOR if a["kind"] == "kozeli" else "#D68910"
-            rows.append((a["key"], "download" if a["dir"] == "in" else "upload", color, text,
+            rows.append((a["key"], "download" if a["dir"] == "in" else "upload", color, (a["name"], details),
                          "Folyamatban – dupla kattintásra megnyílik az oldala", ("active", a["page"])))
         for h in hist:
             when = datetime.fromtimestamp(h.get("t", 0))
@@ -1032,25 +1059,32 @@ class HomePage(QWidget):
             rows.append((f"h:{h.get('t')}", "download" if h.get("dir") == "in" else "upload",
                          WIFI_COLOR if h.get("kind") == "kozeli"
                          else "#1E8449" if h.get("dir") == "in" else "#1D6FA5",
-                         f"{h.get('name')}   {way} {h.get('peer')} · {day} {when:%H:%M}",
+                         (str(h.get("name") or ""), f"{way} {h.get('peer', '')} · {day} {when:%H:%M}"),
                          h.get("path", ""), ("hist", h.get("path", ""), h.get("t", 0))))
         keys = [r[0] for r in rows]
         if keys == self._hist_keys:
             for i, r in enumerate(rows):
                 it = self.hist_list.item(i)
-                if it is not None and it.text() != r[3]:
-                    it.setText(r[3])
+                if it is not None:
+                    self._set_history_text(it, r[3])
         else:
             self._hist_keys = keys
             self.hist_list.clear()
-            for _key, icon, color, text, tip, data in rows:
-                it = QListWidgetItem(lucide_icon(icon, color), text)
-                it.setToolTip(tip)
+            for _key, icon, color, parts, tip, data in rows:
+                it = QListWidgetItem(lucide_icon(icon, color), "")
+                self._set_history_text(it, parts)
+                it.setToolTip(f"{parts[0]}\n{tip}" if tip else parts[0])
                 it.setData(Qt.ItemDataRole.UserRole, data)
                 self.hist_list.addItem(it)
         self.hist_list.setVisible(bool(rows))
         self.hist_empty.setVisible(not rows)
         self.c_hist.side.setVisible(bool(hist))
+
+    @staticmethod
+    def _set_history_text(item, parts):
+        if item.data(TransferHistoryDelegate.PartsRole) != parts:
+            item.setData(TransferHistoryDelegate.PartsRole, parts)
+            item.setText("   ".join(parts))
 
     def _clear_hist(self):
         if not load_history():

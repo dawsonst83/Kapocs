@@ -3,17 +3,23 @@ import os
 import shutil
 
 from PyQt6.QtCore import QProcess, Qt, QUrl
-from PyQt6.QtWidgets import QComboBox, QFileDialog, QHBoxLayout, QInputDialog, QMenu, QPushButton, QToolButton, QWidgetAction
+from PyQt6.QtWidgets import QComboBox, QFileDialog, QHBoxLayout, QInputDialog, QMenu, QPushButton
 
-from .common import QSize, open_file_checked
-from .elemek import SideButton, mac_tile_icon
+from PyQt6.QtGui import QIcon
+
+from .common import open_file_checked
+from .elemek import mac_tile_icon
 from .kezdolap_elemek import HCard
-from .tulajdonsagok import _desktop_dirs
+from .tulajdonsagok import _desktop_dirs, _read_desktop
+
+
+QUICK_ACTIONS_KEY = "home/quick_actions"
 
 
 class FavoriteActions:
-    def __init__(self, card, settings, key, launch, *, layout=None):
+    def __init__(self, card, settings, key, launch, *, layout=None, on_changed=None):
         self.settings, self.key = settings, key
+        self.on_changed = on_changed
         if layout is None:
             layout = card.lay
         self.entries = settings.value(key, [], type=list)
@@ -48,8 +54,13 @@ class FavoriteActions:
 
     def _remove(self):
         self.entries.pop(self.items.currentIndex())
+        self._save()
+
+    def _save(self):
         self.settings.setValue(self.key, self.entries)
         self._refresh()
+        if self.on_changed is not None:
+            self.on_changed()
 
     def add(self, item):
         for index, saved in enumerate(self.entries):
@@ -57,15 +68,14 @@ class FavoriteActions:
                 self.items.setCurrentIndex(index)
                 return
         self.entries.append(item)
-        self.settings.setValue(self.key, self.entries)
-        self._refresh()
+        self._save()
 
 
 class QuickActionsCard(HCard):
-    def __init__(self, settings, rgb, parent=None):
+    def __init__(self, settings, rgb, parent=None, *, on_changed=None):
         super().__init__("Gyorsműveletek", "zap", parent)
         self.rgb = rgb
-        self.favorites = FavoriteActions(self, settings, "home/quick_actions", self._launch)
+        self.favorites = FavoriteActions(self, settings, QUICK_ACTIONS_KEY, self._launch, on_changed=on_changed)
         add = QPushButton("Hozzáadás…")
         menu = QMenu(add)
         menu.addAction("Mappa…", self._add_folder)
@@ -90,8 +100,8 @@ class QuickActionsCard(HCard):
         if dialog.exec():
             path = dialog.selectedFiles()[0]
             if path.endswith(".desktop"):
-                self.favorites.add(dict(kind="app", label=os.path.basename(path).removesuffix(".desktop"),
-                                        target=path))
+                name, _icon = _read_desktop(os.path.basename(path), [os.path.dirname(path)])
+                self.favorites.add(dict(kind="app", label=name, target=path))
 
     def _add_rgb(self):
         profiles = self.rgb.profile_choices()
@@ -104,29 +114,32 @@ class QuickActionsCard(HCard):
             self.favorites.add(dict(kind="rgb", label=label, target=profiles[label]))
 
     def _launch(self, item):
-        kind, target = item["kind"], item["target"]
         self.side.clear()
-        if kind == "folder" and os.path.isdir(target):
-            open_file_checked(target, self, lambda _: self.side.setText("A mappa megnyitása sikertelen."))
-        elif kind == "app" and os.path.isfile(target):
-            gio = shutil.which("gio")
-            if not gio or not QProcess.startDetached(gio, ["launch", target])[0]:
-                self.side.setText("Az alkalmazás indítása sikertelen.")
-        elif kind == "rgb":
-            self.side.setText(self.rgb.activate_profile(target) or "Állapot az OpenRGB-kártyán.")
-        else:
-            self.side.setText("A mentett cél nem található.")
+        launch_quick_action(item, self.rgb, self, self.side.setText)
 
 
-class QuickActionsButton(SideButton):
-    def __init__(self, settings, rgb, parent=None):
-        super().__init__(mac_tile_icon("zap", "#C4523B", letter="ϟ"), "Gyorsműveletek", parent=parent)
-        self.setAccessibleName("Gyorsműveletek")
-        self.setCheckable(False)
-        self.setIconSize(QSize(26, 26))
-        self.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        menu = QMenu(self)
-        action = QWidgetAction(menu)
-        action.setDefaultWidget(QuickActionsCard(settings, rgb))
-        menu.addAction(action)
-        self.setMenu(menu)
+def quick_action_icon(item):
+    if item["kind"] == "app":
+        target = item["target"]
+        _, icon_name = _read_desktop(os.path.basename(target), [os.path.dirname(target)])
+        icon = QIcon(icon_name) if os.path.isabs(icon_name) else QIcon.fromTheme(icon_name)
+        if not icon.isNull():
+            return icon
+        return mac_tile_icon("layout-grid", "#3B82F6")
+    if item["kind"] == "folder":
+        return QIcon.fromTheme("folder", mac_tile_icon("folder", "#DB9C36"))
+    return mac_tile_icon("zap", "#C4523B", letter="ϟ")
+
+
+def launch_quick_action(item, rgb, parent, report):
+    kind, target = item["kind"], item["target"]
+    if kind == "folder" and os.path.isdir(target):
+        open_file_checked(target, parent, lambda _: report("A mappa megnyitása sikertelen."))
+    elif kind == "app" and os.path.isfile(target):
+        gio = shutil.which("gio")
+        if not gio or not QProcess.startDetached(gio, ["launch", target])[0]:
+            report("Az alkalmazás indítása sikertelen.")
+    elif kind == "rgb":
+        report(rgb.activate_profile(target) or "Állapot az OpenRGB-kártyán.")
+    else:
+        report("A mentett cél nem található.")

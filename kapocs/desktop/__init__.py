@@ -233,9 +233,7 @@ def configure_desktop(controller, runtime, attach, area):
     configure_desktop_presentation(window, handle, area)
     add_pause_button(window.home_page, runtime, live_page=True)
     for service in controller.services:
-        zoom = min(service.view.zoomFactor(), 0.8)
-        if is_ultrawide(geometry) and service.key in ("gmail", "messenger"):
-            zoom = 1.2
+        zoom = 1.0 if service.key in ("gmail", "messenger") else min(service.view.zoomFactor(), 0.8)
         service.view.setZoomFactor(zoom)
         if service.key == "messenger":
             widen_messenger(service.view.page())

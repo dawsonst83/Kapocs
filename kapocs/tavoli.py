@@ -238,7 +238,7 @@ class TransferCard(QFrame):
         self.status.setText("Add meg ezt a kódot a másik félnek:")
         self.hint.setText(
             "A kód már a vágólapon van: illeszd be a Messengerbe (Ctrl+V), és küldd el.\n"
-            "Ő a Kapocsban a „Fájlküldés neten” oldalon írja be a Fogadás mezőbe.\n"
+            "Ő a Kapocsban a Fájlküldés oldal Internet részén írja be a Fogadás mezőbe.\n"
             "Ne zárd be ezt a kártyát, amíg az átvitel tart.")
         self.hint.show()
 
@@ -361,7 +361,7 @@ class RemotePage(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 20, 24, 20)
         lay.setSpacing(12)
-        page_header("🌍 Fájlküldés neten",
+        page_header("Internet",
                     "Fájl vagy mappa bárhová, interneten keresztül is – titkosítva, "
                     "méretkorlát nélkül. A másik fél egy kódot kap, azt írja be a saját Kapocsában.",
                     lay)

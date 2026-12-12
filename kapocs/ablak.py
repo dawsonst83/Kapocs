@@ -10,7 +10,7 @@ from .beallitasok import *  # noqa: F401,F403
 from .rendszer import *  # noqa: F401,F403
 from .idojaras import *  # noqa: F401,F403
 from .kezdolap import *  # noqa: F401,F403
-from .kezdolap_gyors import QuickActionsButton
+from .kezdolap_gyors import QUICK_ACTIONS_KEY, launch_quick_action, quick_action_icon
 from .zar import *  # noqa: F401,F403
 from .telefon import *  # noqa: F401,F403
 from .tisztitas import *  # noqa: F401,F403
@@ -18,7 +18,7 @@ from .letoltes import *  # noqa: F401,F403
 from .programok import *  # noqa: F401,F403
 from .ftp_oldal import FtpPage, ftp_drives, FTP_COLOR  # noqa: F401
 from .router import RouterPage, ROUTER_COLOR  # noqa: F401
-from .porszivo_oldal import VacuumPage, VACUUM_COLOR  # noqa: F401
+from .porszivo_oldal import VacuumPage
 from .ebresztes import mac_for  # noqa: F401
 
 from PyQt6.QtGui import QLinearGradient, QRadialGradient as _QRadialGradient
@@ -301,23 +301,32 @@ class MainWindow(QMainWindow):
         col.addWidget(sep)
         self.sep = sep
 
-        self.remote_page = RemotePage(ctrl)
-        self.remote_index = self.stack.addWidget(self.remote_page)
-        self.remote_btn = SideButton(
-            ctrl.remote_icon,
-            "Fájlküldés neten – bárhová, kóddal  (Ctrl+Shift+K / Ctrl+Shift+F)\n"
-            "Ide húzott fájlt vagy mappát azonnal küld.",
-            on_drop=self.remote_page._dropped, parent=side)
-        self.group.addButton(self.remote_btn, self.remote_index)
-        col.addWidget(self.remote_btn)
-
+        self.send_scroll = QScrollArea()
+        self.send_scroll.setWidgetResizable(True)
+        self.send_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.send_scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        self.remote_index = self.stack.addWidget(self.send_scroll)
+        # A Wi-Fi közvetlen hivatkozásai és a régi mentett oldalszámok megmaradnak.
+        self.nearby_index = self.stack.addWidget(QWidget())
+        send_body = QWidget()
+        self.send_scroll.setWidget(send_body)
+        send_layout = QVBoxLayout(send_body)
+        send_layout.setContentsMargins(0, 0, 0, 0)
+        send_layout.setSpacing(0)
+        title = QLabel("<h1>Fájlküldés</h1>")
+        title.setContentsMargins(24, 8, 24, 0)
+        send_layout.addWidget(title)
         self.nearby_page = NearbyPage(ctrl)
-        self.nearby_index = self.stack.addWidget(self.nearby_page)
-        self.nearby_btn = SideButton(
-            ctrl.nearby_icon, "Fájlküldés wifin – küldés és fogadás a közös wifin  (Ctrl+Shift+L)",
-            parent=side)
-        self.group.addButton(self.nearby_btn, self.nearby_index)
-        col.addWidget(self.nearby_btn)
+        self.remote_page = RemotePage(ctrl)
+        for section in (self.nearby_page, self.remote_page):
+            section.cards.setMinimumHeight(140)
+            send_layout.addWidget(section)
+        send_layout.addStretch(1)
+        self.send_btn = SideButton(
+            ctrl.remote_icon, "Fájlküldés – interneten vagy Wi-Fi-n",
+            on_drop=self.remote_page._dropped, parent=side, label="Fájlküldés")
+        self.group.addButton(self.send_btn, self.remote_index)
+        col.addWidget(self.send_btn)
 
         # letöltések (Firefox-bővítmény, vagy bemásolt link)
         self.downloads_page = DownloadsPage(ctrl, ctrl.downloads)
@@ -370,10 +379,15 @@ class MainWindow(QMainWindow):
         self.cleaner = Cleaner(self)
         self.clean_page = CleanPage(ctrl, self.cleaner)
         self.clean_index = self.stack.addWidget(self.clean_page)
+        self.vacuum_page = VacuumPage(ctrl)
+        self.clean_page.lay.insertWidget(self.clean_page.lay.count() - 1, self.vacuum_page)
         self.clean_btn = SideButton(mac_tile_icon("trash-2", "#14B8A6"),
-                                    "Tisztítás – gyorsítótár, Kuka, régi csomagok", parent=side)
+                                    "Tisztítás – gyorsítótár, Kuka, régi csomagok és robotporszívó", parent=side)
         self.group.addButton(self.clean_btn, self.clean_index)
         col.addWidget(self.clean_btn)
+        self.quick_actions_col = QVBoxLayout()
+        self.quick_actions_col.setSpacing(col.spacing())
+        col.addLayout(self.quick_actions_col)
         col.addStretch(1)
 
         self.home_page = HomePage(ctrl)
@@ -389,14 +403,8 @@ class MainWindow(QMainWindow):
         self.clean_timer.start(3 * 3600 * 1000)                  # és 3 óránként újra
         self.group.addButton(self.home_btn, self.home_index)
 
-        # porszívó: a Router fölött
-        self.vacuum_btn = SideButton(mac_tile_icon("disc", VACUUM_COLOR, fallback=lambda: mac_tile_icon(
-            None, VACUUM_COLOR, letter="P")), "Porszívó – Xiaomi robotporszívó (állapot, takarítás, dokkoló)",
-            parent=side)
-        col.addWidget(self.vacuum_btn)
-        self.vacuum_page = VacuumPage(ctrl)
-        self.vacuum_index = self.stack.addWidget(self.vacuum_page)
-        self.group.addButton(self.vacuum_btn, self.vacuum_index)
+        # A régi Porszívó-oldalszám most a Tisztítás megfelelő szakaszára mutat.
+        self.vacuum_index = self.stack.addWidget(QWidget())
 
         # router: lent, közvetlenül a Beállítások fölött
         self.router_btn = SideButton(mac_tile_icon("wifi", ROUTER_COLOR),
@@ -412,8 +420,6 @@ class MainWindow(QMainWindow):
         self.gear_btn.clicked.connect(lambda: ctrl.show_settings(self.current_tab()))
         gear_box = QVBoxLayout()
         gear_box.setContentsMargins(7, 4, 7, 10)
-        self.quick_actions_btn = QuickActionsButton(ctrl.settings, self.home_page.c_rgb, parent=side)
-        gear_box.addWidget(self.quick_actions_btn)
         gear_box.addWidget(self.gear_btn)
         side_outer.addLayout(gear_box)
 
@@ -443,7 +449,8 @@ class MainWindow(QMainWindow):
         self.lock_screen.hide()
         self.lock_screen.unlocked.connect(ctrl.unlock)
 
-        self.group.idClicked.connect(self.select)
+        self.group.idClicked.connect(
+            lambda index: self.select(self.first_send_index() if index == self.remote_index else index))
         self.apply_glass()
         self.update_sidebar()
         last = int(self.settings.value("last", 0))
@@ -515,7 +522,7 @@ class MainWindow(QMainWindow):
                     break
             self.settings.setValue("last", self.files_index)
         else:
-            self.select(target)
+            self.select(self.first_send_index() if target == self.remote_index else target)
 
     def _nav_back(self) -> bool:
         if not getattr(self, "_nav_history", None):
@@ -609,20 +616,33 @@ class MainWindow(QMainWindow):
         want_remote = self.ctrl.opt("show_remote", True)
         want_nearby = self.ctrl.opt("show_nearby", True)
         want_dl = self.ctrl.opt("show_downloads", True)
-        self.remote_btn.setVisible(want_remote)
-        self.nearby_btn.setVisible(want_nearby)
+        self.remote_page.setVisible(want_remote)
+        self.nearby_page.setVisible(want_nearby)
+        self.send_btn.setVisible(want_remote or want_nearby)
+        self.send_btn.setAcceptDrops(want_remote)
         self.downloads_btn.setVisible(want_dl)
         self.viber_btn.setVisible(self.ctrl.opt("viber", False))
         # A sáv mindig látszik: alul ott a fogaskerék (beállítások).
         self.sep.setVisible(want_remote or want_nearby or want_dl)
         self.rebuild_drives(force=True)
+        self.rebuild_quick_actions()
         self.files_page.apply_tree_opt()
         self.files_page.apply_thumbs_opt()
         idx = self.stack.currentIndex()
-        if ((idx == self.remote_index and not want_remote)
-                or (idx == self.nearby_index and not want_nearby)
+        if ((idx == self.remote_index and not (want_remote or want_nearby))
                 or (idx == self.downloads_index and not want_dl)):
             self.select(self.home_index)
+
+    def first_send_index(self):
+        return self.nearby_index if self.ctrl.opt("show_nearby", True) else self.remote_index
+
+    def _scroll_to_section(self, scroll, section):
+        def place_section():
+            if scroll.isVisible() and not section.isHidden():
+                scroll.verticalScrollBar().setValue(section.y())
+
+        place_section()
+        QTimer.singleShot(0, place_section)
 
     def current_tab(self) -> str:
         """Melyik beállításfül illik az éppen nyitott oldalhoz."""
@@ -682,6 +702,29 @@ class MainWindow(QMainWindow):
         self.sep2.setVisible(bool(drives))
         if cur_key is not None and not any(d.key == cur_key for d in drives):
             self.select(self.home_index)     # a megnyitott meghajtót kihúzták
+
+    def rebuild_quick_actions(self):
+        col = self.quick_actions_col
+        while col.count():
+            button = col.takeAt(0).widget()
+            button.hide()
+            button.deleteLater()
+        for item in self.settings.value(QUICK_ACTIONS_KEY, [], type=list):
+            button = SideButton(quick_action_icon(item), item["target"], label=item["label"], parent=self.side)
+            button.setAccessibleName(item["label"])
+            button.setCheckable(False)
+            button.setFixedWidth(self.side.width() - 14)
+            button.clicked.connect(lambda _checked=False, entry=item: self._launch_quick_action(entry))
+            col.addWidget(button)
+
+    def _launch_quick_action(self, item):
+        if self.ctrl.locked:
+            return
+        if item["kind"] == "folder" and os.path.isdir(item["target"]):
+            self.open_folder(item["target"], item["label"])
+        else:
+            launch_quick_action(item, self.home_page.c_rgb, self,
+                                lambda message: self.ctrl._notify("Gyorsműveletek", message, self.ctrl.app_icon, 6000))
 
     def open_folder(self, path: str, label: str = "", root: str = "", key: str = "", reveal: str = ""):
         """Egy mappa a Kapocs fájlkezelőjében, ami nem a bal sáv egyik meghajtója (pl. a telefon
@@ -909,8 +952,23 @@ class MainWindow(QMainWindow):
             valid.append(self.downloads_index)
         if index not in valid:
             index = self.home_index
-        self.stack.setCurrentIndex(index)
-        btn = self.group.button(index)
+        if index in (self.remote_index, self.nearby_index):
+            self.stack.setCurrentWidget(self.send_scroll)
+            if index == self.remote_index and self.ctrl.opt("show_nearby", True):
+                self._scroll_to_section(self.send_scroll, self.remote_page)
+            else:
+                self.send_scroll.verticalScrollBar().setValue(0)
+            btn = self.send_btn
+        elif index in (self.clean_index, self.vacuum_index):
+            self.stack.setCurrentWidget(self.clean_page)
+            if index == self.vacuum_index:
+                self._scroll_to_section(self.clean_page.scroll, self.vacuum_page)
+            else:
+                self.clean_page.scroll.verticalScrollBar().setValue(0)
+            btn = self.clean_btn
+        else:
+            self.stack.setCurrentIndex(index)
+            btn = self.group.button(index)
         if btn is not None:
             btn.setChecked(True)
         svc = self.current_service()

@@ -1,6 +1,7 @@
 """Beállítások ablak (fülekkel)."""
 from .frissites import *  # noqa: F401,F403
 from .zar import *  # noqa: F401,F403
+from .kezdolap_gyors import QuickActionsCard
 from .naptar import HU_HOLIDAYS  # noqa: F401
 from .rendszer import board_fans, fan_choice, fmt_rpm  # noqa: F401
 from PyQt6.QtWidgets import QComboBox  # noqa: E402
@@ -353,6 +354,9 @@ class SettingsDialog(QDialog):
         self.alerts.setChecked(ctrl.opt("alerts", True))
         v.addWidget(self.alerts)
         t.addWidget(box)
+        self.quick_actions = QuickActionsCard(ctrl.settings, ctrl.window.home_page.c_rgb,
+                                              on_changed=ctrl.window.rebuild_quick_actions)
+        t.addWidget(self.quick_actions)
         t.addStretch(1)
 
         # ---------------------------------------------------- Üzenetküldés
@@ -434,7 +438,7 @@ class SettingsDialog(QDialog):
         t = new_tab(ctrl.remote_icon, "Fájlküldés")
         box = QGroupBox("Fájlküldés neten (Magic Wormhole)")
         v = QVBoxLayout(box)
-        self.show_remote = QCheckBox("🌍 Fájlküldés neten ikon a bal oldali sávban")
+        self.show_remote = QCheckBox("Internetes küldés a Fájlküldés oldalon")
         self.show_remote.setChecked(ctrl.opt("show_remote", True))
         v.addWidget(self.show_remote)
         info = QLabel("Fájl vagy mappa bárhová, interneten keresztül, kóddal. "
@@ -524,7 +528,7 @@ class SettingsDialog(QDialog):
 
         box = QGroupBox("Fájlküldés wifin (LocalSend-kompatibilis)")
         v = QVBoxLayout(box)
-        self.show_nearby = QCheckBox("📡 Fájlküldés wifin ikon a bal oldali sávban\n"
+        self.show_nearby = QCheckBox("Wi-Fi-s küldés a Fájlküldés oldalon\n"
                                      "    – ha be van kapcsolva, a háttérben fogadja is a küldéseket")
         self.show_nearby.setChecked(ctrl.opt("show_nearby", True))
         v.addWidget(self.show_nearby)

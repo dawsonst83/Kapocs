@@ -408,3 +408,28 @@ def test_szabad_hely_figyelo_nem_nezi_a_nast(shared_ctrl, monkeypatch):
     monkeypatch.setattr(home, "alert_load", lambda: None)
     home.check_alerts()
     assert asked == []
+
+
+def test_letoltes_neve_rovidul_a_kartya_szelessegehez(app):
+    from PyQt6.QtCore import QRect, QSize
+    from PyQt6.QtWidgets import QListWidget, QListWidgetItem, QStyleOptionViewItem
+    from kapocs.common import lucide_icon
+    from kapocs.kezdolap import HomePage, TransferHistoryDelegate
+
+    rows = QListWidget()
+    delegate = TransferHistoryDelegate(rows)
+    item = QListWidgetItem(lucide_icon("download", "#D68910"), "")
+    rows.addItem(item)
+    name = "Hosszú fájlnév " * 7 + "videó.mp4"
+    details = "↓ 61% · 52,1 KB/s · 07:25:12"
+    HomePage._set_history_text(item, (name, details))
+    for width in (320, 580):
+        option = QStyleOptionViewItem()
+        option.initFrom(rows)
+        option.rect = QRect(0, 0, width, 28)
+        option.widget = rows
+        option.decorationSize = QSize(20, 20)
+        delegate.initStyleOption(option, rows.indexFromItem(item))
+        assert option.text.endswith(details)
+        assert "…" in option.text and name not in option.text
+    assert item.text().startswith(name)

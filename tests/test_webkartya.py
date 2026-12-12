@@ -72,3 +72,39 @@ def test_tobb_weblap_kartya_a_kezdolapon(ctrl_home):
     assert ida not in h.dash.cards and idb not in h.dash.cards
     assert ida not in h.dash.layout_data["order"]
     assert all(d["id"] not in (ida, idb) for d in load_webcards(st))
+
+
+def test_webkartya_cimsor_cimet_vagy_keresest_nyit():
+    from PyQt6.QtCore import QUrlQuery
+    from kapocs.kezdolap_web import address_url
+
+    assert address_url(" hvg.hu ").toString() == "https://hvg.hu"
+    assert address_url("http://localhost:8080/a").toString() == "http://localhost:8080/a"
+    assert QUrlQuery(address_url("időjárás Sopron")).queryItemValue("q").replace("+", " ") == "időjárás Sopron"
+    assert address_url("javascript:alert(1)").scheme() == "https"
+    assert address_url(" ").isEmpty()
+
+
+def test_webkartya_lapok_megnyitasa_es_bezarasa(app):
+    from PyQt6.QtWebEngineCore import QWebEnginePage
+    from kapocs.kezdolap_web import WebCard, new_webcard
+
+    card = WebCard(new_webcard("http://localhost:9"))
+    first = card.view
+    assert card.tabs.count() == 1
+    assert not card.back_btn.isEnabled() and not card.forward_btn.isEnabled()
+
+    foreground = first.page().createWindow(QWebEnginePage.WebWindowType.WebBrowserTab)
+    assert card.tabs.count() == 2 and card.view.page() is foreground
+    background = foreground.createWindow(QWebEnginePage.WebWindowType.WebBrowserBackgroundTab)
+    assert card.tabs.count() == 3 and card.view.page() is foreground
+    assert card.tabs.widget(2).page() is background
+
+    card._set(zoom=110)
+    assert all(card.tabs.widget(i).zoomFactor() == 1.1 for i in range(3))
+    card._close_tab(0)
+    assert card.tabs.count() == 2 and card.start_view is card.tabs.widget(0)
+    card._close_tab(1)
+    card._close_tab(0)
+    assert card.tabs.count() == 1 and card.view.page() is foreground
+    card.shutdown()

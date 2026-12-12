@@ -61,19 +61,54 @@ def snap_position(target, neighbors, gap, tolerance=16):
     return QPoint(nearest(x, align_x, gap_x, trailing_x), nearest(y, align_y, gap_y, trailing_y))
 
 
+def free_webcard_position(target, neighbors, bounds, gap):
+    """A legközelebbi, hézaggal együtt szabad hely a webkártyának."""
+    blocked = [rect.adjusted(-gap, -gap, gap, gap) for rect in neighbors]
+    if not any(target.intersects(rect) for rect in blocked):
+        return target.topLeft()
+
+    max_x = max(0, bounds.width() - target.width())
+    max_y = max(0, bounds.height() - target.height())
+    xs = {target.x(), 0, max_x}
+    ys = {target.y(), 0, max_y}
+    for rect in blocked:
+        xs.update((rect.left() - target.width(), rect.right() + 1))
+        ys.update((rect.top() - target.height(), rect.bottom() + 1))
+    candidates = sorted(
+        ((x, y) for x in xs for y in ys if 0 <= x <= max_x and 0 <= y <= max_y),
+        key=lambda xy: ((xy[0] - target.x()) ** 2 + (xy[1] - target.y()) ** 2, xy[1], xy[0]),
+    )
+    for x, y in candidates:
+        candidate = QRect(QPoint(x, y), target.size())
+        if not any(candidate.intersects(rect) for rect in blocked):
+            return candidate.topLeft()
+    return QPoint(target.x(), max(rect.bottom() + 1 for rect in blocked))
+
+
 class DesktopCardGrid(QGridLayout):
     def setGeometry(self, geometry):
         grid_geometry = QRect(geometry)
         grid_geometry.setHeight(min(geometry.height(), self.sizeHint().height()))
         super().setGeometry(grid_geometry)
         dash = self.parentWidget()
-        active = set(dash.visible_ids())
+        active = dash.visible_ids()
         for cid, (x, y) in dash.positions.items():
-            if cid not in active:
-                continue
-            card, _ = dash.cards[cid]
-            card.move(dash.limit_position(card, QPoint(x, y)))
-            card.raise_()
+            if cid in active:
+                card, _ = dash.cards[cid]
+                card.move(dash.limit_position(card, QPoint(x, y)))
+                card.raise_()
+
+        occupied = [dash.cards[cid][0].geometry() for cid in active if not cid.startswith("web-")]
+        base_height = max(dash.viewport_height, grid_geometry.height())
+        bounds = QRect(0, 0, geometry.width(), base_height)
+        required_height = base_height
+        for cid in active:
+            if cid.startswith("web-"):
+                card, _ = dash.cards[cid]
+                card.move(free_webcard_position(card.geometry(), occupied, bounds, self.spacing()))
+                occupied.append(card.geometry())
+                required_height = max(required_height, card.y() + card.height())
+        dash.setMinimumHeight(required_height if required_height > base_height else dash.viewport_height)
 
 
 class DesktopEditOverlay(EditOverlay):
@@ -130,6 +165,7 @@ class DesktopDashboard(DashWidget):
     def __init__(self, *args, **kwargs):
         self.positions = {}
         self.default_span_scale = 1.0
+        self.viewport_height = 0
         super().__init__(*args, **kwargs)
         sip.delete(self.grid)
         self.grid = DesktopCardGrid(self)
@@ -180,7 +216,7 @@ class DesktopDashboard(DashWidget):
             viewport = self.scroll.viewport()
             viewport_offset = self.mapTo(viewport, QPoint()).y()
             scroll_offset = self.scroll.verticalScrollBar().value()
-            self.setMinimumHeight(max(0, viewport.height() - viewport_offset - scroll_offset))
+            self.viewport_height = max(0, viewport.height() - viewport_offset - scroll_offset)
         for cid in RESPONSIVE_HEIGHT_CARDS:
             if cid in self._auto_min_h:
                 self._auto_min_h[cid] = 0
@@ -214,8 +250,8 @@ class DesktopDashboard(DashWidget):
         self.positions[cid] = (position.x(), position.y())
         self.settings.setValue(POSITIONS_KEY, json.dumps(self.positions))
         self.settings.sync()
-        card.move(position)
-        card.raise_()
+        self.grid.invalidate()
+        self.grid.activate()
         event.acceptProposedAction()
 
     def reset(self):

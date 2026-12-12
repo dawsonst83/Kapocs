@@ -51,8 +51,8 @@ except ImportError:
 
 APP_ID = "kapocs"
 APP_NAME = "Kapocs"
-APP_VERSION = "3.0.1"
-APP_AUTHORS = "Pezo & Claude"
+APP_VERSION = "3.0.2"
+APP_AUTHORS = "Pezo"
 AUTOSTART_FILE = os.path.expanduser(f"~/.config/autostart/{APP_ID}.desktop")
 DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
                         APP_ID)
