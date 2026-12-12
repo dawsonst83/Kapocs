@@ -10,6 +10,7 @@ from PyQt6.QtCore import QPointF, QProcess, QRectF, QTimer, Qt
 from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import QBoxLayout, QComboBox, QFormLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
+from .common import lucide_pixmap
 from .kezdolap_elemek import FANCY_CHARTS, HCard, Sparkline
 from .rendszer import human_rate, iface_ipv4, iface_label, is_wifi_iface
 
@@ -23,6 +24,11 @@ def parse_wifi_link(output):
     signal = re.search(r"^\s*signal:\s*(-?\d+(?:\.\d+)?)\s*dBm", output, re.MULTILINE)
     frequency = re.search(r"^\s*freq:\s*(\d+)\b", output, re.MULTILINE)
     return float(signal[1]) if signal else None, int(frequency[1]) if frequency else None
+
+
+def parse_wifi_ssid(output):
+    ssid = re.search(r"^[ 	]*SSID:[ 	]*(.*)$", output, re.MULTILINE)
+    return ssid[1].strip() if ssid else ""
 
 
 class NetworkChart(Sparkline):
@@ -134,9 +140,12 @@ class NetworkCard(HCard):
         wifi_layout = QFormLayout(self.wifi_details)
         wifi_layout.setContentsMargins(0, 0, 0, 0)
         wifi_layout.setHorizontalSpacing(12)
-        wifi_layout.setVerticalSpacing(3)
+        wifi_layout.setVerticalSpacing(1)
+        self.wifi_ssid = QLabel("–")
+        self.wifi_ssid.setTextFormat(Qt.TextFormat.PlainText)
         self.wifi_signal = QLabel("–")
         self.wifi_frequency = QLabel("–")
+        wifi_layout.addRow("SSID", self.wifi_ssid)
         wifi_layout.addRow("Jel erőssége", self.wifi_signal)
         wifi_layout.addRow("Frekvencia", self.wifi_frequency)
         self.lay.addWidget(self.wifi_details, 0, Qt.AlignmentFlag.AlignHCenter)
@@ -215,12 +224,20 @@ class NetworkCard(HCard):
             self._update_wifi_panel()
             return
         if code == 0 and status == QProcess.ExitStatus.NormalExit:
-            self._show_wifi_link(*parse_wifi_link(output))
+            self._show_wifi_link(*parse_wifi_link(output), ssid=parse_wifi_ssid(output))
         else:
             self._show_wifi_link(None, None)
 
-    def _show_wifi_link(self, signal, frequency):
-        self.wifi_signal.setText(f"{signal:.0f} dBm" if signal is not None else "–")
+    def _show_wifi_link(self, signal, frequency, ssid=""):
+        self.wifi_ssid.setText(ssid or "–")
+        signal_text = f"{signal:.0f} dBm" if signal is not None else ""
+        icon = lucide_pixmap("wifi", 14, self.palette().windowText().color().name()) if signal_text else None
+        if icon is not None:
+            self.wifi_signal.setPixmap(icon)
+        else:
+            self.wifi_signal.setText(signal_text or "–")
+        self.wifi_signal.setToolTip(signal_text)
+        self.wifi_signal.setAccessibleName(signal_text)
         self.wifi_frequency.setText(f"{frequency / 1000:.2f} GHz".replace(".", ",") if frequency else "–")
 
     def set_sample(self, iface, rates):

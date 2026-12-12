@@ -630,6 +630,9 @@ class HomePage(QWidget):
         margins = self.home_body_layout.contentsMargins()
         return max(1, self.home_scroll.viewport().width() - margins.left() - margins.right())
 
+    def _wifi_panel_fits(self, span, width):
+        return span >= COLS // 2 and width * span >= 390 * COLS
+
     def _reflow(self):
         width = self._home_width()
         horizontal = QBoxLayout.Direction.LeftToRight
@@ -653,7 +656,7 @@ class HomePage(QWidget):
         self.gpu_details.setVisible(gpu_wide)
         self.gpu_big.setVisible(not gpu_wide)
         net_span = self.dash.card_span("net", self.dash.layout_data["span"]["net"], width)
-        self.c_net.set_wifi_expanded(net_span >= COLS // 2 and width * net_span >= 390 * COLS)
+        self.c_net.set_wifi_expanded(self._wifi_panel_fits(net_span, width))
         clean_span = effective_span(self.dash.layout_data["span"]["clean"], width, self.c_clean.min_card_width)
         clean_direction = horizontal if width * clean_span >= 315 * COLS else vertical
         self.clean_summary_layout.setDirection(clean_direction)

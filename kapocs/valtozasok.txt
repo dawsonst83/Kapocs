@@ -1,6 +1,8 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
 ## 3.0.1
+- Ultraszéles kijelzőn az asztali módból megnyitott oldalak a bal félben jelennek meg. A Gmail és a Messenger 120%-os nagyítással indul.
+- A Hálózat kártyán a grafikon fölött középen látszik az aktív Wi-Fi neve, jele és frekvenciája.
 - Új telepítéskor a szabad asztali nézet rendezett alapelrendezést kap. A már mentett elrendezés változatlanul érvényes.
 - A telepítő és a régebbi Kapocs-indító megőrzi a korábban beállított asztali nézetet Plasma Wayland alatt. Az ablakos indítás külön kapcsolóval választható.
 

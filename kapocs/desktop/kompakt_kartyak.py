@@ -51,6 +51,9 @@ class DesktopHomePage(HomePage):
                 layout.addWidget(self.periph_panel)
 
 
+    def _wifi_panel_fits(self, span, width):
+        return width * span >= 390 * kezdolap_racs.COLS
+
     def _reflow(self):
         super()._reflow()
         changed = self.update_compact_cards()

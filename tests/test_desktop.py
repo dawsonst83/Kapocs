@@ -89,3 +89,57 @@ def test_initial_desktop_layout_preserves_existing_edits(app, tmp_path, monkeypa
         assert reopened.dash.positions == {"calendar": (88, 77)}
     finally:
         kezdolap.COLS, kezdolap_racs.COLS, kezdolap_racs.SIZES, kezdolap_racs.SNAP = original_globals
+
+
+def test_ultrawide_pages_use_left_half(app):
+    from PyQt6.QtCore import QRect
+    from PyQt6.QtWidgets import QHBoxLayout, QStackedWidget, QWidget
+    from kapocs.desktop import configure_desktop_presentation
+    from kapocs.desktop.asztali_uveg import TransparentDesktopCentral
+
+    window = QWidget()
+    window.resize(3440, 1440)
+    window.central = TransparentDesktopCentral(window)
+    window.central.resize(window.size())
+    row = QHBoxLayout(window.central)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(0)
+    side = QWidget()
+    side.setFixedWidth(54)
+    row.addWidget(side)
+    window.stack = QStackedWidget()
+    row.addWidget(window.stack, 1)
+    window.home_page = QWidget()
+    detail = QWidget()
+    window.stack.addWidget(window.home_page)
+    window.stack.addWidget(detail)
+    window.ctrl = SimpleNamespace(locked=False)
+    geometry = QRect(0, 0, 3440, 1440)
+    masks = []
+    handle = SimpleNamespace(screen=lambda: SimpleNamespace(geometry=lambda: geometry), setMask=masks.append)
+    configure_desktop_presentation(window, handle, "teljes")
+
+    window.stack.setCurrentWidget(detail)
+    row.activate()
+    assert window.stack.geometry() == QRect(54, 0, 1666, 1440)
+    assert window.central.page_boundary == 1720
+    assert masks[-1].boundingRect() == QRect(0, 0, 1720, 1440)
+
+    window.stack.setCurrentWidget(window.home_page)
+    row.activate()
+    assert window.stack.width() == 3386
+    assert masks[-1].isEmpty()
+
+
+def test_wifi_card_shows_connection_details(app, tmp_path):
+    from kapocs.kezdolap_halozat import NetworkCard, parse_wifi_link, parse_wifi_ssid
+
+    output = "Connected\n\tSSID: Test <network>\n\tfreq: 5500\n\tsignal: -62 dBm\n"
+    settings = QSettings(str(tmp_path / "wifi.ini"), QSettings.Format.IniFormat)
+    card = NetworkCard(settings)
+    card._show_wifi_link(*parse_wifi_link(output), ssid=parse_wifi_ssid(output))
+    assert card.wifi_ssid.text() == "Test <network>"
+    assert card.wifi_signal.toolTip() == "-62 dBm"
+    assert card.wifi_frequency.text() == "5,50 GHz"
+    card._show_wifi_link(None, None)
+    assert card.wifi_ssid.text() == card.wifi_signal.text() == card.wifi_frequency.text() == "–"

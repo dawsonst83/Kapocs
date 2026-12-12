@@ -144,24 +144,44 @@ def configure_desktop_cards(page, screen_width, area="teljes", screen_height=108
     dash.load_positions()
 
 
-def enable_clear_home(window, handle):
+def is_ultrawide(geometry):
+    return geometry.width() >= 2 * geometry.height()
+
+
+def configure_desktop_presentation(window, handle, area):
+    from PyQt6.QtWidgets import QWidget
     from PyQt6.QtCore import QPoint, QRect, QTimer
     from PyQt6.QtGui import QRegion
 
     page = window.home_page
+    central = window.central
+    right_space = QWidget(central)
+    right_space.setFixedWidth(0)
+    central.layout().addWidget(right_space)
     current_mask = None
-
-    def on_page_changed():
-        transparent = window.stack.currentWidget() is page and not window.ctrl.locked
-        if window.central.transparent_home != transparent:
-            window.central.transparent_home = transparent
-            window.central.update()
 
     def update_input():
         nonlocal current_mask
-        on_page_changed()
+        on_home = window.stack.currentWidget() is page
+        screen = handle.screen().geometry()
+        half = screen.width() // 2
+        limited = (not on_home and not window.ctrl.locked and area in ("teljes", "szabad", "alul")
+                   and is_ultrawide(screen) and central.width() > half)
+        boundary = half if limited else None
+        transparent = area == "szabad" and on_home and not window.ctrl.locked
+        right_width = central.width() - half if limited else 0
+        if right_space.width() != right_width:
+            right_space.setFixedWidth(right_width)
+        if central.transparent_home != transparent or central.page_boundary != boundary:
+            central.transparent_home = transparent
+            central.page_boundary = boundary
+            central.update()
+
         mask = QRegion()
-        if window.central.transparent_home and not page.dash.editing:
+        if limited:
+            mask = QRegion(QRect(central.mapTo(window, QPoint()), central.size()))
+            mask = mask.intersected(QRegion(0, 0, half, window.height()))
+        elif transparent and not page.dash.editing:
             def widget_region(widget):
                 return QRect(widget.mapTo(window, QPoint()), widget.size())
 
@@ -195,8 +215,7 @@ def configure_desktop(controller, runtime, attach, area):
         raise RuntimeError("Az asztali réteghez Wayland munkamenet szükséges.")
     window = controller.window
     window.setWindowFlag(Qt.WindowType.FramelessWindowHint)
-    if area == "szabad":
-        window.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+    window.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
     window.winId()
     handle = window.windowHandle()
     screen = handle.screen()
@@ -211,10 +230,13 @@ def configure_desktop(controller, runtime, attach, area):
     screen.availableGeometryChanged.connect(lambda _: inset_desktop_content(window, screen, area))
     if area == "szabad":
         window.select(window.home_index)
-        enable_clear_home(window, handle)
+    configure_desktop_presentation(window, handle, area)
     add_pause_button(window.home_page, runtime, live_page=True)
     for service in controller.services:
-        service.view.setZoomFactor(min(service.view.zoomFactor(), 0.8))
+        zoom = min(service.view.zoomFactor(), 0.8)
+        if is_ultrawide(geometry) and service.key in ("gmail", "messenger"):
+            zoom = 1.2
+        service.view.setZoomFactor(zoom)
         if service.key == "messenger":
             widen_messenger(service.view.page())
 
@@ -238,8 +260,7 @@ def apply_desktop_widgets(area):
     kezdolap.OpenRGBCard = DesktopOpenRGBCard
     kezdolap_hutes._CoolerControlController = DesktopCoolingController
     ablak.GlassSidebar = DesktopSidebar
-    if area == "szabad":
-        ablak.GlassCentral = TransparentDesktopCentral
+    ablak.GlassCentral = TransparentDesktopCentral
 
 
 def desktop_arguments(argv):

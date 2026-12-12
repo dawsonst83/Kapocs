@@ -27,12 +27,20 @@ class DesktopSidebar(ablak.GlassSidebar):
 
 class TransparentDesktopCentral(ablak.GlassCentral):
     transparent_home = False
+    page_boundary = None
 
     def paintEvent(self, event):
         if self.transparent_home:
             return
-        if self.enabled:
+        if self.enabled and self.page_boundary is None:
             super().paintEvent(event)
+            return
+        painter = QPainter(self)
+        if self.page_boundary is not None:
+            painter.setClipRect(0, 0, self.page_boundary, self.height())
+        if self.enabled:
+            if self.cache is None or self.cache.size() != self.size():
+                self.cache = self._render()
+            painter.drawPixmap(0, 0, self.cache)
         else:
-            painter = QPainter(self)
             painter.fillRect(event.rect(), self.palette().window())
