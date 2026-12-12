@@ -4,7 +4,9 @@
 
 A Kapocs egy kis asztali program KDE-re (és más Linux-asztalokra): egy helyen van benne az Üzenetküldés, a fájlküldés neten és wifin, egy egyszerű fájlkezelő, és egy Kezdőlap a gép állapotával.
 
-![A Kapocs Kezdőlapja](docs/kezdolap.png)
+![A Kapocs 3.0.0 asztali Kezdőlapja üvegfejléccel és oldalsávval](docs/kapocs-3-asztal.png)
+
+*A Kapocs 3.0.0 asztali nézete bemutatóadatokkal.*
 
 ## Mit tud?
 
