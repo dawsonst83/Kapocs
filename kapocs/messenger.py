@@ -109,10 +109,20 @@ class Page(QWebEnginePage):
     def createWindow(self, _type):
         return self.ctrl.new_popup_page(self.svc)
 
+    def _approve_permission(self, origin, permission_name):
+        if not self.svc.allowed(origin) or origin.scheme() != "https":
+            return False
+        return QMessageBox.question(
+            QApplication.activeWindow(), "Webhelyengedély",
+            f"Engedélyezed a következő hozzáférést?\n{origin.toDisplayString()}\n{permission_name}",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        ) == QMessageBox.StandardButton.Yes
+
     def _on_permission(self, perm):
         T = QWebEnginePermission.PermissionType
         ok = {getattr(T, n) for n in PERMISSION_NAMES if hasattr(T, n)}
-        if self.svc.allowed(perm.origin()) and perm.permissionType() in ok:
+        if perm.permissionType() in ok and self._approve_permission(perm.origin(), perm.permissionType().name):
             perm.grant()
         else:
             perm.deny()
@@ -122,7 +132,7 @@ class Page(QWebEnginePage):
         P = QWebEnginePage.PermissionPolicy
         ok = {getattr(F, n) for n in PERMISSION_NAMES if hasattr(F, n)}
         policy = (P.PermissionGrantedByUser
-                  if self.svc.allowed(origin) and feature in ok
+                  if feature in ok and self._approve_permission(origin, feature.name)
                   else P.PermissionDeniedByUser)
         self.setFeaturePermission(origin, feature, policy)
 

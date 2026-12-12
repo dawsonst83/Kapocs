@@ -1,4 +1,4 @@
-# Kapocs 3.0.3
+# Kapocs 3.0.4
 
 **Csevegés, fájlküldés és fájlkezelés egy ablakban – Linuxra.**
 
@@ -93,3 +93,7 @@ Próbák: `pip install pytest PyQt6 PyQt6-WebEngine`, majd `python -m pytest -q 
 Az ikonok a [Lucide](https://lucide.dev) készletből valók (ISC licenc).
 
 Készítette **Pezo**.
+
+### Aláírt frissítések
+
+A 3.0.4 telepíti a Kapocs nyilvános ellenőrzőkulcsát. Ettől a verziótól a program a GitHub-kiadáshoz csatolt `Kapocs-<verzió>.tar.gz` és `.tar.gz.sig` fájlokat használja. Az OpenSSL ellenőrzi a csomag Ed25519-aláírását, mielőtt a Kapocs kicsomagolja. A régebbi Kapocs a korábbi eljárással éri el a 3.0.4-et. Az ellenőrzőkulcs közvetlen telepítéséhez a 3.0.4-es csomagból is lehet frissíteni.

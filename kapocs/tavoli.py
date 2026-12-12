@@ -354,9 +354,10 @@ class TransferCard(QFrame):
         self.deleteLater()
 
 
-class RemotePage(QWidget):
+class RemotePage(QFrame):
     def __init__(self, ctrl, parent=None):
         super().__init__(parent)
+        self.setObjectName("hcard")
         self.ctrl = ctrl
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 20, 24, 20)

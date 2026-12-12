@@ -106,7 +106,9 @@ def test_ultrawide_pages_use_left_half(app):
     row.setSpacing(0)
     side = window.side = QWidget()
     side.setFixedWidth(54)
-    row.addWidget(side)
+    window.side_space = QWidget()
+    window.side_space.setFixedWidth(54)
+    row.addWidget(window.side_space)
     window.stack = QStackedWidget()
     row.addWidget(window.stack, 1)
     window.home_page = QWidget()
@@ -123,7 +125,7 @@ def test_ultrawide_pages_use_left_half(app):
     detail = QWidget()
     window.stack.addWidget(window.home_page)
     window.stack.addWidget(detail)
-    window.ctrl = SimpleNamespace(locked=False)
+    window.ctrl = SimpleNamespace(locked=False, opt=lambda _key, default: default)
     geometry = QRect(0, 0, 3440, 1440)
     masks = []
     handle = SimpleNamespace(screen=lambda: SimpleNamespace(geometry=lambda: geometry), setMask=masks.append)
@@ -132,16 +134,24 @@ def test_ultrawide_pages_use_left_half(app):
     window.stack.setCurrentWidget(detail)
     window.show()
     app.processEvents()
-    assert window.stack.geometry() == QRect(80, 88, 1614, 1352)
+    assert window.stack.parentWidget().geometry() == QRect(80, 88, 1614, 1352)
+    assert window.stack.geometry() == QRect(15, 15, 1584, 1322)
+    assert "desktopPageFrame" in window.stack.parentWidget().styleSheet()
     assert header.isVisible() and header.width() > window.stack.width()
     from PyQt6.QtTest import QTest
     QTest.qWait(280)
     assert masks[-1].contains(header.mapTo(window, header.rect().bottomRight()))
     assert window.central.page_boundary == 1720
+    side.setFixedWidth(230)
+    window.sync_desktop_sidebar_width()
+    app.processEvents()
+    assert window.stack.parentWidget().x() == 256
+    assert window.stack.parentWidget().geometry().right() == 1693
 
     window.stack.setCurrentWidget(window.home_page)
     row.activate()
     assert window.stack.width() == 3386
+    assert not window.stack.parentWidget().styleSheet()
     assert header.isVisible()
     assert masks[-1].isEmpty()
 
@@ -184,8 +194,54 @@ def test_webcard_keeps_gap_next_to_positioned_cards(app, tmp_path):
 
 def test_webcard_can_move_below_when_no_gap_is_wide_enough():
     from PyQt6.QtCore import QPoint, QRect
-    from kapocs.desktop.szabad_racs import free_webcard_position
+    from kapocs.desktop.szabad_racs import free_card_position
 
     target = QRect(0, 0, 500, 300)
     occupied = [QRect(0, 0, 500, 450)]
-    assert free_webcard_position(target, occupied, QRect(0, 0, 500, 600), 14) == QPoint(0, 464)
+    assert free_card_position(target, occupied, QRect(0, 0, 500, 600), 14) == QPoint(0, 464)
+
+
+
+def test_cooling_keeps_the_openrgb_buttons_clear(app, tmp_path):
+    from PyQt6.QtCore import QRect
+
+    settings = QSettings(str(tmp_path / "cards.ini"), QSettings.Format.IniFormat)
+    rgb, cooling = QLabel("OpenRGB"), QLabel("Hűtés")
+    rgb.setFixedSize(330, 246)
+    cooling.setFixedSize(330, 210)
+    dashboard = DesktopDashboard(settings, {"openrgb": (rgb, "OpenRGB"), "cooling": (cooling, "Hűtés")},
+                                 {"openrgb": 4, "cooling": 4})
+    dashboard.resize(1160, 620)
+    dashboard.viewport_height = 620
+    dashboard.positions = {"openrgb": (160, 43), "cooling": (152, 255)}
+    dashboard.place(1160)
+    dashboard.grid.setGeometry(QRect(0, 0, 1160, 620))
+
+    assert rgb.y() == 43
+    assert cooling.y() == rgb.y() + rgb.height() + dashboard.grid.spacing()
+    assert cooling.x() == 152
+
+
+def test_signed_update_rejects_modified_archive(tmp_path, monkeypatch):
+    import shutil
+    import subprocess
+    from kapocs import frissites
+
+    openssl = shutil.which("openssl")
+    if openssl is None:
+        pytest.skip("OpenSSL nem érhető el")
+    key = tmp_path / "private.pem"
+    public = tmp_path / "update-public.pem"
+    payload = tmp_path / "package.tar.gz"
+    signature = tmp_path / "package.sig"
+    payload.write_bytes(b"Kapocs test archive")
+    subprocess.run([openssl, "genpkey", "-algorithm", "ED25519", "-out", str(key)], check=True)
+    subprocess.run([openssl, "pkey", "-in", str(key), "-pubout", "-out", str(public)], check=True)
+    subprocess.run([openssl, "pkeyutl", "-sign", "-inkey", str(key), "-rawin", "-in", str(payload),
+                    "-out", str(signature)], check=True)
+    monkeypatch.setattr(frissites, "PKG_DIR", str(tmp_path))
+    monkeypatch.setattr(frissites, "_get", lambda url, **_: (signature if url.endswith(".sig") else payload).read_bytes())
+    assert frissites._signed_release("3.0.4") == payload.read_bytes()
+    payload.write_bytes(b"Changed archive")
+    with pytest.raises(ValueError, match="aláírása"):
+        frissites._signed_release("3.0.4")

@@ -149,7 +149,8 @@ def is_ultrawide(geometry):
 
 
 def configure_desktop_presentation(window, handle, area):
-    from PyQt6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+    from PyQt6.QtWidgets import QFrame, QHBoxLayout, QVBoxLayout, QWidget
+    from ..kezdolap_elemek import home_style
     from PyQt6.QtCore import QPoint, QRect, QTimer
     from PyQt6.QtGui import QRegion
 
@@ -174,14 +175,30 @@ def configure_desktop_presentation(window, handle, area):
     content_row.setSpacing(0)
     right_space = QWidget(central)
     right_space.setFixedWidth(0)
-    content_row.addWidget(window.stack, 1)
+    frame = QFrame(central)
+    frame.setObjectName("desktopPageFrame")
+    frame_layout = QVBoxLayout(frame)
+    frame_layout.setContentsMargins(0, 0, 0, 0)
+    frame_layout.addWidget(window.stack)
+    content_row.addWidget(frame, 1)
     content_row.addWidget(right_space)
     column.addLayout(content_row, 1)
     window.side.raise_()
     current_mask = None
+    current_frame_style = None
+    collapsed_sidebar_width = window.side_space.width()
+
+    def sync_sidebar_width():
+        on_home = window.stack.currentWidget() is page
+        width = collapsed_sidebar_width if on_home or window.ctrl.locked else window.side.width()
+        if window.side_space.width() != width:
+            window.side_space.setFixedWidth(width)
+
+    window.sync_desktop_sidebar_width = sync_sidebar_width
 
     def update_input():
-        nonlocal current_mask
+        nonlocal current_mask, current_frame_style
+        sync_sidebar_width()
         on_home = window.stack.currentWidget() is page
         screen = handle.screen().geometry()
         half = screen.width() // 2
@@ -190,6 +207,15 @@ def configure_desktop_presentation(window, handle, area):
         boundary = half if limited else None
         transparent = area == "szabad" and on_home and not window.ctrl.locked
         header.setVisible(not window.ctrl.locked)
+        framed = not on_home and not window.ctrl.locked
+        frame.setVisible(not window.ctrl.locked)
+        glass = window.ctrl.opt("glass", True) if framed else False
+        frame_style = home_style(True).replace("#hcard", "#desktopPageFrame") if glass else ""
+        if current_frame_style != frame_style:
+            current_frame_style = frame_style
+            frame.setStyleSheet(frame_style)
+            inset = 14 if glass else 0
+            frame_layout.setContentsMargins(inset, inset, inset, inset)
         left = 0 if on_home else margins.left()
         right = 0 if on_home else margins.right()
         if content_row.contentsMargins().left() != left:

@@ -222,9 +222,10 @@ class DeviceList(QListWidget):
             self.on_drop(item.data(Qt.ItemDataRole.UserRole), paths)
 
 
-class NearbyPage(QWidget):
+class NearbyPage(QFrame):
     def __init__(self, ctrl, parent=None):
         super().__init__(parent)
+        self.setObjectName("hcard")
         self.ctrl = ctrl
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 20, 24, 20)

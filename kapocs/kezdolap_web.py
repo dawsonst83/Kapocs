@@ -12,7 +12,7 @@ from PyQt6.QtWidgets import QSizePolicy
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .kezdolap_elemek import HCard
-from .router import install_local_handlers, default_gateway
+from .router import default_gateway
 
 WEB_KEY = "home/webcards"
 WEB_PREFIX = "web-"
@@ -94,18 +94,17 @@ def new_webcard(url: str, title: str = "") -> dict:
 
 
 # ---------------------------------------------------------------- böngésző
-_PROFILE = []
+_PROFILES = {}
 
 
-def web_profile() -> QWebEngineProfile:
-    """A weblap-kártyák közös, tartós profilja (sütik, bejelentkezés)."""
-    if not _PROFILE:
-        prof = QWebEngineProfile("weblapok")
+def web_profile(name="weblapok") -> QWebEngineProfile:
+    if name not in _PROFILES:
+        prof = QWebEngineProfile(name)
         prof.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
         prof.setHttpUserAgent(re.sub(r"\s*QtWebEngine/\S+", "", prof.httpUserAgent()))
         prof.settings().setAttribute(QWebEngineSettings.WebAttribute.PlaybackRequiresUserGesture, True)
-        _PROFILE.append(prof)
-    return _PROFILE[0]
+        _PROFILES[name] = prof
+    return _PROFILES[name]
 
 
 def address_url(text: str) -> QUrl:
@@ -200,7 +199,6 @@ class WebCard(HCard):
         view = QWebEngineView(self.tabs)
         page = WebCardPage(web_profile(), view, self._new_tab)
         view.setPage(page)
-        install_local_handlers(page, self.window)
         view.setZoomFactor(self.data["zoom"] / 100)
         self.tabs.addTab(view, "Új lap")
         self.tabs.setTabsClosable(self.tabs.count() > 1)

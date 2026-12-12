@@ -1,5 +1,14 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.0.4
+- A további automatikus frissítések csomagját a Kapocs kiadói aláírással ellenőrzi.
+- A Wi-Fi-s fogadás titkosítást igényel. A Router a kivételt a jóváhagyott tanúsítványhoz köti.
+- A beépített csevegők az engedélykéréseket külön megerősítéssel kezelik.
+- A Gmail, a Messenger és a többi megnyitott asztali oldal közös üvegkeretet kapott.
+- A Fájlküldés Wi-Fi és Internet szakasza külön üvegkeretet kapott.
+- A kinyitott asztali oldalsáv mellett a megnyitott oldal és a fejléc jobbra igazodik, így a menü feliratai láthatók maradnak.
+- A Hűtés kártya helyet hagy az OpenRGB alsó gombjainak.
+
 ## 3.0.3
 - A Gmail, a Messenger és a többi asztali oldal a Kezdőlap kártyáinak helyén nyílik meg. A felső fejléc és a bal oldalsáv oldalváltáskor is látható marad.
 

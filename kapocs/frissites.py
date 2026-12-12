@@ -11,7 +11,7 @@ UPDATE_REPO = "dawsonst83/Kapocs"
 UPDATE_BRANCH = "main"
 API = f"https://api.github.com/repos/{UPDATE_REPO}"
 RAW = f"https://raw.githubusercontent.com/{UPDATE_REPO}"
-TARBALL = f"https://codeload.github.com/{UPDATE_REPO}/tar.gz"
+RELEASES = f"https://github.com/{UPDATE_REPO}/releases/download"
 CHANGES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "valtozasok.txt")
 PKG_DIR = os.path.dirname(os.path.abspath(__file__))          # …/kapocs-app/kapocs
 APP_DIR = os.path.dirname(PKG_DIR)                             # …/kapocs-app
@@ -93,7 +93,36 @@ def changes_since(old: str):
     return [(v, items) for v, items in load_changes() if version_tuple(v) > version_tuple(old)]
 
 
-def _install_from_tarball(data: bytes) -> str:
+def _signed_release(version):
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        raise ValueError("Érvénytelen kiadási verzió.")
+    public_key = os.path.join(PKG_DIR, "update-public.pem")
+    openssl = shutil.which("openssl")
+    if not openssl or not os.path.isfile(public_key):
+        raise ValueError("A frissítéshez szükséges ellenőrzőkulcs vagy az OpenSSL hiányzik.")
+    url = f"{RELEASES}/v{version}/Kapocs-{version}.tar.gz"
+    data = _get(url)
+    signature = _get(url + ".sig", limit=64)
+    if len(signature) != 64:
+        raise ValueError("Érvénytelen frissítési aláírás.")
+    with tempfile.TemporaryDirectory(prefix="kapocs-alairas-") as tmp:
+        payload = os.path.join(tmp, "update.tar.gz")
+        sigfile = os.path.join(tmp, "update.sig")
+        with open(payload, "wb") as file:
+            file.write(data)
+        with open(sigfile, "wb") as file:
+            file.write(signature)
+        check = subprocess.run(
+            [openssl, "pkeyutl", "-verify", "-pubin", "-inkey", public_key,
+             "-rawin", "-in", payload, "-sigfile", sigfile],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+        )
+        if check.returncode:
+            raise ValueError("A frissítési csomag aláírása nem érvényes.")
+    return data
+
+
+def _install_from_tarball(data: bytes, expected_version=None) -> str:
     """Kicsomagolja, ellenőrzi, és kicseréli a programot. Visszaadja az új verziót."""
     tmp = tempfile.mkdtemp(prefix="kapocs-frissites-", dir=APP_DIR)
     try:
@@ -125,6 +154,8 @@ def _install_from_tarball(data: bytes) -> str:
         with open(common, encoding="utf-8") as f:
             m = re.search(r'^APP_VERSION\s*=\s*"([^"]+)"', f.read(), re.M)
         new_version = m.group(1) if m else "?"
+        if expected_version is not None and new_version != expected_version:
+            raise ValueError("A hitelesített csomag verziója eltér a kért kiadástól.")
         # csere: a régi megy félre (visszaállítható), az új a helyére
         _force_remove(BACKUP_DIR)
         os.rename(PKG_DIR, BACKUP_DIR)
@@ -242,7 +273,7 @@ class Updater(QObject):
                 elif not install or not is_installed_copy():
                     self._emit("available", rv, "")
                 else:
-                    v = _install_from_tarball(_get(f"{TARBALL}/{sha}"))
+                    v = _install_from_tarball(_signed_release(rv), expected_version=rv)
                     self._emit("installed", v, "")
         except _py_compile.PyCompileError:
             self._emit("error", "", "A letöltött új verzió hibás, ezért nem telepítettem. "

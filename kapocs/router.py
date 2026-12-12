@@ -3,19 +3,20 @@
 
 A routerek felülete gyakran
   • önaláírt tanúsítványt használ (HTTPS) – ezt a Kapocs csak helyi hálózati címnél, és csak egyszeri
-    rákérdezés után fogadja el (a beállításokba jegyzi: router/trusted_hosts);
+    rákérdezés után fogadja el (a beállításokba jegyzi: router/trusted_certificates);
   • a böngésző saját jelszóablakát kéri (HTTP Basic) – ezt a Kapocs is megjeleníti; a jelszót csak
     a Kapocs futása alatt tartja meg, lemezre nem írja.
 A router címét magától kitalálja: a gép alapértelmezett átjárója (/proc/net/route).
 """
 import ipaddress as _ip
+import hashlib
 
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 
 from PyQt6.QtNetwork import QAuthenticator  # noqa: E402,F401
 
-TRUST_KEY = "router/trusted_hosts"
+TRUST_KEY = "router/trusted_certificates"
 URL_KEY = "router/url"
 ROUTER_COLOR = "#0EA5E9"
 
@@ -76,17 +77,8 @@ def is_local_host(host: str) -> bool:
             or any(h == x or h.endswith("." + x) for x in suffixes))
 
 
-def trusted_hosts(settings=None) -> list:
-    st = settings or QSettings(APP_ID, APP_ID)
-    raw = str(st.value(TRUST_KEY, "") or "")
-    return [h for h in raw.split(",") if h]
-
-
-def trust_host(host: str, settings=None):
-    st = settings or QSettings(APP_ID, APP_ID)
-    hosts = trusted_hosts(st)
-    if host and host not in hosts:
-        st.setValue(TRUST_KEY, ",".join(hosts + [host]))
+def trusted_certificates(settings):
+    return settings.value(TRUST_KEY, {}, type=dict)
 
 
 # ---------------------------------------------------------------- tanúsítvány és jelszóablak
@@ -106,17 +98,28 @@ def _ask_trust(parent, host: str, desc: str) -> bool:
 
 def handle_certificate(page: QWebEnginePage, err, parent_fn=None, ask=_ask_trust, settings=None) -> bool:
     """Önaláírt tanúsítvány: helyi címnél (egyszeri kérdés után) elfogadja, máshol soha."""
-    host = err.url().host()
+    url = err.url()
+    host = url.host()
     if not err.isOverridable() or not is_local_host(host):
         err.rejectCertificate()
         return False
-    if host in trusted_hosts(settings):
+    chain = err.certificateChain()
+    if not chain or not (certificate := bytes(chain[0].toDer())):
+        err.rejectCertificate()
+        return False
+    fingerprint = hashlib.sha256(certificate).hexdigest()
+    endpoint = f"{host}:{url.port(443)}"
+    st = settings or QSettings(APP_ID, APP_ID)
+    pins = trusted_certificates(st)
+    if pins.get(endpoint) == fingerprint:
         err.acceptCertificate()
         return True
     err.defer()
-    ok = ask(parent_fn() if parent_fn else None, host, err.description())
+    details = f"{err.description()}\nSHA-256: {fingerprint}"
+    ok = ask(parent_fn() if parent_fn else None, endpoint, details)
     if ok:
-        trust_host(host, settings)
+        pins[endpoint] = fingerprint
+        st.setValue(TRUST_KEY, pins)
         err.acceptCertificate()
     else:
         err.rejectCertificate()
@@ -213,7 +216,7 @@ class RouterPage(QWidget):
         lay.addWidget(self.info)
         if profile is None:
             from .kezdolap_web import web_profile
-            profile = web_profile()
+            profile = web_profile("router")
         self.view = QWebEngineView(self)
         page = QWebEnginePage(profile, self.view)
         install_local_handlers(page, self.window)

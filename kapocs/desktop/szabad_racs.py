@@ -61,8 +61,8 @@ def snap_position(target, neighbors, gap, tolerance=16):
     return QPoint(nearest(x, align_x, gap_x, trailing_x), nearest(y, align_y, gap_y, trailing_y))
 
 
-def free_webcard_position(target, neighbors, bounds, gap):
-    """A legközelebbi, hézaggal együtt szabad hely a webkártyának."""
+def free_card_position(target, neighbors, bounds, gap):
+    """A legközelebbi, hézaggal együtt szabad hely a kártyának."""
     blocked = [rect.adjusted(-gap, -gap, gap, gap) for rect in neighbors]
     if not any(target.intersects(rect) for rect in blocked):
         return target.topLeft()
@@ -98,16 +98,29 @@ class DesktopCardGrid(QGridLayout):
                 card.move(dash.limit_position(card, QPoint(x, y)))
                 card.raise_()
 
-        occupied = [dash.cards[cid][0].geometry() for cid in active if not cid.startswith("web-")]
+        gap = self.spacing()
+        separate_cooling = False
+        if "cooling" in active and "openrgb" in active:
+            cooling = dash.cards["cooling"][0]
+            rgb_rect = dash.cards["openrgb"][0].geometry()
+            cooling_rect = cooling.geometry()
+            separate_cooling = cooling_rect.intersects(rgb_rect.adjusted(0, -gap, 0, gap))
+
+        adjusted = [cid for cid in active if cid.startswith("web-")]
+        if separate_cooling:
+            adjusted.insert(0, "cooling")
+        occupied = [dash.cards[cid][0].geometry() for cid in active if cid not in adjusted]
         base_height = max(dash.viewport_height, grid_geometry.height())
         bounds = QRect(0, 0, geometry.width(), base_height)
         required_height = base_height
-        for cid in active:
-            if cid.startswith("web-"):
-                card, _ = dash.cards[cid]
-                card.move(free_webcard_position(card.geometry(), occupied, bounds, self.spacing()))
-                occupied.append(card.geometry())
-                required_height = max(required_height, card.y() + card.height())
+        for cid in adjusted:
+            card = dash.cards[cid][0]
+            target = card.geometry()
+            if cid == "cooling":
+                target.moveTop(rgb_rect.bottom() + gap + 1)
+            card.move(free_card_position(target, occupied, bounds, gap))
+            occupied.append(card.geometry())
+            required_height = max(required_height, card.y() + card.height())
         dash.setMinimumHeight(required_height if required_height > base_height else dash.viewport_height)
 
 

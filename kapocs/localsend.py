@@ -288,14 +288,21 @@ class LocalSendCore:
     def start(self):
         self.running = True
         cert = None if self.force_http else ensure_cert(os.path.join(self.data_dir, "localsend"))
+        if not cert and not self.force_http:
+            self.running = False
+            self.ev.status("A titkosított fájlfogadás nem indult el: nincs használható tanúsítvány.")
+            return
         if cert:
             self.protocol, self.fingerprint = "https", cert[2]
+        srv = None
         try:
-            srv = _LSServer(("0.0.0.0", self.port), _LSHandler)
-            srv.core = self
+            ctx = None
             if cert:
                 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
                 ctx.load_cert_chain(cert[0], cert[1])
+            srv = _LSServer(("0.0.0.0", self.port), _LSHandler)
+            srv.core = self
+            if ctx is not None:
                 srv.socket = ctx.wrap_socket(srv.socket, server_side=True,
                                              do_handshake_on_connect=False)
             self.httpd = srv
@@ -303,11 +310,14 @@ class LocalSendCore:
             self.server_ok = True
             self.ev.status("Fogadásra kész" + (" (titkosított kapcsolat)" if cert else ""))
         except OSError as e:
-            self.server_ok = False
+            if srv is not None:
+                srv.server_close()
+            self.server_ok = self.running = False
             busy = getattr(e, "errno", None) == 98
             self.ev.status("⚠ Az 53317-es port foglalt – fut a LocalSend program is? "
                            "Amíg az fut, ide nem érkezhet fájl." if busy
                            else f"⚠ A fogadás nem indult el: {e}")
+            return
         if self.multicast:
             threading.Thread(target=self._udp_loop, name="ls-udp", daemon=True).start()
             self.announce()

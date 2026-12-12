@@ -10,6 +10,7 @@ from .beallitasok import *  # noqa: F401,F403
 from .rendszer import *  # noqa: F401,F403
 from .idojaras import *  # noqa: F401,F403
 from .kezdolap import *  # noqa: F401,F403
+from .kezdolap_elemek import home_style
 from .kezdolap_gyors import QUICK_ACTIONS_KEY, launch_quick_action, quick_action_icon
 from .zar import *  # noqa: F401,F403
 from .telefon import *  # noqa: F401,F403
@@ -311,10 +312,10 @@ class MainWindow(QMainWindow):
         send_body = QWidget()
         self.send_scroll.setWidget(send_body)
         send_layout = QVBoxLayout(send_body)
-        send_layout.setContentsMargins(0, 0, 0, 0)
-        send_layout.setSpacing(0)
+        send_layout.setContentsMargins(8, 0, 8, 16)
+        send_layout.setSpacing(14)
         title = QLabel("<h1>Fájlküldés</h1>")
-        title.setContentsMargins(24, 8, 24, 0)
+        title.setContentsMargins(16, 8, 16, 0)
         send_layout.addWidget(title)
         self.nearby_page = NearbyPage(ctrl)
         self.remote_page = RemotePage(ctrl)
@@ -665,6 +666,9 @@ class MainWindow(QMainWindow):
         self.home_page.apply_style(on)
         self.phone_page.apply_style(on)
         self.clean_page.apply_style(on)
+        transfer_style = home_style(on, theme=str(st.value("glass/theme", DEFAULT_THEME) or DEFAULT_THEME))
+        self.nearby_page.setStyleSheet(transfer_style)
+        self.remote_page.setStyleSheet(transfer_style)
         self.side_line.setVisible(not on)
 
     def rebuild_drives(self, force=False):
@@ -852,6 +856,10 @@ class MainWindow(QMainWindow):
         self.side.setGeometry(0, 0, w, self.central.height())
         for b in self.side.findChildren(SideButton):
             b.setFixedWidth(w - 14)
+
+        sync_sidebar = getattr(self, "sync_desktop_sidebar_width", None)
+        if sync_sidebar is not None:
+            sync_sidebar()
 
     def set_locked(self, locked: bool):
         if locked:

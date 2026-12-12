@@ -64,3 +64,16 @@ def test_kuldes_megbizhato_es_hamisitott(app, tmp):
         assert len(os.listdir(os.path.join(tmp, "dl"))) == 3
     finally:
         A.stop(); B.stop()
+
+
+def test_tls_hianyaban_nem_indul_http_fogadas(monkeypatch, tmp_path):
+    from kapocs import localsend
+
+    monkeypatch.setattr(localsend, "ensure_cert", lambda _path: None)
+    ev = Ev()
+    status = []
+    ev.status = status.append
+    core = localsend.LocalSendCore("Próba", str(tmp_path), str(tmp_path), ev, multicast=False)
+    core.start()
+    assert not core.running and not core.server_ok and core.httpd is None
+    assert "tanúsítvány" in status[-1]

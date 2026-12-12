@@ -60,6 +60,8 @@ class Controller:
             # Külön, tartós profil szolgáltatásonként:
             # ~/.local/share/kapocs/QtWebEngine/<név>
             prof = QWebEngineProfile(svc.key)
+            if hasattr(prof, "setPersistentPermissionsPolicy"):
+                prof.setPersistentPermissionsPolicy(prof.PersistentPermissionsPolicy.AskEveryTime)
             prof.setPersistentCookiesPolicy(
                 QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
             # Normál Chrome-ként mutatkozik be (a "QtWebEngine" jelölést egyes oldalak tiltják)

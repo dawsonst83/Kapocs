@@ -30,6 +30,7 @@ class FakeErr:
     def __init__(self, host, overridable=True):
         from PyQt6.QtCore import QUrl
         self._url = QUrl(f"https://{host}/")
+        self.der = b"router-certificate"
         self.over, self.result, self.deferred = overridable, None, False
 
     def url(self):
@@ -37,6 +38,10 @@ class FakeErr:
 
     def isOverridable(self):
         return self.over
+
+    def certificateChain(self):
+        from types import SimpleNamespace
+        return [SimpleNamespace(toDer=lambda: self.der)]
 
     def description(self):
         return "önaláírt"
@@ -53,7 +58,7 @@ class FakeErr:
 
 def test_onalairt_tanusitvany_csak_helyben_es_kerdes_utan(app):
     from kapocs.common import QSettings
-    from kapocs.router import handle_certificate, trusted_hosts
+    from kapocs.router import handle_certificate, trusted_certificates
     st = QSettings(os.path.join(tempfile.mkdtemp(), "x.ini"), QSettings.Format.IniFormat)
     asked = []
 
@@ -68,14 +73,18 @@ def test_onalairt_tanusitvany_csak_helyben_es_kerdes_utan(app):
     assert e.result == "no"
     e = FakeErr("192.168.1.1")
     handle_certificate(None, e, ask=lambda *a: ask(*a, answer=False), settings=st)
-    assert e.result == "no" and trusted_hosts(st) == []             # nem bízott meg benne
+    assert e.result == "no" and trusted_certificates(st) == {}             # nem bízott meg benne
     e = FakeErr("192.168.1.1")
     handle_certificate(None, e, ask=ask, settings=st)
-    assert e.result == "ok" and e.deferred and trusted_hosts(st) == ["192.168.1.1"]
+    assert e.result == "ok" and e.deferred and list(trusted_certificates(st)) == ["192.168.1.1:443"]
     n = len(asked)
     e = FakeErr("192.168.1.1")
     handle_certificate(None, e, ask=ask, settings=st)                # másodszor már nem kérdez
     assert e.result == "ok" and len(asked) == n
+    e = FakeErr("192.168.1.1")
+    e.der = b"replacement-certificate"
+    handle_certificate(None, e, ask=lambda *a: ask(*a, answer=False), settings=st)
+    assert e.result == "no" and len(asked) == n + 1
 
 
 def test_jelszoablak(app):
