@@ -256,6 +256,7 @@ def configure_desktop_presentation(window, handle, area):
     timer.timeout.connect(update_input)
     timer.start()
     update_input()
+    return timer
 
 
 def configure_desktop(controller, runtime, attach, area):

@@ -129,7 +129,7 @@ def test_ultrawide_pages_use_left_half(app):
     geometry = QRect(0, 0, 3440, 1440)
     masks = []
     handle = SimpleNamespace(screen=lambda: SimpleNamespace(geometry=lambda: geometry), setMask=masks.append)
-    configure_desktop_presentation(window, handle, "teljes")
+    timer = configure_desktop_presentation(window, handle, "teljes")
 
     window.stack.setCurrentWidget(detail)
     window.show()
@@ -154,6 +154,12 @@ def test_ultrawide_pages_use_left_half(app):
     assert not window.stack.parentWidget().styleSheet()
     assert header.isVisible()
     assert masks[-1].isEmpty()
+    timer.stop()
+    del window.sync_desktop_sidebar_width
+    from PyQt6.QtCore import QCoreApplication, QEvent
+    window.close()
+    window.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 def test_wifi_card_shows_connection_details(app, tmp_path):
