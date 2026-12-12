@@ -343,14 +343,18 @@ def test_porszivo_oldal(app, tmp):
     assert _wait(app, lambda: page2.stack.currentIndex() == 2 and page2.ids)     # újraindítás után is
 
 
-def test_porszivo_a_router_folott(shared_ctrl, app):
+def test_porszivo_a_tisztitas_aljan(shared_ctrl, app):
     w = shared_ctrl.window
     w.show()
-    app.processEvents()
-    assert w.stack.widget(w.vacuum_index) is w.vacuum_page
-    assert w.vacuum_btn.y() < w.router_btn.y() < w.gear_btn.y()
-    between = [b for b in w.group.buttons() if b.isVisible() and w.vacuum_btn.y() < b.y() < w.router_btn.y()]
-    assert between == []
+    try:
+        w.select(w.vacuum_index)
+        app.processEvents()
+        assert w.stack.currentWidget() is w.clean_page
+        assert w.clean_page.lay.indexOf(w.vacuum_page) > w.clean_page.lay.indexOf(w.clean_page.dup)
+        assert w.clean_btn.isChecked()
+        assert w.group.button(w.vacuum_index) is None
+    finally:
+        w.select(w.home_index)
 
 
 def test_http_kliens_sutik_es_atiranyitas():

@@ -331,7 +331,7 @@ def test_mappa_gomb_felhos_meghajton(ctrl, app, tmp, monkeypatch):
     assert ctrl.window.files_page.current() == cloud
 
 
-def test_fajlkuldes_es_tisztitas_egyesitett_oldalai(ctrl, app, monkeypatch):
+def test_fajlkuldes_egyesitett_oldala(ctrl, app, monkeypatch):
     w = ctrl.window
     opt = ctrl.opt
     monkeypatch.setattr(ctrl, "opt", lambda name, default=None:
@@ -351,12 +351,6 @@ def test_fajlkuldes_es_tisztitas_egyesitett_oldalai(ctrl, app, monkeypatch):
         scrollbar = w.send_scroll.verticalScrollBar()
         assert scrollbar.value() == min(w.remote_page.y(), scrollbar.maximum())
         assert w.send_btn.isChecked()
-
-        w.select(w.vacuum_index)
-        app.processEvents()
-        assert w.stack.currentWidget() is w.clean_page
-        assert w.clean_page.lay.indexOf(w.vacuum_page) > w.clean_page.lay.indexOf(w.clean_page.dup)
-        assert w.clean_btn.isChecked()
     finally:
         w.select(w.home_index)
         monkeypatch.undo()
