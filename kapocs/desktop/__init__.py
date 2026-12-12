@@ -295,6 +295,9 @@ def configure_desktop(controller, runtime, attach, area):
     if area == "szabad":
         window.select(window.home_index)
     configure_desktop_presentation(window, handle, area)
+    from .ebredes import DesktopResumeWatcher
+
+    window.desktop_resume = DesktopResumeWatcher(window)
     add_pause_button(window.home_page, runtime, live_page=True)
     for service in controller.services:
         zoom = 1.0 if service.key in ("gmail", "messenger") else min(service.view.zoomFactor(), 0.8)

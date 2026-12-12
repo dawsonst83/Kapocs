@@ -78,6 +78,16 @@ class MediaStrip(QFrame):
             self.kdc.set_volume(self.did, self.volume.value())
 
 
+def connection_text(device):
+    addresses = ", ".join(device.get("addresses") or ())
+    providers = ", ".join(device.get("connection_types") or ())
+    if addresses:
+        return f"Cím: {addresses}" + (f" · {providers}" if providers else "")
+    if description := device.get("connection_description"):
+        return f"Kapcsolat: {description}"
+    return f"Kapcsolat: {providers}" if providers else ""
+
+
 class PhoneCard(HCard):
     """Egy KDE Connect-eszköz nagy kártyája."""
     def __init__(self, page, d, parent=None):
@@ -85,6 +95,12 @@ class PhoneCard(HCard):
         self.page, self.did, self.name = page, d["id"], d["name"]
         self.status = PhoneStatus(page.kdc, 5)
         self.lay.addWidget(self.status)
+        self.connection = QLabel()
+        self.connection.setTextFormat(Qt.TextFormat.PlainText)
+        self.connection.setWordWrap(True)
+        self.connection.setProperty("muted", True)
+        self.connection.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.lay.addWidget(self.connection)
         self.media = MediaStrip(page.kdc)
         self.lay.addWidget(self.media)
         row = QHBoxLayout()
@@ -104,6 +120,15 @@ class PhoneCard(HCard):
         row.addWidget(self.photo_btn)
         row.addStretch(1)
         self.lay.addLayout(row)
+        actions = QHBoxLayout()
+        self.clipboard_btn = QPushButton("Vágólap küldése")
+        self.clipboard_btn.clicked.connect(lambda: self._device_action("send_clipboard", "A vágólap küldése nem sikerült."))
+        actions.addWidget(self.clipboard_btn)
+        self.sms_btn = QPushButton("SMS-üzenetek")
+        self.sms_btn.clicked.connect(lambda: self._device_action("open_sms", "Az SMS-alkalmazás megnyitása nem sikerült."))
+        actions.addWidget(self.sms_btn)
+        actions.addStretch(1)
+        self.lay.addLayout(actions)
         self._wait = QTimer(self, interval=500)
         self._wait.timeout.connect(self._poll)
         self._job = None                   # ("sftp" | "photo", határidő, fájl)
@@ -111,9 +136,21 @@ class PhoneCard(HCard):
 
     def set(self, d):
         self.status.set(d)
+        if d.get("connectivity") and not self.status.net.text():
+            self.status.net.setText("Mobilhálózat: nincs jel")
+            self.status.net.show()
+        address = connection_text(d)
+        self.connection.setText(address)
+        self.connection.setVisible(bool(address))
+        self.clipboard_btn.setVisible(bool(d.get("clipboard")))
+        self.sms_btn.setVisible(bool(d.get("sms")))
         self.media.set(self.did, d.get("media"))
         self.files_btn.setVisible(bool(d.get("sftp", True)))
         self.photo_btn.setVisible(bool(d.get("photo", True)))
+
+    def _device_action(self, method, error):
+        if not getattr(self.page.kdc, method)(self.did):
+            QMessageBox.information(self.window(), APP_NAME, error)
 
     def send_files(self):
         paths, _ = QFileDialog.getOpenFileNames(self.window(), "Fájlok küldése KDE Connecttel",

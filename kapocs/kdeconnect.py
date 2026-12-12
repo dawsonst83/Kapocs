@@ -111,6 +111,12 @@ class KDEConnect:
             sig = con.get("cellularNetworkStrength")
             d["signal"] = sig if _is_int(sig) else None
             d["net"] = str(con.get("cellularNetworkType") or "")
+            d["connectivity"] = bool(con)
+            links = dev.get("reachableAddresses")
+            providers = dev.get("activeProviderNames")
+            d["addresses"] = tuple(str(address) for address in links if address) if isinstance(links, (list, tuple)) else ()
+            d["connection_types"] = tuple(str(provider) for provider in providers if provider) if isinstance(providers, (list, tuple)) else ()
+            d["connection_description"] = str(dev.get("connectionDescription") or "")
             notes = self._call(p + "/notifications", "org.kde.kdeconnect.device.notifications",
                                "activeNotifications")
             d["notifications"] = len(notes) if isinstance(notes, (list, tuple)) else None
@@ -127,6 +133,8 @@ class KDEConnect:
             d["media"] = self.media(did)
             d["sftp"] = self._has_plugin(did, "kdeconnect_sftp")
             d["photo"] = self._has_plugin(did, "kdeconnect_photo")
+            d["clipboard"] = self._has_plugin(did, "kdeconnect_clipboard")
+            d["sms"] = self._has_plugin(did, "kdeconnect_sms")
             out.append(d)
         return out
 
@@ -205,6 +213,14 @@ class KDEConnect:
     def dismiss(self, did, nid):
         """Egy értesítés eltüntetése a telefonon."""
         self._call(f"{BASE}/devices/{did}/notifications/{nid}", NOTIF_IF, "dismiss")
+
+    def send_clipboard(self, did):
+        self._call(f"{BASE}/devices/{did}/clipboard", "org.kde.kdeconnect.device.clipboard", "sendClipboard")
+        return self._last_ok
+
+    def open_sms(self, did):
+        self._call(f"{BASE}/devices/{did}/sms", "org.kde.kdeconnect.device.sms", "launchApp")
+        return self._last_ok
 
     def ring(self, did):
         self._call(f"{BASE}/devices/{did}/findmyphone", "org.kde.kdeconnect.device.findmyphone", "ring")

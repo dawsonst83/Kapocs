@@ -406,3 +406,38 @@ def test_kilepeskor_a_bongeszomotor_letoltese_megmarad(app, tmp, server, monkeyp
     rngs = [x["range"] for x in _Handler.seen if x["path"].startswith("/fajl")]
     assert rngs and rngs[-1] and rngs[-1].startswith("bytes=")
     mgr2.shutdown()
+
+
+def test_fastfile_and_webcard_download_go_to_kapocs(app, tmp, server, monkeypatch):
+    from pathlib import Path
+    from types import SimpleNamespace
+    from kapocs import main
+    from kapocs.fajltarhely import WebDownload, is_hoster_url
+    from kapocs.kezdolap_web import WebCard, new_webcard
+    from kapocs.letoltes import DownloadManager
+
+    assert is_hoster_url("https://fastfile.cc/file/example")
+    assert is_hoster_url("https://cdn.fastfile.cc/example")
+    assert not is_hoster_url("https://fastfile.cc.example.org/example")
+    monkeypatch.setattr(main, "save_dir", lambda: tmp)
+    manager = DownloadManager(store=os.path.join(tmp, "dl.json"), autostart=False)
+    controller = SimpleNamespace(downloads=manager)
+    card = WebCard(new_webcard(server + "/oldal"))
+    other = WebCard(new_webcard(server + "/semmi"))
+    other_requests = []
+    other.download_requested.connect(other_requests.append)
+    card.download_requested.connect(lambda request: main.Controller.on_download(controller, request))
+    try:
+        card.show()
+        assert _wait(app, lambda: len(manager.items) == 1 and manager.items[0].state == "done", 20)
+        item = manager.items[0]
+        assert isinstance(item, WebDownload)
+        assert Path(item.path).read_bytes() == DATA
+        assert any(row["path"] == "/fajl/film.bin" and "sess=abc123" in (row["cookie"] or "")
+                   for row in _Handler.seen)
+        assert not other_requests
+    finally:
+        card.shutdown()
+        other.shutdown()
+        card.close()
+        manager.shutdown()

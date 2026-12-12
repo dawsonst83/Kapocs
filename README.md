@@ -1,4 +1,4 @@
-# Kapocs 3.0.5
+# Kapocs 3.0.6
 
 **Csevegés, fájlküldés és fájlkezelés egy ablakban – Linuxra.**
 
@@ -14,7 +14,7 @@ A Kapocs egy kis asztali program KDE-re (és más Linux-asztalokra): egy helyen 
 - **💬 Üzenetküldés** – Messenger, WhatsApp, Telegram, Google Üzenetek (SMS), Discord, Instagram, Teams, Slack: amelyiket kiválasztod, saját ikont kap, tartós bejelentkezéssel, asztali értesítésekkel és olvasatlan-számlálóval. A Viber gombja a telepített Vibert indítja.
 - **🗄 FTP / NAS** – kétpaneles, FileZilla-szerű nézet: bal oldalt a gép, jobb oldalt a szerver (SFTP, FTP, FTPS – [rclone](https://rclone.org/)), vagy két meghajtó egymás mellett; másolás áthúzással vagy nyilakkal.
 - **✉ Gmail** – a leveleid a bal sávban, saját ikonnal: olvasás, írás, válasz, olvasatlan-számláló, tartós bejelentkezés.
-- **Webkártyák** – a Kezdőlapra felvett webkártyán címet írhatsz be vagy kereshetsz. Van Vissza és Előre gomb, és több lapot is megnyithatsz ugyanabban a kártyában.
+- **Webkártyák** – a Kezdőlapra felvett webkártyán címet írhatsz be vagy kereshetsz. Van Vissza és Előre gomb, és több lapot is megnyithatsz ugyanabban a kártyában. A webkártyáról indított HTTP- és HTTPS-letöltések a Kapocs Letöltések listájába kerülnek.
 - **Gyorsműveletek** – a Beállítások Kezdőlap fülén felvett mappák, alkalmazások és OpenRGB-profilok saját ikont kapnak a bal oldali sávban.
 - **Fájlküldés** – a bal oldali sávból egy helyen érhető el mindkét mód.
   - **Wi-Fi** – küldés és fogadás a közös wifin lévő telefonokkal és gépekkel, kód nélkül. Kompatibilis a [LocalSend](https://localsend.org/) appal (Android, iPhone, Windows, Mac). A saját eszközeidtől kérdés nélkül is fogadhat – a felismerés a titkosító tanúsítványuk alapján történik, így nem hamisítható.

@@ -1,5 +1,10 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.0.6
+- A Telefon és tablet oldalon látszik a csatlakozott KDE Connect-eszköz címe és kapcsolata. A támogatott eszközökön megjelenik a Vágólap küldése és az SMS-üzenetek gomb.
+- Az alvás előtt megjelenített asztali Kapocs ébredés után visszatér a Kezdőlapra. A zárolás továbbra is érvényben marad.
+- A beépített böngészőből indított HTTP- és HTTPS-letöltések a Letöltések listájába kerülnek, a FastFile.cc támogatásával.
+
 ## 3.0.5
 - A lenyíló oldalsáv ráúszik a Gmail és a Messenger oldalára, így a menüfeliratok olvashatók maradnak oldaleltolás nélkül.
 - A processzorkártya a hőmérséklet mellett a CPU-csomag fogyasztását és a rendszer üzemidejét is mutatja.

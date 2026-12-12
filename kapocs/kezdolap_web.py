@@ -132,6 +132,7 @@ class WebCard(HCard):
     """Egy weboldal a Kezdőlapon. Jelzések: changed(dict) – beállítás változott; remove_requested(id)."""
     changed = pyqtSignal(dict)
     remove_requested = pyqtSignal(str)
+    download_requested = pyqtSignal(object)
 
     def __init__(self, data: dict, parent=None):
         super().__init__(data["title"], "globe", parent)
@@ -177,6 +178,7 @@ class WebCard(HCard):
         self.tabs.tabCloseRequested.connect(self._close_tab)
         self.lay.addWidget(self.tabs, 1)
         self.start_view = self._new_tab()
+        self.start_view.page().profile().downloadRequested.connect(self._route_download)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._reload_start_tab)
         self.apply()
@@ -210,6 +212,11 @@ class WebCard(HCard):
         if make_current:
             self.tabs.setCurrentWidget(view)
         return view
+
+    def _route_download(self, request):
+        page = request.page()
+        if page is not None and any(self.tabs.widget(index).page() is page for index in range(self.tabs.count())):
+            self.download_requested.emit(request)
 
     def _open_new_tab(self):
         view = self._new_tab()

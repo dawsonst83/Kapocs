@@ -208,3 +208,41 @@ def test_telefon_kartya_media_valasz_fajlok_foto(shared_ctrl, app, tmp, monkeypa
     card.set(_dev(sftp=False, photo=False))
     assert card.files_btn.isHidden() and card.photo_btn.isHidden()
     card.close()
+
+
+def test_connected_device_displays_kde_connect_address_and_actions(app):
+    from types import SimpleNamespace
+    from kapocs.kdeconnect import BASE, KDEConnect
+    from kapocs.telefon import PhoneCard
+
+    kdc = KDEConnect()
+    kdc.available = lambda: True
+    kdc._call = lambda _path, _iface, method, *_args: ["tablet"] if method == "devices" else []
+    kdc._has_plugin = lambda _did, name: name in {"kdeconnect_clipboard", "kdeconnect_sms"}
+    device = f"{BASE}/devices/tablet"
+    props = {
+        device: {"name": "Teszt tablet", "type": "tablet", "reachableAddresses": ["192.0.2.18"],
+                 "activeProviderNames": ["LAN"]},
+        device + "/battery": {"charge": 71},
+        device + "/connectivity_report": {"cellularNetworkStrength": 0, "cellularNetworkType": "Unknown"},
+    }
+    kdc._all = lambda path, _interface: props.get(path, {})
+    [state] = kdc.devices()
+    sent = []
+    kdc.send_clipboard = lambda did: sent.append(("clipboard", did)) or True
+    kdc.open_sms = lambda did: sent.append(("sms", did)) or True
+
+    card = PhoneCard(SimpleNamespace(kdc=kdc), state)
+    assert card.status.big.text() == "71%"
+    assert card.connection.text() == "Cím: 192.0.2.18 · LAN"
+    assert card.status.net.text() == "Mobilhálózat: nincs jel"
+    card.clipboard_btn.click()
+    card.sms_btn.click()
+    assert sent == [("clipboard", "tablet"), ("sms", "tablet")]
+
+    props[device].clear()
+    props[device + "/connectivity_report"].clear()
+    kdc._has_plugin = lambda *_: False
+    card.set(kdc.devices()[0])
+    assert card.connection.isHidden() and card.status.net.isHidden()
+    assert card.clipboard_btn.isHidden() and card.sms_btn.isHidden()

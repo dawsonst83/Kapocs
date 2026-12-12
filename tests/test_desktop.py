@@ -298,3 +298,36 @@ def test_cpu_power_uses_package_energy_and_handles_rollover(tmp_path):
     uptime = tmp_path / "uptime"
     uptime.write_text("90062.5 0.1")
     assert fmt_uptime(system_uptime(uptime)) == "1 nap · 01:01"
+
+
+def test_desktop_resume_restores_home_and_respects_lock(app, monkeypatch):
+    from PyQt6.QtWidgets import QWidget
+    from kapocs.desktop import ebredes
+
+    monkeypatch.setattr(ebredes, "QDBusConnection", None)
+    window = QWidget()
+    window.central = QWidget(window)
+    window.home_index = 7
+    window.ctrl = SimpleNamespace(locked=False, quitting=False)
+    selections = []
+    window.select = selections.append
+    watcher = ebredes.DesktopResumeWatcher(window)
+
+    watcher.prepare_for_sleep(True)
+    watcher.prepare_for_sleep(False)
+    assert not watcher.restore_timer.isActive()
+
+    window.show()
+    watcher.prepare_for_sleep(True)
+    window.hide()
+    watcher.prepare_for_sleep(False)
+    assert watcher.restore_timer.isActive()
+    watcher.restore_timer.stop()
+    watcher.restore()
+    assert window.isVisible() and selections == [7]
+
+    window.ctrl.locked = True
+    watcher.prepare_for_sleep(True)
+    watcher.restore()
+    assert selections == [7]
+    window.close()

@@ -13,7 +13,7 @@ const ONE_SHOT_HOSTS = [
   "1fichier.com", "alfafile.net", "fikper.com", "filefox.cc", "hexupload.net", "uploadgig.com",
   "keep2share.cc", "k2s.cc", "fboom.me", "tezfiles.com", "filespace.com", "dropapk.to",
   "drop.download", "usersdrive.com", "clicknupload.click", "clicknupload.to", "mexa.sh",
-  "wupfile.com", "uploadrar.com", "rosefile.net", "filestore.me", "daofile.com"
+  "wupfile.com", "uploadrar.com", "rosefile.net", "filestore.me", "daofile.com", "fastfile.cc"
 ];
 
 const REASONS = {

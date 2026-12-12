@@ -256,13 +256,37 @@ class Controller:
 
     # --- böngészős letöltések
     def on_download(self, dl: QWebEngineDownloadRequest):
-        dl.setDownloadDirectory(save_dir())
-        dl.accept()
+        from .fajltarhely import WebDownload, is_hoster_url
 
-        def done():
-            if dl.state() == QWebEngineDownloadRequest.DownloadState.DownloadCompleted:
-                self._notify("Letöltés kész", dl.downloadFileName(), self.app_icon, 4000)
-        dl.isFinishedChanged.connect(done)
+        url = dl.url().toString()
+        page = dl.page()
+        source_page = page.url().toString() if page is not None else ""
+        if dl.url().scheme() not in ("http", "https"):
+            # A böngésző által előállított fájl ugyanúgy menthető, mint korábban.
+            dl.setDownloadDirectory(save_dir())
+
+            def done():
+                if dl.state() == QWebEngineDownloadRequest.DownloadState.DownloadCompleted:
+                    self._notify("Letöltés kész", dl.downloadFileName(), self.app_icon, 4000)
+
+            dl.isFinishedChanged.connect(done)
+            dl.accept()
+            return
+
+        item = WebDownload(
+            self.downloads, url=url, folder=save_dir(), source="Kapocs böngésző",
+            referrer=source_page if valid_url(source_page) else "",
+            page=source_page if is_hoster_url(source_page) else "",
+            ua=page.profile().httpUserAgent() if page is not None else "",
+        )
+        try:
+            item.attach(dl)
+        except OSError:
+            dl.cancel()
+            item.deleteLater()
+            self._notify("A letöltés nem indult el", "A letöltési mappa nem írható.", self.downloads_icon, 5000)
+            return
+        self.downloads.add_item(item)
 
     # --- letöltéskezelő
     def handle_download(self, dl: dict):
