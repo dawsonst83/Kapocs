@@ -149,15 +149,35 @@ def is_ultrawide(geometry):
 
 
 def configure_desktop_presentation(window, handle, area):
-    from PyQt6.QtWidgets import QWidget
+    from PyQt6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
     from PyQt6.QtCore import QPoint, QRect, QTimer
     from PyQt6.QtGui import QRegion
 
     page = window.home_page
     central = window.central
+    outer = central.layout()
+    outer.removeWidget(window.stack)
+    column = QVBoxLayout()
+    column.setContentsMargins(0, 0, 0, 0)
+    column.setSpacing(16)
+    outer.addLayout(column, 1)
+    header = page.header_glass
+    margins = page.home_body_layout.contentsMargins()
+    page.home_body_layout.removeWidget(header)
+    page.home_scroll.setViewportMargins(0, 0, 0, 0)
+    header_row = QHBoxLayout()
+    header_row.setContentsMargins(margins.left(), 8, margins.right(), 0)
+    header_row.addWidget(header)
+    column.addLayout(header_row)
+
+    content_row = QHBoxLayout()
+    content_row.setSpacing(0)
     right_space = QWidget(central)
     right_space.setFixedWidth(0)
-    central.layout().addWidget(right_space)
+    content_row.addWidget(window.stack, 1)
+    content_row.addWidget(right_space)
+    column.addLayout(content_row, 1)
+    window.side.raise_()
     current_mask = None
 
     def update_input():
@@ -169,6 +189,11 @@ def configure_desktop_presentation(window, handle, area):
                    and is_ultrawide(screen) and central.width() > half)
         boundary = half if limited else None
         transparent = area == "szabad" and on_home and not window.ctrl.locked
+        header.setVisible(not window.ctrl.locked)
+        left = 0 if on_home else margins.left()
+        right = 0 if on_home else margins.right()
+        if content_row.contentsMargins().left() != left:
+            content_row.setContentsMargins(left, 0, right, 0)
         right_width = central.width() - half if limited else 0
         if right_space.width() != right_width:
             right_space.setFixedWidth(right_width)
@@ -177,15 +202,16 @@ def configure_desktop_presentation(window, handle, area):
             central.page_boundary = boundary
             central.update()
 
+        def widget_region(widget):
+            return QRect(widget.mapTo(window, QPoint()), widget.size())
+
         mask = QRegion()
         if limited:
             mask = QRegion(QRect(central.mapTo(window, QPoint()), central.size()))
             mask = mask.intersected(QRegion(0, 0, half, window.height()))
+            mask = mask.united(QRegion(widget_region(header)))
         elif transparent and not page.dash.editing:
-            def widget_region(widget):
-                return QRect(widget.mapTo(window, QPoint()), widget.size())
-
-            header_rect = widget_region(page.header_glass)
+            header_rect = widget_region(header)
             mask = QRegion(header_rect).united(QRegion(widget_region(window.side)))
             viewport = widget_region(page.home_scroll.viewport())
             for cid in page.dash.visible_ids():

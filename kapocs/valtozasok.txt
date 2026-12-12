@@ -1,5 +1,8 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.0.3
+- A Gmail, a Messenger és a többi asztali oldal a Kezdőlap kártyáinak helyén nyílik meg. A felső fejléc és a bal oldalsáv oldalváltáskor is látható marad.
+
 ## 3.0.2
 - A szabad asztali elrendezés a webkártyákat a többi kártyától szabályos hézaggal helyezi el.
 - A webkártyák címsort, Vissza és Előre gombot, valamint fülsávot kaptak. A weboldalak új lapjai is megnyithatók a kártyán belül.

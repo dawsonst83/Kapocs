@@ -1,4 +1,4 @@
-# Kapocs 3.0.2
+# Kapocs 3.0.3
 
 **Csevegés, fájlküldés és fájlkezelés egy ablakban – Linuxra.**
 
@@ -35,7 +35,7 @@ A Kapocs egy kis asztali program KDE-re (és más Linux-asztalokra): egy helyen 
 
 ## Asztali mód KDE Plasma Wayland alatt
 
-A Kapocs a többi ablak mögötti asztali rétegen fut, működő bal oldali menüvel és fejlécgombokkal. A Plasma panel és az alkalmazásindító továbbra is használható. A **szabad** nézetben a KDE háttérképe látszik a Kezdőlap kártyái között. Ultraszéles kijelzőn a teljes szélességű asztali módból megnyitott oldalak a bal félben jelennek meg (3440 pixelen 1720 px). A Hálózat kártya a grafikon fölött megjeleníti az aktív Wi-Fi nevét, jelerősségét és frekvenciáját, ha az `iw` elérhető és a kártya elég széles.
+A Kapocs a többi ablak mögötti asztali rétegen fut, működő bal oldali menüvel és fejlécgombokkal. A Plasma panel és az alkalmazásindító továbbra is használható. A **szabad** nézetben a KDE háttérképe látszik a Kezdőlap kártyái között. A felső fejléc és a bal oldalsáv oldalváltáskor is látható marad. Ultraszéles kijelzőn a teljes szélességű asztali módból megnyitott oldalak a bal félben jelennek meg (3440 pixelen 1720 px). A Hálózat kártya a grafikon fölött megjeleníti az aktív Wi-Fi nevét, jelerősségét és frekvenciáját, ha az `iw` elérhető és a kártya elég széles.
 
 CachyOS / Arch Linuxon így az asztali mód lesz a Kapocs menüindítójának alapértelmezése:
 

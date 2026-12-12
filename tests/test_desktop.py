@@ -93,7 +93,7 @@ def test_initial_desktop_layout_preserves_existing_edits(app, tmp_path, monkeypa
 
 def test_ultrawide_pages_use_left_half(app):
     from PyQt6.QtCore import QRect
-    from PyQt6.QtWidgets import QHBoxLayout, QStackedWidget, QWidget
+    from PyQt6.QtWidgets import QHBoxLayout, QStackedWidget, QVBoxLayout, QScrollArea, QWidget
     from kapocs.desktop import configure_desktop_presentation
     from kapocs.desktop.asztali_uveg import TransparentDesktopCentral
 
@@ -104,12 +104,22 @@ def test_ultrawide_pages_use_left_half(app):
     row = QHBoxLayout(window.central)
     row.setContentsMargins(0, 0, 0, 0)
     row.setSpacing(0)
-    side = QWidget()
+    side = window.side = QWidget()
     side.setFixedWidth(54)
     row.addWidget(side)
     window.stack = QStackedWidget()
     row.addWidget(window.stack, 1)
     window.home_page = QWidget()
+    home_layout = QVBoxLayout(window.home_page)
+    window.home_page.home_scroll = QScrollArea()
+    home_layout.addWidget(window.home_page.home_scroll)
+    body = QWidget()
+    window.home_page.home_scroll.setWidget(body)
+    window.home_page.home_body_layout = QVBoxLayout(body)
+    window.home_page.home_body_layout.setContentsMargins(26, 0, 26, 0)
+    header = window.home_page.header_glass = QWidget()
+    header.setFixedHeight(64)
+    window.home_page.home_body_layout.addWidget(header)
     detail = QWidget()
     window.stack.addWidget(window.home_page)
     window.stack.addWidget(detail)
@@ -120,14 +130,19 @@ def test_ultrawide_pages_use_left_half(app):
     configure_desktop_presentation(window, handle, "teljes")
 
     window.stack.setCurrentWidget(detail)
-    row.activate()
-    assert window.stack.geometry() == QRect(54, 0, 1666, 1440)
+    window.show()
+    app.processEvents()
+    assert window.stack.geometry() == QRect(80, 88, 1614, 1352)
+    assert header.isVisible() and header.width() > window.stack.width()
+    from PyQt6.QtTest import QTest
+    QTest.qWait(280)
+    assert masks[-1].contains(header.mapTo(window, header.rect().bottomRight()))
     assert window.central.page_boundary == 1720
-    assert masks[-1].boundingRect() == QRect(0, 0, 1720, 1440)
 
     window.stack.setCurrentWidget(window.home_page)
     row.activate()
     assert window.stack.width() == 3386
+    assert header.isVisible()
     assert masks[-1].isEmpty()
 
 
