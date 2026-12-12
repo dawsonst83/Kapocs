@@ -6,7 +6,7 @@ A Kapocs egy kis asztali program KDE-re (és más Linux-asztalokra): egy helyen 
 
 ![A Kapocs 3.0.0 asztali Kezdőlapja üvegfejléccel és oldalsávval](docs/kapocs-3-asztal.png)
 
-*A Kapocs 3.0.0 asztali nézete bemutatóadatokkal.*
+*A 3.0.0 asztali módjának helyi próbája. A személyes adatok ki vannak takarva.*
 
 ## Mit tud?
 
