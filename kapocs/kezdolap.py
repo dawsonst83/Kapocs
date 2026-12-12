@@ -22,7 +22,8 @@ from .kezdolap_hutes import *  # noqa: F401,F403
 from .kezdolap_openrgb import OpenRGBCard
 from .kezdolap_konsole import KonsoleCard
 from .kezdolap_halozat import NetworkCard
-from .kezdolap_gpu import GpuDetails
+from .kezdolap_gpu import GpuDetails, HardwareDetails
+from .rendszer import CpuPowerMeter, fmt_uptime, system_uptime
 from .kezdolap_mentes import BackupStatusCard
 from .folyamatok import ProcessSampler, LoadWatcher  # noqa: F401
 from PyQt6.QtWidgets import QBoxLayout  # noqa: E402
@@ -111,7 +112,12 @@ class HomePage(QWidget):
         self.app_upd.setFlat(True)
         self.app_upd.setCursor(Qt.CursorShape.PointingHandCursor)
         self.app_upd.setObjectName("upd")
-        self.app_upd.setProperty("warn", True)
+        self.app_upd.setStyleSheet(
+            "QPushButton { background: #184588; color: white; border: 1px solid #d6e5ff;"
+            " border-radius: 9px; padding: 5px 11px; font-weight: 700; }"
+            " QPushButton:hover { background: #2457a4; }"
+            " QPushButton:focus { border: 1px solid white; }"
+        )
         self.app_upd.clicked.connect(self.install_app_update)
         self.app_upd.hide()
         self.app_version = None
@@ -186,8 +192,6 @@ class HomePage(QWidget):
         self.version_button.clicked.connect(self.install_app_update)
         credit.addWidget(self.version_button)
         rcol.addLayout(credit)
-        self.version_blink = QTimer(self, interval=750)
-        self.version_blink.timeout.connect(self._blink_version)
         head.addLayout(rcol)
         lay.addLayout(head)
 
@@ -319,6 +323,12 @@ class HomePage(QWidget):
         self.cpu_name = self._muted(cpu_model())
         self.cpu_name.setWordWrap(True)
         self.c_cpu.lay.addWidget(self.cpu_name)
+        self.cpu_power = CpuPowerMeter()
+        self.cpu_details = HardwareDetails(
+            (("temp", "Hőmérséklet"), ("power", "Fogyasztás"), ("uptime", "Üzemidő")), 3)
+        self.cpu_details.metrics["uptime"].setToolTip("A rendszer indulása óta eltelt idő")
+        self.cpu_details.metrics["power"].setToolTip("CPU-csomag átlagos fogyasztása a legutóbbi két minta között")
+        self.c_cpu.lay.addWidget(self.cpu_details)
         self.cpu_big = big_label()
         self.c_cpu.lay.addWidget(self.cpu_big)
         self.cpu_line = Sparkline("#2E86C1")
@@ -803,7 +813,6 @@ class HomePage(QWidget):
     def hideEvent(self, e):
         super().hideEvent(e)
         self.timer.stop()
-        self.version_blink.stop()
 
     # --- frissítés
     def tick(self):
@@ -823,7 +832,12 @@ class HomePage(QWidget):
                      if ghz else "")
             self.cpu_big.setText(f"{c:.0f}%{extra}")
         t = cpu_temp()
-        self.c_cpu.side.setText(f"{t:.0f} °C" if t else "")
+        power = self.cpu_power.sample()
+        self.cpu_details.set_values({
+            "temp": f"{t:.0f} °C" if t is not None else "–",
+            "power": f"{power:.1f}".replace(".", ",") + " W" if power is not None else "–",
+            "uptime": fmt_uptime(system_uptime()),
+        })
         fans = board_fans()
         by_key = {f["key"]: f["rpm"] for f in fans}
         cpu_key, case_keys = fan_choice(self.ctrl.settings, fans)
@@ -1486,35 +1500,18 @@ class HomePage(QWidget):
         self._place_app_update()
         self._sync_version_button()
 
-    def _set_version_highlight(self, highlighted):
-        button = self.version_button
-        button.setProperty("warn", highlighted)
-        button.style().unpolish(button)
-        button.style().polish(button)
-        button.update()
-
-    def _blink_version(self):
-        self._set_version_highlight(not self.version_button.property("warn"))
-
     def _sync_version_button(self):
         available = bool(self.app_version)
         self.version_button.setEnabled(available)
         self.version_button.setCursor(Qt.CursorShape.PointingHandCursor if available else Qt.CursorShape.ArrowCursor)
-        if available:
-            self.version_button.setToolTip(f"Új verzió: {self.app_version}. Kattints a frissítéshez.")
-        else:
-            self.version_button.setToolTip("A Kapocs futó verziója.")
-        self._set_version_highlight(available)
-        if available and self.isVisible():
-            self.version_blink.start()
-        else:
-            self.version_blink.stop()
+        tip = f"Új Kapocs-verzió: {self.app_version}. Kattints a telepítéshez." if available else "A Kapocs futó verziója."
+        self.version_button.setToolTip(tip)
 
     def _place_app_update(self):
         v = self.app_version
         self.app_upd.setVisible(bool(v))
         if v:
-            self.app_upd.setText(f"· új verzió {v} elérhető")
+            self.app_upd.setText(f"Frissítés · {v}")
             self.app_upd.setToolTip(f"Most: {APP_VERSION} → új: {v}. Kattints a telepítéshez.")
         # ha a rendszer naprakész, annak a helyén csak az új Kapocs látszik
         sys_ok = self.updates is not None and not self.updates and not self.upd_err

@@ -728,7 +728,8 @@ class MainWindow(QMainWindow):
             self.open_folder(item["target"], item["label"])
         else:
             launch_quick_action(item, self.home_page.c_rgb, self,
-                                lambda message: self.ctrl._notify("Gyorsműveletek", message, self.ctrl.app_icon, 6000))
+                                lambda message: self.ctrl._notify("Gyorsműveletek", message, self.ctrl.app_icon, 6000),
+                                place_window=self.ctrl.desktop_area in ("szabad", "teljes"))
 
     def open_folder(self, path: str, label: str = "", root: str = "", key: str = "", reveal: str = ""):
         """Egy mappa a Kapocs fájlkezelőjében, ami nem a bal sáv egyik meghajtója (pl. a telefon
@@ -857,7 +858,7 @@ class MainWindow(QMainWindow):
         for b in self.side.findChildren(SideButton):
             b.setFixedWidth(w - 14)
 
-        sync_sidebar = getattr(self, "sync_desktop_sidebar_width", None)
+        sync_sidebar = getattr(self, "sync_desktop_sidebar_overlay", None)
         if sync_sidebar is not None:
             sync_sidebar()
 

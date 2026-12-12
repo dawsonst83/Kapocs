@@ -134,7 +134,7 @@ def test_uj_verzio_a_kezdolapon(ctrl, app):
     assert not h.app_upd.isVisibleTo(h)
     ctrl.update_peek = True
     ctrl.on_update_result("available", "1.99", "")
-    assert h.app_upd.isVisibleTo(h) and h.app_upd.text() == "· új verzió 1.99 elérhető"
+    assert h.app_upd.isVisibleTo(h) and h.app_upd.text() == "Frissítés · 1.99"
     assert not h.upd.isVisibleTo(h)              # a „naprakész” helyén
     h._updates_done(["firefox 1 -> 2"], "")      # ha rendszerfrissítés is van: mindkettő látszik
     assert h.upd.isVisibleTo(h) and h.app_upd.isVisibleTo(h)

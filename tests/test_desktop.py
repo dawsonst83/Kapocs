@@ -104,7 +104,7 @@ def test_ultrawide_pages_use_left_half(app):
     row = QHBoxLayout(window.central)
     row.setContentsMargins(0, 0, 0, 0)
     row.setSpacing(0)
-    side = window.side = QWidget()
+    side = window.side = QWidget(window.central)
     side.setFixedWidth(54)
     window.side_space = QWidget()
     window.side_space.setFixedWidth(54)
@@ -143,10 +143,14 @@ def test_ultrawide_pages_use_left_half(app):
     assert masks[-1].contains(header.mapTo(window, header.rect().bottomRight()))
     assert window.central.page_boundary == 1720
     side.setFixedWidth(230)
-    window.sync_desktop_sidebar_width()
+    window.sync_desktop_sidebar_overlay()
     app.processEvents()
-    assert window.stack.parentWidget().x() == 256
-    assert window.stack.parentWidget().geometry().right() == 1693
+    frame = window.stack.parentWidget()
+    assert frame.geometry() == QRect(80, 88, 1614, 1352)
+    assert frame.mask().boundingRect() == QRect(150, 0, 1464, 1352)
+    side.setFixedWidth(54)
+    window.sync_desktop_sidebar_overlay()
+    assert frame.mask().isEmpty()
 
     window.stack.setCurrentWidget(window.home_page)
     row.activate()
@@ -155,7 +159,7 @@ def test_ultrawide_pages_use_left_half(app):
     assert header.isVisible()
     assert masks[-1].isEmpty()
     timer.stop()
-    del window.sync_desktop_sidebar_width
+    del window.sync_desktop_sidebar_overlay
     from PyQt6.QtCore import QCoreApplication, QEvent
     window.close()
     window.deleteLater()
@@ -251,3 +255,46 @@ def test_signed_update_rejects_modified_archive(tmp_path, monkeypatch):
     payload.write_bytes(b"Changed archive")
     with pytest.raises(ValueError, match="aláírása"):
         frissites._signed_release("3.0.4")
+
+
+def test_new_version_button_displays_available_version(app):
+    from PyQt6.QtWidgets import QPushButton
+
+    button = QPushButton()
+    home = SimpleNamespace(app_upd=button, upd=QPushButton(), app_version="3.0.6",
+                           updates=[], upd_err=False, ctrl=SimpleNamespace(opt=lambda _key, default: default))
+    kezdolap.HomePage._place_app_update(home)
+    assert not button.isHidden()
+    assert button.text() == "Frissítés · 3.0.6"
+
+    home.app_version = None
+    kezdolap.HomePage._place_app_update(home)
+    assert button.isHidden()
+
+
+def test_quick_launch_places_windows_in_the_usable_right_pane():
+    from PyQt6.QtCore import QRect
+    from kapocs.desktop.programablak import right_pane
+
+    assert right_pane(QRect(2560, 40, 3440, 1380), 115) == QRect(4290, 115, 1700, 1295)
+
+
+
+def test_cpu_power_uses_package_energy_and_handles_rollover(tmp_path):
+    from kapocs.rendszer import CpuPowerMeter, fmt_uptime, system_uptime
+
+    for zone, name in (("intel-rapl:0", "package-0"), ("intel-rapl-mmio:0", "package-0"),
+                       ("intel-rapl:0:0", "core")):
+        folder = tmp_path / zone
+        folder.mkdir()
+        (folder / "name").write_text(name)
+        (folder / "energy_uj").write_text("90000000")
+        (folder / "max_energy_range_uj").write_text("100000000")
+    power = CpuPowerMeter(str(tmp_path))
+    assert power.sample(now=20) is None
+    (tmp_path / "intel-rapl:0" / "energy_uj").write_text("40000000")
+    assert power.sample(now=22) == 25.0
+
+    uptime = tmp_path / "uptime"
+    uptime.write_text("90062.5 0.1")
+    assert fmt_uptime(system_uptime(uptime)) == "1 nap · 01:01"

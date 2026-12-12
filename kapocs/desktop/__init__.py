@@ -186,19 +186,29 @@ def configure_desktop_presentation(window, handle, area):
     window.side.raise_()
     current_mask = None
     current_frame_style = None
-    collapsed_sidebar_width = window.side_space.width()
+    current_sidebar_mask = None
 
-    def sync_sidebar_width():
-        on_home = window.stack.currentWidget() is page
-        width = collapsed_sidebar_width if on_home or window.ctrl.locked else window.side.width()
-        if window.side_space.width() != width:
-            window.side_space.setFixedWidth(width)
+    def sync_sidebar_overlay():
+        nonlocal current_sidebar_mask
+        mask = QRegion()
+        if window.stack.currentWidget() is not page and not window.ctrl.locked:
+            # A webnézet a nyitott sáv alatt ne rajzoljon, de maradjon a helyén.
+            overlap = min(frame.width(), window.side.geometry().right() + 1 - frame.x())
+            if 0 < overlap < frame.width():
+                mask = QRegion(overlap, 0, frame.width() - overlap, frame.height())
+        if current_sidebar_mask != mask:
+            current_sidebar_mask = mask
+            if mask.isEmpty():
+                frame.clearMask()
+            else:
+                frame.setMask(mask)
+        if not window.ctrl.locked:
+            window.side.raise_()
 
-    window.sync_desktop_sidebar_width = sync_sidebar_width
+    window.sync_desktop_sidebar_overlay = sync_sidebar_overlay
 
     def update_input():
         nonlocal current_mask, current_frame_style
-        sync_sidebar_width()
         on_home = window.stack.currentWidget() is page
         screen = handle.screen().geometry()
         half = screen.width() // 2
@@ -247,6 +257,7 @@ def configure_desktop_presentation(window, handle, area):
             bar = page.home_scroll.verticalScrollBar()
             if bar.isVisible():
                 mask = mask.united(QRegion(widget_region(bar)))
+        sync_sidebar_overlay()
         if current_mask != mask:
             current_mask = mask
             handle.setMask(mask)

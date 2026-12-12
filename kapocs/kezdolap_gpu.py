@@ -17,21 +17,15 @@ def _pair(data, key, reference, unit, decimals=0, factor=1):
     return value
 
 
-class GpuDetails(QWidget):
-    def __init__(self, *, frequency_ratio=False):
+class HardwareDetails(QWidget):
+    def __init__(self, titles, columns):
         super().__init__()
         self.grid = QGridLayout(self)
         self.grid.setContentsMargins(0, 0, 0, 0)
         self.grid.setHorizontalSpacing(14)
         self.grid.setVerticalSpacing(9)
-        self.grid.setColumnStretch(0, 1)
-        self.grid.setColumnStretch(1, 1)
-        titles = (
-            ("load", "Órajelarány" if frequency_ratio else "Kihasználtság"), ("clock", "Grafikus órajel"),
-            ("power", "Energiafogyasztás"), ("memory", "Videómemória"),
-            ("memory_clock", "Memóriaórajel"), ("temp", "Hőmérséklet"),
-            ("encoder", "Videókódolás"), ("decoder", "Videódekódolás"),
-        )
+        for column in range(columns):
+            self.grid.setColumnStretch(column, 1)
         self.metrics = {}
         for i, (key, caption) in enumerate(titles):
             cell = QVBoxLayout()
@@ -44,8 +38,25 @@ class GpuDetails(QWidget):
             value.setWordWrap(True)
             value.setStyleSheet("font-weight: 650; font-size: 15px;")
             cell.addWidget(value)
-            self.grid.addLayout(cell, i // 2, i % 2)
+            self.grid.addLayout(cell, i // columns, i % columns)
             self.metrics[key] = value
+
+    def set_values(self, values):
+        for key, text in values.items():
+            label = self.metrics[key]
+            if label.text() != text:
+                label.setText(text)
+
+
+class GpuDetails(HardwareDetails):
+    def __init__(self, *, frequency_ratio=False):
+        titles = (
+            ("load", "Órajelarány" if frequency_ratio else "Kihasználtság"), ("clock", "Grafikus órajel"),
+            ("power", "Energiafogyasztás"), ("memory", "Videómemória"),
+            ("memory_clock", "Memóriaórajel"), ("temp", "Hőmérséklet"),
+            ("encoder", "Videókódolás"), ("decoder", "Videódekódolás"),
+        )
+        super().__init__(titles, 2)
 
     def set_sample(self, data):
         values = {
@@ -58,5 +69,4 @@ class GpuDetails(QWidget):
             "encoder": _value(data.get("encoder"), "%"),
             "decoder": _value(data.get("decoder"), "%"),
         }
-        for key, text in values.items():
-            self.metrics[key].setText(text)
+        self.set_values(values)

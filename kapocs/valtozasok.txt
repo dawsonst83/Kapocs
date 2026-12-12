@@ -1,5 +1,11 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.0.5
+- A lenyíló oldalsáv ráúszik a Gmail és a Messenger oldalára, így a menüfeliratok olvashatók maradnak oldaleltolás nélkül.
+- A processzorkártya a hőmérséklet mellett a CPU-csomag fogyasztását és a rendszer üzemidejét is mutatja.
+- Az új verzió a felső fejlécben kontrasztos, állandó Frissítés gombot kapott.
+- A bal oldalsáv Gyorsműveleteiből indított új programablakok széles KDE asztalon a jobb oldalon, a fejléc alatt nyílnak meg.
+
 ## 3.0.4
 - A további automatikus frissítések csomagját a Kapocs kiadói aláírással ellenőrzi.
 - A Wi-Fi-s fogadás titkosítást igényel. A Router a kivételt a jóváhagyott tanúsítványhoz köti.

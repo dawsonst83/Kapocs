@@ -131,12 +131,16 @@ def quick_action_icon(item):
     return mac_tile_icon("zap", "#C4523B", letter="ϟ")
 
 
-def launch_quick_action(item, rgb, parent, report):
+def launch_quick_action(item, rgb, parent, report, *, place_window=False):
     kind, target = item["kind"], item["target"]
     if kind == "folder" and os.path.isdir(target):
         open_file_checked(target, parent, lambda _: report("A mappa megnyitása sikertelen."))
     elif kind == "app" and os.path.isfile(target):
         gio = shutil.which("gio")
+        if gio and place_window:
+            from .desktop.programablak import arm_quick_launch
+
+            arm_quick_launch(parent, target)
         if not gio or not QProcess.startDetached(gio, ["launch", target])[0]:
             report("Az alkalmazás indítása sikertelen.")
     elif kind == "rgb":
