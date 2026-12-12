@@ -276,7 +276,10 @@ def test_quick_launch_places_windows_in_the_usable_right_pane():
     from PyQt6.QtCore import QRect
     from kapocs.desktop.programablak import right_pane
 
-    assert right_pane(QRect(2560, 40, 3440, 1380), 115) == QRect(4290, 115, 1700, 1295)
+    available = QRect(2560, 40, 3440, 1380)
+    assert right_pane(available, 115) == QRect(4290, 125, 1700, 1285)
+    assert right_pane(QRect(2620, 40, 3380, 1380), 115, split_x=4280) == QRect(4290, 125, 1700, 1285)
+    assert right_pane(available, 0).y() == 50
 
 
 

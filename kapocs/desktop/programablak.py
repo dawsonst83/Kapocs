@@ -12,9 +12,11 @@ from PyQt6.QtDBus import QDBusConnection, QDBusMessage
 from PyQt6.QtWidgets import QApplication
 
 
-def right_pane(available, content_top, gap=10):
-    left = available.x() + available.width() // 2 + gap
-    top = max(available.y(), content_top)
+def right_pane(available, header_bottom, *, split_x=None, gap=10):
+    if split_x is None:
+        split_x = available.x() + available.width() // 2
+    left = max(available.x(), split_x) + gap
+    top = max(available.y(), header_bottom) + gap
     return QRect(left, top, max(0, available.right() + 1 - gap - left),
                  max(0, available.bottom() + 1 - gap - top))
 
@@ -68,11 +70,14 @@ def arm_quick_launch(window, desktop_file):
     handle = window.windowHandle()
     if handle is None or handle.screen() is None:
         return
-    available = handle.screen().availableGeometry()
-    if available.width() < 2 * available.height():
+    screen = handle.screen()
+    full = screen.geometry()
+    if full.width() < 2 * full.height():
         return
-    content_top = window.stack.mapToGlobal(QPoint()).y()
-    pane = right_pane(available, content_top)
+    header = window.home_page.header_glass
+    header_bottom = header.mapToGlobal(QPoint(0, header.height())).y()
+    split_x = full.x() + full.width() // 2
+    pane = right_pane(screen.availableGeometry(), header_bottom, split_x=split_x)
     if pane.isEmpty():
         return
 
