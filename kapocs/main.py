@@ -1043,8 +1043,9 @@ def install_error_handlers(log_path: str = ERROR_LOG):
 
 
 def main():
-    from .desktop import desktop_arguments
+    from .desktop import desktop_arguments, saved_desktop_area
 
+    force_window = "--window" in sys.argv[1:]
     try:
         desktop_area, argv = desktop_arguments(sys.argv[1:])
     except ValueError as error:
@@ -1057,12 +1058,18 @@ def main():
     app.setDesktopFileName(APP_ID)
     app.setQuitOnLastWindowClosed(False)
     cmd, paths = command_from_argv(argv)
+    if force_window:
+        desktop_area = None
+    explicit_desktop = desktop_area is not None
+    if not force_window and not explicit_desktop and cmd == "show" and app.platformName().startswith("wayland"):
+        if "KDE" in os.environ.get("XDG_CURRENT_DESKTOP", "").upper():
+            desktop_area = saved_desktop_area()
 
     # Csak egy példány fusson: ha már fut, annak adjuk át a feladatot
     sock = QLocalSocket()
     sock.connectToServer(APP_ID)
     if sock.waitForConnected(300):
-        if desktop_area and cmd == "show":
+        if explicit_desktop and cmd == "show":
             sock.disconnectFromServer()
             print("A Kapocs már fut. Váltáshoz lépj ki belőle a tálcaikon menüjében.", file=sys.stderr)
             return 1

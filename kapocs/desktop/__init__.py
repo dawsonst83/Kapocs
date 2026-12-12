@@ -95,9 +95,10 @@ def inset_desktop_content(window, screen, area="teljes"):
     window.side.layout().setContentsMargins(0, top, 0, bottom)
 
 
-def configure_desktop_cards(page, screen_width, area="teljes"):
+def configure_desktop_cards(page, screen_width, area="teljes", screen_height=1080):
     from PyQt6.QtCore import QSettings
     from ..kezdolap_racs import load_layout, save_layout
+    from .default_layout import apply_initial_layout
     from .szabad_racs import BASE_COLUMNS, fit_grid_to_width
 
     dash = page.dash
@@ -134,6 +135,8 @@ def configure_desktop_cards(page, screen_width, area="teljes"):
     dash.defaults.update({key: max(1, round(span * dash.default_span_scale)) for key, span in dash.defaults.items()})
     if has_saved_layout and saved_columns != columns:
         save_layout(settings, dash.layout_data)
+    if area == "szabad":
+        apply_initial_layout(dash, settings, columns, screen_width, screen_height)
     settings.setValue("home/layout_columns", columns)
     settings.sync()
     dash.settings = settings
@@ -204,7 +207,7 @@ def configure_desktop(controller, runtime, attach, area):
     if not attach(sip.unwrapinstance(handle), side, extent):
         raise RuntimeError("A Kapocs felületét nem sikerült a háttérréteghez csatlakoztatni.")
     inset_desktop_content(window, screen, area)
-    configure_desktop_cards(window.home_page, width, area)
+    configure_desktop_cards(window.home_page, width, area, geometry.height())
     screen.availableGeometryChanged.connect(lambda _: inset_desktop_content(window, screen, area))
     if area == "szabad":
         window.select(window.home_index)
@@ -250,6 +253,25 @@ def desktop_arguments(argv):
             area = arg.split("=", 1)[1]
             if area not in AREAS:
                 raise ValueError(f"Ismeretlen asztali terület: {area}. Választható: {', '.join(AREAS)}.")
-        else:
+        elif arg != "--window":
             rest.append(arg)
     return area, rest
+
+
+def saved_desktop_area():
+    """Az előző asztali próba elrendezése, a szabad nézetet előnyben részesítve."""
+    from PyQt6.QtCore import QSettings
+
+    for area in ("szabad", "teljes", "bal", "jobb", "alul"):
+        profile = "kapocs-desktop-preview"
+        if area != "teljes":
+            profile += f"-{area}"
+        settings = QSettings("kapocs", profile)
+        for key in ("home/desktop_card_positions", "home/layout"):
+            try:
+                saved = json.loads(settings.value(key, "{}"))
+            except (TypeError, ValueError):
+                continue
+            if isinstance(saved, dict) and saved:
+                return area
+    return None

@@ -1,0 +1,136 @@
+{
+  "span": {
+    "weather": 9,
+    "calendar": 9,
+    "cpu": 9,
+    "gpu": 9,
+    "mem": 5,
+    "net": 9,
+    "cooling": 5,
+    "openrgb": 5,
+    "konsole": 12,
+    "backup": 8,
+    "programs": 9,
+    "history": 9,
+    "devices": 8,
+    "updates": 9,
+    "clean": 5,
+    "system-drive": 5,
+    "extra-drive-2": 5,
+    "extra-drive-1": 5
+  },
+  "height": {
+    "weather": 325,
+    "calendar": 326,
+    "cpu": 316,
+    "gpu": 316,
+    "mem": 116,
+    "net": 301,
+    "cooling": 169,
+    "openrgb": 247,
+    "konsole": 237,
+    "backup": 328,
+    "programs": 286,
+    "history": 297,
+    "updates": 285,
+    "clean": 148,
+    "system-drive": 162,
+    "extra-drive-2": 164,
+    "extra-drive-1": 148
+  },
+  "rowspan": {},
+  "order": [
+    "weather",
+    "calendar",
+    "net",
+    "cpu",
+    "gpu",
+    "cooling",
+    "mem",
+    "extra-drive-1",
+    "extra-drive-2",
+    "system-drive",
+    "history",
+    "openrgb",
+    "programs",
+    "clean",
+    "devices",
+    "updates",
+    "konsole",
+    "backup"
+  ],
+  "hidden": [
+    "devices",
+    "backup",
+    "konsole"
+  ],
+  "positions": {
+    "cpu": [
+      0,
+      343
+    ],
+    "calendar": [
+      633,
+      4
+    ],
+    "gpu": [
+      633,
+      343
+    ],
+    "net": [
+      0,
+      673
+    ],
+    "programs": [
+      0,
+      988
+    ],
+    "updates": [
+      633,
+      988
+    ],
+    "system-drive": [
+      1266,
+      4
+    ],
+    "extra-drive-1": [
+      1266,
+      180
+    ],
+    "konsole": [
+      2196,
+      471
+    ],
+    "weather": [
+      0,
+      4
+    ],
+    "history": [
+      633,
+      677
+    ],
+    "extra-drive-2": [
+      1266,
+      343
+    ],
+    "mem": [
+      1266,
+      521
+    ],
+    "clean": [
+      1266,
+      677
+    ],
+    "openrgb": [
+      1266,
+      845
+    ],
+    "cooling": [
+      1258,
+      1104
+    ]
+  },
+  "columns": 48,
+  "width": 3440,
+  "height_reference": 1440
+}

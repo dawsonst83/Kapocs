@@ -1,4 +1,4 @@
-# Kapocs 3.0.0
+# Kapocs 3.0.1
 
 **Csevegés, fájlküldés és fájlkezelés egy ablakban – Linuxra.**
 
@@ -45,9 +45,11 @@ bash install.sh --desktop
 A `--autostart` kapcsolóval a Kapocs bejelentkezéskor is indul. Az asztali illesztőhöz KDE Plasma 6 és Wayland szükséges. A telepítő CachyOS / Arch alatt felteszi a fordításhoz szükséges Qt és LayerShellQt csomagokat. Más disztribúción az ezekhez tartozó Qt 6 fejlesztői csomag, a LayerShellQt fejlesztői csomag, C++ fordító és `pkg-config` szükséges.
 
 - **Kezdőlap szerkesztése.** A jobb felső rácsikonnal bekapcsolható. A kártyákat szabadon helyezheted, a jobb és alsó szélükkel átméretezheted. Közel egymáshoz igazodnak. A Shift az adott húzásra kikapcsolja az igazítást.
-- **Területváltás.** Indítás: `kapocs --desktop=szabad`. Választható még: `teljes`, `bal`, `jobb`, `alul`. Mindegyik nézethez külön elrendezést ment. A meglévő helyi asztali próba elrendezéseit átveszi.
+- **Területváltás.** Indítás: `kapocs --desktop=szabad`. Választható még: `teljes`, `bal`, `jobb`, `alul`. Mindegyik nézethez külön elrendezést ment. A meglévő elrendezéseket átveszi. Új szabad nézetben a képen látható elrendezés adja a kiindulópontot, kisebb kijelzőn a kártyák rácsba rendeződnek.
 - **Szünet / Folytatás.** A rácsikon melletti gomb megállítja vagy folytatja a Kezdőlap gyakori adatfrissítését.
-- **Vissza az ablakba.** A tálcaikon menüjében lépj ki a Kapocsból, majd az alkalmazásindítón válaszd az **Indítás ablakban** műveletet, vagy futtasd a `kapocs` parancsot.
+- **Vissza az ablakba.** A tálcaikon menüjében lépj ki a Kapocsból, majd az alkalmazásindítón válaszd az **Indítás ablakban** műveletet, vagy futtasd a `kapocs --window` parancsot.
+
+A telepítő a már beállított asztali elrendezést automatikusan átveszi KDE Plasma Wayland alatt. A `--window` kapcsolóval kifejezetten ablakos indítást állíthatsz be.
 
 ## Telepítés ablakos módhoz
 

@@ -18,15 +18,17 @@ LS_PORT=53317     # a „Fájlküldés wifin” (LocalSend-kompatibilis) portja
 WEB_PORT=53318    # „Kapocs a telefon böngészőjében” (csak ha bekapcsolod)
 
 desktop_mode=0
+force_window=0
 autostart=0
 uninstall=0
 for option in "$@"; do
     case "$option" in
-        --desktop) desktop_mode=1 ;;
+        --desktop) desktop_mode=1; force_window=0 ;;
+        --window) desktop_mode=0; force_window=1 ;;
         --autostart) autostart=1 ;;
         --uninstall) uninstall=1 ;;
         -h|--help)
-            echo "Használat: bash install.sh [--desktop] [--autostart] | --uninstall"
+            echo "Használat: bash install.sh [--desktop|--window] [--autostart] | --uninstall"
             exit 0 ;;
         *) echo "Ismeretlen kapcsoló: $option" >&2; exit 2 ;;
     esac
@@ -34,6 +36,8 @@ done
 desktop_arg=""
 if (( desktop_mode )); then
     desktop_arg=" --desktop=szabad"
+elif (( force_window )); then
+    desktop_arg=" --window"
 fi
 
 if (( uninstall )); then
@@ -97,6 +101,14 @@ else
     exit 1
 fi
 
+if (( ! desktop_mode && ! force_window )) && [[ "${XDG_SESSION_TYPE:-}" == "wayland" && "${XDG_CURRENT_DESKTOP:-}" == *KDE* ]]; then
+    saved_area=$(PYTHONDONTWRITEBYTECODE=1 python3 -c 'from kapocs.desktop import saved_desktop_area; print(saved_desktop_area() or "")')
+    if [[ -n "$saved_area" ]]; then
+        desktop_mode=1
+        desktop_arg=" --desktop=$saved_area"
+    fi
+fi
+
 if (( desktop_mode )); then
     if command -v pacman >/dev/null; then
         sudo pacman -S --needed gcc pkgconf qt6-base qt6-wayland layer-shell-qt
@@ -151,7 +163,7 @@ Actions=ablak;asztal;kepernyokep;kepernyokep-terulet;
 
 [Desktop Action ablak]
 Name=Indítás ablakban
-Exec="$BIN"
+Exec="$BIN" --window
 
 [Desktop Action asztal]
 Name=Indítás az asztalon
@@ -200,10 +212,13 @@ Exec=$BIN --send-remote %F
 EOF
 chmod 755 "$SERVICEMENU"          # a Plasma 6 csak futtathatóként fogadja el
 
-if (( autostart )) || { (( desktop_mode )) && [[ -f "$AUTOSTART" ]]; }; then
+if (( autostart )) || { (( desktop_mode || force_window )) && [[ -f "$AUTOSTART" ]]; }; then
     echo "==> Automatikus indítás beállítása"
     mkdir -p "$(dirname "$AUTOSTART")"
-    start_arg="${desktop_arg:- --hidden}"
+    start_arg="$desktop_arg"
+    if (( ! desktop_mode )); then
+        start_arg+=" --hidden"
+    fi
     cat > "$AUTOSTART" <<EOF
 [Desktop Entry]
 Type=Application

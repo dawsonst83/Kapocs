@@ -1,5 +1,9 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.0.1
+- Új telepítéskor a szabad asztali nézet rendezett alapelrendezést kap. A már mentett elrendezés változatlanul érvényes.
+- A telepítő és a régebbi Kapocs-indító megőrzi a korábban beállított asztali nézetet Plasma Wayland alatt. Az ablakos indítás külön kapcsolóval választható.
+
 ## 3.0.0
 - Kattintható asztali mód KDE Plasma Waylanden. Az oldalmenü és a Kapocs nézetei a normál ablakok mögötti rétegen futnak.
 - Teljes, bal, jobb, alsó és szabad terület. Szabad módban a KDE háttérképe átlátszik a Kezdőlap kártyái között.
