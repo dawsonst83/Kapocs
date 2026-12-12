@@ -1,4 +1,6 @@
 """A vezérlő (tálca, értesítések, küldések összehangolása) és az indítás."""
+import subprocess
+
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .messenger import *  # noqa: F401,F403
@@ -37,8 +39,12 @@ def dark_palette():
 
 # ================================================================ vezérlő
 class Controller:
-    def __init__(self, app: QApplication):
+    def __init__(self, app: QApplication, desktop_area=None, desktop_runtime=None, desktop_attach=None):
         self.app = app
+        self.desktop_area = desktop_area
+        self.desktop_runtime = desktop_runtime
+        self.desktop_attach = desktop_attach
+        self.desktop_configured = False
         self.quitting = False
         self.pages, self.pending, self.popups = set(), set(), set()
         self.last_notification = None
@@ -182,7 +188,7 @@ class Controller:
         QTimer.singleShot(10000, self.peek_update)
         self.peek_timer = QTimer()
         self.peek_timer.timeout.connect(self.peek_update)
-        self.peek_timer.start(3 * 60 * 60 * 1000)
+        self.peek_timer.start(10 * 60 * 1000)
 
     def _update_tray_menu(self):
         self.tray_clip.menuAction().setVisible(self.ls_core is not None)
@@ -651,6 +657,8 @@ class Controller:
             return
         prog = os.path.realpath(sys.argv[0])
         exec_line = f'"{prog}"' if os.access(prog, os.X_OK) else f'"{sys.executable}" "{prog}"'
+        if self.desktop_area:
+            exec_line += f" --desktop={self.desktop_area}"
         if hidden:
             exec_line += " --hidden"
         os.makedirs(os.path.dirname(AUTOSTART_FILE), exist_ok=True)
@@ -695,6 +703,16 @@ class Controller:
             QTimer.singleShot(700, self.show_changes_if_updated)
         if index is not None:
             self.window.select(index)
+        if self.desktop_area:
+            if not self.desktop_configured:
+                from .desktop import configure_desktop
+
+                configure_desktop(self, self.desktop_runtime, self.desktop_attach, self.desktop_area)
+                self.desktop_configured = True
+                if index is not None:
+                    self.window.select(index)
+            self.window.show()
+            return
         self.window.show()
         self.window.setWindowState(
             self.window.windowState() & ~Qt.WindowState.WindowMinimized)
@@ -894,7 +912,8 @@ class Controller:
         self.restart_pending = False
         restart_app(show=self.window.isVisible())     # tálcán futott: rejtve is marad
         self.quitting = True
-        self.window.settings.setValue("geometry", self.window.saveGeometry())
+        if not self.desktop_area:
+            self.window.settings.setValue("geometry", self.window.saveGeometry())
         self.app.quit()
 
     def rollback_update(self):
@@ -927,7 +946,8 @@ class Controller:
 
     def _finish_quit(self):
         self.quitting = True
-        self.window.settings.setValue("geometry", self.window.saveGeometry())
+        if not self.desktop_area:
+            self.window.settings.setValue("geometry", self.window.saveGeometry())
         self.app.quit()
 
     def shutdown(self):
@@ -1023,25 +1043,52 @@ def install_error_handlers(log_path: str = ERROR_LOG):
 
 
 def main():
+    from .desktop import desktop_arguments
+
+    try:
+        desktop_area, argv = desktop_arguments(sys.argv[1:])
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 2
     install_error_handlers()
-    app = QApplication(sys.argv)
+    app = QApplication([sys.argv[0], *argv])
     app.setApplicationName(APP_ID)
     app.setApplicationDisplayName(APP_NAME)
     app.setDesktopFileName(APP_ID)
     app.setQuitOnLastWindowClosed(False)
-    cmd, paths = command_from_argv(sys.argv[1:])
+    cmd, paths = command_from_argv(argv)
 
     # Csak egy példány fusson: ha már fut, annak adjuk át a feladatot
     sock = QLocalSocket()
     sock.connectToServer(APP_ID)
     if sock.waitForConnected(300):
+        if desktop_area and cmd == "show":
+            sock.disconnectFromServer()
+            print("A Kapocs már fut. Váltáshoz lépj ki belőle a tálcaikon menüjében.", file=sys.stderr)
+            return 1
         sock.write(json.dumps({"cmd": cmd, "paths": paths}).encode("utf-8"))
         sock.flush()
         sock.waitForBytesWritten(1000)
         sock.disconnectFromServer()
         return 0
 
-    ctrl = Controller(app)
+    desktop_runtime = desktop_attach = None
+    if desktop_area:
+        if not app.platformName().startswith("wayland"):
+            print("Az asztali módhoz KDE Plasma Wayland munkamenet szükséges.", file=sys.stderr)
+            return 1
+        from .desktop import apply_desktop_widgets, build_desktop_layer, runtime_directory
+
+        desktop_runtime = runtime_directory()
+        try:
+            desktop_attach = build_desktop_layer(desktop_runtime)
+        except (OSError, subprocess.CalledProcessError) as error:
+            print(f"Az asztali réteg nem indítható. Ellenőrizd a telepítő --desktop opcióját. ({error})",
+                  file=sys.stderr)
+            return 1
+        apply_desktop_widgets(desktop_area)
+
+    ctrl = Controller(app, desktop_area, desktop_runtime, desktop_attach)
 
     QLocalServer.removeServer(APP_ID)
     server = QLocalServer()
@@ -1068,7 +1115,7 @@ def main():
 
     if cmd != "show":
         QTimer.singleShot(300, lambda: ctrl.handle_command(cmd, paths))
-    elif "--hidden" not in sys.argv or ctrl.tray is None:
+    elif "--hidden" not in argv or ctrl.tray is None:
         ctrl.show_window()
 
     code = app.exec()

@@ -1,4 +1,6 @@
 """Indítás:  python3 -m kapocs"""
+import sys
+
 from .main import main
 
-main()
+sys.exit(main())

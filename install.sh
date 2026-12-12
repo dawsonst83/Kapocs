@@ -3,7 +3,8 @@
 # Csak a hivatalos tárolóból telepít csomagot, AUR-t nem használ.
 #
 # Használat:   bash install.sh               telepítés vagy frissítés
-#              bash install.sh --autostart   ugyanez + indulás bejelentkezéskor (a tálcán)
+#              bash install.sh --desktop     asztali mód legyen az alapértelmezett indítás
+#              bash install.sh --autostart   indulás bejelentkezéskor
 #              bash install.sh --uninstall   eltávolítás
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -16,7 +17,26 @@ ICONDIR="$HOME/.local/share/icons/hicolor"
 LS_PORT=53317     # a „Fájlküldés wifin” (LocalSend-kompatibilis) portja
 WEB_PORT=53318    # „Kapocs a telefon böngészőjében” (csak ha bekapcsolod)
 
-if [[ "${1:-}" == "--uninstall" ]]; then
+desktop_mode=0
+autostart=0
+uninstall=0
+for option in "$@"; do
+    case "$option" in
+        --desktop) desktop_mode=1 ;;
+        --autostart) autostart=1 ;;
+        --uninstall) uninstall=1 ;;
+        -h|--help)
+            echo "Használat: bash install.sh [--desktop] [--autostart] | --uninstall"
+            exit 0 ;;
+        *) echo "Ismeretlen kapcsoló: $option" >&2; exit 2 ;;
+    esac
+done
+desktop_arg=""
+if (( desktop_mode )); then
+    desktop_arg=" --desktop=szabad"
+fi
+
+if (( uninstall )); then
     rm -rf "$APPDIR"
     rm -f "$HOME/.local/share/kio/servicemenus/kapocs-kuldes.desktop"
     rm -f "$BIN" "$DESKTOP" "$AUTOSTART" "$ICONDIR/256x256/apps/kapocs.png" "$ICONDIR/scalable/apps/kapocs.svg"
@@ -77,12 +97,23 @@ else
     exit 1
 fi
 
+if (( desktop_mode )); then
+    if command -v pacman >/dev/null; then
+        sudo pacman -S --needed gcc pkgconf qt6-base qt6-wayland layer-shell-qt
+    fi
+    echo "==> Wayland asztali illesztő fordítása"
+    if ! PYTHONDONTWRITEBYTECODE=1 python3 -c         'from kapocs.desktop import build_desktop_layer, runtime_directory; build_desktop_layer(runtime_directory())'; then
+        echo "Az asztali módhoz a Qt 6 és a LayerShellQt 6 fejlesztői fájljai, pkg-config és C++ fordító szükséges." >&2
+        exit 1
+    fi
+fi
+
 echo "==> Program másolása: $APPDIR"
 [[ -f kapocs/main.py ]] || { echo "Hiba: nem találom a kapocs/ mappát (rossz helyről futtatod?)" >&2; exit 1; }
 rm -rf "$APPDIR/kapocs"                   # tiszta másolat: ne maradjon régi, törölt modul
 mkdir -p "$APPDIR"
 cp -r kapocs "$APPDIR/"
-rm -rf "$APPDIR/kapocs/__pycache__"
+find "$APPDIR/kapocs" -type d -name __pycache__ -prune -exec rm -rf {} +
 
 echo "==> Indító létrehozása: $BIN"
 mkdir -p "$(dirname "$BIN")"
@@ -92,7 +123,7 @@ cat > "$BIN" <<EOF
 import sys
 sys.path.insert(0, "$APPDIR")
 from kapocs.main import main
-main()
+sys.exit(main())
 EOF
 chmod 755 "$BIN"
 
@@ -110,13 +141,21 @@ Type=Application
 Name=Kapocs
 GenericName=Csevegés és fájlküldés
 Comment=Messenger, fájlküldés neten és wifin egy ablakban
-Exec=$BIN %U
+Exec="$BIN"$desktop_arg %U
 Icon=kapocs
 Terminal=false
 Categories=Network;InstantMessaging;Chat;FileTransfer;P2P;
 MimeType=x-scheme-handler/magnet;application/x-bittorrent;
 StartupWMClass=kapocs
-Actions=kepernyokep;kepernyokep-terulet;
+Actions=ablak;asztal;kepernyokep;kepernyokep-terulet;
+
+[Desktop Action ablak]
+Name=Indítás ablakban
+Exec="$BIN"
+
+[Desktop Action asztal]
+Name=Indítás az asztalon
+Exec="$BIN" --desktop=szabad
 
 [Desktop Action kepernyokep]
 Name=Képernyőkép a telefonra
@@ -161,10 +200,19 @@ Exec=$BIN --send-remote %F
 EOF
 chmod 755 "$SERVICEMENU"          # a Plasma 6 csak futtathatóként fogadja el
 
-if [[ "${1:-}" == "--autostart" ]]; then
-    echo "==> Automatikus indítás bekapcsolása (a tálcán indul)"
+if (( autostart )) || { (( desktop_mode )) && [[ -f "$AUTOSTART" ]]; }; then
+    echo "==> Automatikus indítás beállítása"
     mkdir -p "$(dirname "$AUTOSTART")"
-    sed "s|^Exec=.*|Exec=$BIN --hidden|" "$DESKTOP" > "$AUTOSTART"
+    start_arg="${desktop_arg:- --hidden}"
+    cat > "$AUTOSTART" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Kapocs
+Exec="$BIN"$start_arg
+Icon=kapocs
+Terminal=false
+StartupWMClass=kapocs
+EOF
 fi
 
 # A „Fájlküldés wifin” fogadásához a tűzfalon át kell engedni az 53317-es portot

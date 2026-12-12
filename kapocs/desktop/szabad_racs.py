@@ -1,0 +1,224 @@
+"""A Kapocs szerkesztőjének szabad pozíciói az asztali módban."""
+
+import json
+
+from PyQt6 import sip
+from PyQt6.QtCore import QPoint, QRect, QRectF, Qt
+from PyQt6.QtGui import QColor, QPainter, QPen
+from PyQt6.QtWidgets import QGridLayout
+
+from kapocs import kezdolap_racs
+from kapocs.kezdolap_racs import MIME, DashWidget, EditOverlay
+
+
+POSITIONS_KEY = "home/desktop_card_positions"
+RESPONSIVE_HEIGHT_CARDS = ("clean", "cpu", "gpu", "mem", "net", "openrgb", "cooling")
+
+
+BASE_COLUMNS = kezdolap_racs.COLS
+BASE_SIZES = kezdolap_racs.SIZES
+
+
+def fit_grid_to_width(dash, width):
+    from kapocs import kezdolap
+
+    columns = max(BASE_COLUMNS, round(width * 48 / 3440))
+    previous = kezdolap_racs.COLS
+    kezdolap.COLS = kezdolap_racs.COLS = columns
+    kezdolap_racs.SIZES = tuple((name, round(span * columns / BASE_COLUMNS)) for name, span in BASE_SIZES)
+    kezdolap_racs.SNAP = tuple(range(1, columns + 1))
+    for column in range(max(previous, columns)):
+        dash.grid.setColumnStretch(column, int(column < columns))
+    return columns
+
+
+def snap_position(target, neighbors, gap, tolerance=16):
+    x, y = target.x(), target.y()
+    right, bottom = x + target.width(), y + target.height()
+    gap_x, gap_y, align_x, align_y, trailing_x, trailing_y = [], [], [], [], [], []
+    for neighbor in neighbors:
+        left, top = neighbor.x(), neighbor.y()
+        outer_right, outer_bottom = left + neighbor.width(), top + neighbor.height()
+        if y < outer_bottom and bottom > top:
+            gap_x.extend((outer_right + gap, left - target.width() - gap))
+        if x < outer_right and right > left:
+            gap_y.extend((outer_bottom + gap, top - target.height() - gap))
+        if min(abs(x - outer_right - gap), abs(right + gap - left)) <= tolerance:
+            align_y.append(top)
+            trailing_y.append(outer_bottom - target.height())
+        if min(abs(y - outer_bottom - gap), abs(bottom + gap - top)) <= tolerance:
+            align_x.append(left)
+            trailing_x.append(outer_right - target.width())
+
+    def nearest(value, *groups):
+        for choices in groups:
+            if choices:
+                candidate = min(choices, key=lambda edge: abs(edge - value))
+                if abs(candidate - value) <= tolerance:
+                    return candidate
+        return value
+
+    return QPoint(nearest(x, align_x, gap_x, trailing_x), nearest(y, align_y, gap_y, trailing_y))
+
+
+class DesktopCardGrid(QGridLayout):
+    def setGeometry(self, geometry):
+        grid_geometry = QRect(geometry)
+        grid_geometry.setHeight(min(geometry.height(), self.sizeHint().height()))
+        super().setGeometry(grid_geometry)
+        dash = self.parentWidget()
+        active = set(dash.visible_ids())
+        for cid, (x, y) in dash.positions.items():
+            if cid not in active:
+                continue
+            card, _ = dash.cards[cid]
+            card.move(dash.limit_position(card, QPoint(x, y)))
+            card.raise_()
+
+
+class DesktopEditOverlay(EditOverlay):
+    def paintEvent(self, event):
+        if self.cid != "clean":
+            super().paintEvent(event)
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setBrush(QColor(37, 99, 235, 28))
+        painter.setPen(QPen(QColor(37, 99, 235, 200), 2, Qt.PenStyle.DashLine))
+        painter.drawRoundedRect(QRectF(self.rect()).adjusted(2, 2, -2, -2), 14, 14)
+        painter.setPen(QPen(QColor(37, 99, 235), 2))
+        w, h = self.width(), self.height()
+        painter.drawLine(w - 6, h // 2 - 7, w - 6, h // 2 + 7)
+        painter.drawLine(w // 2 - 7, h - 6, w // 2 + 7, h - 6)
+        painter.drawLine(w - 15, h - 6, w - 6, h - 15)
+        painter.drawLine(w - 10, h - 6, w - 6, h - 10)
+
+    def height_references(self):
+        if self.cid == "gpu":
+            ids = ["cpu"]
+        elif self.cid in ("clean", "mem"):
+            ids = [cid for cid in self.dash.visible_ids() if cid.startswith("disk:")]
+        else:
+            ids = []
+        visible = set(self.dash.visible_ids())
+        return [
+            (title, card.height()) for cid in ids if cid in visible
+            for card, title in (self.dash.cards[cid],) if card.height() > 0
+        ]
+
+    def _requested_size(self, position):
+        span, height = super()._requested_size(position)
+        if height is not None:
+            nearby = [size for _, size in self.height_references() if abs(size - height) <= 10]
+            if nearby:
+                height = min(nearby, key=lambda size: abs(size - height))
+        return span, height
+
+    def _fill_sizes(self):
+        super()._fill_sizes()
+        references = self.height_references()
+        if not references:
+            return
+        menu = self.size_btn.menu()
+        menu.addSeparator()
+        for title, height in references:
+            action = menu.addAction(f"Igazítás ehhez: {title} ({height} px)")
+            action.triggered.connect(lambda checked=False, size=height: self.dash.set_card_height(self.cid, size))
+
+
+class DesktopDashboard(DashWidget):
+    def __init__(self, *args, **kwargs):
+        self.positions = {}
+        self.default_span_scale = 1.0
+        super().__init__(*args, **kwargs)
+        sip.delete(self.grid)
+        self.grid = DesktopCardGrid(self)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setSpacing(14)
+        for column in range(kezdolap_racs.COLS):
+            self.grid.setColumnStretch(column, 1)
+        self.scroll = None
+
+    def set_editing(self, on):
+        self.editing = on
+        for overlay in self.overlays.values():
+            overlay.hide()
+            overlay.deleteLater()
+        self.overlays.clear()
+        if on:
+            for cid, (card, title) in self.cards.items():
+                overlay = DesktopEditOverlay(card, cid, title, self)
+                overlay.show()
+                self.overlays[cid] = overlay
+
+    def add_card(self, cid, widget, title, span, store=True):
+        span = max(1, round(span * self.default_span_scale))
+        super().add_card(cid, widget, title, span, store)
+
+    def load_positions(self):
+        try:
+            values = json.loads(self.settings.value(POSITIONS_KEY, "{}"))
+            self.positions = {
+                cid: (int(point[0]), int(point[1]))
+                for cid, point in values.items()
+                if isinstance(point, list) and len(point) == 2
+            }
+        except (ValueError, TypeError, OverflowError, AttributeError):
+            self.positions = {}
+
+    def minimum_card_height(self, cid, width):
+        if cid not in RESPONSIVE_HEIGHT_CARDS:
+            return super().minimum_card_height(cid, width)
+        card, _ = self.cards[cid]
+        layout = card.layout()
+        if layout is None:
+            return max(0, card.minimumSizeHint().height())
+        return max(0, layout.totalMinimumSize().height(), layout.minimumHeightForWidth(width))
+
+    def place(self, width):
+        if self.scroll is not None:
+            viewport = self.scroll.viewport()
+            viewport_offset = self.mapTo(viewport, QPoint()).y()
+            scroll_offset = self.scroll.verticalScrollBar().value()
+            self.setMinimumHeight(max(0, viewport.height() - viewport_offset - scroll_offset))
+        for cid in RESPONSIVE_HEIGHT_CARDS:
+            if cid in self._auto_min_h:
+                self._auto_min_h[cid] = 0
+        super().place(width)
+
+    def limit_position(self, card, position):
+        return QPoint(
+            min(max(0, position.x()), max(0, self.width() - card.width())),
+            min(max(0, position.y()), max(0, self.height() - card.height())),
+        )
+
+    def dropEvent(self, event):
+        if not (self.editing and event.mimeData().hasFormat(MIME)):
+            return
+        try:
+            cid = bytes(event.mimeData().data(MIME)).decode()
+        except UnicodeDecodeError:
+            return
+        if cid not in self.visible_ids():
+            return
+
+        card, _ = self.cards[cid]
+        target = event.position().toPoint() - QPoint(card.width() // 2, 20)
+        position = self.limit_position(card, target)
+        if not event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+            neighbors = [self.cards[other][0].geometry() for other in self.visible_ids() if other != cid]
+            position = self.limit_position(
+                card, snap_position(QRect(position, card.size()), neighbors, self.grid.spacing())
+            )
+        self.positions.pop(cid, None)
+        self.positions[cid] = (position.x(), position.y())
+        self.settings.setValue(POSITIONS_KEY, json.dumps(self.positions))
+        self.settings.sync()
+        card.move(position)
+        card.raise_()
+        event.acceptProposedAction()
+
+    def reset(self):
+        self.positions.clear()
+        self.settings.remove(POSITIONS_KEY)
+        super().reset()

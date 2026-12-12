@@ -1,4 +1,4 @@
-# Kapocs
+# Kapocs 3.0.0
 
 **Csevegés, fájlküldés és fájlkezelés egy ablakban – Linuxra.**
 
@@ -28,7 +28,26 @@ A Kapocs egy kis asztali program KDE-re (és más Linux-asztalokra): egy helyen 
 - **☁ Google Drive** – választhatóan a bal sávban is (KDE Online fiókok vagy rclone).
 - **🔄 Frissítés** – a Kapocs jelzi, ha új verzió érhető el. A telepítés a Kezdőlapról vagy a Beállításokból indítható, és az Általános beállításokban kilépésre is időzíthető. A frissítéshez sikeres GitHub Actions-próbák kellenek. Az előző verzió visszaállítható.
 
-## Telepítés
+## Asztali mód KDE Plasma Wayland alatt
+
+A Kapocs a többi ablak mögötti asztali rétegen fut, működő bal oldali menüvel és fejlécgombokkal. A Plasma panel és az alkalmazásindító továbbra is használható. A **szabad** nézetben a KDE háttérképe látszik a Kezdőlap kártyái között.
+
+CachyOS / Arch Linuxon így az asztali mód lesz a Kapocs menüindítójának alapértelmezése:
+
+```bash
+git clone https://github.com/dawsonst83/Kapocs.git
+cd Kapocs
+bash install.sh --desktop
+```
+
+A `--autostart` kapcsolóval a Kapocs bejelentkezéskor is indul. Az asztali illesztőhöz KDE Plasma 6 és Wayland szükséges. A telepítő CachyOS / Arch alatt felteszi a fordításhoz szükséges Qt és LayerShellQt csomagokat. Más disztribúción az ezekhez tartozó Qt 6 fejlesztői csomag, a LayerShellQt fejlesztői csomag, C++ fordító és `pkg-config` szükséges.
+
+- **Kezdőlap szerkesztése.** A jobb felső rácsikonnal bekapcsolható. A kártyákat szabadon helyezheted, a jobb és alsó szélükkel átméretezheted. Közel egymáshoz igazodnak. A Shift az adott húzásra kikapcsolja az igazítást.
+- **Területváltás.** Indítás: `kapocs --desktop=szabad`. Választható még: `teljes`, `bal`, `jobb`, `alul`. Mindegyik nézethez külön elrendezést ment. A meglévő helyi asztali próba elrendezéseit átveszi.
+- **Szünet / Folytatás.** A rácsikon melletti gomb megállítja vagy folytatja a Kezdőlap gyakori adatfrissítését.
+- **Vissza az ablakba.** A tálcaikon menüjében lépj ki a Kapocsból, majd az alkalmazásindítón válaszd az **Indítás ablakban** műveletet, vagy futtasd a `kapocs` parancsot.
+
+## Telepítés ablakos módhoz
 
 CachyOS / Arch Linuxon (Debian/Ubuntu, Fedora és openSUSE is működik):
 

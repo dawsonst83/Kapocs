@@ -1,5 +1,12 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.0.0
+- Kattintható asztali mód KDE Plasma Waylanden. Az oldalmenü és a Kapocs nézetei a normál ablakok mögötti rétegen futnak.
+- Teljes, bal, jobb, alsó és szabad terület. Szabad módban a KDE háttérképe átlátszik a Kezdőlap kártyái között.
+- Szabad kártyamozgatás, szabályos térközök, finomabb méretezés és magasságigazítás. A területek elrendezése külön mentődik.
+- Egységes üvegfejléc, átlátszó nyitott oldalsáv, kompakt hardver- és vezérlőkártyák, valamint szüneteltethető Kezdőlap.
+- A Kapocs futás közben tízpercenként ellenőrzi az új programverziót.
+
 ## 2.2.12
 - A Hűtés és a Tisztítás kártya negyed szélességre is állítható. Keskeny módban a tartalmuk átrendeződik.
 - A Konsole-kártyán valódi interaktív terminál indítható a Kezdőlapon. Külön Konsole-ablak is nyitható.

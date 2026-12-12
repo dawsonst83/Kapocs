@@ -1,3 +1,15 @@
+KAPOCS 3.0.0 – ASZTALI MÓD (KDE PLASMA WAYLAND)
+
+Asztali telepítés: bash install.sh --desktop
+Automatikus indítással: bash install.sh --desktop --autostart
+A Kapocs menüindítója így a szabad asztali nézetet nyitja meg.
+A képernyőrész kézzel: kapocs --desktop=teljes|bal|jobb|alul|szabad
+Példa: kapocs --desktop=bal
+A kártyák a Kezdőlap jobb felső rácsikonjával rendezhetők és méretezhetők.
+A szabad nézet kártyái között a KDE háttérképe látszik.
+Módváltás előtt lépj ki a futó Kapocsból a tálcaikon Kilépés menüpontjával.
+A Kapocs futás közben tízpercenként ellenőrzi az új programverziót.
+
 Frissítés
 ----------------------
 cd /mnt/samsung/2026_Project/2026_Kapocs_by_pezo/ && bash install.sh --autostart
