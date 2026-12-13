@@ -340,6 +340,13 @@ class Controller:
         if not os.path.exists(path):
             QMessageBox.warning(self.window, APP_NAME, f"Nem található:\n{path}")
             return
+        chat = self.window.remote_page.chat
+        if chat.ready and os.path.isfile(path):
+            if chat.attachment and not confirm(self.window, "Lecseréled a beszélgetéshez csatolt fájlt?"):
+                return
+            chat._set_attachment(path, "")
+            self.window.send_scroll.ensureWidgetVisible(chat.send)
+            return
         card = TransferCard(self, exe, "send", path=path)
         self.window.remote_page.cards.add(card)
         card.start()
@@ -693,10 +700,8 @@ class Controller:
         if self.locked:
             self.show_window()
             return
-        parent = self._dialog_parent()
-        dlg = SettingsDialog(self, parent, tab)
-        if dlg.exec() == QDialog.DialogCode.Accepted:      # a Mentés (accept) maga ment
-            self.refresh_counts()
+        self.show_window()
+        self.window.open_settings(tab)
 
     # --- névjegy
     def show_about(self):
@@ -749,7 +754,7 @@ class Controller:
 
     def _busy(self) -> bool:
         """Fut-e bármi, amit egy újraindítás megszakítana (átvitel vagy letöltés)."""
-        return bool(self._busy_cards() or self.downloads.active())
+        return bool(self._busy_cards() or self.downloads.active() or getattr(self.window, "vpn_process", None))
 
     # --- világos / sötét mód
     def system_is_dark(self) -> bool:
@@ -840,6 +845,9 @@ class Controller:
         self.updater.check(install=False)
 
     def on_update_result(self, state, version, msg):
+        from .frissites import version_tuple
+        if state == "available" and version_tuple(version) <= version_tuple(APP_VERSION):
+            state = "latest"
         manual, self.update_manual = self.update_manual, False
         peek, self.update_peek = self.update_peek, False
         if self.update_on_exit:
@@ -950,6 +958,9 @@ class Controller:
     def quit(self):
         if self.quitting or self.update_on_exit or (self.updater.busy and self.update_manual):
             return
+        if getattr(self.window, "vpn_process", None) and not confirm(
+                self._dialog_parent(), "A VPN-ablak is bezárul, és az ott futó letöltések megszakadnak. Kilépsz?"):
+            return
         if self._busy_cards() and not confirm(
                 self._dialog_parent(),
                 "Fájlátvitel van folyamatban. Kilépéskor megszakad.\nBiztosan kilépsz?"):
@@ -975,6 +986,10 @@ class Controller:
         """Az oldalakat a profilok előtt kell törölni, különben a QtWebEngine figyelmeztet."""
         if self.tray is not None:
             self.tray.hide()
+        vpn = getattr(self.window, "vpn_process", None)
+        if vpn is not None:
+            vpn.terminate()
+            vpn.waitForFinished(1500)
         self.downloads.shutdown()             # a félbemaradt letöltések a következő induláskor folytatódnak
         self.web.stop()
         self.window.remote_page.chat.stop()

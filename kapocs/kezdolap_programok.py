@@ -90,6 +90,11 @@ def fill_item(it: QTreeWidgetItem, a: dict):
         it.setData(c, Qt.ItemDataRole.UserRole, k)
         if c:
             it.setTextAlignment(c, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+    if a.get("rss", a["mem"]) != a["mem"]:
+        it.setToolTip(2, f"Arányos memória (PSS, ahol mérhető): {human_size(a['mem'])}\n"
+                         f"Összesített RSS megosztott lapokkal: {human_size(a['rss'])}")
+    else:
+        it.setToolTip(2, "")
     it.setIcon(0, app_icon(a["icon"]))
     it.setData(0, Qt.ItemDataRole.UserRole + 1, a)
     vram = f"\nVideómemória: {human_size(a['vram'])}" if a["vram"] else ""

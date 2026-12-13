@@ -16,7 +16,7 @@ from .router import default_gateway
 
 WEB_KEY = "home/webcards"
 WEB_PREFIX = "web-"
-BOOKMARKS_KEY = "home/web_bookmarks"
+from .konyvjelzok import Bookmarks, BOOKMARKS_KEY
 WEB_SPAN = 6                                  # alapból fél szélesség
 HEIGHTS = (("Alacsony", 320), ("Közepes", 480), ("Magas", 680), ("Nagyon magas", 900))
 ZOOMS = (50, 67, 75, 90, 100, 110, 125)
@@ -128,23 +128,28 @@ class WebCardPage(QWebEnginePage):
         return self.open_tab(make_current=not background).page()
 
 
-class BookmarkButton(QToolButton):
-    def sizeHint(self):
-        size = super().sizeHint()
-        width = self.parentWidget().width()
-        size.setWidth(width - round(width * 0.30))
-        return size
+class AddressBar(QLineEdit):
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and not self.isModified():
+            self.clear()
+            self.setModified(True)
+        super().mousePressEvent(event)
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        if not self.text().strip():
+            self.restore()
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape:
+            self.restore()
+            return
+        super().keyPressEvent(event)
 
 
 class BookmarkTabs(QTabWidget):
     def __init__(self):
         super().__init__()
-        self.bookmarks = BookmarkButton(self)
-        self.bookmarks.setText("Könyvjelzők")
-        self.bookmarks.setAutoRaise(True)
-        self.bookmarks.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        self.bookmarks.setMenu(QMenu(self.bookmarks))
-        self.setCornerWidget(self.bookmarks, Qt.Corner.TopRightCorner)
         self.setUsesScrollButtons(True)
 
     def minimumSizeHint(self):
@@ -160,8 +165,9 @@ class WebCard(HCard):
     remove_requested = pyqtSignal(str)
     download_requested = pyqtSignal(object)
 
-    def __init__(self, data: dict, parent=None, *, settings=None):
+    def __init__(self, data: dict, parent=None, *, settings=None, private_profile=None):
         super().__init__(data["title"], "globe", parent)
+        self.private_profile = private_profile
         self.data = dict(data)
         self.settings = settings if settings is not None else QSettings(APP_ID, APP_ID)
         self.loaded = False
@@ -175,7 +181,7 @@ class WebCard(HCard):
         head.addWidget(self.reload_btn)
         self.menu_btn = QToolButton()
         self.menu_btn.setText("⋯")
-        self.menu_btn.setToolTip("Magasság, nagyítás, automatikus frissítés, cím módosítása, törlés")
+        self.menu_btn.setToolTip("Könyvjelzők és további műveletek")
         self.menu_btn.setAutoRaise(True)
         self.menu_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.menu_btn.setMenu(QMenu(self.menu_btn))
@@ -187,18 +193,26 @@ class WebCard(HCard):
         self.forward_btn = self._navigation_button("arrow-right", "Előre", lambda: self.view.forward())
         navigation.addWidget(self.back_btn)
         navigation.addWidget(self.forward_btn)
-        self.address = QLineEdit()
+        self.address = AddressBar()
+        self.address.restore = self._sync_navigation
         self.address.setAccessibleName("Webcím vagy keresés")
         self.address.setPlaceholderText("Webcím vagy keresés")
         self.address.setMinimumWidth(0)
         self.address.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.address.returnPressed.connect(self._open_address)
         navigation.addWidget(self.address, 1)
+        self.bookmarks = Bookmarks(self, navigation)
+        if private_profile is None:
+            from .vpn import start
+            vpn = QToolButton()
+            vpn.setText("VPN")
+            vpn.setToolTip("Megnyitás külön WireGuard VPN-ablakban")
+            vpn.clicked.connect(lambda: start(self))
+            navigation.addWidget(vpn)
         navigation.addWidget(self._navigation_button("plus", "Új lap", self._open_new_tab))
         self.lay.addLayout(navigation)
 
         self.tabs = BookmarkTabs()
-        self.tabs.bookmarks.menu().aboutToShow.connect(self._fill_bookmarks)
         self.tabs.setDocumentMode(True)
         self.tabs.setMovable(True)
         self.tabs.setElideMode(Qt.TextElideMode.ElideRight)
@@ -219,34 +233,12 @@ class WebCard(HCard):
         return {url: str(title) for url, title in self.settings.value(BOOKMARKS_KEY, {}, type=dict).items()
                 if normalize_url(url)}
 
-    def _fill_bookmarks(self):
-        menu = self.tabs.bookmarks.menu()
-        menu.clear()
-        view = self.view
-        url = view.url().toString() if view is not None else ""
-        bookmarks = self._bookmarks()
-        if url in bookmarks:
-            menu.addAction("Aktuális oldal eltávolítása", lambda: self._set_bookmark(url, None))
-        else:
-            title = view.title().strip() if view is not None else ""
-            add = menu.addAction("Aktuális oldal mentése",
-                                 lambda: self._set_bookmark(url, title or title_from_url(url)))
-            add.setEnabled(bool(normalize_url(url)))
-        if bookmarks:
-            menu.addSeparator()
-            for target, label in bookmarks.items():
-                action = menu.addAction(label.replace("&", "&&"),
-                                        lambda checked=False, address=target: self.view.setUrl(QUrl(address)))
-                action.setToolTip(target)
+    def _fill_bookmarks(self, menu):
+        self.bookmarks.menu(menu)
 
     def _set_bookmark(self, url, title):
-        bookmarks = self._bookmarks()
-        if title is None:
-            bookmarks.pop(url, None)
-        elif normalize_url(url):
-            bookmarks[url] = title
-        self.settings.setValue(BOOKMARKS_KEY, bookmarks)
-        self.settings.sync()
+        if normalize_url(url):
+            self.bookmarks.save(url, url if title is not None else "", title, self.bookmarks.folders().get(url, ""))
 
     def _navigation_button(self, icon, label, action):
         button = QToolButton()
@@ -260,8 +252,9 @@ class WebCard(HCard):
 
     def _new_tab(self, *, make_current=True):
         view = QWebEngineView(self.tabs)
-        page = WebCardPage(web_profile(), view, self._new_tab)
+        page = WebCardPage(self.private_profile or web_profile(), view, self._new_tab)
         view.setPage(page)
+        page.recommendedStateChanged.connect(self._background_state)
         view.setZoomFactor(self.data["zoom"] / 100)
         self.tabs.addTab(view, "Új lap")
         self.tabs.setTabsClosable(self.tabs.count() > 1)
@@ -274,6 +267,14 @@ class WebCard(HCard):
             self.tabs.setCurrentWidget(view)
         return view
 
+    def _background_state(self, state):
+        page = self.sender()
+        # Csak a Chromium szerint is felfüggeszthető háttérlapokat állítjuk meg.
+        if state == page.LifecycleState.Active:
+            page.setLifecycleState(state)
+        elif not page.isVisible() and page.lifecycleState() == page.LifecycleState.Active:
+            page.setLifecycleState(page.LifecycleState.Frozen)
+
     def _route_download(self, request):
         page = request.page()
         if page is not None and any(self.tabs.widget(index).page() is page for index in range(self.tabs.count())):
@@ -283,7 +284,8 @@ class WebCard(HCard):
         view = self._new_tab()
         view.setUrl(QUrl(self.data["url"]))
         self.address.setFocus()
-        self.address.selectAll()
+        self.address.clear()
+        self.address.setModified(True)
 
     def _update_tab_title(self, view, title):
         index = self.tabs.indexOf(view)
@@ -305,6 +307,7 @@ class WebCard(HCard):
     def _open_address(self):
         url = address_url(self.address.text())
         if self.view is not None and not url.isEmpty():
+            self.address.setModified(False)
             self.view.setUrl(url)
             self.view.setFocus()
 
@@ -314,10 +317,13 @@ class WebCard(HCard):
         self.forward_btn.setEnabled(view is not None and view.history().canGoForward())
 
     def _update_address(self, view):
+        if view is self.view:
+            self.bookmarks.update()
         if view is self.view and not (self.address.hasFocus() and self.address.isModified()):
             self.address.setText(view.url().toDisplayString())
 
     def _sync_navigation(self):
+        self.bookmarks.update()
         self._sync_history_buttons()
         view = self.view
         self.address.setText(view.url().toDisplayString() if view is not None else "")
@@ -357,7 +363,7 @@ class WebCard(HCard):
             self.side.setText("" if ok else "Nem sikerült betölteni")
 
     def _reload_start_tab(self):
-        if self.loaded:
+        if self.loaded and self.start_view.isVisible():
             self.start_view.reload()
 
     def reload(self):
@@ -369,8 +375,15 @@ class WebCard(HCard):
     # --- menü
     def _fill_menu(self):
         m = self.menu_btn.menu()
+        for action in m.actions():
+            submenu = action.menu()
+            if submenu and submenu.parent() is m:
+                submenu.deleteLater()
         m.clear()
         m.addAction("Frissítés", self.reload)
+        if self.private_profile is not None:
+            self._fill_bookmarks(m.addMenu("Könyvjelzők"))
+            return
         m.addAction("Cím és név módosítása…", self.edit)
         for title, items, key, fmt in (
                 ("Magasság", HEIGHTS, "height", None),
@@ -383,6 +396,7 @@ class WebCard(HCard):
                 a.setChecked(self.data[key] == val)
                 a.triggered.connect(lambda _=False, k=key, v=val: self._set(**{k: v}))
         m.addSeparator()
+        self._fill_bookmarks(m.addMenu("Könyvjelzők"))
         m.addAction("Megnyitás a böngészőben",
                     lambda: QDesktopServices.openUrl(self.view.url() if self.loaded else QUrl(self.data["url"])))
         m.addAction("Vissza a kezdő címre", lambda: self.view.setUrl(QUrl(self.data["url"])))

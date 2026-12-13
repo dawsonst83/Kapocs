@@ -1,5 +1,19 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.1.4
+- A frissítési értesítés kiszűri a régebbi verziókat. A tesztértesítések nem jelennek meg az asztalon.
+- A címsor csillagával vagy Ctrl+D-vel menthetsz, Ctrl+Shift+O-val kereshetsz a mappák és a könyvjelzők között.
+- A Könyvjelzők a webkártya hárompontos menüjébe került. A mentett oldalak a VPN-ablakból is elérhetők.
+- Beállítások → VPN alatt Kaspersky WireGuard-profil választható ki. A webkártya VPN gombja elkülönített böngészőablakot nyit.
+- A VPN-ablak letöltései külön futnak. A bezárásuk előtt figyelmeztetés jelenik meg. A normál letöltések kapcsolata változatlan marad.
+
+## 3.1.3
+- A kézzel szélesített webkártyák elrendezésekor megszűnt a köztes átméretezés. A címsor kattintásra kiürül, az Esc visszaállítja a címet.
+- A háttérlapok a böngésző jelzése alapján szünetelhetnek. A Programok listája a Kapocs megosztott memóriáját arányosan számolja, ha a rendszer engedi.
+- A FileJoker linkjeit a beépített fájltárhely-kezelő felismeri.
+- Az élő beszélgetés teljes szélességű. Kapcsolódás után a kiválasztott fájlt a Küldés gombbal lehet elküldeni. A Kezdőlapon bekapcsolható az Üzenetek kártya.
+- A Beállítások a főablakban, saját oldalon nyílik meg.
+
 ## 3.1.1
 - A Fájlküldés Internet részén kódos élő beszélgetés indítható. A két fél üzenetet, fájlt és vágólaptartalmat küldhet, az elolvasott üzenetek mellett megjelenik az állapot.
 - A beszélgetés a jobb alsó sarokban, görgethető panelen jelenik meg. Az olvasási idő 5–60 perc, alapból 5 perc. Beszélgetési előzmény nem kerül mentésre.

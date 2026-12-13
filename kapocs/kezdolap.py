@@ -518,10 +518,13 @@ class HomePage(QWidget):
 
         # --- a testreszabható rács (sorrend, méret, elrejtés: Szerkesztés gomb a jobb felső sarokban)
         hw = 3 if self.gpu.vendor else 4
-        self.dash_defaults = {"weather": 6, "calendar": 6, "cpu": hw, "gpu": 3, "mem": hw, "net": hw,
+        self.c_messages = HCard("Üzenetek", "message-circle")
+        self.c_messages.setMinimumHeight(450)
+        self.dash_defaults = {"messages": 6, "weather": 6, "calendar": 6, "cpu": hw, "gpu": 3, "mem": hw, "net": hw,
                               "cooling": 4, "openrgb": 4, "konsole": 3, "backup": 4,
                               "programs": 5, "history": 6, "devices": 3, "updates": 3, "clean": 3}
         self.dash = DashWidget(ctrl.settings, {
+            "messages": (self.c_messages, "Üzenetek"),
             "weather": (self.weather, "Időjárás"), "calendar": (self.c_cal, "Naptár"),
             "cpu": (self.c_cpu, "Processzor"), "gpu": (self.c_gpu, "Videókártya"),
             "mem": (self.c_mem, "Memória"), "net": (self.c_net, "Hálózat"),
@@ -731,7 +734,8 @@ class HomePage(QWidget):
 
     def eventFilter(self, watched, event):
         if watched is self.home_scroll.viewport() and event.type() == event.Type.Resize:
-            self.reflow_timer.start(0)
+            if event.size().width() != event.oldSize().width() or hasattr(self.dash, "viewport_height"):
+                self.reflow_timer.start(40)
         return super().eventFilter(watched, event)
 
     # --- testreszabás (szerkesztés mód)

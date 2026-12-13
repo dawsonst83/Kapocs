@@ -430,12 +430,8 @@ class RemotePage(QFrame):
 
         self.cards = CardList()
         lay.addWidget(self.cards, 1)
-        lay.addStretch(1)
         self.chat = LiveChat(ctrl, TransferCard, find_wormhole)
-        chat_row = QHBoxLayout()
-        chat_row.addStretch(1)
-        chat_row.addWidget(self.chat, 100)
-        lay.addLayout(chat_row)
+        lay.addWidget(self.chat, 2)
         self.send_box, self.recv_box = send_box, recv_box
         self.refresh_state()
 

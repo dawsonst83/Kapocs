@@ -32,7 +32,7 @@ def tmp(tmp_path):
 
 
 @pytest.fixture(scope="session")
-def shared_ctrl(app):
+def shared_ctrl(app, request):
     """Az egész futás alatt EGY főablak (vezérlő). Kettő egyszerre nem lehet: a beépített böngésző
     profiljai ugyanazon a néven összeakadnának (a GitHubon ettől összeomlott a próba)."""
     from kapocs.common import QSettings, APP_ID
@@ -40,6 +40,10 @@ def shared_ctrl(app):
     st.setValue("opt/show_nearby", False)
     st.setValue("weather/city", "Budapest")
     from kapocs.main import Controller
+    # Sem a tálca, sem a notify-send ne érje el a valódi asztalt.
+    guard = pytest.MonkeyPatch()
+    guard.setattr(Controller, "_notify", lambda *args, **kwargs: None)
+    request.addfinalizer(guard.undo)
     c = Controller(app)
     c.window.resize(1200, 800)
     c.window.show()
