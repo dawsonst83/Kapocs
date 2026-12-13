@@ -1,4 +1,4 @@
-# Kapocs 3.1.0
+# Kapocs 3.1.1
 
 **Csevegés, fájlküldés és fájlkezelés egy ablakban – Linuxra.**
 
@@ -16,7 +16,7 @@ A Kapocs egy kis asztali program KDE-re (és más Linux-asztalokra): egy helyen 
 - **✉ Gmail** – a leveleid a bal sávban, saját ikonnal: olvasás, írás, válasz, olvasatlan-számláló, tartós bejelentkezés.
 - **Webkártyák** – a Kezdőlapra felvett webkártyán címet írhatsz be vagy kereshetsz. Van Vissza és Előre gomb, és több lapot is megnyithatsz ugyanabban a kártyában. A webkártyáról indított HTTP- és HTTPS-letöltések a Kapocs Letöltések listájába kerülnek.
 - **Gyorsműveletek** – a Beállítások Kezdőlap fülén felvett mappák, alkalmazások és OpenRGB-profilok saját ikont kapnak a bal oldali sávban.
-- **Fájlküldés** – a bal oldali sávból egy helyen érhető el mindkét mód.
+- **Fájlküldés** – a bal oldali sávból egy helyen érhető el mindkét mód. Az Internet részen kóddal indítható élő beszélgetés és fájlküldés is. Az üzenetek az első megtekintés után 5–60 percig láthatók, alapból 5 percig.
   - **Wi-Fi** – küldés és fogadás a közös wifin lévő telefonokkal és gépekkel, kód nélkül. Kompatibilis a [LocalSend](https://localsend.org/) appal (Android, iPhone, Windows, Mac). A saját eszközeidtől kérdés nélkül is fogadhat – a felismerés a titkosító tanúsítványuk alapján történik, így nem hamisítható.
   - **Internet** – fájl vagy mappa bárhová egy rövid kóddal, titkosítva és méretkorlát nélkül. [Magic Wormhole](https://magic-wormhole.readthedocs.io/)
 - **🟦 Fájlkezelő** – minden meghajtó saját betűs ikont kap (pendrive is); ikon- és listanézet, küldés jobb klikkel, vágólap közösen a Dolphinnal.
