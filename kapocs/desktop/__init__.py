@@ -295,6 +295,13 @@ def configure_desktop(controller, runtime, attach, area):
     if area == "szabad":
         window.select(window.home_index)
     configure_desktop_presentation(window, handle, area)
+    if area in ("szabad", "teljes"):
+        from PyQt6.QtCore import QTimer
+        from ..kezdolap_gyors import QUICK_ACTIONS_KEY
+        from .programablak import discover_quick_windows
+
+        QTimer.singleShot(0, lambda: discover_quick_windows(
+            window, controller.settings.value(QUICK_ACTIONS_KEY, [], type=list)))
     from .ebredes import DesktopResumeWatcher
 
     window.desktop_resume = DesktopResumeWatcher(window)

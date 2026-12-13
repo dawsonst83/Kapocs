@@ -1,7 +1,12 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.0.9
+- A Letöltések folyamatjelzőjén balra a fájlnév, jobbra a letöltés adatai látszanak. A műveletgombok a sáv végén, vele egy sorban vannak.
+- A fejléc a gyorsműveletek ikonját és nevét együtt mutatja, az elöl lévő ablakot kiemeli. A Ctrl+Tab minden lenyomásra a következő ablakot hozza előre, és az utolsó után az elsőre ugrik. Két ablak között ugyanazzal a billentyűvel lehet oda-vissza váltani.
+- Az ablakváltás közvetlenül történik. A lefelé csúszó KWin-effekt kikerült.
+
 ## 3.0.8
-- A fejlécből és a Kapocs fókuszában a Ctrl+Tab, illetve Ctrl+Shift+Tab billentyűvel válthatsz a megnyitott gyorsműveleti ablakok között. Az aktív ablak ikonja kiemelt. Támogatott KWin munkamenetben az előző ablak lefelé csúszik.
+- A fejlécből és a Kapocs fókuszában a Ctrl+Tab, illetve Ctrl+Shift+Tab billentyűvel válthatsz a megnyitott gyorsműveleti ablakok között. Az aktív ablak ikonja kiemelt.
 - A webkártya a lapoknak 30%, a könyvjelzőknek 70% helyet ad. Asztali módban a jobb széle a rendelkezésre álló helyig húzható.
 - A Letöltések látványosabb állapotsávot kapott. A közvetlen és a beépített böngészőből indított letöltéseknél a kész fájl neve már letöltés közben megadható.
 

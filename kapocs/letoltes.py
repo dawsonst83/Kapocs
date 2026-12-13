@@ -10,6 +10,7 @@ from .torrent import *  # noqa: F401,F403
 from .video import *  # noqa: F401,F403
 
 from urllib.parse import unquote as _unquote
+from PyQt6.QtWidgets import QSizePolicy
 from PyQt6.QtNetwork import (QNetworkAccessManager, QNetworkRequest, QNetworkReply,  # noqa: E402
                              QNetworkCookie, QNetworkCookieJar)
 
@@ -984,6 +985,24 @@ def parse_download_command(data: bytes):
 
 
 # ---------------------------------------------------------------- felület
+class DownloadBarLabel(QLabel):
+    def __init__(self, alignment, elide):
+        super().__init__()
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setAlignment(alignment | Qt.AlignmentFlag.AlignVCenter)
+        self.elide = elide
+
+    def minimumSizeHint(self):
+        return QSize(0, super().minimumSizeHint().height())
+
+    def paintEvent(self, event):
+        rect = self.contentsRect()
+        painter = QPainter(self)
+        painter.setPen(QColor("#ffffff"))
+        painter.drawText(rect, int(self.alignment()), self.fontMetrics().elidedText(
+            self.text(), self.elide, max(0, rect.width())))
+
+
 class DownloadCard(QFrame):
     def __init__(self, page, item: Download):
         super().__init__()
@@ -992,13 +1011,23 @@ class DownloadCard(QFrame):
         lay = QVBoxLayout(self)
         lay.setSpacing(6)
         head = QHBoxLayout()
-        self.title = QLabel()
-        self.title.setTextFormat(Qt.TextFormat.PlainText)
-        f = self.title.font()
-        f.setBold(True)
-        self.title.setFont(f)
-        self.title.setMinimumWidth(80)
-        head.addWidget(self.title, 1)
+        self.bar = QProgressBar()
+        self.bar.setTextVisible(False)
+        self.bar.setMinimumHeight(34)
+        self.bar.setAccessibleName("Letöltés állapota")
+        bar_row = QHBoxLayout(self.bar)
+        bar_row.setContentsMargins(10, 0, 10, 0)
+        bar_row.setSpacing(8)
+        self.title = DownloadBarLabel(Qt.AlignmentFlag.AlignLeft, Qt.TextElideMode.ElideRight)
+        title_font = self.title.font()
+        title_font.setBold(True)
+        self.title.setFont(title_font)
+        self.title.setMinimumWidth(40)
+        self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        bar_row.addWidget(self.title, 1)
+        self.detail = DownloadBarLabel(Qt.AlignmentFlag.AlignRight, Qt.TextElideMode.ElideMiddle)
+        bar_row.addWidget(self.detail)
+        head.addWidget(self.bar, 1)
         self.pause_btn = QPushButton()
         self.pause_btn.clicked.connect(self._toggle)
         self.open_btn = QPushButton("Megnyitás")
@@ -1015,15 +1044,6 @@ class DownloadCard(QFrame):
         for b in (self.pause_btn, self.open_btn, self.folder_btn, self.more_btn, self.close_btn):
             head.addWidget(b)
         lay.addLayout(head)
-        self.bar = QProgressBar()
-        self.bar.setTextVisible(False)
-        self.bar.setFixedHeight(12)
-        self.bar.setAccessibleName("Letöltés állapota")
-        lay.addWidget(self.bar)
-        self.detail = QLabel()
-        self.detail.setWordWrap(True)
-        self.detail.setStyleSheet("color: palette(placeholder-text);")
-        lay.addWidget(self.detail)
         self.check = QLabel()
         self.check.setWordWrap(True)
         self.check.hide()
@@ -1033,7 +1053,7 @@ class DownloadCard(QFrame):
     def refresh(self):
         d = self.item
         self.title.setText(getattr(d, "final_name", "") or d.name or name_from_url(d.url) or d.url)
-        self.title.setToolTip(url_tooltip(d.url))
+        self.title.setToolTip(self.title.text() + "\n" + url_tooltip(d.url))
         if d.state == "done":
             self.bar.setRange(0, 1000)
             self.bar.setValue(1000)
@@ -1045,10 +1065,9 @@ class DownloadCard(QFrame):
         else:
             self.bar.setRange(0, 1000)
             self.bar.setValue(1000 if d.state == "done" else 0)
-        self.bar.setVisible(d.state != "cancelled")
-        stops = {"done": ("#16a34a", "#0f766e"), "error": ("#ef4444", "#b91c1c"),
-                 "paused": ("#f59e0b", "#d97706")}
-        self._progress_style(*stops.get(d.state, ("#14b8a6", "#2563eb")))
+        stops = {"done": ("#16734d", "#0f6867"), "error": ("#aa303b", "#942528"),
+                 "paused": ("#8a520f", "#9d3e12")}
+        self._progress_style(*stops.get(d.state, ("#087f76", "#245dad")))
         size = human_size(d.done) + (f" / {human_size(d.total)}" if d.total else "")
         parts = []
         if d.state == "running":
@@ -1077,8 +1096,7 @@ class DownloadCard(QFrame):
         if d.note and d.state != "done":
             parts.append(d.note)
         self.detail.setText("  ·  ".join(p for p in parts if p))
-        self.detail.setStyleSheet("color: #dc2626;" if d.state == "error"
-                                  else "color: palette(placeholder-text);")
+        self.detail.setToolTip(self.detail.text())
         self.pause_btn.setVisible(d.state in ("running", "queued", "waiting", "paused", "error"))
         self.pause_btn.setText("Szünet" if d.active else ("Újra" if d.state == "error" and not d.done
                                                           else "Folytatás"))
@@ -1093,8 +1111,8 @@ class DownloadCard(QFrame):
 
     def _progress_style(self, start, end):
         style = (
-            "QProgressBar { background: rgba(91, 105, 127, 48); border: none; border-radius: 6px; }"
-            "QProgressBar::chunk { border-radius: 6px; background: "
+            "QProgressBar { background: #46546d; border: none; border-radius: 8px; }"
+            "QProgressBar::chunk { border-radius: 8px; background: "
             f"qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {start}, stop:1 {end}); }}"
         )
         if style != self.bar.styleSheet():
@@ -1242,7 +1260,7 @@ class TorrentCard(DownloadCard):
         super().__init__(page, item)
         head = self.layout().itemAt(0).layout()
         self.badge = _pill("torrent", "#FDEFD3", "#8A5300")
-        head.insertWidget(1, self.badge)
+        self.bar.layout().insertWidget(0, self.badge)
         self.files_btn = QPushButton("Fájlok")
         self.files_btn.setToolTip("Melyik fájlok kellenek a torrentből")
         self.files_btn.clicked.connect(lambda: self.page.choose_files(self.item, initial=False))
@@ -1277,7 +1295,6 @@ class TorrentCard(DownloadCard):
             if running and d.phase == "checking":
                 frac = getattr(d, "progress_check", 0.0)
             self.bar.setValue(int(1000 * max(0.0, min(1.0, frac))))
-        self.bar.setVisible(d.state != "done")
         size = human_size(d.done) + (f" / {human_size(d.total)}" if d.total else "")
         parts = []
         if running and d.phase == "metadata":
@@ -1313,8 +1330,7 @@ class TorrentCard(DownloadCard):
         elif d.state == "cancelled":
             parts.append("Megszakítva")
         self.detail.setText("  ·  ".join(p for p in parts if p))
-        self.detail.setStyleSheet("color: #dc2626;" if d.state == "error"
-                                  else "color: palette(placeholder-text);")
+        self.detail.setToolTip(self.detail.text())
         self.pause_btn.setVisible(d.state in ("running", "paused", "error", "seeding"))
         self.pause_btn.setText({"running": "Szünet", "seeding": "Feltöltés leállítása"}.get(
             d.state, "Újra" if d.state == "error" else "Folytatás"))
@@ -1370,9 +1386,8 @@ class VideoCard(DownloadCard):
     def __init__(self, page, item):
         self._ready = False
         super().__init__(page, item)
-        head = self.layout().itemAt(0).layout()
         self.badge = _pill(item.label, "#FDE2E7", "#9F1239")
-        head.insertWidget(1, self.badge)
+        self.bar.layout().insertWidget(0, self.badge)
         self.more_btn.setToolTip("További lehetőségek: megnyitás a böngészőben, link másolása, küldés")
         self._ready = True
         self.refresh()
@@ -1383,7 +1398,7 @@ class VideoCard(DownloadCard):
         super().refresh()
         d = self.item
         self.title.setText(d.name or "YouTube-videó")
-        self.title.setToolTip(url_tooltip(d.url))
+        self.title.setToolTip(self.title.text() + "\n" + url_tooltip(d.url))
         if d.state == "running" and d.note:                   # átalakítás: nincs mit mérni
             self.bar.setRange(0, 0)
         self.check.hide()

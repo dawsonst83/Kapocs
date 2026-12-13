@@ -4,17 +4,15 @@ import configparser
 import json
 import os
 from pathlib import Path
-import shutil
 import tempfile
 import uuid
 
-from PyQt6.QtCore import QObject, QPoint, QRect, QSize, QStandardPaths, Qt, QTimer, pyqtClassInfo, pyqtSlot
+from PyQt6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer, pyqtClassInfo, pyqtSlot
 from PyQt6.QtDBus import QDBusConnection, QDBusMessage
-from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import QApplication, QHBoxLayout, QToolButton, QWidget
 
 
-SLIDE_EFFECT = "kapocs-quick-slide"
+QUICK_WINDOWS_INTERFACE = "org.kapocs.QuickWindows"
 
 
 def right_pane(available, header_bottom, *, split_x=None, gap=10):
@@ -39,48 +37,65 @@ def _app_ids(desktop_file):
     return sorted(ids)
 
 
-def placement_script(app_ids, pane, service, path, token):
+def placement_script(app_ids, pane, service, path, token, *, discover=False):
     names = json.dumps(app_ids, ensure_ascii=True)
     geometry = json.dumps(dict(x=pane.x(), y=pane.y(), width=pane.width(), height=pane.height()))
-    endpoint = ", ".join(json.dumps(value) for value in (service, path, "org.kapocs.QuickWindows"))
+    endpoint = ", ".join(json.dumps(value) for value in (service, path, QUICK_WINDOWS_INTERFACE))
     ticket = json.dumps(token)
+    start = """
+const stacked = workspace.stackingOrder || workspace.windowList();
+const existing = Array.from(stacked).reverse().find(window => {
+    if (!matches(window)) return false;
+    const frame = window.frameGeometry;
+    return frame.x >= pane.x - 24 && frame.x < pane.x + pane.width &&
+           frame.y >= pane.y - 24 && frame.y < pane.y + pane.height;
+});
+if (existing) track(existing);
+else report("missing", "");
+""" if discover else "workspace.windowAdded.connect(place);"
     return f"""
 const names = {names};
 const pane = {geometry};
-function place(window) {{
-    if (!window.normalWindow || !window.moveable || window.fullScreen) return;
-    const id = String(window.desktopFileName).toLowerCase().replace(/\\.desktop$/, "").split("/").pop();
+function matches(window) {{
+    if (!window.normalWindow || window.fullScreen) return false;
+    const app = String(window.desktopFileName).toLowerCase().replace(/\\.desktop$/, "").split("/").pop();
     const cls = String(window.resourceClass).toLowerCase();
-    if (!names.includes(id) && !names.includes(cls)) return;
+    return names.includes(app) || names.includes(cls);
+}}
+function report(event, id) {{
+    if ({json.dumps(service)}) callDBus({endpoint}, "windowEvent", {ticket}, event, id);
+}}
+function track(window) {{
+    const id = String(window.internalId);
+    function activated(active) {{
+        if (active && String(active.internalId) === id) report("active", id);
+    }}
+    function removed(closed) {{
+        if (String(closed.internalId) !== id) return;
+        workspace.windowActivated.disconnect(activated);
+        workspace.windowRemoved.disconnect(removed);
+        report("closed", id);
+    }}
+    workspace.windowActivated.connect(activated);
+    workspace.windowRemoved.connect(removed);
+    report("open", id);
+    activated(workspace.activeWindow);
+}}
+function place(window) {{
+    if (!matches(window)) return;
     workspace.windowAdded.disconnect(place);
+    if ({json.dumps(service)}) track(window);
+    if (!window.moveable) return;
     window.setMaximize(false, false);
     const previous = window.frameGeometry;
-    const frame = {{
+    window.frameGeometry = {{
         x: pane.x,
         y: pane.y,
         width: window.resizeable ? pane.width : previous.width,
         height: window.resizeable ? pane.height : previous.height
     }};
-    window.frameGeometry = frame;
-    if (!{json.dumps(service)}) return;
-    const windowId = String(window.internalId);
-    function report(event) {{
-        callDBus({endpoint}, "windowEvent", {ticket}, event, windowId);
-    }}
-    function activated(active) {{
-        if (active && String(active.internalId) === windowId) report("active");
-    }}
-    function removed(closed) {{
-        if (String(closed.internalId) !== windowId) return;
-        workspace.windowActivated.disconnect(activated);
-        workspace.windowRemoved.disconnect(removed);
-        report("closed");
-    }}
-    workspace.windowActivated.connect(activated);
-    workspace.windowRemoved.connect(removed);
-    report("open");
 }}
-workspace.windowAdded.connect(place);
+{start}
 """
 
 
@@ -112,35 +127,13 @@ def _run_script(name, source):
     return False
 
 
-def _load_slide_effect():
-    path, interface = "/Effects", "org.kde.kwin.Effects"
-    reply = _kwin_call(path, interface, "isEffectLoaded", SLIDE_EFFECT)
-    if reply.type() != QDBusMessage.MessageType.ReplyMessage:
-        return False
-    if reply.arguments() == [True]:
-        return True
-    source = Path(__file__).with_name(SLIDE_EFFECT)
-    data = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.GenericDataLocation)
-    if not data:
-        return False
-    try:
-        shutil.copytree(source, Path(data) / "kwin" / "effects" / SLIDE_EFFECT, dirs_exist_ok=True)
-    except OSError:
-        return False
-    _kwin_call(path, interface, "loadEffect", SLIDE_EFFECT)
-    reply = _kwin_call(path, interface, "isEffectLoaded", SLIDE_EFFECT)
-    return reply.type() == QDBusMessage.MessageType.ReplyMessage and reply.arguments() == [True]
-
-
+@pyqtClassInfo("D-Bus Interface", QUICK_WINDOWS_INTERFACE)
 class QuickWindows(QObject):
-    pyqtClassInfo("D-Bus Interface", "org.kapocs.QuickWindows")
-
     def __init__(self, window):
         super().__init__(window)
         self.window = window
         self.entries = {}
         self.active = None
-        self.slide_marker = None
         self.bus = QDBusConnection.sessionBus()
         self.path = "/QuickWindows/" + uuid.uuid4().hex
         self.registered = self.bus.registerObject(
@@ -152,20 +145,40 @@ class QuickWindows(QObject):
         head = window.home_page.header_layout
         head.insertWidget(head.count() - 1, self.panel)
         self.panel.hide()
-        self.shortcuts = []
-        for keys, step in (("Ctrl+Tab", 1), ("Ctrl+Shift+Tab", -1)):
-            shortcut = QShortcut(QKeySequence(keys), window)
-            shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
-            shortcut.setEnabled(False)
-            shortcut.activated.connect(lambda direction=step: self.cycle(direction))
-            self.shortcuts.append(shortcut)
-        QApplication.instance().aboutToQuit.connect(self.close)
+        app = QApplication.instance()
+        app.installEventFilter(self)
+        app.aboutToQuit.connect(self.close)
 
-    def arm(self, item, pane):
+    def eventFilter(self, receiver, event):
+        kind = event.type()
+        if kind not in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress):
+            return False
+        if not isinstance(receiver, QWidget) or receiver.window() is not self.window:
+            return False
+        if self.window.ctrl.locked or self.row.count() < 2:
+            return False
+        modifiers = event.modifiers()
+        control = Qt.KeyboardModifier.ControlModifier
+        shift = Qt.KeyboardModifier.ShiftModifier
+        key = event.key()
+        if modifiers == control and key == Qt.Key.Key_Tab:
+            direction = 1
+        elif modifiers == (control | shift) and key in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+            direction = -1
+        else:
+            return False
+        event.accept()
+        if kind == QEvent.Type.KeyPress and not event.isAutoRepeat():
+            self.cycle(direction)
+        return True
+
+    def arm(self, item, pane, *, discover=False):
+        if discover and not self.registered:
+            return
         token = "kapocs-quick-launch-" + uuid.uuid4().hex
         self.entries[token] = {"item": item, "id": None, "button": None}
         service = self.bus.baseService() if self.registered else ""
-        source = placement_script(_app_ids(item["target"]), pane, service, self.path, token)
+        source = placement_script(_app_ids(item["target"]), pane, service, self.path, token, discover=discover)
         if not _run_script(token, source):
             self.entries.pop(token)
             return
@@ -197,7 +210,13 @@ class QuickWindows(QObject):
         entry = self.entries.get(token)
         if entry is None:
             return
+        if event == "missing" and entry["id"] is None:
+            QTimer.singleShot(0, lambda: self.expire(token))
+            return
         if event == "open" and entry["id"] is None:
+            if any(other["id"] == window_id for other in self.entries.values()):
+                QTimer.singleShot(0, lambda: self.expire(token))
+                return
             from ..kezdolap_gyors import quick_action_icon
 
             item = entry["item"]
@@ -206,8 +225,11 @@ class QuickWindows(QObject):
             button.setCheckable(True)
             button.setIcon(quick_action_icon(item))
             button.setIconSize(QSize(20, 20))
-            button.setToolTip(item["label"])
-            button.setAccessibleName(item["label"])
+            label = item["label"]
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            button.setText(button.fontMetrics().elidedText(label, Qt.TextElideMode.ElideRight, 112))
+            button.setToolTip(label)
+            button.setAccessibleName(label)
             button.setStyleSheet(
                 "QToolButton { border: 1px solid transparent; border-radius: 6px; padding: 3px; }"
                 "QToolButton:hover { background: rgba(67, 117, 204, 38); }"
@@ -215,7 +237,8 @@ class QuickWindows(QObject):
             button.clicked.connect(lambda: self.activate(token))
             self.row.addWidget(button)
             entry.update(id=window_id, button=button)
-            self.active = token
+            if self.active is None:
+                self.active = token
         elif entry["id"] != window_id:
             return
         elif event == "closed":
@@ -233,69 +256,35 @@ class QuickWindows(QObject):
                 button.setChecked(token == self.active)
                 opened += 1
         self.panel.setVisible(opened > 0)
-        for shortcut in self.shortcuts:
-            shortcut.setEnabled(opened > 1)
 
     def cycle(self, direction):
         opened = [token for token, entry in self.entries.items() if entry["button"] is not None]
         if len(opened) > 1:
             index = opened.index(self.active) + direction if self.active in opened else 0
-            self.activate(opened[index % len(opened)])
+            self.activate(opened[index % len(opened)], keep_focus=True)
 
-    def activate(self, token):
+    def activate(self, token, *, keep_focus=False):
         self.refresh()
-        if self.window.ctrl.locked:
+        entry = self.entries.get(token)
+        if self.window.ctrl.locked or entry is None or entry["id"] is None:
             return
-        previous = self.entries.get(self.active)
-        target = self.entries[token]["id"]
-        if previous is not None and self.active != token and _load_slide_effect():
-            self._show_slide_marker(previous["id"], target)
-            QTimer.singleShot(100, lambda: self._activate_window(target))
-        else:
-            self._activate_window(target)
-
-    def _show_slide_marker(self, previous, target):
-        if self.slide_marker is not None:
-            self.slide_marker.close()
-        marker = QWidget(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
-                         | Qt.WindowType.WindowDoesNotAcceptFocus
-                         | Qt.WindowType.WindowTransparentForInput)
-        marker.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        marker.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        marker.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        marker.setFixedSize(1, 1)
-        marker.setWindowTitle(f"{SLIDE_EFFECT}:{previous}:{target}")
-        self.slide_marker = marker
-        marker.destroyed.connect(lambda: self._clear_slide_marker(marker))
-        marker.show()
-        QTimer.singleShot(400, lambda: self._close_slide_marker(marker))
-
-    def _clear_slide_marker(self, marker):
-        if self.slide_marker is marker:
-            self.slide_marker = None
-
-    def _close_slide_marker(self, marker):
-        if self.slide_marker is marker:
-            marker.close()
-            self.slide_marker = None
-
-    def _activate_window(self, target):
-        if self.window.ctrl.locked or not any(entry["id"] == target for entry in self.entries.values()):
-            return
+        target = entry["id"]
         window_id = json.dumps(target)
         name = "kapocs-quick-switch-" + uuid.uuid4().hex
         source = f"""
-const window = workspace.windowList().find(candidate => String(candidate.internalId) === {window_id});
+const window = Array.from(workspace.windowList()).find(candidate => String(candidate.internalId) === {window_id});
 if (window) {{
     window.minimized = false;
-    workspace.activeWindow = window;
+    {"workspace.raiseWindow(window);" if keep_focus else "workspace.activeWindow = window;"}
 }}
 """
         if _run_script(name, source):
+            self.active = token
+            self.refresh()
             QTimer.singleShot(1000, lambda: _unload(name))
 
 
-def arm_quick_launch(window, item):
+def _quick_pane(window):
     handle = window.windowHandle()
     if handle is None or handle.screen() is None:
         return
@@ -307,9 +296,34 @@ def arm_quick_launch(window, item):
     header_bottom = header.mapToGlobal(QPoint(0, header.height())).y()
     split_x = full.x() + full.width() // 2
     pane = right_pane(screen.availableGeometry(), header_bottom, split_x=split_x)
-    if pane.isEmpty():
-        return
+    return None if pane.isEmpty() else pane
 
+
+def _manager(window):
     if not hasattr(window, "_quick_windows"):
         window._quick_windows = QuickWindows(window)
-    window._quick_windows.arm(item, pane)
+    return window._quick_windows
+
+
+def discover_quick_windows(window, items):
+    pane = _quick_pane(window)
+    if pane is None:
+        return
+    apps = [item for item in items if item.get("kind") == "app"]
+    if apps:
+        manager = _manager(window)
+        for item in apps:
+            manager.arm(item, pane, discover=True)
+
+
+def arm_quick_launch(window, item):
+    pane = _quick_pane(window)
+    if pane is None:
+        return False
+    manager = _manager(window)
+    for token, entry in manager.entries.items():
+        if entry["id"] and entry["item"]["target"] == item["target"]:
+            manager.activate(token)
+            return True
+    manager.arm(item, pane)
+    return False
