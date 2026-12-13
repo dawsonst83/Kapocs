@@ -1,5 +1,10 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.1.0
+- A Letöltések tetején kétperces sebességdiagram és kattintható statisztika van. Az állapotoknál a darabszám, a letöltött, a hátralévő és a teljes méret látszik.
+- A letöltési kártyákon a százalék a színátmenetes sáv mozgó pontja fölött jelenik meg. A fájlnév, a hátralévő méret és idő a sáv fölött, az azonos méretű műveletgombok a jobb szélen jelennek meg.
+- A gombok üveghatást kaptak a közös felületi stílusban. A Firefox-bővítmény telepítős blokkja kikerült a Letöltések oldalról.
+
 ## 3.0.9
 - A Letöltések folyamatjelzőjén balra a fájlnév, jobbra a letöltés adatai látszanak. A műveletgombok a sáv végén, vele egy sorban vannak.
 - A fejléc a gyorsműveletek ikonját és nevét együtt mutatja, az elöl lévő ablakot kiemeli. A Ctrl+Tab minden lenyomásra a következő ablakot hozza előre, és az utolsó után az elsőre ugrik. Két ablak között ugyanazzal a billentyűvel lehet oda-vissza váltani.
