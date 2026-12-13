@@ -127,14 +127,20 @@ def test_helyi_socket_csak_a_sajat_felhasznaloe():
     assert "UserAccessOption" in inspect.getsource(main.main)
 
 
-def test_uj_verzio_a_kezdolapon(ctrl, app):
+def test_uj_verzio_a_kezdolapon(ctrl, app, monkeypatch):
     """Új Kapocs-verziónál a „rendszer naprakész” helyén: „új verzió … elérhető”."""
     h = ctrl.window.home_page
     h._updates_done([], "")                      # a rendszer naprakész
     assert not h.app_upd.isVisibleTo(h)
     ctrl.update_peek = True
+    notices = []
+    monkeypatch.setattr(ctrl, "_notify", lambda *args, **kwargs: notices.append(args))
     ctrl.on_update_result("available", "1.99", "")
-    assert h.app_upd.isVisibleTo(h) and h.app_upd.text() == "Frissítés · 1.99"
+    assert not notices and not h.app_upd.isVisibleTo(h)
+    ctrl.update_peek = True
+    ctrl.on_update_result("available", "99.0.0", "")
+    assert len(notices) == 1
+    assert h.app_upd.isVisibleTo(h) and h.app_upd.text() == "Frissítés · 99.0.0"
     assert not h.upd.isVisibleTo(h)              # a „naprakész” helyén
     h._updates_done(["firefox 1 -> 2"], "")      # ha rendszerfrissítés is van: mindkettő látszik
     assert h.upd.isVisibleTo(h) and h.app_upd.isVisibleTo(h)

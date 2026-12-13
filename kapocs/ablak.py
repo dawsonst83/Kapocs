@@ -415,7 +415,14 @@ class MainWindow(QMainWindow):
         self.group.addButton(self.router_btn, self.router_index)
 
         self.gear_btn = SideButton(ctrl.gear_icon, "Beállítások  (Ctrl+,)", parent=side)
-        self.gear_btn.setCheckable(False)
+        self.settings_page = QWidget()
+        self.settings_index = self.stack.addWidget(self.settings_page)
+        self.settings_layout = QVBoxLayout(self.settings_page)
+        self.settings_layout.addWidget(QLabel("<h1>Beállítások</h1>"))
+        self.settings_form = None
+        self.stack.currentChanged.connect(self._place_chat)
+        self.home_page.dash.changed.connect(self._place_chat)
+        self._place_chat()
         self.gear_btn.setIconSize(QSize(26, 26))
         self.gear_btn.clicked.connect(lambda: ctrl.show_settings(self.current_tab()))
         gear_box = QVBoxLayout()
@@ -500,7 +507,42 @@ class MainWindow(QMainWindow):
         if app is not None:
             app.installEventFilter(self)
 
+    def _place_chat(self, *_):
+        home = self.home_page
+        chat = self.remote_page.chat
+        in_card = self.stack.currentWidget() is home and "messages" in home.dash.visible_ids()
+        parent = home.c_messages if in_card else self.remote_page
+        if chat.parentWidget() is not parent:
+            parent.layout().addWidget(chat, 2)
+            chat.show()
+
+    def open_settings(self, tab=None):
+        if self.stack.currentIndex() == self.settings_index:
+            return
+        self.settings_return = self.stack.currentIndex()
+        if self.settings_form is None:
+            form = SettingsDialog(self.ctrl, self.settings_page, tab)
+            form.setWindowFlags(Qt.WindowType.Widget)
+            form.setMinimumWidth(0)
+            self.settings_layout.addWidget(form, 1)
+            form.finished.connect(self._finish_settings)
+            self.settings_form = form
+        if tab == "vpn":
+            self.settings_form.tabs.setCurrentIndex(SettingsDialog.TABS.index(tab))
+        self.stack.setCurrentIndex(self.settings_index)
+        self.gear_btn.setChecked(True)
+
+    def _finish_settings(self, result):
+        form, self.settings_form = self.settings_form, None
+        self.settings_layout.removeWidget(form)
+        form.deleteLater()
+        if result == QDialog.DialogCode.Accepted:
+            self.ctrl.refresh_counts()
+        if self.stack.currentIndex() == self.settings_index:
+            self._restore_nav_index(self.settings_return)
+
     def _on_nav_changed(self, idx: int):
+        self.gear_btn.setChecked(idx == self.settings_index)
         if getattr(self, "_nav_restoring", False):
             self._nav_current = idx
             return
@@ -928,6 +970,9 @@ class MainWindow(QMainWindow):
 
     def select(self, index: int):
         if self.ctrl.locked:
+            return
+        if index == self.settings_index:
+            self.open_settings(self.current_tab())
             return
         if index in self.drive_ids:
             d = self.drive_ids[index]

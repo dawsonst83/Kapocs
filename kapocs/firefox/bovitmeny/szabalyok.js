@@ -8,7 +8,7 @@
 // Fájltárhelyek, amelyek a captcha / várakozás után egyetlen kérésre érvényes linket adnak:
 // azt a Firefox első kérése elhasználja, a Kapocs már 404-et vagy 403-at kapna.
 const ONE_SHOT_HOSTS = [
-  "rapidgator.net", "rg.to", "nitroflare.com", "nitro.download", "katfile.com", "katfile.cloud",
+  "filejoker.net", "rapidgator.net", "rg.to", "nitroflare.com", "nitro.download", "katfile.com", "katfile.cloud",
   "turbobit.net", "turbobit.cc", "hitfile.net", "uploaded.net", "ul.to", "ddownload.com",
   "1fichier.com", "alfafile.net", "fikper.com", "filefox.cc", "hexupload.net", "uploadgig.com",
   "keep2share.cc", "k2s.cc", "fboom.me", "tezfiles.com", "filespace.com", "dropapk.to",

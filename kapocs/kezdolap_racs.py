@@ -88,6 +88,8 @@ def load_layout(settings, defaults: dict) -> dict:
     raw_rs = d.get("rowspan", {})
     rowspan = {c: max(1, min(2, int(raw_rs[c]))) for c in defaults if int(raw_rs.get(c, 1)) > 1}
     hidden = [c for c in d.get("hidden", []) if c in defaults]
+    if "messages" in defaults and "messages" not in d.get("order", []) and "messages" not in hidden:
+        hidden.append("messages")
     return dict(order=order, span=span, height=height, rowspan=rowspan, hidden=hidden)
 
 
@@ -387,9 +389,8 @@ class DashWidget(QWidget):
                     self._auto_min_h[cid] = w.minimumHeight()
                 card_width = round(width * spans.get(cid, COLS) / COLS)
                 height = max(h, self.minimum_card_height(cid, card_width))
-                w.setMaximumHeight(16777215)
-                w.setMinimumHeight(height)
-                w.setMaximumHeight(height)
+                if w.minimumHeight() != height or w.maximumHeight() != height:
+                    w.setFixedHeight(height)
             else:
                 w.setMaximumHeight(16777215)
                 if cid in self._auto_min_h:

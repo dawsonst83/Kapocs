@@ -46,8 +46,7 @@ class LiveChat(QFrame):
     def __init__(self, ctrl, transfer_class, wormhole_path):
         super().__init__()
         card_frame(self)
-        self.setMaximumWidth(820)
-        self.setFixedHeight(380)
+        self.setMinimumHeight(380)
         self.ctrl, self.transfer_class, self.wormhole_path = ctrl, transfer_class, wormhole_path
         self.messages = {}
         self.finishing_transfers = {}

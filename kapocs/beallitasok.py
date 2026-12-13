@@ -19,7 +19,7 @@ from .torrent import (torrent_available, torrent_install_hint, seed_settings, SE
                       SEED_MODE_KEY, SEED_RATIO_KEY, SEED_MINUTES_KEY, UP_LIMIT_KEY, DOWN_LIMIT_KEY)
 
 # ---------------------------------------------------------------- mentés / visszatöltés
-_SKIP_KEYS = ("geometry", "last", "lock/", "weather/last", "weather/geo/", "files/last/",
+_SKIP_KEYS = ("vpn/", "geometry", "last", "lock/", "weather/last", "weather/geo/", "files/last/",
               "app/last_version", "update/", "history")
 
 
@@ -56,7 +56,7 @@ def import_settings(st, path: str) -> int:
 
 # ================================================================ beállítások
 class SettingsDialog(QDialog):
-    TABS = ("general", "home", "messaging", "send", "drives", "about")
+    TABS = ("general", "home", "messaging", "send", "drives", "about", "vpn")
     TAB_ALIASES = {"messenger": "messaging", "remote": "send", "nearby": "send"}   # régi nevek
 
     def __init__(self, ctrl, parent=None, tab: str = None):
@@ -677,6 +677,8 @@ class SettingsDialog(QDialog):
         t.addLayout(brow)
         t.addStretch(1)
 
+        from .vpn import settings_tab
+        self.vpn_path = settings_tab(new_tab(mac_tile_icon("lock", "#187a60"), "VPN"), ctrl.settings)
         tab = self.TAB_ALIASES.get(tab, tab)
         if tab in self.TABS:
             self.tabs.setCurrentIndex(self.TABS.index(tab))
@@ -805,7 +807,12 @@ class SettingsDialog(QDialog):
             self.trusted_list.takeItem(self.trusted_list.row(it))
 
     def save(self):
+        from .vpn import PROFILE_KEY
         st = self.ctrl.settings
+        if self.vpn_path.text():
+            st.setValue(PROFILE_KEY, self.vpn_path.text())
+        else:
+            st.remove(PROFILE_KEY)
         d = os.path.normpath(self.save_dir.text().strip() or downloads_dir())
         st.setValue("save/dir", "" if d == os.path.normpath(downloads_dir()) else d)
         self.ctrl.save_dir_changed()

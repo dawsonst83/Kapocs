@@ -1,4 +1,8 @@
-# Kapocs 3.1.1
+# Kapocs 3.1.4
+
+[VPN, könyvjelzők és helyi frissítés](VPN-3.1.4.md)
+
+[A 3.1.3 javításai, kipróbálása és memóriamérés](JAVITAS-3.1.3.md)
 
 **Csevegés, fájlküldés és fájlkezelés egy ablakban – Linuxra.**
 

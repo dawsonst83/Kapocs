@@ -3,7 +3,7 @@
 A /proc alapján, rendszergazdai jog nélkül, csak a saját felhasználó programjai:
 - csoportosítás programonként: a systemd „app-….scope” csoportja (KDE, GNOME), ennek hiányában
   (pl. Cinnamon) a folyamatfa: egy program gyermekei (pl. a böngésző lapjai) a szülőhöz tartoznak;
-- processzor (a gép egészéhez mért %, és magokban), memória (RSS), lemez olvasás/írás (B/s);
+- processzor (a gép egészéhez mért %, és magokban), memória (a Kapocsnál PSS, egyébként RSS), lemez olvasás/írás (B/s);
 - videókártya: NVIDIA-nál az `nvidia-smi pmon`, AMD/Intel kártyánál a /proc/<pid>/fdinfo.
 Önálló modul (Qt nélkül), így háttérszálon is fut. Kézi próba:  python3 -m kapocs.folyamatok
 """
@@ -247,6 +247,13 @@ def drm_fdinfo(pid: str, proc="/proc"):
 
 
 # ---------------------------------------------------------------- mintavétel
+def proportional_bytes(proc, pid):
+    """Linux PSS: a megosztott lapoknak csak a folyamatra jutó része."""
+    data = _read(os.path.join(proc, str(pid), "smaps_rollup"))
+    match = re.search(r"^Pss:\s+(\d+) kB", data, re.M)
+    return int(match[1]) * 1024 if match else None
+
+
 class ProcessSampler:
     """Két egymás utáni minta különbségéből számol: sample() → programok listája (dict-ek)."""
 
@@ -254,6 +261,7 @@ class ProcessSampler:
         self.proc = proc
         self.uid = os.getuid() if uid is None else uid
         self.gpu = gpu
+        self.pss_cache = {}
         self.prev = None                       # (idő, {pid: (tick, olvasott, írt, gpu_ns)})
         self.labels = {}                       # pid → saját név (gyorsítótár)
 
@@ -287,6 +295,15 @@ class ProcessSampler:
         if pid in memo:
             return memo[pid]
         p = procs[pid]
+        # A terminálból indított szkript örökölheti a héj alkalmazáscsoportját.
+        parent = procs.get(p["ppid"])
+        if (parent and parent["comm"] in {"sh", "bash", "zsh", "dash", "fish"}
+                and INTERPRETERS.fullmatch(p["comm"]) and p["app"] == parent["app"]):
+            if pid not in self.labels:
+                args = _read(os.path.join(self.proc, pid, "cmdline"), binary=True).split(b"\0")
+                self.labels[pid] = own_label(pid, p["comm"], [os.fsdecode(a) for a in args], self.proc)
+            memo[pid] = self.labels[pid]
+            return memo[pid]
         if p["app"]:
             memo[pid] = p["app"]
             return memo[pid]
@@ -313,6 +330,20 @@ class ProcessSampler:
         now = time.monotonic()
         procs = self._scan()
         memo, groups = {}, {}
+        # A saját böngészőfolyamatok akkor is a Kapocshoz tartoznak, ha
+        # másik programból indultunk és annak a cgroup-ját örököltük.
+        root = str(os.getpid())
+        if root in procs:
+            memo[root] = "Kapocs"
+            for pid, proc in procs.items():
+                if not proc["comm"].startswith("QtWebEngine"):
+                    continue
+                cur = proc["ppid"]
+                while cur in procs and procs[cur]["comm"].startswith("QtWebEngine"):
+                    cur = procs[cur]["ppid"]
+                if cur == root:
+                    memo[pid] = "Kapocs"
+        self.pss_cache = {k: v for k, v in self.pss_cache.items() if k in procs}
         for pid in procs:
             key = self._group_key(pid, procs, memo)
             groups.setdefault(key, []).append(pid)
@@ -326,6 +357,8 @@ class ProcessSampler:
         for key, pids in groups.items():
             cpu_ticks = rb_d = wb_d = gpu_ns_d = 0
             mem = gpu_pct = vram = 0
+            use_pss = key.lower() == "kapocs"
+            rss_total = 0
             for pid in pids:
                 p = procs[pid]
                 gns = 0
@@ -336,7 +369,14 @@ class ProcessSampler:
                     gpu_pct += pmon[int(pid)][0]
                     vram += int(pmon[int(pid)][1] * 1048576)
                 cur[pid] = (p["ticks"], p["rb"], p["wb"], gns)
-                mem += p["rss"]
+                rss_total += p["rss"]
+                amount = None
+                if use_pss:
+                    cached = self.pss_cache.get(pid)
+                    if not cached or now - cached[0] >= 10:
+                        cached = self.pss_cache[pid] = (now, proportional_bytes(self.proc, pid))
+                    amount = cached[1]
+                mem += amount if amount is not None else p["rss"]
                 if pid in prev:
                     t0, r0, w0, g0 = prev[pid]
                     cpu_ticks += max(0, p["ticks"] - t0)
@@ -347,7 +387,7 @@ class ProcessSampler:
             cores = (cpu_ticks / CLK / dt) if dt else 0.0
             if pmon is None and dt:
                 gpu_pct = min(100.0, gpu_ns_d / (dt * 1e9) * 100)
-            out.append(dict(key=key, name=name, icon=icon, pids=[int(p) for p in pids],
+            out.append(dict(key=key, name=name, icon=icon, rss=rss_total, pids=[int(p) for p in pids],
                             cores=cores, cpu=min(100.0, cores / NCPU * 100), mem=mem,
                             read=(rb_d / dt) if dt else 0.0, write=(wb_d / dt) if dt else 0.0,
                             gpu=gpu_pct, vram=vram))

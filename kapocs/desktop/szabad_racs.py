@@ -5,7 +5,7 @@ import json
 from PyQt6 import sip
 from PyQt6.QtCore import QPoint, QRect, QRectF, Qt
 from PyQt6.QtGui import QColor, QPainter, QPen
-from PyQt6.QtWidgets import QGridLayout
+from PyQt6.QtWidgets import QGridLayout, QWidgetItem
 
 from kapocs import kezdolap_racs
 from kapocs.kezdolap_racs import MIME, DashWidget, EditOverlay
@@ -85,7 +85,21 @@ def free_card_position(target, neighbors, bounds, gap):
     return QPoint(target.x(), max(rect.bottom() + 1 for rect in blocked))
 
 
+class WebGridItem(QWidgetItem):
+    """A rács csak helyet számol. A böngésző kizárólag a végleges méretet kapja."""
+    def setGeometry(self, rect):
+        self.target = QRect(rect)
+
+
 class DesktopCardGrid(QGridLayout):
+    def addWidget(self, widget, *args):
+        dash = self.parentWidget()
+        if any(cid in dash.web_widths and card is widget for cid, (card, _) in dash.cards.items()):
+            self.addChildWidget(widget)
+            self.addItem(WebGridItem(widget), *args)
+        else:
+            super().addWidget(widget, *args)
+
     def setGeometry(self, geometry):
         grid_geometry = QRect(geometry)
         grid_geometry.setHeight(min(geometry.height(), self.sizeHint().height()))
@@ -93,7 +107,7 @@ class DesktopCardGrid(QGridLayout):
         dash = self.parentWidget()
         active = dash.visible_ids()
         for cid, (x, y) in dash.positions.items():
-            if cid in active:
+            if cid in active and cid not in dash.web_widths:
                 card, _ = dash.cards[cid]
                 card.move(dash.limit_position(card, QPoint(x, y)))
                 card.raise_()
@@ -117,15 +131,24 @@ class DesktopCardGrid(QGridLayout):
             card = dash.cards[cid][0]
             target = card.geometry()
             if cid in dash.web_widths:
+                item = self.itemAt(self.indexOf(card))
+                if isinstance(item, WebGridItem) and hasattr(item, "target"):
+                    target = QRect(item.target)
+                    target.setHeight(max(card.minimumHeight(), min(target.height(), card.maximumHeight())))
                 target.setWidth(dash.web_widths[cid])
+                target.moveTop(max(0, min(dash.positions[cid][1], dash.height() - target.height())))
                 anchor = dash.positions[cid][0]
                 minimum = max(1, card.minimumWidth(), card.minimumSizeHint().width())
                 target.moveLeft(min(max(0, anchor), max(0, bounds.width() - minimum)))
                 target.setWidth(dash.web_width(cid, target, occupied, bounds.width()))
-                card.resize(target.size())
+                target.setWidth(min(target.width(), card.maximumWidth()))
             if cid == "cooling":
                 target.moveTop(rgb_rect.bottom() + gap + 1)
-            card.move(free_card_position(target, occupied, bounds, gap))
+            target.moveTopLeft(free_card_position(target, occupied, bounds, gap))
+            if card.geometry() != target:
+                card.setGeometry(target)
+            if cid in dash.positions:
+                card.raise_()
             occupied.append(card.geometry())
             required_height = max(required_height, card.y() + card.height())
         dash.setMinimumHeight(required_height if required_height > base_height else dash.viewport_height)
