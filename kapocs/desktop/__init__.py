@@ -158,6 +158,9 @@ def configure_desktop_presentation(window, handle, area):
     central = window.central
     outer = central.layout()
     outer.removeWidget(window.stack)
+    web_panel = getattr(window, "web_panel", None)
+    if web_panel is not None:
+        outer.removeWidget(web_panel)
     column = QVBoxLayout()
     column.setContentsMargins(0, 0, 0, 0)
     column.setSpacing(16)
@@ -181,6 +184,8 @@ def configure_desktop_presentation(window, handle, area):
     frame_layout.setContentsMargins(0, 0, 0, 0)
     frame_layout.addWidget(window.stack)
     content_row.addWidget(frame, 1)
+    if web_panel is not None:
+        content_row.addWidget(web_panel, 1)
     content_row.addWidget(right_space)
     column.addLayout(content_row, 1)
     window.side.raise_()
@@ -212,7 +217,8 @@ def configure_desktop_presentation(window, handle, area):
         on_home = window.stack.currentWidget() is page
         screen = handle.screen().geometry()
         half = screen.width() // 2
-        limited = (not on_home and not window.ctrl.locked and area in ("teljes", "szabad", "alul")
+        has_web = web_panel is not None and not web_panel.isHidden()
+        limited = (not has_web and not on_home and not window.ctrl.locked and area in ("teljes", "szabad", "alul")
                    and is_ultrawide(screen) and central.width() > half)
         boundary = half if limited else None
         transparent = area == "szabad" and on_home and not window.ctrl.locked

@@ -221,6 +221,18 @@ def glass_qss(dark: bool) -> str:
 
 
 # ================================================================ főablak
+class PageStack(QStackedWidget):
+    """Osztott nézetben a látható oldal helyigénye számít."""
+    split = False
+
+    def minimumSizeHint(self):
+        size = super().minimumSizeHint()
+        if self.split and self.currentWidget() is not None:
+            current = self.currentWidget()
+            size.setWidth(max(420, current.minimumWidth(), current.minimumSizeHint().width()))
+        return size
+
+
 class MainWindow(QMainWindow):
     def __init__(self, ctrl):
         super().__init__()
@@ -262,7 +274,7 @@ class MainWindow(QMainWindow):
         side_inner.setAutoFillBackground(False)
         side_outer.addWidget(self.side_scroll, 1)
 
-        self.stack = QStackedWidget(central)
+        self.stack = PageStack(central)
         self.group = QButtonGroup(self)
         self.group.setExclusive(True)
         self.home_btn = SideButton(ctrl.home_icon, "Kezdőlap  (Alt+Home)", parent=side)
@@ -438,6 +450,9 @@ class MainWindow(QMainWindow):
         row.addWidget(side_space)
         row.addWidget(line)
         row.addWidget(self.stack, 1)
+        from .webpanel import WebPanel
+        self.web_panel = WebPanel(self)
+        row.addWidget(self.web_panel, 1)
         self.setCentralWidget(central)
         side.raise_()
 
@@ -534,6 +549,7 @@ class MainWindow(QMainWindow):
 
     def _finish_settings(self, result):
         form, self.settings_form = self.settings_form, None
+        form.vpn_path.probe.cancel()
         self.settings_layout.removeWidget(form)
         form.deleteLater()
         if result == QDialog.DialogCode.Accepted:
@@ -606,6 +622,13 @@ class MainWindow(QMainWindow):
             return False
         if win is not self or self.ctrl.locked:
             return False
+        if isinstance(obj, QWidget) and self.web_panel.isAncestorOf(obj) and self.web_panel.card:
+            view = self.web_panel.card.view
+            if forward:
+                view.forward()
+            else:
+                view.back()
+            return True
         cur = self.stack.currentWidget()
         if cur is self.files_page:
             if forward:
@@ -705,6 +728,7 @@ class MainWindow(QMainWindow):
         self.side.set_glass(on)
         self.lock_screen.apply_look()
         self.home_page.apply_style(on)
+        self.web_panel.setStyleSheet(self.home_page.styleSheet())
         self.phone_page.apply_style(on)
         self.clean_page.apply_style(on)
         transfer_style = home_style(on, theme=str(st.value("glass/theme", DEFAULT_THEME) or DEFAULT_THEME))
@@ -862,6 +886,8 @@ class MainWindow(QMainWindow):
     # --- kicsúszó bal sáv
     def eventFilter(self, obj, event):
         t = event.type()
+        if t in (QEvent.Type.MouseButtonPress, QEvent.Type.FocusIn) and isinstance(obj, QWidget):
+            self.web_panel.remember(obj)
         if t in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease):
             btn = event.button()
             if btn in (Qt.MouseButton.BackButton, Qt.MouseButton.ForwardButton):
@@ -910,6 +936,7 @@ class MainWindow(QMainWindow):
         for w in (self.side, self.side_space, self.stack):
             w.setVisible(not locked)
         self.side_line.setVisible(not locked and not self.ctrl.opt("glass", True))
+        self.web_panel.setVisible(not locked and self.web_panel.card is not None)
         if locked:
             self.lock_screen.setGeometry(self.central.rect())
             self.lock_screen.show()

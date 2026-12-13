@@ -43,7 +43,13 @@ def safe_name(name: str) -> str:
     """Csak fájlnév (mappa nélkül), vezérlőkarakterek és tiltott jelek nélkül."""
     name = os.path.basename(str(name or "").replace("\\", "/"))
     name = re.sub(r"[\x00-\x1f\x7f]", "", name).strip().strip(".").strip()
-    return name[:200]
+    if len(name) > 200 or len(name.encode("utf-8")) > 230:
+        stem, suffix = os.path.splitext(name)
+        if len(suffix) > 24:
+            stem, suffix = name, ""
+        stem = stem[:200-len(suffix)].encode("utf-8")[:230-len(suffix.encode("utf-8"))].decode("utf-8", "ignore")
+        return stem + suffix
+    return name
 
 
 def filename_from_disposition(cd: str) -> str:
@@ -84,6 +90,74 @@ def name_from_url(url: str) -> str:
         return safe_name(_unquote(urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1]))
     except ValueError:
         return ""
+
+
+def _opaque_name(name):
+    stem = os.path.splitext(name)[0]
+    return (not stem or stem.lower() in {"download", "file", "get", "letoltes", "letöltés", "attachment"}
+            or bool(re.fullmatch(r"[a-fA-F0-9-]{12,}", stem))
+            or bool(re.fullmatch(r"(?=(?:[^0-9]*[0-9]){3})(?=.*[a-zA-Z])[a-zA-Z0-9]{16,}", stem)))
+
+
+def _link_name(url):
+    from urllib.parse import parse_qsl
+    try:
+        pairs = parse_qsl(urlsplit(url).query, max_num_fields=100)
+    except ValueError:
+        pairs = []
+    for key, value in pairs:
+        if key.lower() == "response-content-disposition":
+            name = filename_from_disposition(value)
+        elif key.lower() in ("filename", "file_name", "download", "name", "file"):
+            name = safe_name(value)
+        else:
+            continue
+        if name and os.path.splitext(name)[1] and not _opaque_name(name):
+            return name
+    return ""
+
+
+def download_name(url, suggested="", mime="", original="", title=""):
+    """A szerver neve, majd fájlnevet tartalmazó link és végül a tartalomtípus."""
+    name = safe_name(suggested)
+    path = name_from_url(url) if url.lower().startswith(("http://", "https://")) else ""
+    mime = str(mime).partition(";")[0].strip().lower()
+    ext = {"application/pdf": ".pdf", "application/zip": ".zip", "application/x-7z-compressed": ".7z",
+           "application/vnd.rar": ".rar", "application/x-rar-compressed": ".rar",
+           "application/x-bittorrent": ".torrent", "video/x-matroska": ".mkv",
+           "video/mp4": ".mp4", "audio/mpeg": ".mp3", "image/jpeg": ".jpg",
+           "image/png": ".png", "image/webp": ".webp", "text/plain": ".txt"}.get(mime, "")
+    if not name or _opaque_name(name):
+        suffix = os.path.splitext(name)[1]
+        choices = [_link_name(url), path, _link_name(original), name_from_url(original)]
+        match = re.search(r"(?i)(?:^|download\s+)([^|/\\]+?\.(?:zip|rar|7z|pdf|mkv|mp4|mp3|jpg|png|torrent))(?=\s+[-|]|$)", title)
+        if match:
+            choices.append(safe_name(match.group(1)))
+        usable = next((v for v in choices if v and not _opaque_name(v)
+                       and os.path.splitext(v)[1].lower() not in ("", ".php", ".asp", ".aspx", ".html")
+                       and (not suffix or v.lower().endswith(suffix.lower()))), "")
+        name = usable or name or path or "Letöltés"
+    if _opaque_name(name):
+        suffix = os.path.splitext(name)[1]
+        if suffix.lower() in (".php", ".asp", ".aspx", ".jsp"):
+            suffix = ""
+        name = "Letöltés" + suffix
+    if not os.path.splitext(name)[1]:
+        name += ext
+    return safe_name(name)
+
+
+def web_download_name(req):
+    page = req.page() if hasattr(req, "page") else None
+    return download_name(req.url().toString(), req.suggestedFileName() or req.downloadFileName(),
+                         req.mimeType() if hasattr(req, "mimeType") else "",
+                         title=page.title() if page else "")
+
+
+def _response_name(reply, original):
+    cd = bytes(reply.rawHeader(b"Content-Disposition")).decode("utf-8", "replace")
+    mime = bytes(reply.rawHeader(b"Content-Type")).decode("ascii", "ignore")
+    return download_name(reply.url().toString(), filename_from_disposition(cd), mime, original)
 
 
 # (a /run/media – a KDE ide csatolja a pendrive-okat – és a /mnt, /media megengedett)
@@ -287,9 +361,11 @@ class Download(QObject):
         crange = bytes(r.rawHeader(b"Content-Range")).decode("latin-1", "ignore")
         self.total = parse_total(status, length, crange, self.done if self.resume else 0)
         if not self.path:
-            cd = bytes(r.rawHeader(b"Content-Disposition")).decode("utf-8", "replace")
-            name = (self.name or filename_from_disposition(cd) or name_from_url(r.url().toString())
-                    or name_from_url(self.url) or "letoltes")
+            name = self.name or _response_name(r, self.url)
+            if self.source == "firefox" and self.name and _opaque_name(name):
+                response = _response_name(r, self.url)
+                if not _opaque_name(response) or not os.path.splitext(name)[1]:
+                    name = response
             try:
                 os.makedirs(self.folder, exist_ok=True)
             except OSError as e:
@@ -1656,14 +1732,42 @@ class DownloadsPage(QWidget):
 
     def _ask_name(self, url: str):
         """Megkérdezi, milyen néven mentse. None: mégse; "": a szerver/link szerinti automatikus név."""
-        guess = name_from_url(url)
-        text, ok = QInputDialog.getText(
-            self, "Letöltés neve",
-            "Milyen néven mentsem?\n(Ha nem írod át, vagy üresen hagyod, a szerver által küldött nevet kapja.)",
-            QLineEdit.EchoMode.Normal, guess)
-        if not ok:
-            return None
-        return self.custom_name(text, guess)
+        guess = download_name(url)
+        dialog = QInputDialog(self)
+        dialog.setWindowTitle("Letöltés neve")
+        dialog.setLabelText("Milyen néven mentsem? A változatlan nevet a szerver pontosíthatja.")
+        dialog.setTextValue(guess)
+        dialog.setOkButtonText("Letöltés")
+        dialog.setCancelButtonText("Mégse")
+        dialog.resize(510, dialog.sizeHint().height())
+        edit = dialog.findChild(QLineEdit)
+        reply = None
+        if _opaque_name(guess) or not os.path.splitext(guess)[1] or guess.lower().endswith((".php", ".asp", ".aspx")):
+            dialog.setLabelText("Fájlnév lekérése a szervertől… Közben saját nevet is megadhatsz.")
+            manager = QNetworkAccessManager(dialog)
+            request = QNetworkRequest(QUrl(url))
+            request.setTransferTimeout(5000)
+            reply = manager.head(request)
+
+            def received():
+                nonlocal guess
+                if reply.error() == QNetworkReply.NetworkError.NoError:
+                    candidate = _response_name(reply, url)
+                    if candidate and candidate != "Letöltés":
+                        guess = candidate
+                        if not edit.isModified():
+                            dialog.setTextValue(guess)
+                            edit.selectAll()
+                dialog.setLabelText("Milyen néven mentsem? A változatlan nevet a szerver pontosíthatja.")
+
+            reply.finished.connect(received)
+        accepted = dialog.exec()
+        if reply is not None and reply.isRunning():
+            reply.finished.disconnect(received)
+            reply.abort()
+        text = dialog.textValue()
+        dialog.deleteLater()
+        return self.custom_name(text, guess) if accepted else None
 
     @staticmethod
     def custom_name(text: str, guess: str) -> str:

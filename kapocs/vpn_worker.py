@@ -122,11 +122,20 @@ def inside(fd):
                 time.sleep(.05)
         else:
             raise RuntimeError
+        sys.path.insert(0, str(HERE.parent))
+        if url is None:
+            from kapocs.vpn_probe import command, parse
+            result = subprocess.run(command(PORT), capture_output=True, timeout=18)
+            if result.returncode or proxy.poll() is not None:
+                return 4
+            parse(result.stdout)
+            sys.stdout.buffer.write(result.stdout)
+            sys.stdout.buffer.flush()
+            return 0
         os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = (
             f'--proxy-server=socks5://127.0.0.1:{PORT} --disable-quic '
             '--host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" '
             '--force-webrtc-ip-handling-policy=disable_non_proxied_udp')
-        sys.path.insert(0, str(HERE.parent))
         from kapocs.vpn import browser
         return browser(url, proxy)
     finally:

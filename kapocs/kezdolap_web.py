@@ -167,6 +167,7 @@ class WebCard(HCard):
 
     def __init__(self, data: dict, parent=None, *, settings=None, private_profile=None):
         super().__init__(data["title"], "globe", parent)
+        self.in_panel = False
         self.private_profile = private_profile
         self.data = dict(data)
         self.settings = settings if settings is not None else QSettings(APP_ID, APP_ID)
@@ -193,6 +194,9 @@ class WebCard(HCard):
         self.forward_btn = self._navigation_button("arrow-right", "Előre", lambda: self.view.forward())
         navigation.addWidget(self.back_btn)
         navigation.addWidget(self.forward_btn)
+        self.home_btn = self._navigation_button("house", "Kezdőlap – Google",
+                                                lambda: self.view.setUrl(QUrl("https://www.google.com")))
+        navigation.addWidget(self.home_btn)
         self.address = AddressBar()
         self.address.restore = self._sync_navigation
         self.address.setAccessibleName("Webcím vagy keresés")
@@ -329,11 +333,16 @@ class WebCard(HCard):
         self.address.setText(view.url().toDisplayString() if view is not None else "")
 
     # --- beállítások
+    @property
+    def home_height(self):
+        return self.data["height"]
+
     def apply(self):
         d = self.data
         self.title.setText(f"<b>{_esc(d['title'])}</b>")
         self.title.setToolTip(d["url"])
-        self.setFixedHeight(d["height"])
+        if not self.in_panel:
+            self.setFixedHeight(d["height"])
         for index in range(self.tabs.count()):
             self.tabs.widget(index).setZoomFactor(d["zoom"] / 100)
         if d["refresh"]:

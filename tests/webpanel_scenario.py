@@ -1,0 +1,82 @@
+from PyQt6.QtTest import QTest
+from PyQt6.QtCore import Qt
+
+
+def test_web_panel(ctrl_home, monkeypatch):
+    h, app = ctrl_home
+    w = h.window()
+    p = w.web_panel
+    a = h.add_webcard("http://localhost:9/egy", "Első")
+    b = h.add_webcard("http://localhost:9/ketto", "Második")
+    ai, bi = a.data["id"], b.data["id"]
+    try:
+        view = a._new_tab()
+        loaded = []
+        view.loadFinished.connect(loaded.append)
+        view.setHtml("<body style='height:5000px'><input value='Kapocs'></body>")
+        def wait_for(test):
+            for _ in range(150):
+                if test():
+                    return
+                QTest.qWait(20)
+            assert test()
+
+        wait_for(lambda: bool(loaded))
+        assert loaded[-1]
+        view.page().runJavaScript("document.querySelector('input').value='megmaradt'; scrollTo(0,320)")
+        original = []
+        view.page().runJavaScript("[document.querySelector('input').value,scrollY]", original.append)
+        wait_for(lambda: bool(original))
+        assert original == [["megmaradt", 320]]
+        QTest.mouseClick(a.address, Qt.MouseButton.LeftButton)
+        app.processEvents()
+        assert p.selected == ai
+        assert p.isHidden()
+        started = []
+        view.loadStarted.connect(lambda: started.append(1))
+        monkeypatch.setattr(w.ctrl, "selected_drive_keys", lambda: ["~"])
+        w.rebuild_drives(force=True)
+        drive = next(i for i, d in w.drive_ids.items() if d.usable)
+        for index in (drive, w.downloads_index, w.settings_index, drive):
+            w.select(index)
+            QTest.qWait(70)
+            assert p.isVisible() and p.card is a and a.isVisible()
+            assert view is a.view and view.isVisible() and a.tabs.count() == 2
+            assert p.x() >= w.stack.geometry().right()
+            assert p.width() >= 300
+            h._reflow()
+            assert a.parentWidget() is p
+        initial = w.size()
+        w.resize(960, 720)
+        QTest.qWait(100)
+        assert p.width() >= 270 and p.geometry().right() <= w.central.width()
+        w.resize(initial)
+        w.set_locked(True)
+        assert not p.isVisible()
+        w.set_locked(False)
+        assert p.isVisible()
+        result = []
+        view.page().runJavaScript("[document.querySelector('input').value,scrollY]",result.append)
+        wait_for(lambda: bool(result))
+        assert result == [["megmaradt",320]]
+        p.choose(p.choices.findData(bi))
+        assert p.card is b and b.isVisible()
+        h.remove_webcard(bi)
+        assert p.card is a
+        w.select(w.home_index)
+        QTest.qWait(100)
+        assert a.parentWidget() is h.dash and a.isVisible()
+        assert a.height() == a.data["height"]
+        assert p.isHidden() and a.view is view and not started
+        h.dash.hide_card(ai)
+        w.select(w.downloads_index)
+        assert p.isHidden()
+    finally:
+        w.set_locked(False)
+        w.select(w.home_index)
+        monkeypatch.undo()
+        w.rebuild_drives(force=True)
+        h.remove_webcard(ai)
+        h.remove_webcard(bi)
+        if w.settings_form is not None:
+            w.settings_form.reject()

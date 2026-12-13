@@ -1,4 +1,10 @@
-# Kapocs 3.1.4
+# Kapocs 3.1.6
+
+A bal oldali sávból megnyitott oldal mellett a legutóbb használt webkártya marad jobb oldalon. Ha még nem választottál, a jobb szélső látható kártya jelenik meg. A rejtett webkártyák nem kerülnek a panelre.
+
+Firefoxban a Ctrl+Shift+O után válaszd az Importálás és mentés menüből a könyvjelzők HTML-fájlba exportálását. A Kapocs webkártyáján a ⋯ → Könyvjelzők → Importálás Firefoxból menüponttal töltheted be a fájlt. Az import egyszeri. Csak a támogatott HTTP- és HTTPS-címeket veszi át.
+
+A házikó gomb az aktuális lapon nyitja meg a Google-t. A VPN-ablak induláskor és az Újramérés gombbal, a Beállítások VPN füle az Ellenőrzés gombbal a Cloudflare HTTPS-szolgáltatásán keresztül méri a kapcsolódási időt és jelzi a kilépő IP-címet és annak becsült országát. Ehhez a curl program szükséges. A próba eredménye pillanatfelvétel.
 
 [VPN, könyvjelzők és helyi frissítés](VPN-3.1.4.md)
 

@@ -1,5 +1,15 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.1.6
+- A bal oldali sávból megnyitott nézetek mellett jobbra megmarad az aktív webkártya. Több kártya között a jobb panel tetején válthatsz. A Kezdőlapon visszakapod az eredeti elrendezést.
+
+## 3.1.5
+- A letöltéseknél a Kapocs a szerver által javasolt fájlnevet és kiterjesztést keresi. Kézzel megadott, azonosítót tartalmazó linknél névelőnézetet kér a szervertől.
+- A Könyvjelzők menüben Firefox HTML-fájlból importálhatsz. A meglévő címeket megtartjuk, az újakat a mappáikkal együtt adjuk hozzá.
+- A webkártyák és a VPN-ablak házikó gombja az aktuális lapon nyitja meg a Google kezdőoldalát.
+- A Beállítások → VPN → Ellenőrzés már a hálózati kapcsolatot is kipróbálja. A próba után a tesztkapcsolat lezárul.
+- A VPN-ablak megnyitáskor a Cloudflare segítségével kijelzi a kilépő IP-címet, annak becsült országát és a HTTPS-kapcsolódási időt. Az Újramérés gomb a meglévő kapcsolatot használja.
+
 ## 3.1.4
 - A frissítési értesítés kiszűri a régebbi verziókat. A tesztértesítések nem jelennek meg az asztalon.
 - A címsor csillagával vagy Ctrl+D-vel menthetsz, Ctrl+Shift+O-val kereshetsz a mappák és a könyvjelzők között.

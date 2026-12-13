@@ -264,6 +264,7 @@ class Controller:
         if dl.url().scheme() not in ("http", "https"):
             # A böngésző által előállított fájl ugyanúgy menthető, mint korábban.
             dl.setDownloadDirectory(save_dir())
+            dl.setDownloadFileName(web_download_name(dl))
 
             def done():
                 if dl.state() == QWebEngineDownloadRequest.DownloadState.DownloadCompleted:
