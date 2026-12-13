@@ -1,4 +1,4 @@
-# Kapocs 3.0.9
+# Kapocs 3.1.0
 
 **Csevegés, fájlküldés és fájlkezelés egy ablakban – Linuxra.**
 
@@ -26,7 +26,7 @@ A Kapocs egy kis asztali program KDE-re (és más Linux-asztalokra): egy helyen 
 - **📋 Vágólap megosztása** – egy kattintással a telefonra; a saját eszközödről érkező szöveg egyenesen a vágólapra kerül.
 - **🐬 Dolphin** – jobb klikk → „Küldés Kapoccsal”.
 - **📱 Telefon és tablet** – KDE Connect (akku, értesítések, csörgetés), és a Kapocs a telefon böngészőjében is: Kezdőlap, a gép fájljai (le- és feltöltés), távirányító – QR-kóddal és PIN-nel párosítva, csak a házi wifin.
-- **⬇ Letöltések** – a Firefox letöltései a Kapocs letöltő bővítménnyel a Kapocsba kerülnek: szünet, folytatás, és megszakadás (vagy újraindítás) után ott folytatja, ahol abbamaradt.
+- **⬇ Letöltések** – a Firefox letöltései a Kapocs letöltő bővítménnyel a Kapocsba kerülnek: szünet, folytatás, és megszakadás (vagy újraindítás) után ott folytatja, ahol abbamaradt. A letöltési sebesség diagramon követhető, az állapotok szerint szűrhető statisztika pedig darabszámot és fájlméreteket mutat.
 - **🔗 Fájltárhelyek** – Rapidgator, Nitroflare, 1fichier és társai: a link a Kapocs saját kis ablakában nyílik meg, ott megoldod a captchát, és a letöltés a Kapocsban fut tovább; a hirdetéseket és a felugró ablakokat kiszűri.
 - **🧲 Torrent** – magnet link és .torrent fájl a Letöltések között ([libtorrent](https://libtorrent.org/)): előbb megkérdezi, hova töltse le, több fájlnál kiválaszthatod, mi kell; seedek, peerek, le- és feltöltési sebesség, és beállítható, meddig töltsön fel.
 - **▶ YouTube-videó** – a Letöltések oldalra beillesztett YouTube-link MP4 videóként vagy MP3 hangként töltődik le ([yt-dlp](https://github.com/yt-dlp/yt-dlp) és ffmpeg), szünettel és folytatással.

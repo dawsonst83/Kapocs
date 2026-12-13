@@ -397,3 +397,27 @@ def test_letoltes_kozbeni_atnevezes_mentes_es_utkozes(app, tmp_path):
     assert existing.read_bytes() == b"existing file"
     assert restored.name == "uj (1).mp4"
     assert Path(restored.path).read_bytes() == b"partial download"
+
+
+def test_download_statistics_filters_and_handles_unknown_size(app, tmp_path):
+    from kapocs.letoltes import Download, DownloadManager, DownloadsPage
+
+    manager = DownloadManager(store=str(tmp_path / "downloads.json"), autostart=False)
+    for state, done, total in (("running", 2**30, 0), ("queued", 0, 2**30),
+                               ("done", 2**30, 2**30)):
+        manager.items.append(Download(manager, id=state, url="https://example.com/file",
+                                      state=state, done=done, total=total))
+    page = DownloadsPage(None, manager)
+    try:
+        assert page.stats.rings.counts == (1, 1, 1)
+        assert page.stats.values[0][1].text() == "1,00 GB"
+        assert page.stats.values[0][2].text() == "0,00 GB + ?"
+        assert page.cards_by_id["running"].bar.percentage() is None
+        page.stats.buttons[2].click()
+        assert not page.cards_by_id["done"].isHidden()
+        assert page.cards_by_id["running"].isHidden()
+        page.stats.buttons[3].click()
+        assert not page.cards_by_id["running"].isHidden()
+    finally:
+        page.close()
+        page.deleteLater()

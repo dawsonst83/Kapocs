@@ -105,22 +105,28 @@ SIDE_HOVER = ("#EEB04A", "#E07D2C")   # az egér alatti gomb háttere: narancs s
 
 
 def button_qss(dark: bool) -> str:
-    """Türkiz gombok az egész programban (a QPushButton-ökre; az ikon-/eszközgombok maradnak).
-    Sötét módban mélyebb árnyalat."""
+    """Üveghatású gombok a Kapocs világos és sötét témájához."""
     if dark:
-        a, b, hi_a, hi_b, lo_a, lo_b = "#2A9C8F", "#17788A", "#33AFA1", "#1C889B", "#22857A", "#126575"
+        gloss, tint = "rgba(147,232,224,105)", "rgba(26,118,134,170)"
+        hover, pressed = "rgba(95,209,196,180)", "rgba(22,108,124,210)"
+        border, focus, foreground = "rgba(192,251,245,145)", "#9FE8DD", "#F1FFFD"
+        disabled, muted = "rgba(123,158,168,60)", "#B5C9CB"
     else:
-        a, b, hi_a, hi_b, lo_a, lo_b = "#3FC1B0", "#1E9BA8", "#55CDBD", "#2AACB8", "#33A898", "#17838F"
-    grad = "qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 %s, stop:1 %s)"
+        gloss, tint = "rgba(248,255,255,218)", "rgba(121,208,218,156)"
+        hover, pressed = "rgba(136,226,223,203)", "rgba(111,194,206,214)"
+        border, focus, foreground = "rgba(255,255,255,225)", "#147782", "#174955"
+        disabled, muted = "rgba(212,225,236,132)", "#586B7F"
+    gradient = f"qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {gloss}, stop:1 {tint})"
     return (
-        "QPushButton { background: %s; color: #FFFFFF; border: 1px solid rgba(0,0,0,40);"
-        " border-radius: 7px; padding: 5px 14px; min-height: 18px; }" % (grad % (a, b))
-        + "QPushButton:hover { background: %s; }" % (grad % (hi_a, hi_b))
-        + "QPushButton:pressed, QPushButton:checked { background: %s; }" % (grad % (lo_a, lo_b))
-        + "QPushButton:focus { border: 1px solid %s; }" % ("#9FE8DD" if dark else "#0F6E6E")
-        + "QPushButton:disabled { background: %s; color: %s; border: 1px solid rgba(0,0,0,20); }"
-        % (("#3A4A4C", "#8A9A9C") if dark else ("#BFE3DE", "#F4FBFA"))
-        + "QPushButton:flat { background: transparent; border: 0; color: palette(text); }"
+        f"QPushButton, QToolButton {{ background: {gradient}; color: {foreground};"
+        f" border: 1px solid {border}; border-radius: 7px; }}"
+        "QPushButton { padding: 5px 14px; min-height: 18px; }"
+        f"QPushButton:hover, QToolButton:hover {{ background: {hover}; }}"
+        f"QPushButton:pressed, QPushButton:checked, QToolButton:pressed, QToolButton:checked"
+        f" {{ background: {pressed}; }}"
+        f"QPushButton:focus, QToolButton:focus {{ border: 1px solid {focus}; }}"
+        f"QPushButton:disabled, QToolButton:disabled {{ background: {disabled}; color: {muted}; }}"
+        "QPushButton:flat { padding: 5px 14px; }"
     )
 
 
