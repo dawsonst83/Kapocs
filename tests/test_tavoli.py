@@ -73,3 +73,35 @@ def test_mappa_gomb_kijeloli_az_elso_fogadott_elemet(app, tmp, monkeypatch):
     c.results = []                                       # nincs mit kijelölni: csak a mappa
     c.open_folder()
     assert opened == [c.downloads]
+
+
+def test_elo_chat_olvasas_es_eltunes(app, tmp, monkeypatch):
+    from types import SimpleNamespace
+    from PyQt6.QtCore import QSettings
+    from kapocs import elo_beszelgetes as live
+    from kapocs.tavoli import RemotePage
+
+    settings = QSettings(os.path.join(tmp, "chat.ini"), QSettings.Format.IniFormat)
+    page = RemotePage(SimpleNamespace(settings=settings, locked=False))
+    chat = page.chat
+    records = []
+    monkeypatch.setattr(chat, "_write", lambda packet: records.append(packet) or True)
+    monkeypatch.setattr(live.time, "monotonic", lambda: 1000)
+    chat.ready = True
+    assert (chat._minutes(), live.read_minutes(0), live.read_minutes(90)) == (5, 5, 60)
+    settings.setValue(live.READ_MINUTES_KEY, 20)
+    chat.text.setPlainText("Próbaüzenet")
+    chat._send()
+    sent = records[-1]
+    message = chat.messages[sent["id"]]
+    assert sent["minutes"] == 20
+    assert message.expires == 0
+    chat._packet(dict(type="read", id=sent["id"], minutes=7))
+    assert message.expires == 1420 and message.status.text() == "Olvasva"
+    monkeypatch.setattr(live.time, "monotonic", lambda: 1421)
+    chat._tick()
+    assert not chat.messages
+    settings.sync()
+    assert "Próbaüzenet" not in open(settings.fileName(), encoding="utf-8").read()
+    chat.stop()
+    page.deleteLater()
