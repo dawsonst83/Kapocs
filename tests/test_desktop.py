@@ -365,3 +365,66 @@ def test_webcard_horizontal_resize_reaches_edge_without_moving(app, tmp_path):
     dash.grid.setGeometry(QRect(0, 0, 640, 480))
     assert web.pos() == anchor
     assert web.geometry().right() == 639
+
+
+def test_quick_windows_callback_is_exported_on_kwin_interface():
+    from kapocs.desktop.programablak import QuickWindows, QUICK_WINDOWS_INTERFACE
+
+    meta = QuickWindows.staticMetaObject
+    exported_interface = meta.indexOfClassInfo("D-Bus Interface")
+    assert exported_interface >= 0
+    assert meta.classInfo(exported_interface).value() == QUICK_WINDOWS_INTERFACE
+    assert meta.indexOfSlot(b"windowEvent(QString,QString,QString)") >= 0
+
+
+def test_quick_window_shortcuts_take_priority_over_tabs_inside_kapocs(app, monkeypatch):
+    from types import SimpleNamespace
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QHBoxLayout, QLabel, QTabWidget, QToolButton, QWidget
+    from kapocs.desktop import programablak
+
+    monkeypatch.setattr(programablak, "QDBusConnection", SimpleNamespace(
+        sessionBus=lambda: SimpleNamespace(registerObject=lambda *args: False),
+        RegisterOption=SimpleNamespace(ExportAllSlots=0),
+    ))
+    kapocs = QWidget()
+    tabs = QTabWidget(kapocs)
+    tabs.addTab(QLabel(), "Első")
+    tabs.addTab(QLabel(), "Második")
+    kapocs.ctrl = SimpleNamespace(locked=False)
+    kapocs.home_page = SimpleNamespace(header_layout=QHBoxLayout(kapocs))
+    kapocs.home_page.header_layout.addWidget(tabs)
+    manager = programablak.QuickWindows(kapocs)
+    for token in ("first", "second", "third"):
+        manager.entries[token] = {"id": token, "button": QToolButton(manager.panel)}
+        manager.row.addWidget(manager.entries[token]["button"])
+    manager.active = "first"
+    switched = []
+    monkeypatch.setattr(programablak, "_unload", lambda name: None)
+
+    def run_script(name, source):
+        switched.append(source)
+        return True
+
+    monkeypatch.setattr(programablak, "_run_script", run_script)
+    try:
+        QTest.keyClick(tabs, Qt.Key.Key_Tab, Qt.KeyboardModifier.ControlModifier)
+        assert manager.active == "second"
+        QTest.keyClick(tabs, Qt.Key.Key_Tab, Qt.KeyboardModifier.ControlModifier)
+        assert manager.active == "third"
+        QTest.keyClick(tabs, Qt.Key.Key_Tab, Qt.KeyboardModifier.ControlModifier)
+        assert manager.active == "first"
+        QTest.keyClick(tabs, Qt.Key.Key_Backtab,
+                       Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+        assert manager.active == "third"
+        assert len(switched) == 4
+        assert all("workspace.raiseWindow(window);" in source for source in switched)
+        assert tabs.currentIndex() == 0
+        QTest.keyClick(QLabel(), Qt.Key.Key_Tab, Qt.KeyboardModifier.ControlModifier)
+        assert len(switched) == 4
+        manager.activate("first")
+        assert "workspace.activeWindow = window;" in switched[-1]
+    finally:
+        app.removeEventFilter(manager)
+        app.aboutToQuit.disconnect(manager.close)

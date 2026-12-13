@@ -1,4 +1,4 @@
-# Kapocs 3.0.8
+# Kapocs 3.0.9
 
 **Csevegés, fájlküldés és fájlkezelés egy ablakban – Linuxra.**
 
