@@ -234,8 +234,8 @@ def test_torrent_kartya_a_letoltesek_oldalon(app, tmp):
     assert card.pause_btn.text() == "Folytatás" and "Szüneteltetve" in card.detail.text()
     item.state = "seeding"
     card.refresh()
-    assert card.badge.text() == "feltöltés" and card.pause_btn.text() == "Feltöltés leállítása"
-    assert card.close_btn.text() == "✕" and "arány" in card.detail.text()
+    assert card.badge.text() == "feltöltés" and card.pause_btn.text() == "Leállítás"
+    assert card.close_btn.text() == "Törlés" and "arány" in card.detail.text()
     item.state = "paused"
     m.remove(item)
     assert item.id not in page.cards_by_id
