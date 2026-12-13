@@ -1,7 +1,7 @@
 """Közös könyvjelzők. A régi URL → cím táblázat mellett tároljuk a mappákat."""
 from PyQt6.QtCore import Qt, QUrl
 from PyQt6.QtGui import QKeySequence, QShortcut
-from PyQt6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
+from PyQt6.QtWidgets import (QApplication, QFileDialog, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
                              QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QToolButton,
                              QTreeWidget, QTreeWidgetItem, QVBoxLayout)
 
@@ -56,12 +56,51 @@ class Bookmarks:
                 folders[url] = folder
             else:
                 folders.pop(url, None)
+        self.store(data, folders)
+
+    def store(self, data, folders):
         self.settings.setValue(BOOKMARKS_KEY, data)
         self.settings.setValue(FOLDERS, folders)
         self.settings.sync()
         for other in self.card.window().findChildren(type(self.card)):
             other.bookmarks.update()
         self.update()
+
+    def import_firefox(self):
+        from .firefox_import import read_html, identity
+        path, _ = QFileDialog.getOpenFileName(self.card, "Firefox-könyvjelzők importálása",
+                                              "", "Firefox HTML (*.html *.htm *.HTML)")
+        if not path:
+            return
+        self.settings.sync()
+        try:
+            result = read_html(path, self.card._bookmarks())
+        except (OSError, ValueError, AssertionError):
+            QMessageBox.warning(self.card, "Importálás", "Nem olvasható a fájl. Válassz legfeljebb 32 MB-os Firefox HTML-exportot.")
+            return
+        summary = (f"Új könyvjelzők száma: {len(result.items)}\n"
+                   f"Már szerepel: {result.duplicates}\nNem támogatott: {result.skipped}")
+        if not result.items:
+            QMessageBox.information(self.card, "Nincs új könyvjelző", summary)
+            return
+        if QMessageBox.question(self.card, "Importálás Firefoxból",
+                                summary + "\n\nHozzáadod az új címeket a mappáikkal együtt?") != QMessageBox.StandardButton.Yes:
+            return
+        self.settings.sync()
+        data, folders = self.card._bookmarks(), self.folders()
+        seen = {identity(url) for url in data}
+        added = 0
+        for url, (title, folder) in result.items.items():
+            if url not in seen:
+                data[url] = title
+                if folder:
+                    folders[url] = folder
+                added += 1
+        self.store(data, folders)
+        if self.settings.status() != self.settings.Status.NoError:
+            QMessageBox.warning(self.card, "Importálás", "A könyvjelzők mentése nem sikerült.")
+            return
+        QMessageBox.information(self.card, "Importálás kész", f"{added} új könyvjelzőt mentettem.")
 
     def edit_current(self):
         url = self.current()
@@ -128,6 +167,7 @@ class Bookmarks:
         label = "Könyvjelző szerkesztése…" if self.current() in data else "Aktuális oldal mentése…"
         menu.addAction(label + "\tCtrl+D", self.edit_current).setEnabled(self.star.isEnabled())
         menu.addAction("Könyvjelzők kezelése…\tCtrl+Shift+O", self.manage)
+        menu.addAction("Importálás Firefoxból…", self.import_firefox)
         if data:
             menu.addSeparator()
         menus = {"": menu}

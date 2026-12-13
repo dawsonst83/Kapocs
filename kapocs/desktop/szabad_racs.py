@@ -105,7 +105,7 @@ class DesktopCardGrid(QGridLayout):
         grid_geometry.setHeight(min(geometry.height(), self.sizeHint().height()))
         super().setGeometry(grid_geometry)
         dash = self.parentWidget()
-        active = dash.visible_ids()
+        active = [cid for cid in dash.visible_ids() if cid != dash.panel_id]
         for cid, (x, y) in dash.positions.items():
             if cid in active and cid not in dash.web_widths:
                 card, _ = dash.cards[cid]

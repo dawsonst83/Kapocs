@@ -20,6 +20,104 @@ def check(path):
     return ""
 
 
+class Probe(QObject):
+    """Egy egyszeri teszt a beállításokból vagy a már nyitott VPN-ablakon belül."""
+    def __init__(self, label, button, field=None, controls=()):
+        super().__init__(label)
+        self.label, self.button, self.field = label, button, field
+        self.controls = [button, *controls]
+        self.proc = None
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.tick)
+        button.clicked.connect(self.run)
+        label.setTextFormat(Qt.TextFormat.PlainText)
+        label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+
+    def show(self, text, color=""):
+        self.label.setStyleSheet(f"font-weight: 600; color: {color};" if color else "")
+        self.label.setText(text)
+
+    def tick(self):
+        elapsed = time.monotonic() - self.started
+        if elapsed > 25:
+            self.proc.kill()
+            self.timer.stop()
+            return
+        self.show(f"● VPN-kapcsolat ellenőrzése…  {elapsed:.1f} mp")
+
+    def run(self):
+        if self.proc is not None:
+            return
+        if not shutil.which("curl"):
+            self.show("● A kapcsolati próbához telepítsd a curl csomagot.", "#dc4545")
+            return
+        if self.field is not None:
+            window = self.field.window()
+            if getattr(window, "vpn_process", None) is not None:
+                self.show("Már fut a VPN. Az elkülönített ablakban kattints az Újramérés gombra.")
+                return
+            error = check(self.field.text())
+            if error:
+                self.show("● " + error, "#dc4545")
+                return
+            if getattr(window, "vpn_check", None) is not None:
+                return
+            window.vpn_check = self
+        for button in self.controls:
+            button.setEnabled(False)
+        self.started = time.monotonic()
+        self.proc = proc = QProcess(self)
+        proc.setStandardErrorFile(QProcess.nullDevice())
+        proc.finished.connect(self.finish)
+        proc.errorOccurred.connect(self.error)
+        self.tick()
+        self.timer.start(200)
+        if self.field is None:
+            from .vpn_probe import command
+            from .vpn_worker import PORT
+            args = command(PORT)
+            proc.start(args[0], args[1:])
+        else:
+            proc.start(sys.executable, [str(Path(__file__).with_name("vpn_worker.py")), "--launch"])
+            proc.write((json.dumps([self.field.text(), None]) + "\n").encode())
+            proc.closeWriteChannel()
+
+    def error(self, error):
+        if error == QProcess.ProcessError.FailedToStart:
+            self.finish(2)
+
+    def finish(self, code, *_):
+        from .vpn_probe import parse, country
+        proc, self.proc = self.proc, None
+        if proc is None:
+            return
+        self.timer.stop()
+        if self.field is not None:
+            self.field.window().vpn_check = None
+        for button in self.controls:
+            button.setEnabled(True)
+        elapsed = time.monotonic() - self.started
+        raw = bytes(proc.readAllStandardOutput())
+        proc.deleteLater()
+        try:
+            if code:
+                raise ValueError
+            ip, loc, seconds = parse(raw)
+        except ValueError:
+            self.show(f"● Sikertelen VPN-próba ({elapsed:.1f} mp). A kapcsolat nem igazolható. "
+                      "Ellenőrizd a hálózatot és a profil lejáratát. A mérőszolgáltatás is lehet elérhetetlen.",
+                      "#dc4545")
+            return
+        caption = "Sikeres VPN-próba, a tesztkapcsolat lezárult" if self.field is not None else "VPN ellenőrizve"
+        self.show(f"● {caption} • {time.strftime('%H:%M:%S')}\n"
+                  f"Kilépő IP: {ip}   •   Ország: {country(loc)}   •   Kapcsolódás: {seconds:.2f} mp", "#169664")
+
+    def cancel(self):
+        if self.proc is not None:
+            self.proc.kill()
+            self.proc.waitForFinished(1000)
+
+
 def settings_tab(layout, settings):
     def note(text):
         label = QLabel(text)
@@ -50,7 +148,8 @@ def settings_tab(layout, settings):
     status = note("")
 
     def refresh():
-        status.setText(check(field.text()) or "A profil formátuma megfelelő. A szerverkapcsolatot a VPN-ablak próbálja ki.")
+        status.setStyleSheet("")
+        status.setText(check(field.text()) or "A profil formátuma megfelelő. Az élő próbához kattints az Ellenőrzés gombra.")
 
     def choose():
         path, _ = QFileDialog.getOpenFileName(field, "WireGuard-profil", str(Path.home()), "WireGuard (*.conf)")
@@ -62,12 +161,17 @@ def settings_tab(layout, settings):
             field.setText(path)
             refresh()
 
-    for title, action in (("Fájl kiválasztása…", choose), ("Ellenőrzés", refresh),
-                          ("Elfelejtés", field.clear)):
-        button = QPushButton(title)
-        button.clicked.connect(action)
+    choose_btn = QPushButton("Fájl kiválasztása…")
+    choose_btn.clicked.connect(choose)
+    test_btn = QPushButton("Ellenőrzés")
+    forget = QPushButton("Elfelejtés")
+    forget.clicked.connect(field.clear)
+    for button in (choose_btn, test_btn, forget):
         buttons.addWidget(button)
     buttons.addStretch()
+    field.probe = Probe(status, test_btn, field, (choose_btn, forget))
+    note("A próba és a VPN-ablak megnyitása a VPN-en át lekéri a Cloudflare-től a kilépő IP-címet "
+         "és annak becsült országát. Az idő a HTTPS-kapcsolat létrejöttéig tartó mérést jelzi.")
     field.textChanged.connect(refresh)
     refresh()
     note("A Mentés csak az elérési utat tárolja. Az Elfelejtés a fájlt nem törli. "
@@ -78,6 +182,9 @@ def settings_tab(layout, settings):
 
 def start(card):
     from .kezdolap_web import normalize_url
+    if getattr(card.window(), "vpn_check", None) is not None:
+        QMessageBox.information(card, "VPN", "Várd meg a folyamatban lévő VPN-próba végét.")
+        return
     path = str(card.settings.value(PROFILE_KEY, "") or "")
     error = check(path)
     if error:
@@ -149,7 +256,15 @@ def browser(url, proxy):
     window.setWindowTitle("Kapocs • VPN • elkülönített böngészés")
     body = QWidget()
     layout = QVBoxLayout(body)
-    status = QLabel("WireGuard • Kapcsolódás…")
+    row = QHBoxLayout()
+    result = QLabel()
+    result.setWordWrap(True)
+    again = QPushButton("Újramérés")
+    row.addWidget(result, 1)
+    row.addWidget(again)
+    layout.addLayout(row)
+    probe = Probe(result, again)
+    status = QLabel("Oldal betöltése…")
     status.setWordWrap(True)
     layout.addWidget(status)
     profile = QWebEngineProfile(window)
@@ -167,7 +282,7 @@ def browser(url, proxy):
         view = card.view
         if not view:
             return
-        status.setText(view.property("vpnStatus") or "WireGuard • Kapcsolódás…")
+        status.setText(view.property("vpnStatus") or "Oldal betöltése…")
 
     def track(index):
         view = card.tabs.widget(index)
@@ -180,9 +295,9 @@ def browser(url, proxy):
                 view.setProperty("vpnStatus", text)
                 report()
 
-            view.loadStarted.connect(lambda: state("WireGuard • Kapcsolódás…"))
+            view.loadStarted.connect(lambda: state("Oldal betöltése…"))
             view.loadFinished.connect(lambda ok: state(
-                "WireGuard • Az oldal betöltődött az elkülönített ablakban." if ok else
+                "Az oldal betöltődött az elkülönített ablakban." if ok else
                 "Nem sikerült betölteni az oldalt. Ellenőrizd a címet és a VPN-profilt. "
                 "24 óra inaktivitás után új Kaspersky-profilra lehet szükség."))
         report()
@@ -191,7 +306,8 @@ def browser(url, proxy):
     track(0)
 
     def download(req):
-        name = os.path.basename(req.suggestedFileName()) or "letoltes"
+        from .letoltes import web_download_name
+        name = web_download_name(req)
         path, _ = QFileDialog.getSaveFileName(window, "Mentés VPN-en keresztül",
                                               str(Path(downloads_dir()) / name))
         if not path:
@@ -216,7 +332,9 @@ def browser(url, proxy):
     timer.timeout.connect(lambda: app.exit(3) if proxy.poll() is not None else None)
     timer.start(1000)
     window.show()
+    probe.run()
     code = app.exec()
+    probe.cancel()
     card.shutdown()
     sip.delete(card)
     return code

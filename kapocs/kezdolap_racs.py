@@ -329,6 +329,7 @@ class DashWidget(QWidget):
         """cards: {azonosító: (widget, megjelenő név)} – defaults: {azonosító: alapméret} (sorrendben)."""
         super().__init__(parent)
         self.settings, self.cards, self.defaults = settings, cards, defaults
+        self.panel_id = None
         self.grid = QGridLayout(self)
         self.grid.setContentsMargins(0, 0, 0, 0)
         self.grid.setSpacing(14)
@@ -373,7 +374,7 @@ class DashWidget(QWidget):
             self.grid.takeAt(0)
         for r in range(40):
             self.grid.setRowStretch(r, 0)
-        vis = self.visible_ids()
+        vis = [cid for cid in self.visible_ids() if cid != self.panel_id]
         self.placed_full = pack(
             [(c, self.card_span(c, self.layout_data["span"][c], width), self.rowspan_of(c))
              for c in vis],
@@ -382,6 +383,8 @@ class DashWidget(QWidget):
         )
         spans = {cid: span for cid, _, _, span, _ in self.placed_full}
         for cid, (w, _t) in self.cards.items():
+            if cid == self.panel_id:
+                continue
             w.setVisible(cid in vis)
             h = self.height_of(cid)
             if h > 0:
@@ -391,6 +394,10 @@ class DashWidget(QWidget):
                 height = max(h, self.minimum_card_height(cid, card_width))
                 if w.minimumHeight() != height or w.maximumHeight() != height:
                     w.setFixedHeight(height)
+            elif hasattr(w, "home_height"):
+                self._auto_min_h.pop(cid, None)
+                if w.minimumHeight() != w.home_height or w.maximumHeight() != w.home_height:
+                    w.setFixedHeight(w.home_height)
             else:
                 w.setMaximumHeight(16777215)
                 if cid in self._auto_min_h:

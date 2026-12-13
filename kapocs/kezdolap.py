@@ -63,6 +63,8 @@ class TransferHistoryDelegate(QStyledItemDelegate):
 
 
 class HomePage(QWidget):
+    web_title_changed = pyqtSignal()
+
     def __init__(self, ctrl, parent=None):
         super().__init__(parent)
         self.ctrl = ctrl
@@ -786,6 +788,7 @@ class HomePage(QWidget):
 
     def _webcard_changed(self, data: dict):
         self.dash.rename_card(data["id"], data["title"])
+        self.web_title_changed.emit()
         self._save_webcards()
         self._reflow()
 
