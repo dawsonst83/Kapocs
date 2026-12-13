@@ -2,6 +2,7 @@
 from .frissites import *  # noqa: F401,F403
 from .zar import *  # noqa: F401,F403
 from .kezdolap_gyors import QuickActionsCard
+from .elo_beszelgetes import READ_MINUTES_KEY, read_minutes
 from .naptar import HU_HOLIDAYS  # noqa: F401
 from .rendszer import board_fans, fan_choice, fmt_rpm  # noqa: F401
 from PyQt6.QtWidgets import QComboBox  # noqa: E402
@@ -361,6 +362,18 @@ class SettingsDialog(QDialog):
 
         # ---------------------------------------------------- Üzenetküldés
         t = new_tab(mac_tile_icon("message-circle", "#0a7cff"), "Üzenetküldés")
+        live_box = QGroupBox("Élő beszélgetés")
+        live_row = QHBoxLayout(live_box)
+        live_row.addWidget(QLabel("Olvasási idő"))
+        read_time = QSpinBox()
+        read_time.setRange(5, 60)
+        read_time.setSuffix(" perc")
+        read_time.setValue(read_minutes(ctrl.settings.value(READ_MINUTES_KEY, 5)))
+        read_time.setToolTip("Az üzenet az első megtekintés után ennyi ideig marad a beszélgetésben.")
+        read_time.valueChanged.connect(lambda value: ctrl.settings.setValue(READ_MINUTES_KEY, value))
+        live_row.addWidget(read_time)
+        live_row.addStretch(1)
+        t.addWidget(live_box)
         box = QGroupBox("Csevegők a bal oldali sávban")
         v = QVBoxLayout(box)
         tip = QLabel("Amelyiket bekapcsolod, saját ikont kap a bal sávban, és a Kapocs ablakában fut, "

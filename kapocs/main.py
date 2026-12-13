@@ -977,6 +977,7 @@ class Controller:
             self.tray.hide()
         self.downloads.shutdown()             # a félbemaradt letöltések a következő induláskor folytatódnak
         self.web.stop()
+        self.window.remote_page.chat.stop()
         for card in self.window.remote_page.cards.cards() + self.window.nearby_page.cards.cards():
             card.abort()
         if self.ls_core is not None:

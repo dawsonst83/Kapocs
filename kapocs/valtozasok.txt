@@ -1,5 +1,9 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.1.1
+- A Fájlküldés Internet részén kódos élő beszélgetés indítható. A két fél üzenetet, fájlt és vágólaptartalmat küldhet, az elolvasott üzenetek mellett megjelenik az állapot.
+- A beszélgetés a jobb alsó sarokban, görgethető panelen jelenik meg. Az olvasási idő 5–60 perc, alapból 5 perc. Beszélgetési előzmény nem kerül mentésre.
+
 ## 3.1.0
 - A Letöltések tetején kétperces sebességdiagram és kattintható statisztika van. Az állapotoknál a darabszám, a letöltött, a hátralévő és a teljes méret látszik.
 - A letöltési kártyákon a százalék a színátmenetes sáv mozgó pontja fölött jelenik meg. A fájlnév, a hátralévő méret és idő a sáv fölött, az azonos méretű műveletgombok a jobb szélen jelennek meg.

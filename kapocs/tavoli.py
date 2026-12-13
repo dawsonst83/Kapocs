@@ -3,6 +3,7 @@ from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .messenger import *  # noqa: F401,F403
 from .localsend import *  # noqa: F401,F403
+from .elo_beszelgetes import LiveChat
 
 # ================================================================ Magic Wormhole – segédek
 # A wormhole-kód formája: szám-szó-szó (pl. 7-crossover-clockwork), néha több szóval.
@@ -86,16 +87,21 @@ def friendly_error(output: str) -> str:
 class TransferCard(QFrame):
     """Egy wormhole-küldés vagy -fogadás kártyája: futtatja a 'wormhole' programot."""
 
-    def __init__(self, ctrl, exe: str, mode: str, path: str = None, code: str = None):
+    code_ready = pyqtSignal(str)
+    files_received = pyqtSignal(list)
+
+    def __init__(self, ctrl, exe: str, mode: str, path: str = None, code: str = None, *, chat=False):
         super().__init__()
         card_frame(self)
         self.ctrl, self.exe, self.mode = ctrl, exe, mode
         self.path, self.code = path, code
+        self.chat = chat
         self.buf = ""
         self.lines = deque(maxlen=12)
         self.tmpdir = None
         self.results = []
         self.cancelled = False
+        self.transferring = False
         self.ended = False
         self.downloads = save_dir()
         name = os.path.basename(os.path.normpath(path)) if path else ""
@@ -105,7 +111,7 @@ class TransferCard(QFrame):
         esc = lambda t: (str(t or "").replace("&", "&amp;").replace("<", "&lt;")   # noqa: E731
                          .replace(">", "&gt;"))                     # a fájlnévben lehet & vagy <
         self.title = QLabel(f"<b>📤 Küldés:</b> {esc(name)}" if mode == "send"
-                            else f"<b>📥 Fogadás</b> – kód: {esc(code)}")
+                            else "<b>📥 Fogadás</b>" if chat else f"<b>📥 Fogadás</b> – kód: {esc(code)}")
         self.title.setTextFormat(Qt.TextFormat.RichText)
         head.addWidget(self.title, 1)
         self.open_btn = QPushButton("Mappa megnyitása")
@@ -205,11 +211,13 @@ class TransferCard(QFrame):
             return
         m = re.search(r"Receiving (file|directory)\s*\(([^)]*)\)\s*into:\s*(.+)", line)
         if m:
+            self.transferring = True
             what = "Mappa" if m.group(1) == "directory" else "Fájl"
             self.status.setText(f"{what} fogadása: {m.group(3).strip()}")
             self.detail.setText(m.group(2).replace("bytes", "bájt"))
             return
         if re.match(r"(Sending|Receiving)\s*\(", line):
+            self.transferring = True
             self.status.setText("Átvitel folyamatban…" if self.mode == "receive"
                                 else "Küldés folyamatban… A másik fél elfogadta.")
             self.code_row.hide()
@@ -232,6 +240,10 @@ class TransferCard(QFrame):
 
     def show_code(self, code: str):
         self.code = code
+        if self.chat:
+            self.status.setText("Várakozás a fájl fogadására…")
+            self.code_ready.emit(code)
+            return
         self.code_edit.setText(code)
         self.code_row.show()
         QApplication.clipboard().setText(code)
@@ -292,13 +304,17 @@ class TransferCard(QFrame):
             name = os.path.basename(os.path.normpath(self.path))
             self.status.setText("✅ Kész! A másik fél megkapta.")
             self.detail.setText(name)
-            self.ctrl.notify("Fájl elküldve", name)
-            record_transfer("tavoli", "out", name, "kóddal", self.path)
+            if not self.chat:
+                self.ctrl.notify("Fájl elküldve", name)
+                record_transfer("tavoli", "out", name, "kóddal", self.path)
         else:
             names = ", ".join(os.path.basename(p) for p in self.results)
             self.status.setText(f"✅ Megérkezett ide: {short_path(self.downloads)}")
             self.detail.setText(names)
             self.open_btn.show()
+            if self.chat:
+                self.files_received.emit(self.results)
+                return
             self.ctrl.notify("Fájl megérkezett", names)
             if self.results:
                 extra = f" (+{len(self.results) - 1})" if len(self.results) > 1 else ""
@@ -314,7 +330,7 @@ class TransferCard(QFrame):
         self.hint.hide()
         self.status.setText("❌ " + message)
         tech = "\n".join(list(self.lines)[-3:])
-        self.detail.setText(f"Részletek:\n{tech}" if tech else "")
+        self.detail.setText(f"Részletek:\n{tech}" if tech and not self.chat else "")
         self.close_btn.setText("Eltávolítás")
 
     def _cleanup(self):
@@ -414,7 +430,12 @@ class RemotePage(QFrame):
 
         self.cards = CardList()
         lay.addWidget(self.cards, 1)
-        lay.addStretch(0)
+        lay.addStretch(1)
+        self.chat = LiveChat(ctrl, TransferCard, find_wormhole)
+        chat_row = QHBoxLayout()
+        chat_row.addStretch(1)
+        chat_row.addWidget(self.chat, 100)
+        lay.addLayout(chat_row)
         self.send_box, self.recv_box = send_box, recv_box
         self.refresh_state()
 
