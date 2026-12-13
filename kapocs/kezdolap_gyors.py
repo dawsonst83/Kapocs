@@ -140,7 +140,7 @@ def launch_quick_action(item, rgb, parent, report, *, place_window=False):
         if gio and place_window:
             from .desktop.programablak import arm_quick_launch
 
-            arm_quick_launch(parent, target)
+            arm_quick_launch(parent, item)
         if not gio or not QProcess.startDetached(gio, ["launch", target])[0]:
             report("Az alkalmazás indítása sikertelen.")
     elif kind == "rgb":

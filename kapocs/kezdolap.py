@@ -756,7 +756,7 @@ class HomePage(QWidget):
 
     # --- weblap-kártyák
     def _attach_webcard(self, data: dict, store: bool = True) -> "WebCard":
-        card = WebCard(data)
+        card = WebCard(data, settings=self.ctrl.settings)
         download_handler = getattr(self.ctrl, "on_download", None)
         if download_handler is not None:
             card.download_requested.connect(download_handler)

@@ -373,3 +373,27 @@ def test_link_sugo_rovid():
     assert first == "dl.example.com/files/Big Film.mp4?…" and "Link másolása" in tip
     assert len(url_tooltip("https://h.net/" + "a" * 300 + ".mkv").split("\n")[0]) <= 90
     assert url_tooltip("") == ""
+
+
+def test_letoltes_kozbeni_atnevezes_mentes_es_utkozes(app, tmp_path):
+    from pathlib import Path
+    from kapocs.letoltes import Download, DownloadManager
+
+    store = str(tmp_path / "downloads.json")
+    manager = DownloadManager(store=store, autostart=False)
+    item = Download(manager, url="https://example.com/file.mp4", name="eredeti.mp4",
+                    folder=str(tmp_path), path=str(tmp_path / "eredeti.mp4"), state="running")
+    manager.items.append(item)
+    Path(item.part).write_bytes(b"partial download")
+    assert item.rename_on_completion("uj.mp4")
+    assert Path(item.part).read_bytes() == b"partial download"
+
+    restored = DownloadManager(store=store, autostart=False).items[0]
+    assert restored.final_name == "uj.mp4"
+    assert restored.part == item.part
+    existing = tmp_path / "uj.mp4"
+    existing.write_bytes(b"existing file")
+    restored._complete()
+    assert existing.read_bytes() == b"existing file"
+    assert restored.name == "uj (1).mp4"
+    assert Path(restored.path).read_bytes() == b"partial download"

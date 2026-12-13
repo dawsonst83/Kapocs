@@ -116,6 +116,13 @@ class DesktopCardGrid(QGridLayout):
         for cid in adjusted:
             card = dash.cards[cid][0]
             target = card.geometry()
+            if cid in dash.web_widths:
+                target.setWidth(dash.web_widths[cid])
+                anchor = dash.positions[cid][0]
+                minimum = max(1, card.minimumWidth(), card.minimumSizeHint().width())
+                target.moveLeft(min(max(0, anchor), max(0, bounds.width() - minimum)))
+                target.setWidth(dash.web_width(cid, target, occupied, bounds.width()))
+                card.resize(target.size())
             if cid == "cooling":
                 target.moveTop(rgb_rect.bottom() + gap + 1)
             card.move(free_card_position(target, occupied, bounds, gap))
@@ -162,6 +169,32 @@ class DesktopEditOverlay(EditOverlay):
                 height = min(nearby, key=lambda size: abs(size - height))
         return span, height
 
+    def _preview_geometry(self, position):
+        if not (self.cid.startswith("web-") and self.resize_axes[0]):
+            return super()._preview_geometry(position)
+        target = self.card.geometry()
+        delta = position - self.resize_origin
+        if self.resize_axes[1]:
+            target.setHeight(max(target.height() + delta.y(),
+                                 self.dash.minimum_card_height(self.cid, target.width())))
+        target.setWidth(max(1, target.width() + delta.x()))
+        neighbors = [self.dash.cards[cid][0].geometry() for cid in self.dash.visible_ids() if cid != self.cid]
+        target.setWidth(self.dash.web_width(self.cid, target, neighbors, self.dash.width()))
+        return target
+
+    def _commit_resize(self, position):
+        if not (self.cid.startswith("web-") and self.resize_axes[0]):
+            super()._commit_resize(position)
+            return
+        target = self._preview_geometry(position)
+        if target == self.card.geometry():
+            return
+        self.dash.positions[self.cid] = (target.x(), target.y())
+        self.dash.web_widths[self.cid] = target.width()
+        self.dash.save_positions()
+        height = target.height() if self.resize_axes[1] else None
+        self.dash.resize_card(self.cid, height=height)
+
     def _fill_sizes(self):
         super()._fill_sizes()
         references = self.height_references()
@@ -177,6 +210,7 @@ class DesktopEditOverlay(EditOverlay):
 class DesktopDashboard(DashWidget):
     def __init__(self, *args, **kwargs):
         self.positions = {}
+        self.web_widths = {}
         self.default_span_scale = 1.0
         self.viewport_height = 0
         super().__init__(*args, **kwargs)
@@ -210,10 +244,46 @@ class DesktopDashboard(DashWidget):
             self.positions = {
                 cid: (int(point[0]), int(point[1]))
                 for cid, point in values.items()
-                if isinstance(point, list) and len(point) == 2
+                if isinstance(point, list) and len(point) in (2, 3)
+            }
+            self.web_widths = {
+                cid: int(values[cid][2]) for cid in self.positions
+                if cid.startswith("web-") and len(values[cid]) == 3 and int(values[cid][2]) > 0
             }
         except (ValueError, TypeError, OverflowError, AttributeError):
             self.positions = {}
+            self.web_widths = {}
+
+    def save_positions(self):
+        values = {cid: [*point, self.web_widths[cid]] if cid in self.web_widths else point
+                  for cid, point in self.positions.items()}
+        self.settings.setValue(POSITIONS_KEY, json.dumps(values))
+        self.settings.sync()
+
+    def web_width(self, cid, target, neighbors, right_edge):
+        card = self.cards[cid][0]
+        minimum = max(1, card.minimumWidth(), card.minimumSizeHint().width())
+        gap = self.grid.spacing()
+        right_limits = [right_edge]
+        right_limits.extend(rect.left() - gap for rect in neighbors
+                            if rect.left() > target.left()
+                            and target.top() <= rect.bottom() + gap
+                            and target.bottom() >= rect.top() - gap)
+        return max(minimum, min(target.width(), min(right_limits) - target.left()))
+
+    def resize_card(self, cid, span=None, height=None):
+        if span is not None and cid in self.web_widths:
+            self.web_widths.pop(cid)
+            self.save_positions()
+        super().resize_card(cid, span, height)
+
+    def remove_card(self, cid):
+        if cid in self.positions:
+            self.positions.pop(cid)
+            self.web_widths.pop(cid, None)
+            self.save_positions()
+        super().remove_card(cid)
+
 
     def minimum_card_height(self, cid, width):
         if cid not in RESPONSIVE_HEIGHT_CARDS:
@@ -261,13 +331,13 @@ class DesktopDashboard(DashWidget):
             )
         self.positions.pop(cid, None)
         self.positions[cid] = (position.x(), position.y())
-        self.settings.setValue(POSITIONS_KEY, json.dumps(self.positions))
-        self.settings.sync()
+        self.save_positions()
         self.grid.invalidate()
         self.grid.activate()
         event.acceptProposedAction()
 
     def reset(self):
         self.positions.clear()
+        self.web_widths.clear()
         self.settings.remove(POSITIONS_KEY)
         super().reset()

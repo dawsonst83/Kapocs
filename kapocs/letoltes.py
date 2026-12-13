@@ -153,7 +153,7 @@ class Download(QObject):
     changed = pyqtSignal(object)
 
     FIELDS = ("id", "url", "name", "folder", "path", "total", "done", "state", "error", "referrer",
-              "ua", "cookies", "added", "ended", "source", "note", "checksum", "verify")
+              "ua", "cookies", "added", "ended", "source", "note", "checksum", "verify", "final_name")
 
     def __init__(self, mgr, **kw):
         super().__init__(mgr)
@@ -161,6 +161,7 @@ class Download(QObject):
         self.id = str(kw.get("id") or uuid.uuid4().hex[:12])
         self.url = str(kw.get("url") or "")
         self.name = safe_name(kw.get("name") or "")
+        self.final_name = safe_name(kw.get("final_name") or "")
         self.folder = safe_download_folder(kw.get("folder")) or save_dir()   # a mentett listára is
         self.path = str(kw.get("path") or "")
         self.total = int(kw.get("total") or 0)
@@ -418,23 +419,38 @@ class Download(QObject):
         v = r.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute)
         return int(v) if v is not None else 0
 
+    def rename_on_completion(self, name):
+        if self.finished:
+            return False
+        self.final_name = safe_name(name)
+        self.mgr.save()
+        self._emit(True)
+        return True
+
     def _complete(self):
         if not self.path:
             self.state, self.error = "error", "A szerver nem küldött adatot."
             self.mgr.item_done(self)
             return
         final = self.path
-        if os.path.lexists(final):
+        renamed = bool(self.final_name and self.final_name != os.path.basename(final))
+        if renamed:
+            final = self.mgr.reserve_path(os.path.dirname(final), self.final_name)
+        elif os.path.lexists(final):
             final = unique_path(os.path.dirname(final), os.path.basename(final))
         try:
             if not os.path.exists(self.part):
                 open(self.part, "wb").close()          # üres fájl
             os.replace(self.part, final)
         except OSError as e:
+            if renamed:
+                self.mgr.release_path(final)
             self.state, self.error = "error", f"Nem sikerült a helyére tenni: {e.strerror or e}"
             self.mgr.item_done(self)
             return
+        self.mgr.release_path(self.path)
         self.path, self.name = final, os.path.basename(final)
+        self.final_name = ""
         if not self.total:
             self.total = self.done
         self.state, self.error, self.ended = "done", "", time.time()
@@ -978,7 +994,6 @@ class DownloadCard(QFrame):
         head = QHBoxLayout()
         self.title = QLabel()
         self.title.setTextFormat(Qt.TextFormat.PlainText)
-        self.title.setTextFormat(Qt.TextFormat.PlainText)
         f = self.title.font()
         f.setBold(True)
         self.title.setFont(f)
@@ -1002,7 +1017,8 @@ class DownloadCard(QFrame):
         lay.addLayout(head)
         self.bar = QProgressBar()
         self.bar.setTextVisible(False)
-        self.bar.setFixedHeight(8)
+        self.bar.setFixedHeight(12)
+        self.bar.setAccessibleName("Letöltés állapota")
         lay.addWidget(self.bar)
         self.detail = QLabel()
         self.detail.setWordWrap(True)
@@ -1016,9 +1032,12 @@ class DownloadCard(QFrame):
 
     def refresh(self):
         d = self.item
-        self.title.setText(d.name or name_from_url(d.url) or d.url)
+        self.title.setText(getattr(d, "final_name", "") or d.name or name_from_url(d.url) or d.url)
         self.title.setToolTip(url_tooltip(d.url))
-        if d.total:
+        if d.state == "done":
+            self.bar.setRange(0, 1000)
+            self.bar.setValue(1000)
+        elif d.total:
             self.bar.setRange(0, 1000)
             self.bar.setValue(int(1000 * min(d.done, d.total) / d.total))
         elif d.state == "running":
@@ -1026,10 +1045,15 @@ class DownloadCard(QFrame):
         else:
             self.bar.setRange(0, 1000)
             self.bar.setValue(1000 if d.state == "done" else 0)
-        self.bar.setVisible(d.state != "done")
+        self.bar.setVisible(d.state != "cancelled")
+        stops = {"done": ("#16a34a", "#0f766e"), "error": ("#ef4444", "#b91c1c"),
+                 "paused": ("#f59e0b", "#d97706")}
+        self._progress_style(*stops.get(d.state, ("#14b8a6", "#2563eb")))
         size = human_size(d.done) + (f" / {human_size(d.total)}" if d.total else "")
         parts = []
         if d.state == "running":
+            if d.total:
+                parts.append(f"{min(100, int(100 * d.done / d.total))}%")
             parts.append(size)
             if d.speed > 0:
                 parts.append(f"{human_size(d.speed)}/s")
@@ -1037,6 +1061,7 @@ class DownloadCard(QFrame):
             if eta >= 0:
                 parts.append(f"még {human_time(eta)}")
         elif d.state == "done":
+            parts.append("✓ Kész")
             parts.append(human_size(d.total or d.done))
             parts.append(short_path(os.path.dirname(d.path)))
             if d.ended:
@@ -1065,6 +1090,34 @@ class DownloadCard(QFrame):
         self.close_btn.setText("✕" if d.finished else "Mégse")
         self.close_btn.setToolTip("Levétel a listáról (a fájl megmarad)" if d.finished
                                   else "A letöltés megszakítása")
+
+    def _progress_style(self, start, end):
+        style = (
+            "QProgressBar { background: rgba(91, 105, 127, 48); border: none; border-radius: 6px; }"
+            "QProgressBar::chunk { border-radius: 6px; background: "
+            f"qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {start}, stop:1 {end}); }}"
+        )
+        if style != self.bar.styleSheet():
+            self.bar.setStyleSheet(style)
+
+    def _rename(self):
+        item = self.item
+        current = item.final_name or item.name or name_from_url(item.url)
+        text, accepted = QInputDialog.getText(self, "Letöltés átnevezése",
+                                              "A kész fájl neve:", text=current)
+        if not accepted:
+            return
+        name = self.page.custom_name(text, current)
+        if not name:
+            return
+        destination = os.path.join(item.folder, name)
+        if (destination != item.path and
+                (destination in item.mgr.reserved or os.path.lexists(destination)
+                 or os.path.lexists(destination + ".part"))):
+            QMessageBox.information(self, "Letöltés átnevezése", "Ez a név már foglalt. Válassz másikat.")
+            return
+        if not item.rename_on_completion(name):
+            QMessageBox.information(self, "Letöltés átnevezése", "A letöltés időközben befejeződött.")
 
     def _refresh_check(self):
         d = self.item
@@ -1142,6 +1195,8 @@ class DownloadCard(QFrame):
             m.addAction(lucide_icon("download", "#5D6166"), "Letöltés torrentként…",
                         lambda: self.page.add_torrent(p))
             m.addSeparator()
+        if isinstance(self.item, Download) and not self.item.finished:
+            m.addAction("Átnevezés…", self._rename)
         m.addAction("Ellenőrzőösszeg (SHA256) megadása…", self._ask_checksum)
         if self.item.checksum and self.item.state == "done":
             m.addAction("Ellenőrzés újra", lambda: self.page.mgr.verify(self.item))
@@ -1213,7 +1268,7 @@ class TorrentCard(DownloadCard):
             self.badge.setStyleSheet("background: #FDEFD3; color: #8A5300; border-radius: 6px; "
                                      "padding: 1px 8px; font-size: 11px;")
         color = SEED_COLOR if d.state == "seeding" else TORRENT_COLOR
-        self.bar.setStyleSheet(f"QProgressBar::chunk {{ background: {color}; border-radius: 3px; }}")
+        self._progress_style(color, color)
         if running and d.phase == "metadata":
             self.bar.setRange(0, 0)
         else:

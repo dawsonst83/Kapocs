@@ -334,3 +334,34 @@ def test_desktop_resume_restores_home_and_respects_lock(app, monkeypatch):
     watcher.restore()
     assert selections == [7]
     window.close()
+
+
+def test_webcard_horizontal_resize_reaches_edge_without_moving(app, tmp_path):
+    from PyQt6.QtCore import QPoint, QRect
+    from kapocs.desktop.szabad_racs import DesktopDashboard, DesktopEditOverlay
+
+    settings = QSettings(str(tmp_path / "web-width.ini"), QSettings.Format.IniFormat)
+    disk, web = QLabel("Disk"), QLabel("Web")
+    disk.setFixedSize(180, 100)
+    web.setMinimumSize(120, 100)
+    dash = DesktopDashboard(settings, {"disk:test": (disk, "Disk"), "web-test": (web, "Web")},
+                            {"disk:test": 10, "web-test": 14})
+    dash.resize(640, 480)
+    dash.positions = {"disk:test": (0, 0), "web-test": (194, 0)}
+    dash.place(640)
+    dash.grid.setGeometry(QRect(0, 0, 640, 480))
+    anchor = web.pos()
+    overlay = DesktopEditOverlay(web, "web-test", "Web", dash)
+    overlay.resize_axes = (True, False)
+    overlay.resize_origin = QPoint(0, 0)
+    position = QPoint(640, 0)
+    preview = overlay._preview_geometry(position)
+    assert preview.topLeft() == anchor
+    assert preview.right() == 639
+    overlay._commit_resize(position)
+
+    dash.load_positions()
+    dash.place(640)
+    dash.grid.setGeometry(QRect(0, 0, 640, 480))
+    assert web.pos() == anchor
+    assert web.geometry().right() == 639
