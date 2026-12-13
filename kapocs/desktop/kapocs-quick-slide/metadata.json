@@ -1,0 +1,12 @@
+{
+    "KPlugin": {
+        "Id": "kapocs-quick-slide",
+        "Name": "Kapocs ablakváltás",
+        "Description": "A Kapocshoz rögzített ablak lefelé csúszik váltáskor",
+        "Version": "1.0",
+        "License": "MIT",
+        "EnabledByDefault": false
+    },
+    "KPackageStructure": "KWin/Effect",
+    "X-Plasma-API": "javascript"
+}

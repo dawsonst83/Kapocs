@@ -269,30 +269,36 @@ class EditOverlay(QWidget):
                 self.press = pos
                 self.setCursor(Qt.CursorShape.ClosedHandCursor)
 
+    def _commit_resize(self, position):
+        span, height = self._requested_size(position)
+        if span is not None or height is not None:
+            self.dash.resize_card(self.cid, span, height)
+
+    def _preview_geometry(self, position):
+        span, height = self._requested_size(position)
+        geometry = self.card.geometry()
+        if span is not None:
+            width = self.dash.width()
+            actual_span = self.dash.card_span(self.cid, span, width)
+            geometry.setWidth(round(width * actual_span / COLS))
+            geometry.moveLeft(min(geometry.left(), width - geometry.width()))
+        if height is not None:
+            geometry.setHeight(max(height, self.dash.minimum_card_height(self.cid, geometry.width())))
+        return geometry
+
     def mouseReleaseEvent(self, e):
         if self.resize_origin is not None and e.button() == Qt.MouseButton.LeftButton:
-            span, height = self._requested_size(e.globalPosition().toPoint())
-            self.resize_origin = None
             self.preview.hide()
             self.preview.deleteLater()
             self.preview = None
-            if span is not None or height is not None:
-                self.dash.resize_card(self.cid, span, height)
+            self._commit_resize(e.globalPosition().toPoint())
+            self.resize_origin = None
         self.press = None
         self._hover_cursor(e.position().toPoint())
 
     def mouseMoveEvent(self, e):
         if self.resize_origin is not None:
-            span, height = self._requested_size(e.globalPosition().toPoint())
-            geometry = self.card.geometry()
-            if span is not None:
-                width = self.dash.width()
-                actual_span = self.dash.card_span(self.cid, span, width)
-                geometry.setWidth(round(width * actual_span / COLS))
-                geometry.moveLeft(min(geometry.left(), width - geometry.width()))
-            if height is not None:
-                geometry.setHeight(max(height, self.dash.minimum_card_height(self.cid, geometry.width())))
-            self.preview.setGeometry(geometry)
+            self.preview.setGeometry(self._preview_geometry(e.globalPosition().toPoint()))
             return
         if self.press is None:
             self._hover_cursor(e.position().toPoint())

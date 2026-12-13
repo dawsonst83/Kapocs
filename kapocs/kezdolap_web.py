@@ -16,6 +16,7 @@ from .router import default_gateway
 
 WEB_KEY = "home/webcards"
 WEB_PREFIX = "web-"
+BOOKMARKS_KEY = "home/web_bookmarks"
 WEB_SPAN = 6                                  # alapból fél szélesség
 HEIGHTS = (("Alacsony", 320), ("Közepes", 480), ("Magas", 680), ("Nagyon magas", 900))
 ZOOMS = (50, 67, 75, 90, 100, 110, 125)
@@ -127,6 +128,31 @@ class WebCardPage(QWebEnginePage):
         return self.open_tab(make_current=not background).page()
 
 
+class BookmarkButton(QToolButton):
+    def sizeHint(self):
+        size = super().sizeHint()
+        width = self.parentWidget().width()
+        size.setWidth(width - round(width * 0.30))
+        return size
+
+
+class BookmarkTabs(QTabWidget):
+    def __init__(self):
+        super().__init__()
+        self.bookmarks = BookmarkButton(self)
+        self.bookmarks.setText("Könyvjelzők")
+        self.bookmarks.setAutoRaise(True)
+        self.bookmarks.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.bookmarks.setMenu(QMenu(self.bookmarks))
+        self.setCornerWidget(self.bookmarks, Qt.Corner.TopRightCorner)
+        self.setUsesScrollButtons(True)
+
+    def minimumSizeHint(self):
+        size = super().minimumSizeHint()
+        size.setWidth(0)
+        return size
+
+
 # ---------------------------------------------------------------- a kártya
 class WebCard(HCard):
     """Egy weboldal a Kezdőlapon. Jelzések: changed(dict) – beállítás változott; remove_requested(id)."""
@@ -134,9 +160,10 @@ class WebCard(HCard):
     remove_requested = pyqtSignal(str)
     download_requested = pyqtSignal(object)
 
-    def __init__(self, data: dict, parent=None):
+    def __init__(self, data: dict, parent=None, *, settings=None):
         super().__init__(data["title"], "globe", parent)
         self.data = dict(data)
+        self.settings = settings if settings is not None else QSettings(APP_ID, APP_ID)
         self.loaded = False
         head = self.lay.itemAt(0).layout()
         self.reload_btn = QToolButton()
@@ -170,7 +197,8 @@ class WebCard(HCard):
         navigation.addWidget(self._navigation_button("plus", "Új lap", self._open_new_tab))
         self.lay.addLayout(navigation)
 
-        self.tabs = QTabWidget()
+        self.tabs = BookmarkTabs()
+        self.tabs.bookmarks.menu().aboutToShow.connect(self._fill_bookmarks)
         self.tabs.setDocumentMode(True)
         self.tabs.setMovable(True)
         self.tabs.setElideMode(Qt.TextElideMode.ElideRight)
@@ -186,6 +214,39 @@ class WebCard(HCard):
     @property
     def view(self):
         return self.tabs.currentWidget()
+
+    def _bookmarks(self):
+        return {url: str(title) for url, title in self.settings.value(BOOKMARKS_KEY, {}, type=dict).items()
+                if normalize_url(url)}
+
+    def _fill_bookmarks(self):
+        menu = self.tabs.bookmarks.menu()
+        menu.clear()
+        view = self.view
+        url = view.url().toString() if view is not None else ""
+        bookmarks = self._bookmarks()
+        if url in bookmarks:
+            menu.addAction("Aktuális oldal eltávolítása", lambda: self._set_bookmark(url, None))
+        else:
+            title = view.title().strip() if view is not None else ""
+            add = menu.addAction("Aktuális oldal mentése",
+                                 lambda: self._set_bookmark(url, title or title_from_url(url)))
+            add.setEnabled(bool(normalize_url(url)))
+        if bookmarks:
+            menu.addSeparator()
+            for target, label in bookmarks.items():
+                action = menu.addAction(label.replace("&", "&&"),
+                                        lambda checked=False, address=target: self.view.setUrl(QUrl(address)))
+                action.setToolTip(target)
+
+    def _set_bookmark(self, url, title):
+        bookmarks = self._bookmarks()
+        if title is None:
+            bookmarks.pop(url, None)
+        elif normalize_url(url):
+            bookmarks[url] = title
+        self.settings.setValue(BOOKMARKS_KEY, bookmarks)
+        self.settings.sync()
 
     def _navigation_button(self, icon, label, action):
         button = QToolButton()
