@@ -44,6 +44,8 @@ def test_web_panel(ctrl_home, monkeypatch):
             assert view is a.view and view.isVisible() and a.tabs.count() == 2
             assert p.x() >= w.stack.geometry().right()
             assert p.width() >= 300
+            assert p.contentsMargins().left() == 17
+            assert p.contentsMargins().top() == 1
             h._reflow()
             assert a.parentWidget() is p
         initial = w.size()

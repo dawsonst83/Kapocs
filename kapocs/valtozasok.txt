@@ -1,7 +1,8 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
 ## 3.1.8
-- A verziószám és a dokumentáció frissült. A program működése a 3.1.7-es kiadáshoz képest változatlan.
+- A Kezdőlap szerkesztésekor a webkártyákat és a többi kártyát is szabadon mozgathatod. A Shift nyomva tartásával kikapcsolhatod az igazítást. A nézet szélén húzás közben görgethetsz.
+- A Messenger mellett a webpanel is vékony, lekerekített keretet kapott. A két panel között 16 képpont marad.
 
 ## 3.1.7
 - A webkártyákhoz külön beállíthatod a jobb oldali panel szélességét 20 és 80% között.

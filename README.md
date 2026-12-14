@@ -1,5 +1,7 @@
 # Kapocs 3.1.8
 
+A Kezdőlap rácsikonjára kattintva bármelyik kártyát áthúzhatod, a webkártyákat is. A Shift nyomva tartásával kikapcsolhatod az automatikus igazítást. Az ablakos és az asztali nézet külön menti a kártyák helyét.
+
 **Csevegés, fájlküldés és fájlkezelés egy ablakban – Linuxra.**
 
 A Kapocs egy kis asztali program KDE-re (és más Linux-asztalokra): egy helyen van benne az Üzenetküldés, a fájlküldés neten és wifin, egy egyszerű fájlkezelő, és egy Kezdőlap a gép állapotával.

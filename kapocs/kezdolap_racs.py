@@ -320,7 +320,9 @@ class EditOverlay(QWidget):
         if pm.width() > 360:
             pm = pm.scaledToWidth(360, Qt.TransformationMode.SmoothTransformation)
         drag.setPixmap(pm)
-        drag.setHotSpot(QPoint(pm.width() // 2, 20))
+        self.drag_offset = QPoint(self.press)
+        drag.setHotSpot(QPoint(round(self.press.x() * pm.width() / self.width()),
+                               round(self.press.y() * pm.height() / self.height())))
         self.press = None
         drag.exec(Qt.DropAction.MoveAction)
         self.setCursor(Qt.CursorShape.OpenHandCursor)

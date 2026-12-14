@@ -728,7 +728,7 @@ class MainWindow(QMainWindow):
         self.side.set_glass(on)
         self.lock_screen.apply_look()
         self.home_page.apply_style(on)
-        self.web_panel.setStyleSheet(self.home_page.styleSheet())
+        self.web_panel.apply_style(on)
         self.phone_page.apply_style(on)
         self.clean_page.apply_style(on)
         transfer_style = home_style(on, theme=str(st.value("glass/theme", DEFAULT_THEME) or DEFAULT_THEME))

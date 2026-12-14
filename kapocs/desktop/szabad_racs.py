@@ -1,9 +1,9 @@
-"""A Kapocs szerkesztőjének szabad pozíciói az asztali módban."""
+"""A Kapocs szerkesztőjének szabad pozíciói ablakos és asztali módban."""
 
 import json
 
 from PyQt6 import sip
-from PyQt6.QtCore import QPoint, QRect, QRectF, Qt
+from PyQt6.QtCore import QPoint, QRect, QRectF, Qt, QTimer
 from PyQt6.QtGui import QColor, QPainter, QPen
 from PyQt6.QtWidgets import QGridLayout, QWidgetItem
 
@@ -106,6 +106,11 @@ class DesktopCardGrid(QGridLayout):
         super().setGeometry(grid_geometry)
         dash = self.parentWidget()
         active = [cid for cid in dash.visible_ids() if cid != dash.panel_id]
+        # A kézzel mozgatott kártyák elsőbbséget élveznek, a legutóbbi kerül előre.
+        # A többi kártya ütközéskor a legközelebbi szabad helyre kerül.
+        if dash.moved:
+            self.place_free(dash, active, geometry, grid_geometry)
+            return
         for cid, (x, y) in dash.positions.items():
             if cid in active and cid not in dash.web_widths:
                 card, _ = dash.cards[cid]
@@ -152,6 +157,34 @@ class DesktopCardGrid(QGridLayout):
             occupied.append(card.geometry())
             required_height = max(required_height, card.y() + card.height())
         dash.setMinimumHeight(required_height if required_height > base_height else dash.viewport_height)
+
+
+    def place_free(self, dash, active, geometry, grid_geometry):
+        gap = self.spacing()
+        bounds = QRect(0, 0, geometry.width(), max(dash.viewport_height, grid_geometry.height()))
+        occupied = []
+        priority = [cid for cid in reversed(dash.moved) if cid in active]
+        ordered = priority + [cid for cid in active if cid in dash.positions and cid not in priority]
+        ordered.extend(cid for cid in active if cid not in dash.positions)
+        for cid in ordered:
+            card = dash.cards[cid][0]
+            target = card.geometry()
+            if cid in dash.web_widths:
+                item = self.itemAt(self.indexOf(card))
+                if isinstance(item, WebGridItem) and hasattr(item, "target"):
+                    target.setHeight(max(card.minimumHeight(), min(item.target.height(), card.maximumHeight())))
+                minimum = max(card.minimumWidth(), card.minimumSizeHint().width())
+                target.setWidth(max(minimum, min(dash.web_widths[cid], bounds.width(), card.maximumWidth())))
+            if cid in dash.positions:
+                x, y = dash.positions[cid]
+                target.moveTo(max(0, min(x, bounds.width() - target.width())), max(0, y))
+            bounds.setHeight(max(bounds.height(), target.bottom() + 1))
+            target.moveTopLeft(free_card_position(target, occupied, bounds, gap))
+            if card.geometry() != target:
+                card.setGeometry(target)
+            occupied.append(card.geometry())
+            bounds.setHeight(max(bounds.height(), card.geometry().bottom() + 1))
+        dash.setMinimumHeight(max(dash.viewport_height, max((r.bottom() + 1 for r in occupied), default=0)))
 
 
 class DesktopEditOverlay(EditOverlay):
@@ -231,9 +264,12 @@ class DesktopEditOverlay(EditOverlay):
 
 
 class DesktopDashboard(DashWidget):
+    positions_key = POSITIONS_KEY
+
     def __init__(self, *args, **kwargs):
         self.positions = {}
         self.web_widths = {}
+        self.moved = []
         self.default_span_scale = 1.0
         self.viewport_height = 0
         super().__init__(*args, **kwargs)
@@ -244,8 +280,32 @@ class DesktopDashboard(DashWidget):
         for column in range(kezdolap_racs.COLS):
             self.grid.setColumnStretch(column, 1)
         self.scroll = None
+        self.scroll_timer = QTimer(self, interval=35)
+        self.scroll_timer.timeout.connect(self._scroll_step)
+
+    def _scroll_step(self):
+        bar = self.scroll.verticalScrollBar()
+        bar.setValue(bar.value() + self.scroll_delta)
+
+    def dragMoveEvent(self, event):
+        super().dragMoveEvent(event)
+        if not event.isAccepted() or self.scroll is None:
+            self.scroll_timer.stop()
+            return
+        viewport = self.scroll.viewport()
+        y = self.mapTo(viewport, event.position().toPoint()).y()
+        self.scroll_delta = -18 if y < 36 else 18 if y >= viewport.height() - 36 else 0
+        if not self.scroll_delta:
+            self.scroll_timer.stop()
+        elif not self.scroll_timer.isActive():
+            self.scroll_timer.start()
+
+    def dragLeaveEvent(self, event):
+        self.scroll_timer.stop()
+        super().dragLeaveEvent(event)
 
     def set_editing(self, on):
+        self.scroll_timer.stop()
         self.editing = on
         for overlay in self.overlays.values():
             overlay.hide()
@@ -263,7 +323,7 @@ class DesktopDashboard(DashWidget):
 
     def load_positions(self):
         try:
-            values = json.loads(self.settings.value(POSITIONS_KEY, "{}"))
+            values = json.loads(self.settings.value(self.positions_key, "{}"))
             self.positions = {
                 cid: (int(point[0]), int(point[1]))
                 for cid, point in values.items()
@@ -277,10 +337,14 @@ class DesktopDashboard(DashWidget):
             self.positions = {}
             self.web_widths = {}
 
+        self.moved = [cid for cid in self.settings.value(self.positions_key + "_moved", [], type=list)
+                      if cid in self.positions]
+
     def save_positions(self):
+        self.settings.setValue(self.positions_key + "_moved", self.moved)
         values = {cid: [*point, self.web_widths[cid]] if cid in self.web_widths else point
                   for cid, point in self.positions.items()}
-        self.settings.setValue(POSITIONS_KEY, json.dumps(values))
+        self.settings.setValue(self.positions_key, json.dumps(values))
         self.settings.sync()
 
     def web_width(self, cid, target, neighbors, right_edge):
@@ -301,6 +365,8 @@ class DesktopDashboard(DashWidget):
         super().resize_card(cid, span, height)
 
     def remove_card(self, cid):
+        if cid in self.moved:
+            self.moved.remove(cid)
         if cid in self.positions:
             self.positions.pop(cid)
             self.web_widths.pop(cid, None)
@@ -335,23 +401,29 @@ class DesktopDashboard(DashWidget):
         )
 
     def dropEvent(self, event):
+        self.scroll_timer.stop()
         if not (self.editing and event.mimeData().hasFormat(MIME)):
             return
         try:
             cid = bytes(event.mimeData().data(MIME)).decode()
         except UnicodeDecodeError:
             return
-        if cid not in self.visible_ids():
+        if cid not in self.visible_ids() or cid == self.panel_id:
             return
 
         card, _ = self.cards[cid]
-        target = event.position().toPoint() - QPoint(card.width() // 2, 20)
+        source = event.source()
+        offset = getattr(source, "drag_offset", QPoint(card.width() // 2, 20))
+        target = event.position().toPoint() - offset
         position = self.limit_position(card, target)
         if not event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
             neighbors = [self.cards[other][0].geometry() for other in self.visible_ids() if other != cid]
             position = self.limit_position(
                 card, snap_position(QRect(position, card.size()), neighbors, self.grid.spacing())
             )
+        if cid in self.moved:
+            self.moved.remove(cid)
+        self.moved.append(cid)
         self.positions.pop(cid, None)
         self.positions[cid] = (position.x(), position.y())
         self.save_positions()
@@ -362,5 +434,12 @@ class DesktopDashboard(DashWidget):
     def reset(self):
         self.positions.clear()
         self.web_widths.clear()
-        self.settings.remove(POSITIONS_KEY)
+        self.settings.remove(self.positions_key)
+        self.moved.clear()
+        self.settings.remove(self.positions_key + "_moved")
         super().reset()
+
+
+class WindowDashboard(DesktopDashboard):
+    """Az ablakos elrendezést az asztali koordinátáktól külön tároljuk."""
+    positions_key = "home/window_card_positions"

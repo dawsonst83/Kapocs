@@ -1,12 +1,13 @@
 """A Kezdőlap aktív webkártyája az oldalsávból megnyitott nézet mellett."""
-from PyQt6.QtWidgets import QComboBox, QSizePolicy, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QComboBox, QSizePolicy, QVBoxLayout, QFrame
 
 from .kezdolap_web import PANEL_PCT_DEFAULT, clamp_panel_pct
 
 
-class WebPanel(QWidget):
+class WebPanel(QFrame):
     def __init__(self, window):
         super().__init__(window.central)
+        self.setObjectName("webPanelFrame")
         self.owner = window
         self.home = window.home_page
         self.selected = None
@@ -16,14 +17,23 @@ class WebPanel(QWidget):
         self.choices.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.choices.activated.connect(self.choose)
         self.box = QVBoxLayout(self)
-        self.box.setContentsMargins(8, 8, 8, 8)
+        self.box.setContentsMargins(0, 0, 0, 0)
         self.box.addWidget(self.choices)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
         self.setMinimumWidth(270)
+        self.apply_style(window.ctrl.opt("glass", True))
         self.hide()
         window.stack.currentChanged.connect(self.sync)
         self.home.dash.changed.connect(self.sync)
         self.home.web_title_changed.connect(self.sync)
+
+    def apply_style(self, glass):
+        from .kezdolap_elemek import home_style
+        frame = home_style(glass).replace("#hcard", "#webPanelFrame")
+        self.setStyleSheet(frame + """
+            QFrame#webPanelFrame { margin-left: 16px; }
+            QFrame#webPanelFrame > QFrame#hcard { background: transparent; border: 0; }
+        """)
 
     def remember(self, widget):
         if self.owner.stack.currentWidget() is self.home:
