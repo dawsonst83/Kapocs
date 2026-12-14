@@ -1,6 +1,8 @@
 """A Kezdőlap aktív webkártyája az oldalsávból megnyitott nézet mellett."""
 from PyQt6.QtWidgets import QComboBox, QSizePolicy, QVBoxLayout, QWidget
 
+from .kezdolap_web import PANEL_PCT_DEFAULT, clamp_panel_pct
+
 
 class WebPanel(QWidget):
     def __init__(self, window):
@@ -50,6 +52,22 @@ class WebPanel(QWidget):
             card.setMaximumHeight(16777215)
             self.home._reflow()
 
+    def _apply_split_ratio(self, card):
+        pct = clamp_panel_pct(card.data.get("panel_pct", PANEL_PCT_DEFAULT))
+        layout = getattr(self.owner, "desktop_content_row", None)
+        left = getattr(self.owner, "desktop_page_frame", None)
+        if layout is None or left is None:
+            layout = self.owner.central.layout()
+            left = self.owner.stack
+        if layout is None:
+            return
+        left_idx = layout.indexOf(left)
+        right_idx = layout.indexOf(self)
+        if left_idx >= 0 and right_idx >= 0:
+            layout.setStretch(left_idx, 100 - pct)
+            layout.setStretch(right_idx, pct)
+            layout.activate()
+
     def sync(self, *_):
         home = self.home
         stack = self.owner.stack
@@ -79,4 +97,5 @@ class WebPanel(QWidget):
             card.setMaximumHeight(16777215)
             self.box.addWidget(card, 1)
             card.show()
+        self._apply_split_ratio(card)
         self.setVisible(not self.owner.ctrl.locked)

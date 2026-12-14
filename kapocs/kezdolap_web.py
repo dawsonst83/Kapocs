@@ -23,6 +23,35 @@ ZOOMS = (50, 67, 75, 90, 100, 110, 125)
 REFRESHES = ((0, "Nincs"), (5, "5 percenként"), (15, "15 percenként"), (30, "30 percenként"),
              (60, "Óránként"))
 DEFAULT_HEIGHT, DEFAULT_ZOOM = 480, 90
+PANEL_PCT_DEFAULT = 50
+PANEL_PCT_RANGE = (20, 80)
+PANEL_PCT_PRESETS = (25, 30, 35, 40, 50, 60, 65, 70)
+
+
+def add_split_ratio_menu(menu, card):
+    """Közös almenü a webkártya oldalsáv melletti szélességéhez (%)."""
+    sub = menu.addMenu("Osztott nézet aránya")
+    cur_pct = clamp_panel_pct(card.data.get("panel_pct", PANEL_PCT_DEFAULT))
+    for pct in PANEL_PCT_PRESETS:
+        a = sub.addAction(f"{pct}% kártya / {100 - pct}% oldal")
+        a.setCheckable(True)
+        a.setChecked(cur_pct == pct)
+        a.triggered.connect(lambda _=False, p=pct: card._set(panel_pct=p))
+    sub.addSeparator()
+    custom = sub.addAction(
+        f"Egyéni ({cur_pct}%)…" if cur_pct not in PANEL_PCT_PRESETS else "Egyéni (%)…")
+    custom.setCheckable(cur_pct not in PANEL_PCT_PRESETS)
+    custom.setChecked(cur_pct not in PANEL_PCT_PRESETS)
+    custom.triggered.connect(card._ask_panel_pct)
+    return sub
+
+
+def clamp_panel_pct(value) -> int:
+    try:
+        pct = int(value)
+    except (TypeError, ValueError):
+        pct = PANEL_PCT_DEFAULT
+    return max(PANEL_PCT_RANGE[0], min(PANEL_PCT_RANGE[1], pct))
 
 
 # ---------------------------------------------------------------- adatok
@@ -66,7 +95,8 @@ def _clean(d) -> dict:
         height, zoom, refresh = DEFAULT_HEIGHT, DEFAULT_ZOOM, 0
     return dict(id=cid, url=url, title=str(d.get("title") or "").strip()[:60] or title_from_url(url),
                 height=max(200, min(1400, height)), zoom=max(25, min(300, zoom)),
-                refresh=refresh if refresh in dict(REFRESHES) else 0)
+                refresh=refresh if refresh in dict(REFRESHES) else 0,
+                panel_pct=clamp_panel_pct(d.get("panel_pct", PANEL_PCT_DEFAULT)))
 
 
 def load_webcards(settings) -> list:
@@ -87,11 +117,11 @@ def save_webcards(settings, cards: list):
     settings.setValue(WEB_KEY, json.dumps([_clean(c) for c in cards if _clean(c)], ensure_ascii=False))
 
 
-def new_webcard(url: str, title: str = "") -> dict:
+def new_webcard(url: str, title: str = "", panel_pct: int = PANEL_PCT_DEFAULT) -> dict:
     u = normalize_url(url)
     if not u:
         raise ValueError("Ez nem weblap címe (pl. https://hvg.hu vagy portfolio.hu).")
-    return _clean(dict(id=WEB_PREFIX + uuid.uuid4().hex[:8], url=u, title=title))
+    return _clean(dict(id=WEB_PREFIX + uuid.uuid4().hex[:8], url=u, title=title, panel_pct=panel_pct))
 
 
 # ---------------------------------------------------------------- böngésző
@@ -106,6 +136,14 @@ def web_profile(name="weblapok") -> QWebEngineProfile:
         prof.settings().setAttribute(QWebEngineSettings.WebAttribute.PlaybackRequiresUserGesture, True)
         _PROFILES[name] = prof
     return _PROFILES[name]
+
+
+def shutdown_profiles():
+    """Kilépéskor a megosztott profilok törlése az oldalak után (különben a QtWebEngine figyelmeztet)."""
+    for prof in list(_PROFILES.values()):
+        if not sip.isdeleted(prof):
+            sip.delete(prof)
+    _PROFILES.clear()
 
 
 def address_url(text: str) -> QUrl:
@@ -339,6 +377,7 @@ class WebCard(HCard):
 
     def apply(self):
         d = self.data
+        d["panel_pct"] = clamp_panel_pct(d.get("panel_pct", PANEL_PCT_DEFAULT))
         self.title.setText(f"<b>{_esc(d['title'])}</b>")
         self.title.setToolTip(d["url"])
         if not self.in_panel:
@@ -404,6 +443,7 @@ class WebCard(HCard):
                 a.setCheckable(True)
                 a.setChecked(self.data[key] == val)
                 a.triggered.connect(lambda _=False, k=key, v=val: self._set(**{k: v}))
+        add_split_ratio_menu(m, self)
         m.addSeparator()
         self._fill_bookmarks(m.addMenu("Könyvjelzők"))
         m.addAction("Megnyitás a böngészőben",
@@ -412,10 +452,21 @@ class WebCard(HCard):
         m.addSeparator()
         m.addAction("Kártya törlése", self._remove)
 
+    def _ask_panel_pct(self):
+        cur = clamp_panel_pct(self.data.get("panel_pct", PANEL_PCT_DEFAULT))
+        pct, ok = QInputDialog.getInt(
+            self.window(), "Osztott nézet aránya",
+            "A webkártya szélessége oldalsáv melletti nézetben (%):\n"
+            "(A fennmaradó rész a bal oldali oldalé.)",
+            cur, PANEL_PCT_RANGE[0], PANEL_PCT_RANGE[1], 1)
+        if ok:
+            self._set(panel_pct=pct)
+
     def edit(self):
-        r = ask_webcard(self.window(), self.data["url"], self.data["title"], "Weblap kártya módosítása")
+        r = ask_webcard(self.window(), self.data["url"], self.data["title"],
+                        "Weblap kártya módosítása", self.data.get("panel_pct", PANEL_PCT_DEFAULT))
         if r:
-            self._set(url=r[0], title=r[1])
+            self._set(url=r[0], title=r[1], panel_pct=r[2])
 
     def _remove(self):
         if confirm(self.window(), f"Törlöd a(z) „{self.data['title']}” weblap kártyát a Kezdőlapról?"):
@@ -423,22 +474,27 @@ class WebCard(HCard):
 
     def shutdown(self):
         self.timer.stop()
-        for index in range(self.tabs.count()):
-            self.tabs.widget(index).stop()
+        while self.tabs.count():
+            view = self.tabs.widget(0)
+            view.stop()
+            self.tabs.removeTab(0)
+            if not sip.isdeleted(view):
+                sip.delete(view)
 
 
 def _esc(s: str) -> str:
     return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def ask_webcard(parent, url: str = "", title: str = "", caption: str = "Új weblap kártya"):
-    """Cím és név bekérése. (url, név) vagy None."""
+def ask_webcard(parent, url: str = "", title: str = "", caption: str = "Új weblap kártya",
+                panel_pct: int = PANEL_PCT_DEFAULT):
+    """Cím, név és osztott nézeti arány bekérése. (url, név, panel_pct) vagy None."""
     dlg = QDialog(parent)
     dlg.setWindowTitle(caption)
     form = QFormLayout(dlg)
     info = QLabel("Egy weboldal a Kezdőlapon, pl. <b>portfolio.hu</b> vagy <b>hvg.hu</b>. "
                   "Szerkesztés módban a „Méret” gombbal szélesebbre vagy keskenyebbre állíthatod, "
-                  "a kártya ⋯ menüjében pedig a magasságát és a nagyítást.")
+                  "a kártya ⋯ menüjében pedig a magasságát, a nagyítást és az osztott nézet arányát.")
     info.setWordWrap(True)
     form.addRow(info)
     url_e = QLineEdit(url)
@@ -463,6 +519,13 @@ def ask_webcard(parent, url: str = "", title: str = "", caption: str = "Új webl
     urow.addWidget(rb)
     form.addRow("Cím:", urow)
     form.addRow("Név:", name_e)
+    pct_box = QSpinBox()
+    pct_box.setRange(PANEL_PCT_RANGE[0], PANEL_PCT_RANGE[1])
+    pct_box.setSingleStep(5)
+    pct_box.setSuffix(" %")
+    pct_box.setValue(clamp_panel_pct(panel_pct))
+    pct_box.setToolTip("Oldalsávból megnyitott oldal mellett a webkártya szélessége %-ban.")
+    form.addRow("Osztott nézetben:", pct_box)
     err = QLabel()
     err.setStyleSheet("color: #dc2626;")
     err.hide()
@@ -477,7 +540,7 @@ def ask_webcard(parent, url: str = "", title: str = "", caption: str = "Új webl
             err.setText("Ez nem weblap címe (pl. https://hvg.hu vagy portfolio.hu).")
             err.show()
             return
-        result.append((u, name_e.text().strip()[:60] or title_from_url(u)))
+        result.append((u, name_e.text().strip()[:60] or title_from_url(u), pct_box.value()))
         dlg.accept()
     bb.accepted.connect(ok)
     bb.rejected.connect(dlg.reject)

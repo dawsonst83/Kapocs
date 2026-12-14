@@ -108,7 +108,7 @@ class WebCompanion:
         self.httpd = None
         self.fails = {}                              # ip -> (db, tiltás vége)
         self.cpu, self.net = CpuMeter(), NetMeter()
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
 
     # --- beállítások (szálbiztos QSettings-példány kérésenként)
     @staticmethod
@@ -116,25 +116,29 @@ class WebCompanion:
         return QSettings(APP_ID, APP_ID)
 
     def pin(self) -> str:
-        st = self.st()
-        p = str(st.value("web/pin", "") or "")
-        if not re.fullmatch(r"\d{6}", p):
-            p = f"{secrets.randbelow(10 ** 6):06d}"
-            st.setValue("web/pin", p)
-        return p
+        with self.lock:
+            st = self.st()
+            p = str(st.value("web/pin", "") or "")
+            if not re.fullmatch(r"\d{6}", p):
+                p = f"{secrets.randbelow(10 ** 6):06d}"
+                st.setValue("web/pin", p)
+            return p
 
     def new_pin(self):
-        self.st().setValue("web/pin", f"{secrets.randbelow(10 ** 6):06d}")
+        with self.lock:
+            self.st().setValue("web/pin", f"{secrets.randbelow(10 ** 6):06d}")
 
     def sessions(self) -> dict:
-        try:
-            d = json.loads(str(self.st().value("web/sessions", "{}") or "{}"))
-            return d if isinstance(d, dict) else {}
-        except ValueError:
-            return {}
+        with self.lock:
+            try:
+                d = json.loads(str(self.st().value("web/sessions", "{}") or "{}"))
+                return d if isinstance(d, dict) else {}
+            except ValueError:
+                return {}
 
     def save_sessions(self, d):
-        self.st().setValue("web/sessions", json.dumps(d, ensure_ascii=False))
+        with self.lock:
+            self.st().setValue("web/sessions", json.dumps(d, ensure_ascii=False))
 
     def pair_url(self) -> str:
         return f"{lan_url(self.port)}/parositas?pin={self.pin()}"
@@ -173,14 +177,24 @@ class WebCompanion:
         if not token:
             return None
         key = _sha(token)
-        d = self.sessions()
-        s = d.get(key)
-        if not s:
-            return None
-        if time.time() - s.get("last", 0) > 600:          # 10 percenként jegyzi a használatot
-            s["last"] = time.time()
-            self.save_sessions(d)
-        return key
+        with self.lock:
+            d = self.sessions()
+            s = d.get(key)
+            if not s:
+                return None
+            if time.time() - s.get("last", 0) > 600:          # 10 percenként jegyzi a használatot
+                s["last"] = time.time()
+                self.save_sessions(d)
+            return key
+
+    def logout(self, session_key: str):
+        if not session_key:
+            return
+        with self.lock:
+            d = self.sessions()
+            if session_key in d:
+                d.pop(session_key, None)
+                self.save_sessions(d)
 
     def try_pin(self, ip, pin, name):
         with self.lock:
@@ -192,10 +206,10 @@ class WebCompanion:
                 self.fails[ip] = (n, time.time() + (30 * (n - 4) if n >= 5 else 0))
                 return None, "Hibás PIN-kód."
             self.fails.pop(ip, None)
-        token = secrets.token_urlsafe(32)
-        d = self.sessions()
-        d[_sha(token)] = dict(name=(name or "Telefon")[:40], created=time.time(), last=time.time(), ip=ip)
-        self.save_sessions(d)
+            token = secrets.token_urlsafe(32)
+            d = self.sessions()
+            d[_sha(token)] = dict(name=(name or "Telefon")[:40], created=time.time(), last=time.time(), ip=ip)
+            self.save_sessions(d)
         self.bridge.call(lambda: self.ctrl._notify("Új eszköz párosítva", f"{name or 'Telefon'} ({ip})",
                                                     self.ctrl.app_icon, 6000), timeout=1)
         return token, ""
@@ -300,6 +314,7 @@ border-radius:16px;padding:14px 16px;margin-bottom:12px}.mut{color:var(--mut);fo
 button,.btn{font:inherit;font-size:16px;padding:12px 16px;border-radius:12px;border:1px solid var(--bd);
 background:var(--card);color:var(--txt);min-height:46px;cursor:pointer}
 button.pri,.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+button.link{background:none;border:0;padding:4px 0;min-height:0;font-size:14px;color:var(--mut)}
 input,textarea{font:inherit;font-size:16px;width:100%;padding:12px;border-radius:12px;border:1px solid var(--bd);
 background:var(--card);color:var(--txt)}textarea{min-height:110px}
 .ev{display:flex;gap:10px;padding:6px 0}.ev b{min-width:62px}.msg{padding:10px 12px;border-radius:10px;
@@ -311,25 +326,28 @@ def page(title, body, active="", authed=True, csrf=""):
     tabs = [("/", "Kezdőlap", "house"), ("/fajlok", "Fájlok", "folder"), ("/tavvezerlo", "Távirányító", "radio")]
     nav = "".join(f'<a class="{"on" if active == href else ""}" href="{href}">{_svg(ic, size=16)} {t}</a>'
                   for href, t, ic in tabs) if authed else ""
+    logout = (f'<form method=post action=/kilepes style="margin:0">'
+              f'<input type=hidden name=csrf value="{_esc(csrf)}">'
+              f'<button class=link type=submit>Kilépés</button></form>') if authed else ""
     return (f'<!doctype html><html lang="hu"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<meta name="csrf" content="{_esc(csrf)}"><title>{_esc(title)} – Kapocs</title>'
             f'<style>{CSS}</style></head><body><header>{_svg("message-circle", "#1f7fd1", 26)}'
-            f'<h1>Kapocs</h1>{"<a class=mut href=/kilepes>Kilépés</a>" if authed else ""}</header>'
+            f'<h1>Kapocs</h1>{logout}</header>'
             f'<nav>{nav}</nav><main>{body}</main></body></html>')
 
 
 JS_STATUS = """
 <script>
+const esc=v=>String(v??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 async function t(){try{const r=await fetch('/api/status');if(!r.ok)return;const s=await r.json();
 const $=id=>document.getElementById(id);
 $('hello').textContent=s.hello+'!';$('date').textContent=s.date;
 $('cpu').textContent=(s.cpu??'–')+'%';$('cput').textContent=s.cpu_temp?s.cpu_temp+' °C':'';
-$('mem').textContent=s.mem;$('memb').style.width=s.mem_pct+'%';$('net').textContent=s.net||'–';
+$('mem').textContent=s.mem;$('memb').style.width=(Number(s.mem_pct)||0)+'%';$('net').textContent=s.net||'–';
 if(s.weather){$('w').textContent=s.weather.temp;$('wd').textContent=s.weather.place+' · '+s.weather.desc}
-$('ev').innerHTML=s.events.length?s.events.map(e=>`<div class=ev><b>${e.day}</b><span>${e.time?e.time+' ':''}${
-e.title.replace(/[<>&]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]))}</span></div>`).join(''):'<span class=mut>Nincs közelgő esemény.</span>';
-$('dr').innerHTML=s.drives.map(d=>`<div style="margin:8px 0"><b>${d.name}</b> <span class=mut>${d.free} szabad / ${d.total}</span><div class=bar><i style="width:${d.pct}%"></i></div></div>`).join('');
+$('ev').innerHTML=s.events.length?s.events.map(e=>`<div class=ev><b>${esc(e.day)}</b><span>${e.time?esc(e.time)+' ':''}${esc(e.title)}</span></div>`).join(''):'<span class=mut>Nincs közelgő esemény.</span>';
+$('dr').innerHTML=s.drives.map(d=>`<div style="margin:8px 0"><b>${esc(d.name)}</b> <span class=mut>${esc(d.free)} szabad / ${esc(d.total)}</span><div class=bar><i style="width:${Math.max(0,Math.min(100,Number(d.pct)||0))}%"></i></div></div>`).join('');
 }catch(e){}}
 t();setInterval(t,3000);
 </script>"""
@@ -389,7 +407,7 @@ def files_html(app, path):
     return (f'<div class=mut style="margin:0 4px 8px">{_esc(real)}</div>'
             f'<div class=card><label class=btn style="display:block;text-align:center">'
             f'{_svg("upload")} Feltöltés ide a telefonról<input id=f type=file multiple hidden '
-            f'onchange="up(\'{_esc(real)}\')"></label><div class=mut id=st style="margin-top:8px"></div></div>'
+            f'data-dir="{_esc(real)}" onchange="up(this.dataset.dir)"></label><div class=mut id=st style="margin-top:8px"></div></div>'
             f'<div class=card>{"".join(rows[:2000])}</div>' + JS_UPLOAD)
 
 
@@ -489,8 +507,9 @@ class _WebHandler(BaseHTTPRequestHandler):
         key = self.app.check_session(self._token())
         return (key, WebCompanion.csrf(key)) if key else None
 
-    def _csrf_ok(self, auth):
-        return secrets.compare_digest(self.headers.get("X-CSRF", ""), auth[1])
+    def _csrf_ok(self, auth, token=None):
+        val = self.headers.get("X-CSRF", "") if token is None else token
+        return secrets.compare_digest(val, auth[1])
 
     def _body(self, limit):
         n = int(self.headers.get("Content-Length") or 0)
@@ -523,10 +542,7 @@ class _WebHandler(BaseHTTPRequestHandler):
             text = self.app.bridge.call(lambda: QApplication.clipboard().text()) or ""
             return self._send(200, text, "text/plain; charset=utf-8")
         if path == "/kilepes":
-            d = self.app.sessions()
-            d.pop(auth[0], None)
-            self.app.save_sessions(d)
-            return self._redirect("/parositas", {"Set-Cookie": f"{COOKIE}=; Max-Age=0; Path=/; Secure; HttpOnly"})
+            return self._send(405, "A kijelentkezéshez POST kérés szükséges.", headers={"Allow": "POST"})
         return self._send(404, page("Nincs ilyen", "<div class=card>Nincs ilyen oldal.</div>", csrf=auth[1]))
 
     def _download(self, p):
@@ -568,7 +584,16 @@ class _WebHandler(BaseHTTPRequestHandler):
                 return self._redirect("/", {"Set-Cookie": f"{COOKIE}={token}; Max-Age=31536000; Path=/; "
                                                           "Secure; HttpOnly; SameSite=Strict"})
             auth = self._auth()
-            if not auth or not self._csrf_ok(auth):
+            if not auth:
+                return self._send(403, "Nincs jogosultság.")
+            if path == "/kilepes":
+                form = parse_qs(self._body(4096).decode("utf-8", "ignore"))
+                token = self.headers.get("X-CSRF") or (form.get("csrf") or [""])[0]
+                if not self._csrf_ok(auth, token):
+                    return self._send(403, "Nincs jogosultság.")
+                self.app.logout(auth[0])
+                return self._redirect("/parositas", {"Set-Cookie": f"{COOKIE}=; Max-Age=0; Path=/; Secure; HttpOnly"})
+            if not self._csrf_ok(auth):
                 return self._send(403, "Nincs jogosultság.")
             if path == "/api/vagolap":
                 text = self._body(1024 * 1024).decode("utf-8", "replace")
@@ -595,7 +620,10 @@ class _WebHandler(BaseHTTPRequestHandler):
         name = os.path.basename(_unquote(q.get("name", "")).replace("\\", "/")).strip()
         if not folder or not os.path.isdir(folder) or name in ("", ".", ".."):
             return self._send(400, "Hibás cél.")
-        n = int(self.headers.get("Content-Length") or -1)
+        try:
+            n = int(self.headers.get("Content-Length") or -1)
+        except ValueError:
+            return self._send(400, "Hibás kérés.")
         if n < 0:
             return self._send(411, "Hiányzik a méret.")
         target = unique_path(folder, name)

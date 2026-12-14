@@ -437,7 +437,11 @@ def test_fastfile_and_webcard_download_go_to_kapocs(app, tmp, server, monkeypatc
                    for row in _Handler.seen)
         assert not other_requests
     finally:
+        from PyQt6 import sip
         card.shutdown()
         other.shutdown()
         card.close()
+        other.close()
+        sip.delete(card)
+        sip.delete(other)
         manager.shutdown()

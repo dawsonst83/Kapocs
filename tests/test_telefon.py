@@ -86,10 +86,59 @@ def test_parositas_es_vedelem(web, tmp):
     st, _, _ = req("POST", "/api/zar", b"", ck)
     assert st == 403
 
-    # kijelentkezés után a süti érvénytelen
-    req("GET", "/kilepes", headers=ck)
+    # kijelentkezés csak POST + CSRF kéréssel lehetséges; utána a süti érvénytelen
+    st, _, _ = req("GET", "/kilepes", headers=ck)
+    assert st == 405
+    st, _, _ = req("POST", "/kilepes", b"", ck)
+    assert st == 403
+    st, _, _ = req("GET", "/", headers=ck)
+    assert st == 200
+    st, _, _ = req("POST", "/kilepes", f"csrf={csrf}",
+                   dict(ck, **{"Content-Type": "application/x-www-form-urlencoded"}))
+    assert st == 303
     st, h, _ = req("GET", "/", headers=ck)
     assert st == 303
+
+
+def test_web_ellenorzesek_es_szalbiztonsag(web, tmp):
+    import threading
+    from urllib.parse import quote
+    from kapocs.web import files_html, JS_STATUS
+
+    _, cookie, _ = login()
+    ck = {"Cookie": f"kapocs={cookie}"}
+    st, _, body = req("GET", "/", headers=ck)
+    assert st == 200
+    csrf = re.search(rb'name="csrf" content="([0-9a-f]+)"', body).group(1).decode()
+
+    # Hibás Content-Length PUT kérésnél 400-at ad
+    dest = os.path.join(tmp, "gyoker", "al")
+    st, _, _ = req("PUT", f"/feltoltes?p={quote(dest)}&name=x.txt", b"",
+                   dict(ck, **{"X-CSRF": csrf, "Content-Length": "nem_szam"}))
+    assert st == 400
+
+    # Fájllista HTML-ben backslash és aposztróf is biztonságos data-dir attribútumba kerül
+    weird = os.path.join(tmp, "gyoker", "a'b\\c")
+    os.makedirs(weird)
+    html_out = files_html(web, weird)
+    assert 'data-dir="' in html_out and 'onchange="up(this.dataset.dir)"' in html_out
+    assert "esc(d.name)" in JS_STATUS and "esc(e.day)" in JS_STATUS
+
+    # Párhuzamos párosítások nem veszítik el egymás munkamenetét
+    tokens = []
+    lock = threading.Lock()
+    def pair(idx):
+        _st, tok, _ = login()
+        if tok:
+            with lock:
+                tokens.append(tok)
+    threads = [threading.Thread(target=pair, args=(i,)) for i in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(tokens) == 6
+    assert all(web.check_session(tok) is not None for tok in tokens)
 
 
 def test_pin_zarolas_tul_sok_hiba(web):

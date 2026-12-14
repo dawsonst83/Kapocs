@@ -194,6 +194,11 @@ class EditOverlay(QWidget):
             tip = m.addAction("Nagyobb ablakban a kisebb méretek is látszanak")
             tip.setEnabled(False)
 
+        if hasattr(self.card, "_ask_panel_pct") and "panel_pct" in getattr(self.card, "data", {}):
+            from .kezdolap_web import add_split_ratio_menu
+            m.addSeparator()
+            add_split_ratio_menu(m, self.card)
+
     def eventFilter(self, obj, e):
         if obj is self.card and e.type() == QEvent.Type.Resize:
             self.setGeometry(self.card.rect())

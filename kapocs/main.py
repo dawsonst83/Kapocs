@@ -157,6 +157,9 @@ class Controller:
         self._orig_style = app.style().name()
         self._decide_dark()                       # a főablak már a jó színekkel épül fel
         self.window = MainWindow(self)
+        chat = self.window.remote_page.chat
+        chat.unread_changed.connect(lambda _n: self.refresh_counts())
+        chat.presence_changed.connect(self.refresh_counts)
         self.apply_look()
         if self.opt("web_enabled", False):
             err = self.web.start()
@@ -204,13 +207,25 @@ class Controller:
             svc.button.setIcon(badge_icon(svc.icon, svc.count if show else 0))
             svc.button.setToolTip(
                 f"{svc.name} – {svc.count} olvasatlan" if svc.count else svc.name)
-        total = sum(s.count for s in self.services)
+        chat = getattr(getattr(self.window, "remote_page", None), "chat", None)
+        chat_unread = chat.unread_count() if chat is not None else 0
+        if hasattr(self.window, "send_btn"):
+            self.window.send_btn.setIcon(badge_icon(self.remote_icon, chat_unread if show else 0))
+            self.window.send_btn.setToolTip(
+                f"Fájlküldés – {chat_unread} olvasatlan"
+                if chat_unread else "Fájlküldés – interneten vagy Wi-Fi-n")
+        total = sum(s.count for s in self.services) + chat_unread
         icon = badge_icon(self.app_icon, total if show else 0)
         self.window.setWindowTitle(f"{APP_NAME} ({total})" if total else APP_NAME)
         self.window.setWindowIcon(icon)
         if self.tray is not None:
             self.tray.setIcon(icon)
             parts = [f"{s.name}: {s.count}" for s in self.services if s.count]
+            if chat_unread:
+                parts.append(f"Élő beszélgetés: {chat_unread}")
+            elif chat is not None and chat.ready:
+                parts.append(f"Élő beszélgetés ({chat.display_peer_name()}): "
+                             + ("online" if chat.peer_online else "offline"))
             self.tray.setToolTip(APP_NAME + (" – " + ", ".join(parts) if parts else ""))
 
     # --- értesítések
@@ -1002,11 +1017,14 @@ class Controller:
         for obj in list(self.popups) + [self.window] + list(self.pending) + list(self.pages):
             if not sip.isdeleted(obj):
                 sip.delete(obj)
+        self.app.processEvents()
         for svc in self.services:
             if svc.profile is not None and not sip.isdeleted(svc.profile):
                 sip.delete(svc.profile)
         from .fajltarhely import shutdown_session
         shutdown_session()                    # a fájltárhely-ablakok, aztán a profiljuk
+        from .kezdolap_web import shutdown_profiles
+        shutdown_profiles()
 
 
 def parse_command(data: bytes):

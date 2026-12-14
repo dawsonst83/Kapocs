@@ -205,11 +205,15 @@ def test_gmail_firefoxkent_mutatkozik_be(app):
     ua = firefox_user_agent()
     assert "Gecko/20100101" in ua and "Chrome" not in ua and "QtWebEngine" not in ua
     prof = QWebEngineProfile("kapocs-teszt-firefox")
-    make_firefox_profile(prof)
-    assert prof.httpUserAgent() == ua
-    if hasattr(prof, "clientHints"):
-        assert not prof.clientHints().isAllClientHintsEnabled()
-    assert any(s.name() == "kapocs-firefox" for s in prof.scripts().toList())
+    try:
+        make_firefox_profile(prof)
+        assert prof.httpUserAgent() == ua
+        if hasattr(prof, "clientHints"):
+            assert not prof.clientHints().isAllClientHintsEnabled()
+        assert any(s.name() == "kapocs-firefox" for s in prof.scripts().toList())
+    finally:
+        from PyQt6 import sip
+        sip.delete(prof)
 
 
 def test_vezerlo_gmail_profilja_firefox(ctrl):

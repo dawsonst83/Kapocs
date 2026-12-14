@@ -775,9 +775,9 @@ class HomePage(QWidget):
     def _save_webcards(self):
         save_webcards(self.ctrl.settings, [c.data for c in self.web_cards.values()])
 
-    def add_webcard(self, url: str, title: str = "") -> "WebCard":
+    def add_webcard(self, url: str, title: str = "", panel_pct: int = PANEL_PCT_DEFAULT) -> "WebCard":
         """Új weblap-kártya a Kezdőlap végére. ValueError: nem weblap."""
-        card = self._attach_webcard(new_webcard(url, title))
+        card = self._attach_webcard(new_webcard(url, title, panel_pct=panel_pct))
         self._save_webcards()
         return card
 
