@@ -1,5 +1,9 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.1.7
+- A webkártyákhoz külön beállíthatod a jobb oldali panel szélességét 20 és 80% között.
+- Az élő beszélgetésben az Enter elküldi az üzenetet, a Shift+Enter új sort kezd.
+
 ## 3.1.6
 - A bal oldali sávból megnyitott nézetek mellett jobbra megmarad az aktív webkártya. Több kártya között a jobb panel tetején válthatsz. A Kezdőlapon visszakapod az eredeti elrendezést.
 

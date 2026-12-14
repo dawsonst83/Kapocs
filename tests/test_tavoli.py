@@ -88,6 +88,8 @@ def test_elo_chat_olvasas_es_eltunes(app, tmp, monkeypatch):
     monkeypatch.setattr(chat, "_write", lambda packet: records.append(packet) or True)
     monkeypatch.setattr(live.time, "monotonic", lambda: 1000)
     chat.ready = True
+    chat.last_activity = 1000
+    chat.peer_seen = 1000
     assert (chat._minutes(), live.read_minutes(0), live.read_minutes(90)) == (5, 5, 60)
     settings.setValue(live.READ_MINUTES_KEY, 20)
     chat.text.setPlainText("Próbaüzenet")
@@ -95,9 +97,23 @@ def test_elo_chat_olvasas_es_eltunes(app, tmp, monkeypatch):
     sent = records[-1]
     message = chat.messages[sent["id"]]
     assert sent["minutes"] == 20
-    assert message.expires == 0
+    assert not message.read and message.expires == 2200
     chat._packet(dict(type="read", id=sent["id"], minutes=7))
-    assert message.expires == 1420 and message.status.text() == "Olvasva"
+    assert message.read and message.expires == 1420 and message.status.text() == "Olvasva"
+
+    # Olvasatlan elküldött és beérkezett üzenet is törlődik a megadott idő után
+    settings.setValue(live.READ_MINUTES_KEY, 5)
+    chat.text.setPlainText("Olvasatlan küldött")
+    chat._send()
+    unread_sent_id = records[-1]["id"]
+    unread_recv_id = "a" * 32
+    chat._packet(dict(type="text", id=unread_recv_id, text="Olvasatlan beérkezett", minutes=5))
+    assert unread_sent_id in chat.messages and unread_recv_id in chat.messages
+    monkeypatch.setattr(live.time, "monotonic", lambda: 1301)
+    chat._tick()
+    assert unread_sent_id not in chat.messages and unread_recv_id not in chat.messages
+    assert sent["id"] in chat.messages
+
     monkeypatch.setattr(live.time, "monotonic", lambda: 1421)
     chat._tick()
     assert not chat.messages
@@ -105,3 +121,125 @@ def test_elo_chat_olvasas_es_eltunes(app, tmp, monkeypatch):
     assert "Próbaüzenet" not in open(settings.fileName(), encoding="utf-8").read()
     chat.stop()
     page.deleteLater()
+
+
+def test_elo_chat_finomitasok(app, tmp, monkeypatch):
+    from types import SimpleNamespace
+    from PyQt6.QtCore import QSettings, Qt, QUrlQuery
+    from PyQt6.QtTest import QTest
+    from kapocs import elo_beszelgetes as live
+    from kapocs.tavoli import RemotePage
+
+    now = [1000.0]
+    monkeypatch.setattr(live.time, "monotonic", lambda: now[0])
+    settings = QSettings(os.path.join(tmp, "chat2.ini"), QSettings.Format.IniFormat)
+    notices = []
+    ctrl = SimpleNamespace(
+        settings=settings,
+        locked=False,
+        opt=lambda k, d: True,
+        _notify=lambda title, body, *a, **kw: notices.append((title, body)),
+    )
+    page = RemotePage(ctrl)
+    page.show()
+    app.processEvents()
+    chat = page.chat
+    records = []
+    monkeypatch.setattr(chat, "_write", lambda packet: records.append(packet) or True)
+
+    # 1. Bezárás gomb a bal oldalon + megerősítő kérdés
+    header_layout = chat.layout().itemAt(0).layout()
+    assert header_layout.itemAt(0).widget() is chat.end_button
+
+    # 2. Kód küldése e-mailben
+    opened_urls = []
+    monkeypatch.setattr(live, "open_external", opened_urls.append)
+    chat.code.setText("7-alpha-beta")
+    chat.email_input.setText("rossz-cim")
+    chat.email_send.click()
+    assert not opened_urls and "érvényes e-mail" in chat.connection.text()
+    chat.email_input.setText("partner@example.com")
+    chat.email_send.click()
+    assert len(opened_urls) == 1
+    assert opened_urls[0].scheme() == "mailto" and opened_urls[0].path() == "partner@example.com"
+    assert "7-alpha-beta" in QUrlQuery(opened_urls[0]).queryItemValue("body")
+
+    # 3. Csatlakozás, online státusz, szerkeszthető partnernév és Enter küldés
+    chat.partial = b'{"event":"connected"}\n'
+    chat._receive()
+    assert chat.ready and chat.peer_online and "Online" in chat.online_badge.text()
+    assert any("csatlakozott" in body for _, body in notices)
+
+    chat._packet(dict(type="hello", id="1" * 32, name="Peti"))
+    assert chat.peer_name.text() == "Peti"
+    chat.peer_name.setText("Péter")
+    chat.peer_name.textEdited.emit("Péter")
+    chat._packet(dict(type="hello", id="2" * 32, name="Más"))
+    assert chat.display_peer_name() == "Péter"
+
+    # Shift+Enter új sor, sima Enter elküldi
+    chat.text.setFocus()
+    QTest.keyClicks(chat.text, "Elso sor")
+    QTest.keyClick(chat.text, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+    QTest.keyClicks(chat.text, "Masodik")
+    assert len(chat.messages) == 0
+    QTest.keyClick(chat.text, Qt.Key.Key_Return)
+    assert any(p.get("type") == "text" and "Elso sor\nMasodik" in p.get("text", "") for p in records)
+
+    # 4. Értesítés beérkező üzenetkor + olvasatlan számláló
+    chat._packet(dict(type="text", id="3" * 32, text="Szia Péter!", minutes=10))
+    assert chat.unread_count() == 1
+    assert any("Péter" in title and "Szia Péter!" in body for title, body in notices)
+
+    # 5. Offline jelzés válasz nélkül, ping/pong nem nullázza a tétlenséget
+    now[0] += live.PEER_OFFLINE_SECONDS + 1
+    chat._tick()
+    assert not chat.peer_online and "Offline" in chat.online_badge.text()
+    chat._packet(dict(type="ping", id="4" * 32))
+    assert chat.peer_online and any(p.get("type") == "pong" for p in records)
+
+    # 6. Megerősítés Nem -> marad nyitva; Igen -> lezár
+    monkeypatch.setattr(live, "confirm", lambda *a: False)
+    chat.end_button.click()
+    assert chat.ready and chat.messages
+    monkeypatch.setattr(live, "confirm", lambda *a: True)
+    chat.end_button.click()
+    assert not chat.ready and not chat.messages
+
+    # Újraaktíválás a tétlenségi és kilépési próbákhoz
+    chat.partial = b'{"event":"connected"}\n'
+    chat._receive()
+    chat._packet(dict(type="text", id="4a" + "0" * 30, text="Aktív", minutes=10))
+
+    # 7. 15 perc tétlenség után bezárás
+    now[0] = chat.last_activity + live.INACTIVITY_SECONDS
+    chat._tick()
+    assert not chat.ready and not chat.messages
+    assert any("15 perc tétlenség" in body for _, body in notices)
+
+    # 8. Ha a másik fél kilép, az üzenetek azonnal törlődnek és értesítés megy
+    chat.ready = True
+    chat.peer_online = True
+    chat._packet(dict(type="text", id="5" * 32, text="Eltűnő", minutes=10))
+    assert len(chat.messages) == 1
+    chat._packet(dict(type="close", id="6" * 32))
+    assert not chat.ready and not chat.messages
+    assert any("kilépett" in body for _, body in notices)
+
+    chat.stop()
+    page.close()
+    page.deleteLater()
+
+
+def test_elo_chat_talca_es_oldalsav_jelzes(shared_ctrl, app):
+    chat = shared_ctrl.window.remote_page.chat
+    chat.ready = True
+    chat.peer_online = True
+    chat._packet(dict(type="text", id="b" * 32, text="Új üzenet", minutes=10))
+    shared_ctrl.refresh_counts()
+    assert chat.unread_count() == 1
+    assert "(1)" in shared_ctrl.window.windowTitle()
+    assert "1 olvasatlan" in shared_ctrl.window.send_btn.toolTip()
+    chat.stop()
+    shared_ctrl.refresh_counts()
+    assert "(1)" not in shared_ctrl.window.windowTitle()

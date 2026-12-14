@@ -25,9 +25,9 @@ def test_mentes_es_betoltes(app):
     assert [g["id"] for g in got] == [a["id"], b["id"]]
     assert got[1]["url"] == "https://portfolio.hu" and got[0]["height"] > 0
     st.setValue(WEB_KEY, '[{"id": "web-x", "url": "nem jó"}, {"id": "rossz", "url": "hvg.hu"}, 5, '
-                         '{"id": "web-y", "url": "hvg.hu", "height": "abc", "refresh": 7}]')
+                         '{"id": "web-y", "url": "hvg.hu", "height": "abc", "refresh": 7, "panel_pct": 95}]')
     got = load_webcards(st)                                   # a hibás bejegyzések kimaradnak
-    assert [g["id"] for g in got] == ["web-y"] and got[0]["refresh"] == 0
+    assert [g["id"] for g in got] == ["web-y"] and got[0]["refresh"] == 0 and got[0]["panel_pct"] == 80
     st.setValue(WEB_KEY, "{nem json")
     assert load_webcards(st) == []
     st.clear()
@@ -60,10 +60,17 @@ def test_tobb_weblap_kartya_a_kezdolapon(ctrl_home):
     saved = {d["id"]: d for d in load_webcards(st)}
     assert saved[ida]["height"] == tall and saved[ida]["title"] == "Átnevezve"
     assert load_layout(st, {**h.dash_defaults, ida: 6, idb: 6})["span"][ida] == 12   # újraindítás után is
-    # szerkesztés módban a weblap-kártyák is kapnak réteget
+    # szerkesztés módban a weblap-kártyák is kapnak réteget (és osztott nézet arányt)
     h.edit_btn.setChecked(True)
     app.processEvents()
     assert ida in h.dash.overlays
+    ov = h.dash.overlays[ida]
+    ov._fill_sizes()
+    split_act = next(act for act in ov.size_btn.menu().actions() if act.text() == "Osztott nézet aránya")
+    p30 = next(act for act in split_act.menu().actions() if act.text().startswith("30%"))
+    p30.trigger()
+    assert a.data["panel_pct"] == 30
+    assert {d["id"]: d for d in load_webcards(st)}[ida]["panel_pct"] == 30
     h.edit_btn.setChecked(False)
     # törlés
     h.remove_webcard(ida)
@@ -90,21 +97,25 @@ def test_webkartya_lapok_megnyitasa_es_bezarasa(app):
     from kapocs.kezdolap_web import WebCard, new_webcard
 
     card = WebCard(new_webcard("http://localhost:9"))
-    first = card.view
-    assert card.tabs.count() == 1
-    assert not card.back_btn.isEnabled() and not card.forward_btn.isEnabled()
+    try:
+        first = card.view
+        assert card.tabs.count() == 1
+        assert not card.back_btn.isEnabled() and not card.forward_btn.isEnabled()
 
-    foreground = first.page().createWindow(QWebEnginePage.WebWindowType.WebBrowserTab)
-    assert card.tabs.count() == 2 and card.view.page() is foreground
-    background = foreground.createWindow(QWebEnginePage.WebWindowType.WebBrowserBackgroundTab)
-    assert card.tabs.count() == 3 and card.view.page() is foreground
-    assert card.tabs.widget(2).page() is background
+        foreground = first.page().createWindow(QWebEnginePage.WebWindowType.WebBrowserTab)
+        assert card.tabs.count() == 2 and card.view.page() is foreground
+        background = foreground.createWindow(QWebEnginePage.WebWindowType.WebBrowserBackgroundTab)
+        assert card.tabs.count() == 3 and card.view.page() is foreground
+        assert card.tabs.widget(2).page() is background
 
-    card._set(zoom=110)
-    assert all(card.tabs.widget(i).zoomFactor() == 1.1 for i in range(3))
-    card._close_tab(0)
-    assert card.tabs.count() == 2 and card.start_view is card.tabs.widget(0)
-    card._close_tab(1)
-    card._close_tab(0)
-    assert card.tabs.count() == 1 and card.view.page() is foreground
-    card.shutdown()
+        card._set(zoom=110)
+        assert all(card.tabs.widget(i).zoomFactor() == 1.1 for i in range(3))
+        card._close_tab(0)
+        assert card.tabs.count() == 2 and card.start_view is card.tabs.widget(0)
+        card._close_tab(1)
+        card._close_tab(0)
+        assert card.tabs.count() == 1 and card.view.page() is foreground
+    finally:
+        from PyQt6 import sip
+        card.shutdown()
+        sip.delete(card)

@@ -187,6 +187,8 @@ def configure_desktop_presentation(window, handle, area):
     if web_panel is not None:
         content_row.addWidget(web_panel, 1)
     content_row.addWidget(right_space)
+    window.desktop_content_row = content_row
+    window.desktop_page_frame = frame
     column.addLayout(content_row, 1)
     window.side.raise_()
     current_mask = None

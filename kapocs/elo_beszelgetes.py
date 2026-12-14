@@ -1,5 +1,6 @@
 """Kódos, kétirányú beszélgetés. Az üzenetek csak a munkamenet memóriájában élnek."""
 from dataclasses import dataclass
+import getpass
 import importlib.util
 import json
 import os
@@ -11,17 +12,22 @@ import time
 import uuid
 
 from PyQt6 import sip
-from PyQt6.QtCore import QProcess, QSize, Qt, QTimer
-from PyQt6.QtGui import QImageReader, QPixmap
+from PyQt6.QtCore import QProcess, QSize, Qt, QTimer, QUrl, QUrlQuery, pyqtSignal
+from PyQt6.QtGui import QIcon, QImageReader, QPixmap
 from PyQt6.QtWidgets import (QApplication, QBoxLayout, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
                              QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 
-from .elemek import card_frame
+from .common import open_external
+from .elemek import card_frame, confirm
 from .elo_beszelgetes_worker import MAX_RECORD, MAX_TEXT
 
 READ_MINUTES_KEY = "chat/read_minutes"
+HEARTBEAT_SECONDS = 15
+PEER_OFFLINE_SECONDS = 45
+INACTIVITY_SECONDS = 15 * 60
 CODE = re.compile(r"[0-9]{1,10}(?:-[a-z]+){2,8}", re.ASCII)
 MESSAGE_ID = re.compile(r"[0-9a-f]{32}", re.ASCII)
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 def read_minutes(value=5):
@@ -38,11 +44,31 @@ class ChatMessage:
     sent: bool
     minutes: int
     expires: float = 0
+    read: bool = False
     transfer: object = None
     temporary: str = ""
 
 
+class _ChatInput(QPlainTextEdit):
+    """Enter lenyomására elküldi az üzenetet; Shift+Enter új sort nyit."""
+    send_requested = pyqtSignal()
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            mods = event.modifiers() & (Qt.KeyboardModifier.ShiftModifier
+                                        | Qt.KeyboardModifier.ControlModifier
+                                        | Qt.KeyboardModifier.AltModifier)
+            if not mods:
+                event.accept()
+                self.send_requested.emit()
+                return
+        super().keyPressEvent(event)
+
+
 class LiveChat(QFrame):
+    unread_changed = pyqtSignal(int)
+    presence_changed = pyqtSignal()
+
     def __init__(self, ctrl, transfer_class, wormhole_path):
         super().__init__()
         card_frame(self)
@@ -52,6 +78,12 @@ class LiveChat(QFrame):
         self.finishing_transfers = {}
         self.partial = b""
         self.ready = False
+        self.peer_online = False
+        self.peer_seen = 0.0
+        self.last_heartbeat = 0.0
+        self.last_activity = 0.0
+        self._peer_name_custom = False
+        self._last_unread = 0
         self.attachment = None
         self.proc = QProcess(self)
         self.proc.readyReadStandardOutput.connect(self._receive)
@@ -61,42 +93,70 @@ class LiveChat(QFrame):
 
         layout = QVBoxLayout(self)
         header = QHBoxLayout()
+        self.end_button = QPushButton("Beszélgetés lezárása")
+        self.end_button.clicked.connect(self._confirm_stop)
+        header.addWidget(self.end_button)
         header.addWidget(QLabel("<b>Élő beszélgetés</b>"))
+        self.peer_name = QLineEdit("Másik fél")
+        self.peer_name.setPlaceholderText("Másik fél neve")
+        self.peer_name.setMaxLength(40)
+        self.peer_name.setMaximumWidth(170)
+        self.peer_name.setToolTip("A másik fél neve (szerkeszthető)")
+        self.peer_name.textEdited.connect(self._on_peer_name_edited)
+        header.addWidget(self.peer_name)
+        self.online_badge = QLabel()
+        self.online_badge.hide()
+        header.addWidget(self.online_badge)
         self.connection = QLabel("Nincs kapcsolat")
         self.connection.setWordWrap(True)
         self.connection.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         header.addWidget(self.connection, 1)
-        self.end_button = QPushButton("Beszélgetés lezárása")
-        self.end_button.clicked.connect(self.stop)
-        header.addWidget(self.end_button)
         layout.addLayout(header)
 
         self.pair_controls = QWidget()
-        pair = QHBoxLayout(self.pair_controls)
+        self.pair_layout = pair = QBoxLayout(QBoxLayout.Direction.LeftToRight, self.pair_controls)
         pair.setContentsMargins(0, 0, 0, 0)
+        code_group = QHBoxLayout()
+        code_group.setContentsMargins(0, 0, 0, 0)
         self.code = QLineEdit()
         self.code.setPlaceholderText("Beszélgetési kód")
         self.code.setMaxLength(100)
+        self.code.textChanged.connect(self._controls)
         self.code.returnPressed.connect(self._join)
-        pair.addWidget(self.code, 1)
+        code_group.addWidget(self.code, 1)
         self.make_code = QPushButton("Új kód")
         self.make_code.clicked.connect(lambda: self._start(""))
-        pair.addWidget(self.make_code)
+        code_group.addWidget(self.make_code)
         self.copy_code = QPushButton("Kód másolása")
         self.copy_code.clicked.connect(lambda: QApplication.clipboard().setText(self.code.text()))
-        pair.addWidget(self.copy_code)
+        code_group.addWidget(self.copy_code)
         self.join = QPushButton("Csatlakozás")
         self.join.clicked.connect(self._join)
-        pair.addWidget(self.join)
+        code_group.addWidget(self.join)
+        pair.addLayout(code_group, 3)
+
+        email_group = QHBoxLayout()
+        email_group.setContentsMargins(0, 0, 0, 0)
+        self.email_input = QLineEdit()
+        self.email_input.setPlaceholderText("E-mail cím a kód küldéséhez")
+        self.email_input.setMaxLength(160)
+        self.email_input.returnPressed.connect(self._send_code_email)
+        email_group.addWidget(self.email_input, 1)
+        self.email_send = QPushButton("Küldés e-mailben")
+        self.email_send.clicked.connect(self._send_code_email)
+        email_group.addWidget(self.email_send)
+        pair.addLayout(email_group, 2)
         layout.addWidget(self.pair_controls)
 
         self.composer = QWidget()
         self.compose = compose = QBoxLayout(QBoxLayout.Direction.LeftToRight, self.composer)
         compose.setContentsMargins(0, 0, 0, 0)
-        self.text = QPlainTextEdit()
-        self.text.setPlaceholderText("Üzenet írása…")
+        self.text = _ChatInput()
+        self.text.setPlaceholderText("Üzenet írása… (Enter: küldés, Shift+Enter: új sor)")
         self.text.setFixedHeight(59)
         self.text.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.text.send_requested.connect(self._send)
+        self.text.textChanged.connect(self._touch_activity)
         compose.addWidget(self.text, 1)
         actions = QHBoxLayout()
         attach = QPushButton("Fájl csatolása")
@@ -139,18 +199,101 @@ class LiveChat(QFrame):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        direction = QBoxLayout.Direction.LeftToRight if event.size().width() >= 635 else QBoxLayout.Direction.TopToBottom
-        self.compose.setDirection(direction)
+        w = event.size().width()
+        self.compose.setDirection(QBoxLayout.Direction.LeftToRight if w >= 635 else QBoxLayout.Direction.TopToBottom)
+        self.pair_layout.setDirection(QBoxLayout.Direction.LeftToRight if w >= 760 else QBoxLayout.Direction.TopToBottom)
 
-    def _controls(self):
+    def display_peer_name(self) -> str:
+        return self.peer_name.text().strip() or "Másik fél"
+
+    def _on_peer_name_edited(self, _text):
+        self._peer_name_custom = True
+
+    def _my_name(self) -> str:
+        try:
+            return getpass.getuser()[:40]
+        except Exception:
+            return ""
+
+    def unread_count(self) -> int:
+        return sum(1 for m in self.messages.values() if not m.sent and not m.read)
+
+    def _emit_unread(self):
+        count = self.unread_count()
+        if count != self._last_unread:
+            self._last_unread = count
+            self.unread_changed.emit(count)
+
+    def _touch_activity(self):
+        if self.ready:
+            self.last_activity = time.monotonic()
+
+    def _update_presence(self):
+        if not self.ready:
+            self.online_badge.hide()
+            self.online_badge.clear()
+        elif self.peer_online:
+            self.online_badge.setText("● Online")
+            self.online_badge.setStyleSheet("color: #16804b; font-weight: 600;")
+            self.online_badge.show()
+        else:
+            self.online_badge.setText("● Offline")
+            self.online_badge.setStyleSheet("color: #b45309; font-weight: 600;")
+            self.online_badge.show()
+        self.presence_changed.emit()
+
+    def _notify_user(self, title: str, body: str):
+        fn = getattr(self.ctrl, "_notify", None)
+        if not callable(fn):
+            return
+        if hasattr(self.ctrl, "opt") and not self.ctrl.opt("notifications", True):
+            return
+        win = getattr(self.ctrl, "window", None)
+        page = None
+        if win is not None:
+            home = getattr(win, "home_page", None)
+            in_card = home is not None and hasattr(home, "c_messages") and self.parentWidget() is home.c_messages
+            page = getattr(win, "home_index" if in_card else "remote_index", None)
+        icon = getattr(self.ctrl, "remote_icon", None) or getattr(self.ctrl, "app_icon", None) or QIcon()
+        fn(title, body, icon, 5000, page=page)
+
+    def _confirm_stop(self):
+        if self.proc.state() == QProcess.ProcessState.NotRunning and not self.ready and not self.messages:
+            return
+        if confirm(self.window(), "Tényleg be akarod zárni a beszélgetést?"):
+            self.stop()
+
+    def _send_code_email(self):
+        code = self.code.text().strip().lower()
+        if not CODE.fullmatch(code):
+            self.connection.setText("Előbb hozz létre vagy írj be egy beszélgetési kódot.")
+            return
+        addr = self.email_input.text().strip()
+        if not EMAIL_RE.fullmatch(addr):
+            self.connection.setText("Adj meg egy érvényes e-mail címet.")
+            self.email_input.setFocus()
+            return
+        url = QUrl()
+        url.setScheme("mailto")
+        url.setPath(addr)
+        query = QUrlQuery()
+        query.addQueryItem("subject", "Kapocs – élő beszélgetési kód")
+        query.addQueryItem("body", f"Szia!\n\nCsatlakozz az élő beszélgetéshez a Kapocsban ezzel a kóddal:\n{code}\n")
+        url.setQuery(query)
+        open_external(url)
+        self.connection.setText(f"E-mail előkészítve: {addr}")
+
+    def _controls(self, *_):
         running = self.proc.state() != QProcess.ProcessState.NotRunning
         available = importlib.util.find_spec("wormhole") is not None
+        code = self.code.text().strip().lower()
         self.pair_controls.setVisible(not self.ready)
         self.make_code.setEnabled(available and not running)
         self.join.setEnabled(available and not running)
         self.code.setReadOnly(running)
-        self.copy_code.setEnabled(running and bool(self.code.text()))
-        self.end_button.setEnabled(running)
+        self.copy_code.setEnabled(running and bool(code))
+        self.email_send.setEnabled(bool(CODE.fullmatch(code)))
+        self.end_button.setEnabled(running or self.ready or bool(self.messages))
         self.composer.setEnabled(self.ready)
         if not available:
             self.connection.setText("Az élő beszélgetéshez szükséges a magic-wormhole csomag.")
@@ -173,7 +316,8 @@ class LiveChat(QFrame):
         self._controls()
 
     def _receive(self):
-        self.partial += bytes(self.proc.readAllStandardOutput())
+        if self.proc.state() != QProcess.ProcessState.NotRunning:
+            self.partial += bytes(self.proc.readAllStandardOutput())
         lines = self.partial.split(b"\n")
         self.partial = lines.pop()
         if len(self.partial) > MAX_RECORD * 6:
@@ -189,11 +333,26 @@ class LiveChat(QFrame):
                 self.connection.setText("Add át a kódot a másik félnek.")
                 self._controls()
             elif event.get("event") == "connected":
+                now = time.monotonic()
                 self.ready = True
+                self.peer_online = True
+                self.peer_seen = now
+                self.last_heartbeat = now
+                self.last_activity = now
                 self.code.clear()
-                self.connection.setText("● Csatlakoztatva")
+                self.connection.setText("Csatlakoztatva")
+                self._update_presence()
                 self._controls()
                 self.timer.start()
+                name = self._my_name()
+                if name:
+                    self._write(dict(type="hello", id=uuid.uuid4().hex, name=name))
+                self._notify_user("Élő beszélgetés", f"{self.display_peer_name()} csatlakozott.")
+            elif event.get("event") == "closed":
+                if self.ready or self.messages:
+                    reason = f"{self.display_peer_name()} kilépett – az üzenetek törölve."
+                    self._notify_user("Élő beszélgetés", reason)
+                    self.stop(notify=False, reason=reason)
             elif event.get("event") == "packet" and self.ready:
                 self._packet(event["packet"])
 
@@ -220,6 +379,7 @@ class LiveChat(QFrame):
             identifier = uuid.uuid4().hex
             minutes = self._minutes()
             if self._write(dict(type="text", id=identifier, text=text, minutes=minutes)):
+                self._touch_activity()
                 self._add(identifier, text, True, minutes)
                 self.text.clear()
         if self.attachment:
@@ -231,11 +391,29 @@ class LiveChat(QFrame):
             return
         kind = packet.get("type")
         if kind == "close":
-            self.stop(notify=False)
+            reason = f"{self.display_peer_name()} kilépett – az üzenetek törölve."
+            self._notify_user("Élő beszélgetés", reason)
+            self.stop(notify=False, reason=reason)
+            return
+        self.peer_seen = time.monotonic()
+        if not self.peer_online:
+            self.peer_online = True
+            self._update_presence()
+        if kind == "ping":
+            self._write(dict(type="pong", id=uuid.uuid4().hex))
+            return
+        if kind == "pong":
+            return
+        if kind == "hello":
+            name = packet.get("name")
+            if isinstance(name, str) and 0 < len(name.strip()) <= 40 and not self._peer_name_custom:
+                self.peer_name.setText(name.strip())
             return
         if kind == "read":
+            self._touch_activity()
             message = self.messages.get(identifier)
-            if message and message.sent and not message.expires:
+            if message and message.sent and not message.read:
+                message.read = True
                 message.expires = time.monotonic() + 60 * min(message.minutes, read_minutes(packet.get("minutes")))
                 message.status.setText("Olvasva")
                 message.status.setStyleSheet("color: #16804b")
@@ -246,14 +424,24 @@ class LiveChat(QFrame):
         if kind == "text":
             text = packet.get("text")
             if isinstance(text, str) and 0 < len(text) <= MAX_TEXT:
+                self._touch_activity()
                 self._add(identifier, text, False, minutes)
+                preview = not hasattr(self.ctrl, "opt") or self.ctrl.opt("notif_preview", True)
+                locked = getattr(self.ctrl, "locked", False)
+                body = text[:140] if (preview and not locked) else "Új üzenet érkezett."
+                self._notify_user(f"Élő beszélgetés – {self.display_peer_name()}", body)
         elif kind == "file":
             name, code = packet.get("name"), packet.get("code")
             if isinstance(name, str) and 0 < len(name) <= 255 and isinstance(code, str) and CODE.fullmatch(code):
+                self._touch_activity()
                 message, content = self._add(identifier, name, False, minutes)
                 download = QPushButton("Letöltés")
                 download.clicked.connect(lambda: self._download(message, content, download, code))
                 content.addWidget(download)
+                preview = not hasattr(self.ctrl, "opt") or self.ctrl.opt("notif_preview", True)
+                locked = getattr(self.ctrl, "locked", False)
+                body = f"Fájl érkezett: {name}" if (preview and not locked) else "Új fájl érkezett."
+                self._notify_user(f"Élő beszélgetés – {self.display_peer_name()}", body)
 
     def _add(self, identifier, text, sent, minutes):
         bubble = QFrame()
@@ -282,8 +470,9 @@ class LiveChat(QFrame):
         scrollbar = self.scroll.verticalScrollBar()
         follow_tail = sent or scrollbar.value() >= scrollbar.maximum() - 4
         self.log.insertWidget(self.log.count() - 1, line)
-        message = ChatMessage(line, status, sent, minutes)
+        message = ChatMessage(line, status, sent, minutes, expires=time.monotonic() + 60 * minutes, read=False)
         self.messages[identifier] = message
+        self._emit_unread()
         if follow_tail:
             QTimer.singleShot(0, self._scroll_to_end)
         return message, content
@@ -294,17 +483,32 @@ class LiveChat(QFrame):
 
     def _tick(self):
         now = time.monotonic()
+        if self.ready:
+            if self.last_activity and now - self.last_activity >= INACTIVITY_SECONDS:
+                reason = "A beszélgetés 15 perc tétlenség után bezárult."
+                self._notify_user("Élő beszélgetés", reason)
+                self.stop(notify=True, reason=reason)
+                return
+            if now - self.last_heartbeat >= HEARTBEAT_SECONDS:
+                self.last_heartbeat = now
+                self._write(dict(type="ping", id=uuid.uuid4().hex))
+            online = (now - self.peer_seen) < PEER_OFFLINE_SECONDS
+            if online != self.peer_online:
+                self.peer_online = online
+                self._update_presence()
         can_read = self.isVisible() and self.window().isActiveWindow() and not getattr(self.ctrl, "locked", False)
         viewport = self.scroll.viewport()
         for identifier, message in list(self.messages.items()):
             if message.expires and message.expires <= now:
                 self._remove(identifier, preserve_transfer=True)
-            elif not message.sent and not message.expires and can_read:
+            elif not message.sent and not message.read and can_read:
                 bounds = message.widget.rect()
                 bounds.moveTopLeft(message.widget.mapTo(viewport, bounds.topLeft()))
                 if viewport.rect().intersects(bounds) and self._write(
                         dict(type="read", id=identifier, minutes=message.minutes)):
+                    message.read = True
                     message.expires = now + 60 * message.minutes
+        self._emit_unread()
 
     def _pick_file(self):
         path, _ = QFileDialog.getOpenFileName(self, "Fájl csatolása")
@@ -352,6 +556,7 @@ class LiveChat(QFrame):
         name = "Vágólap.png" if temporary else os.path.basename(path)[:255]
         identifier = uuid.uuid4().hex
         minutes = self._minutes()
+        self._touch_activity()
         message, content = self._add(identifier, name, True, minutes)
         self.attachment = None
         self._clear_attachment()
@@ -414,9 +619,16 @@ class LiveChat(QFrame):
         self.log.removeWidget(message.widget)
         message.widget.hide()
         message.widget.deleteLater()
+        self._emit_unread()
 
     def _reset(self, status):
         self.ready = False
+        self.peer_online = False
+        self.peer_seen = 0.0
+        self.last_heartbeat = 0.0
+        self.last_activity = 0.0
+        self._peer_name_custom = False
+        self.peer_name.setText("Másik fél")
         self.timer.stop()
         self.connection.setText(status)
         self.code.clear()
@@ -429,18 +641,25 @@ class LiveChat(QFrame):
             if transfer in self.finishing_transfers:
                 self._finish_detached_transfer(transfer)
         self.partial = b""
+        self._update_presence()
+        self._emit_unread()
         self._controls()
 
     def _finished(self, *_):
-        self._reset("A beszélgetés lezárult.")
+        if self.ready or self.messages:
+            reason = f"{self.display_peer_name()} kilépett – az üzenetek törölve."
+            self._notify_user("Élő beszélgetés", reason)
+            self._reset(reason)
+        else:
+            self._reset("A beszélgetés lezárult.")
 
     def _process_error(self, error):
         if error == QProcess.ProcessError.FailedToStart:
             self._reset("Nem sikerült elindítani a beszélgetést.")
 
-    def stop(self, *, notify=True):
+    def stop(self, *, notify=True, reason="A beszélgetés lezárult."):
         graceful = notify and self._write(dict(type="close", id=uuid.uuid4().hex))
-        self._reset("A beszélgetés lezárult.")
+        self._reset(reason)
         if self.proc.state() != QProcess.ProcessState.NotRunning:
             if graceful:
                 self.proc.closeWriteChannel()

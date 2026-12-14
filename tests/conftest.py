@@ -24,6 +24,12 @@ def app():
     from PyQt6.QtWidgets import QApplication
     a = QApplication.instance() or QApplication(sys.argv)
     yield a
+    a.processEvents()
+    from kapocs.fajltarhely import shutdown_session
+    from kapocs.kezdolap_web import shutdown_profiles
+    shutdown_session()
+    shutdown_profiles()
+    a.processEvents()
 
 
 @pytest.fixture
