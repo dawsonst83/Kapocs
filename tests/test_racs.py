@@ -124,3 +124,39 @@ def test_elenk_es_egyszeru_grafikonok_valtasa(ctrl_home):
         d.set(95)
         assert d.width() > d.height() and not d.grab().isNull()      # térbeli gyűrű, figyelmeztető színnel
     assert not h.net_line.grab().isNull()
+
+
+def test_free_card_drop_and_reopen(app, tmp_path):
+    from PyQt6.QtCore import QMimeData, QPointF, QRect, QSettings, Qt
+    from PyQt6.QtGui import QDropEvent
+    from PyQt6.QtWidgets import QLabel
+    from kapocs.kezdolap_racs import MIME
+    from kapocs.desktop.szabad_racs import DesktopDashboard, WindowDashboard
+
+    settings = QSettings(str(tmp_path / "layout.ini"), QSettings.Format.IniFormat)
+    for cls in (WindowDashboard, DesktopDashboard):
+        a, b = QLabel("A"), QLabel("B")
+        for card in (a, b):
+            card.setFixedSize(200, 150)
+        dash = cls(settings, {"cpu": (a, "A"), "web-test": (b, "B")}, {"cpu": 6, "web-test": 6})
+        dash.resize(900, 600)
+        dash.viewport_height = 600
+        dash.load_positions()
+        assert not dash.positions
+        dash.place(900)
+        dash.grid.setGeometry(dash.rect())
+        dash.set_editing(True)
+        for cid, card in (("web-test", b), ("cpu", a)):
+            mime = QMimeData()
+            mime.setData(MIME, cid.encode())
+            event = QDropEvent(QPointF(137, 51), Qt.DropAction.MoveAction, mime,
+                               Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ShiftModifier)
+            dash.dropEvent(event)
+            assert event.isAccepted()
+            dash.load_positions()
+            dash.place(900)
+            dash.grid.setGeometry(dash.rect())
+            assert dash.moved[-1] == cid
+            assert card.geometry() == QRect(37, 31, 200, 150)
+            assert not a.geometry().adjusted(-14, -14, 14, 14).intersects(b.geometry())
+        dash.deleteLater()

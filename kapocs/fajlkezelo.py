@@ -1136,7 +1136,10 @@ class FilesPage(QWidget):
                 self.view.setCurrentIndex(idx)
                 self.view.scrollTo(idx, QAbstractItemView.ScrollHint.PositionAtCenter)
         for ms in (150, 600, 1500):
-            QTimer.singleShot(ms, sel)
+            timer = QTimer(self, singleShot=True)
+            timer.timeout.connect(sel)
+            timer.timeout.connect(timer.deleteLater)
+            timer.start(ms)
 
     def back(self):
         if self.history:
@@ -1502,10 +1505,7 @@ class FilesPage(QWidget):
         box.setWindowTitle(APP_NAME)
         box.setText("Ezen a meghajtón nem lehet kukába tenni (nincs kuka, vagy nincs hozzá jog).")
         box.setInformativeText(f"{names}\n\nVéglegesen törlöd őket? Ez NEM vonható vissza.")
-        yes = box.addButton("Végleges törlés", QMessageBox.ButtonRole.DestructiveRole)
-        box.addButton("Mégse", QMessageBox.ButtonRole.RejectRole)
-        box.exec()
-        if box.clickedButton() == yes:
+        if self._confirm_delete(box, permanent_default=False):
             self._delete_paths(bad)
 
     def delete_forever(self):
@@ -1518,12 +1518,24 @@ class FilesPage(QWidget):
         box.setWindowTitle(APP_NAME)
         box.setText(f"Véglegesen törlöd: <b>{what}</b>?")
         box.setInformativeText("Nem kerül a kukába, és NEM vonható vissza.")
+        if self._confirm_delete(box):
+            self._delete_paths(sel)
+
+    @staticmethod
+    def _confirm_delete(box, permanent_default=True):
         yes = box.addButton("Végleges törlés", QMessageBox.ButtonRole.DestructiveRole)
         no = box.addButton("Mégse", QMessageBox.ButtonRole.RejectRole)
-        box.setDefaultButton(no)
+        box.setEscapeButton(no)
+        for button in (yes, no):
+            button.setAutoDefault(True)
+            button.setStyleSheet("QPushButton:focus { background: #fff3ad; color: #302800;"
+                                 " border: 1px solid #b59732; border-radius: 5px; }")
+        # Ha a kukába helyezés sikertelen, a felhasználó még nem kért végleges törlést.
+        default = yes if permanent_default else no
+        box.setDefaultButton(default)
+        default.setFocus()
         box.exec()
-        if box.clickedButton() == yes:
-            self._delete_paths(sel)
+        return box.clickedButton() == yes
 
     def _delete_paths(self, paths):
         bad = []
@@ -1587,6 +1599,15 @@ class FilesPage(QWidget):
     def send_remote(self, paths):
         for p in paths:
             self.ctrl.send_path(p)
+
+    def _open_konsole(self, folder):
+        program = shutil.which("konsole")
+        if not program:
+            self._set_status("A Konsole nincs telepítve.")
+            return
+        started, _ = QProcess.startDetached(program, ["--workdir", folder], folder)
+        if not started:
+            self._set_status("Nem sikerült elindítani a Konsole terminált.")
 
     def _menu(self, pos):
         idx = self.view.indexAt(pos)
@@ -1659,9 +1680,10 @@ class FilesPage(QWidget):
         if target:
             m.addAction(lucide_icon("hard-drive", "#5D6166"), "Mi foglalja a helyet?",
                         lambda: self.disk_usage(target))
-        m.addAction("Megnyitás a Dolphinban",
-                    lambda: open_file(
-                        sel[0] if len(sel) == 1 and os.path.isdir(sel[0]) else self.current()))
+        folder = target or self.current()
+        m.addAction("Megnyitás a Dolphinban", lambda: open_file(folder))
+        m.addAction(QIcon.fromTheme("utilities-terminal"), "Megnyitás Konsole terminálban",
+                    lambda: self._open_konsole(folder))
         m.addSeparator()
         m.addAction(QIcon.fromTheme("document-properties"), "Tulajdonságok\tAlt+Enter",
                     lambda: self.properties(sel or [self.current()]))

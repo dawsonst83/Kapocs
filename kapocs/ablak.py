@@ -11,6 +11,8 @@ from .rendszer import *  # noqa: F401,F403
 from .idojaras import *  # noqa: F401,F403
 from .kezdolap import *  # noqa: F401,F403
 from .kezdolap_elemek import home_style
+from .atvitel_stilus import SEND_STYLE
+from .kulso_meghajtok import ExternalVolumes, sidebar_drives
 from .kezdolap_gyors import QUICK_ACTIONS_KEY, launch_quick_action, quick_action_icon
 from .zar import *  # noqa: F401,F403
 from .telefon import *  # noqa: F401,F403
@@ -325,10 +327,18 @@ class MainWindow(QMainWindow):
         self.send_scroll.setWidget(send_body)
         send_layout = QVBoxLayout(send_body)
         send_layout.setContentsMargins(8, 0, 8, 16)
-        send_layout.setSpacing(14)
-        title = QLabel("<h1>Fájlküldés</h1>")
+        send_layout.setSpacing(9)
+        send_body.setObjectName("sendBody")
+        send_body.setStyleSheet("QWidget#sendBody {background:#f2f7fc;}")
+        title = QLabel("<span style='color:#5864de'>⇄</span>  Fájlküldés")
+        title.setStyleSheet("font-size:21px; font-weight:700; color:#172034;")
         title.setContentsMargins(16, 8, 16, 0)
-        send_layout.addWidget(title)
+        heading = QHBoxLayout()
+        heading.addWidget(title, 1)
+        subtitle = QLabel("Helyi és internetes átvitel")
+        subtitle.setStyleSheet("color:#37627b;background:#deeffa;padding:3px 7px;border-radius:5px;")
+        heading.addWidget(subtitle)
+        send_layout.addLayout(heading)
         self.nearby_page = NearbyPage(ctrl)
         self.remote_page = RemotePage(ctrl)
         for section in (self.nearby_page, self.remote_page):
@@ -370,6 +380,9 @@ class MainWindow(QMainWindow):
         col.addWidget(self.drive_box)
         self.drive_ids = {}             # gombazonosító -> Drive
         self.drive_sig = None
+        self.external_volumes = ExternalVolumes(self)
+        self.external_volumes.changed.connect(self.rebuild_drives)
+        self.external_volumes.completed.connect(self._volume_completed)
 
         # telefon / tablet (KDE Connect + webes társoldal)
         self.phone_page = PhonePage(ctrl)
@@ -484,6 +497,8 @@ class MainWindow(QMainWindow):
         self.select(last)
         self.drive_timer = QTimer(self)
         self.drive_timer.timeout.connect(self.rebuild_drives)
+        self.drive_timer.timeout.connect(self.external_volumes.refresh)
+        self.external_volumes.refresh()
         self.drive_timer.start(3000)      # pendrive be/ki: pár mp-en belül megjelenik/eltűnik
 
         geo = self.settings.value("geometry")
@@ -728,25 +743,26 @@ class MainWindow(QMainWindow):
         self.side.set_glass(on)
         self.lock_screen.apply_look()
         self.home_page.apply_style(on)
-        self.web_panel.setStyleSheet(self.home_page.styleSheet())
+        self.web_panel.apply_style(on)
         self.phone_page.apply_style(on)
         self.clean_page.apply_style(on)
         transfer_style = home_style(on, theme=str(st.value("glass/theme", DEFAULT_THEME) or DEFAULT_THEME))
-        self.nearby_page.setStyleSheet(transfer_style)
-        self.remote_page.setStyleSheet(transfer_style)
+        self.nearby_page.setStyleSheet(transfer_style + SEND_STYLE)
+        self.remote_page.setStyleSheet(transfer_style + SEND_STYLE)
         self.side_line.setVisible(not on)
 
     def rebuild_drives(self, force=False):
         """A kiválasztott és éppen csatolt meghajtók gombjai a sávban."""
         wanted = self.ctrl.selected_drive_keys()
-        drives = [d for d in mounted_drives() if d.key in wanted] if wanted else []
+        volumes = self.external_volumes.volumes
+        drives = sidebar_drives(mounted_drives(), wanted, volumes) if wanted or volumes else []
         keys = {d.key for d in drives}
         drives += [c for c in cloud_drives() if c.key not in keys]   # Google Drive, ha be van kapcsolva
         try:
             drives += ftp_drives()                                     # a csatlakoztatott FTP / SFTP szerverek
         except Exception:                                              # noqa: BLE001
             pass
-        sig = [(d.key, d.label, d.usable) for d in drives]
+        sig = [(d.key, d.label, d.usable, d.device, d.external) for d in drives]
         if sig == self.drive_sig and not force:
             return
         self.drive_sig = sig
@@ -756,11 +772,22 @@ class MainWindow(QMainWindow):
             btn = self.group.button(i)
             if btn is not None:
                 self.group.removeButton(btn)
+                self.drive_col.removeWidget(btn)
+                btn.hide()
                 btn.deleteLater()
         self.drive_ids.clear()
         for n, d in enumerate(drives):
             btn = SideButton(drive_icon_for(d), d.describe(), on_drop=lambda paths, d=d: self._drop_on_drive(d, paths),
                              parent=self.drive_box, label=f"{d.label}  {d.path}")
+            if d.external:
+                if d.mounted:
+                    btn.setToolTip(d.describe() + "\nJobb kattintás – Leválasztás")
+                    btn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+                    btn.customContextMenuRequested.connect(
+                        lambda pos, b=btn, drive=d: self._volume_menu(b, drive, pos))
+                else:
+                    btn.setAcceptDrops(False)
+                    btn.setToolTip(d.describe() + "\nKattintás – Csatolás és megnyitás")
             btn.setFixedWidth(self.side.width() - 14)
             self.group.addButton(btn, 1000 + n)
             self.drive_col.addWidget(btn)
@@ -771,6 +798,34 @@ class MainWindow(QMainWindow):
         self.sep2.setVisible(bool(drives))
         if cur_key is not None and not any(d.key == cur_key for d in drives):
             self.select(self.home_index)     # a megnyitott meghajtót kihúzták
+
+    def _volume_menu(self, button, drive, pos):
+        if self.ctrl.locked:
+            return
+        menu = QMenu(self)
+        action = menu.addAction(lucide_icon("eject", "#5D6166"), "Leválasztás")
+        action.setEnabled(drive.device not in self.external_volumes.jobs)
+        chosen = menu.exec(button.mapToGlobal(pos))
+        menu.deleteLater()
+        if chosen is action and not self.ctrl.locked and drive in self.drive_ids.values():
+            current = drive_device(drive.path)
+            if current and os.path.realpath(current) == drive.device:
+                self.external_volumes.operate(drive)
+
+    def _volume_completed(self, dev, action, error):
+        if error:
+            title = "Nem sikerült leválasztani" if action == "unmount" else "Nem sikerült csatolni"
+            QMessageBox.warning(self, APP_NAME, f"{title} ({dev}).\n{error[-400:]}")
+            return
+        self.rebuild_drives(force=True)
+        self.home_page.rebuild_disks(force=True)
+        if action == "mount":
+            for index, drive in self.drive_ids.items():
+                if drive.device == dev and drive.usable:
+                    self.select(index)
+                    break
+        else:
+            self.ctrl.notify("Leválasztva", dev)
 
     def rebuild_quick_actions(self):
         col = self.quick_actions_col
@@ -1009,7 +1064,10 @@ class MainWindow(QMainWindow):
                     self.group.setExclusive(False)
                     btn.setChecked(False)
                     self.group.setExclusive(True)
-                self.reconnect_drive(d)
+                if d.external:
+                    self.external_volumes.operate(d)
+                else:
+                    self.reconnect_drive(d)
                 return
             fp = self.files_page
             if self.stack.currentIndex() == self.files_index and fp.drive and fp.drive.key == d.key:

@@ -17,6 +17,7 @@ from .kezdolap_naptar import *  # noqa: F401,F403
 from .kezdolap_lemezek import *  # noqa: F401,F403
 from .kezdolap_programok import *  # noqa: F401,F403
 from .kezdolap_racs import *  # noqa: F401,F403
+from .desktop.szabad_racs import WindowDashboard as DashWidget
 from .kezdolap_web import *  # noqa: F401,F403
 from .kezdolap_hutes import *  # noqa: F401,F403
 from .kezdolap_openrgb import OpenRGBCard
@@ -204,7 +205,7 @@ class HomePage(QWidget):
                                     "border: 1px solid rgba(37,99,235,0.45); border-radius: 10px; }")
         eb = self.edit_layout = QHBoxLayout(self.edit_bar)
         eb.setContentsMargins(12, 6, 8, 6)
-        tip = QLabel("✥ Húzd a kártyát az átrendezéshez, a jobb vagy alsó szélét az átméretezéshez.")
+        tip = QLabel("✥ Húzd a kártyát bárhová. A Shift nyomva tartásával kikapcsolhatod az igazítást. Méretezéshez húzd a jobb vagy az alsó szélét.")
         tip.setWordWrap(True)
         eb.addWidget(tip, 1)
         self.hidden_btn = QToolButton()
@@ -562,6 +563,8 @@ class HomePage(QWidget):
             if self.dash.layout_data["span"].get("history") == 3:
                 self.dash.layout_data["span"]["history"] = 6
                 save_layout(st, self.dash.layout_data)
+        self.dash.scroll = self.home_scroll
+        self.dash.load_positions()
         self.dash.changed.connect(self._dash_changed)
         lay.addWidget(self.edit_bar)
         lay.addWidget(self.dash)

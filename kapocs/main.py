@@ -364,7 +364,7 @@ class Controller:
             self.window.send_scroll.ensureWidgetVisible(chat.send)
             return
         card = TransferCard(self, exe, "send", path=path)
-        self.window.remote_page.cards.add(card)
+        self.window.remote_page.add_sender(card)
         card.start()
 
     def start_receive(self, code: str):

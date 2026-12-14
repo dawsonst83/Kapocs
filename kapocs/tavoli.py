@@ -88,6 +88,7 @@ class TransferCard(QFrame):
     """Egy wormhole-küldés vagy -fogadás kártyája: futtatja a 'wormhole' programot."""
 
     code_ready = pyqtSignal(str)
+    code_closed = pyqtSignal()
     files_received = pyqtSignal(list)
 
     def __init__(self, ctrl, exe: str, mode: str, path: str = None, code: str = None, *, chat=False):
@@ -221,6 +222,7 @@ class TransferCard(QFrame):
             self.status.setText("Átvitel folyamatban…" if self.mode == "receive"
                                 else "Küldés folyamatban… A másik fél elfogadta.")
             self.code_row.hide()
+            self.code_closed.emit()
             self.hint.hide()
             return
         if "waiting for confirmation" in line.lower():
@@ -244,8 +246,10 @@ class TransferCard(QFrame):
             self.status.setText("Várakozás a fájl fogadására…")
             self.code_ready.emit(code)
             return
+        self.code_edit.setStyleSheet("background:#7543cf;color:white;font-weight:600;border-radius:5px;padding:4px;")
         self.code_edit.setText(code)
         self.code_row.show()
+        self.code_ready.emit(code)
         QApplication.clipboard().setText(code)
         self.status.setText("Add meg ezt a kódot a másik félnek:")
         self.hint.setText(
@@ -295,6 +299,7 @@ class TransferCard(QFrame):
 
     def _succeed(self):
         self.ended = True
+        self.code_closed.emit()
         self.bar.setRange(0, 100)
         self.bar.setValue(100)
         self.code_row.hide()
@@ -323,6 +328,7 @@ class TransferCard(QFrame):
 
     def _fail(self, message: str):
         self.ended = True
+        self.code_closed.emit()
         self._cleanup()
         self.bar.setRange(0, 100)
         self.bar.setValue(0)
@@ -356,6 +362,7 @@ class TransferCard(QFrame):
 
     def abort(self):
         self.cancelled = True
+        self.code_closed.emit()
         if self.proc.state() != QProcess.ProcessState.NotRunning:
             self.proc.terminate()
             if not self.proc.waitForFinished(2000):
@@ -378,7 +385,9 @@ class RemotePage(QFrame):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 20, 24, 20)
         lay.setSpacing(12)
-        page_header("Internet",
+        from .atvitel_stilus import section, accent, SEND_STYLE
+        self.setStyleSheet(SEND_STYLE)
+        section(self, "Internet",
                     "Fájl vagy mappa bárhová, interneten keresztül is – titkosítva, "
                     "méretkorlát nélkül. A másik fél egy kódot kap, azt írja be a saját Kapocsában.",
                     lay)
@@ -391,29 +400,42 @@ class RemotePage(QFrame):
 
         top = QHBoxLayout()
         send_box = QGroupBox("Küldés")
+        send_box.setObjectName("outgoing")
         sv = QVBoxLayout(send_box)
         self.drop = DropArea("📂  Húzd ide a fájlt vagy mappát\nvagy kattints a kiválasztáshoz",
                              on_drop=self._dropped, on_click=lambda: ctrl.send_path())
-        sv.addWidget(self.drop)
+        self.drop.setMinimumHeight(60)
         row = QHBoxLayout()
         b1 = QPushButton("Fájl kiválasztása…")
         b1.clicked.connect(lambda: ctrl.send_path())
         b2 = QPushButton("Mappa kiválasztása…")
         b2.clicked.connect(lambda: ctrl.send_path(folder=True))
+        accent(b1, "blue")
+        accent(b2, "orange")
         row.addWidget(b1)
+        row.addWidget(self.drop, 1)
         row.addWidget(b2)
         sv.addLayout(row)
+        self.out_codes = QVBoxLayout()
+        sv.addLayout(self.out_codes)
         top.addWidget(send_box, 1)
 
         recv_box = QGroupBox("Fogadás")
+        recv_box.setObjectName("incoming")
         rv = QVBoxLayout(recv_box)
         rv.addWidget(QLabel("A kapott kód:"))
         self.code = QLineEdit()
         self.code.setPlaceholderText("például 7-crossover-clockwork")
         self.code.returnPressed.connect(self.receive)
-        rv.addWidget(self.code)
+        entry = QHBoxLayout()
+        entry.addWidget(self.code, 1)
+        self.paste_btn = QPushButton("Beillesztés")
+        self.paste_btn.clicked.connect(self._paste_code)
+        entry.addWidget(self.paste_btn)
+        rv.addLayout(entry)
         self.recv_btn = QPushButton("📥  Fogadás")
         self.recv_btn.clicked.connect(self.receive)
+        accent(self.recv_btn, "aqua")
         rv.addWidget(self.recv_btn)
         self.code_err = QLabel()
         self.code_err.setWordWrap(True)
@@ -450,6 +472,39 @@ class RemotePage(QFrame):
                                     "Több fájlhoz tedd őket egy mappába, és azt húzd ide.")
             return
         self.ctrl.send_path(paths[0])
+
+    def add_sender(self, card):
+        self.cards.add(card)
+        code_panel = QWidget()
+        line = QHBoxLayout(code_panel)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.addStretch()
+        name = os.path.basename(card.path)
+        label = QLabel("Küldési kód:")
+        label.setToolTip(name)
+        line.addWidget(label)
+        code = QLineEdit()
+        code.setReadOnly(True)
+        code.setToolTip(name)
+        code.setMaximumWidth(240)
+        code.setStyleSheet("background:#7543cf;color:white;font-weight:600;")
+        line.addWidget(code)
+        copy = QPushButton("Másolás")
+        copy.clicked.connect(card.copy_code)
+        line.addWidget(copy)
+        line.addStretch()
+        self.out_codes.addWidget(code_panel)
+        code_panel.hide()
+        card.code_ready.connect(code.setText)
+        card.code_ready.connect(code_panel.show)
+        card.code_closed.connect(code_panel.hide)
+        card.destroyed.connect(code_panel.deleteLater)
+
+    def _paste_code(self):
+        text = QApplication.clipboard().text().strip()
+        self.code.setText(extract_code(text) or text)
+        self.code_err.hide()
+        self.code.setFocus()
 
     def receive(self):
         code = extract_code(self.code.text())

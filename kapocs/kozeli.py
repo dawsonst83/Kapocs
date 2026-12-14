@@ -195,7 +195,25 @@ class DeviceList(QListWidget):
         self.setAcceptDrops(True)
         self.setIconSize(QSize(36, 36))
         self.setSpacing(3)
-        self.setMinimumHeight(150)
+        self.setFlow(QListWidget.Flow.LeftToRight)
+        self.setWrapping(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setResizeMode(QListWidget.ResizeMode.Adjust)
+        self.setVerticalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
+        self.setFixedHeight(86)
+        self.setStyleSheet("QListWidget {background:transparent; border:0;} QListWidget::item:selected {background:transparent;}")
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fit_cards()
+
+    def fit_cards(self):
+        width = self.viewport().width()
+        columns = min(3, max(1, width // 310))
+        size = QSize(max(100, width // columns - 18), 76)
+        for i in range(self.count()):
+            if self.item(i).sizeHint() != size:
+                self.item(i).setSizeHint(size)
 
     def _item_at(self, event):
         return self.itemAt(event.position().toPoint())
@@ -230,7 +248,9 @@ class NearbyPage(QFrame):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 20, 24, 20)
         lay.setSpacing(10)
-        page_header("Wi-Fi",
+        from .atvitel_stilus import section, accent, SEND_STYLE
+        self.setStyleSheet(SEND_STYLE)
+        section(self, "Wi-Fi",
                     "Küldés és fogadás a közös wifin lévő telefonokkal és gépekkel, kód nélkül, "
                     "titkosítva. A másik eszközön a LocalSend app (vagy egy másik Kapocs) "
                     "legyen megnyitva.", lay)
@@ -250,7 +270,9 @@ class NearbyPage(QFrame):
         lay.addWidget(self.status)
 
         self.list = DeviceList(on_drop=self._drop_on_device)
+        self.list.hide()
         self.list.itemSelectionChanged.connect(self._update_buttons)
+        self.list.currentItemChanged.connect(self._highlight)
         self.list.itemDoubleClicked.connect(lambda _i: self.send_files())
         lay.addWidget(self.list, 2)
         self.empty = QLabel("Keresés… Ha nem jelenik meg semmi: nyisd meg a LocalSendet a másik "
@@ -271,7 +293,10 @@ class NearbyPage(QFrame):
         self.b_clip.setToolTip("A vágólapon lévő szöveg vagy link (vagy kimásolt fájlok) küldése")
         self.b_clip.clicked.connect(lambda: self.selected_device() and
                                     self.ctrl.send_clipboard(self.selected_device()))
-        for b in (self.b_files, self.b_folder, self.b_text, self.b_clip):
+        accent(self.refresh_btn, "blue")
+        for b, color in zip((self.b_files, self.b_folder, self.b_text, self.b_clip),
+                            ("blue", "orange", "teal", "purple")):
+            accent(b, color)
             btns.addWidget(b)
         btns.addStretch(1)
         lay.addLayout(btns)
@@ -303,22 +328,75 @@ class NearbyPage(QFrame):
               else QStyle.StandardPixmap.SP_ComputerIcon)
         return self.style().standardIcon(sp)
 
-    def add_device(self, dev):
+    def _highlight(self, *_):
         for i in range(self.list.count()):
-            it = self.list.item(i)
-            if it.data(Qt.ItemDataRole.UserRole) == dev.fingerprint:
-                it.setText(f"{dev.alias}\n{dev.describe()}")
-                return
-        it = QListWidgetItem(self._icon_for(dev), f"{dev.alias}\n{dev.describe()}")
-        it.setData(Qt.ItemDataRole.UserRole, dev.fingerprint)
-        self.list.addItem(it)
+            item = self.list.item(i)
+            card = self.list.itemWidget(item)
+            if card is not None:
+                color, bg = card.colors
+                edge = color if item.isSelected() else "#cad7e2"
+                card.setStyleSheet(f"QFrame#device {{background:{bg}; border:1px solid {edge};"
+                                   f"border-left:4px solid {color}; border-radius:7px;}}")
+
+    def add_device(self, dev):
+        from .atvitel_stilus import accent
+        from PyQt6.QtWidgets import QSizePolicy
+        fp = dev.fingerprint
+        item = next((self.list.item(i) for i in range(self.list.count())
+                     if self.list.item(i).data(Qt.ItemDataRole.UserRole) == fp), None)
+        if item is None:
+            item = QListWidgetItem()
+            item.setData(Qt.ItemDataRole.UserRole, fp)
+            self.list.addItem(item)
+        item.setData(Qt.ItemDataRole.AccessibleTextRole, dev.alias)
+        item.setToolTip(dev.describe())
+        card = QFrame()
+        card.setObjectName("device")
+        known = self.ctrl.trusted_devices()
+        trusted = fp.upper() in known and dev.protocol == "https"
+        palette = (("teal", "#219bb5", "#e6f8fc"), ("purple", "#8053d8", "#f2edfc"))
+        index = sum(self.list.item(i).data(Qt.ItemDataRole.UserRole).upper() not in known
+                    for i in range(self.list.row(item)))
+        tone, edge, bg = ("red", "#db535b", "#ffeded") if trusted else palette[index % 2]
+        card.colors = edge, bg
+        row = QHBoxLayout(card)
+        row.setContentsMargins(10, 3, 10, 3)
+        icon = QLabel()
+        icon.setPixmap(self._icon_for(dev).pixmap(27, 27))
+        row.addWidget(icon)
+        info = QVBoxLayout()
+        info.setSpacing(0)
+        for text, style in ((("Megbízható eszköz" if trusted else ""), "color:#9e3941;font-size:10px;"),
+                            (dev.alias, "font-weight:700;"), (dev.describe(), "color:#40516a;"),
+                            ("Húzz ide fájlt a küldéshez", "font-size:10px;color:#536578;")):
+            if text:
+                label = QLabel()
+                label.setTextFormat(Qt.TextFormat.PlainText)
+                label.setText(text)
+                label.setStyleSheet(style)
+                label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+                info.addWidget(label)
+        row.addLayout(info, 1)
+        send = QPushButton("Küldés")
+        accent(send, tone)
+        def select_and_send():
+            self.list.setCurrentItem(item)
+            self.send_files()
+        send.clicked.connect(select_and_send)
+        row.addWidget(send)
+        self.list.setItemWidget(item, card)
+        self.list.show()
+        self.list.fit_cards()
+        self.list.doItemsLayout()
         self.empty.hide()
         if self.list.count() == 1:
-            self.list.setCurrentItem(it)
+            self.list.setCurrentItem(item)
+        self._highlight()
         self._update_buttons()
 
     def clear_devices(self):
         self.list.clear()
+        self.list.hide()
         self.empty.show()
         self._update_buttons()
 
