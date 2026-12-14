@@ -1,6 +1,11 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
 ## 3.1.8
+- A Fájlküldés oldalon az eszközök saját Küldés gombot kaptak. A küldési kód másolható, a fogadási kód beilleszthető. Az élő beszélgetésben látszik az üzenet ideje és a hátralévő tétlenségi idő.
+- A Letöltések oldalon kétoszlopos kártyanézet, sebességdiagram, fájltípus szerinti szűrés és gyors mappaválasztó segít. A vágólap figyelése csak az üres linkmezőt tölti ki. A gép leállítása előtt a program megerősítést kér.
+- Egyszerre 1–10 letöltés futhat. A kész torrentek visszaosztásának külön korlátja van. A torrentkártyák mutatják a csatlakozott feltöltők és letöltők számát.
+- A bal oldalsáv automatikusan megjeleníti a külső USB-meghajtókat. Jobb kattintással leválaszthatod őket, és a fájlkezelő helyi menüjéből megnyithatod a Konsole terminált.
+- A Shift+Delete után a Végleges törlés az alapértelmezett. A sárga háttér jelzi a kijelölt gombot, az Esc megszakítja a műveletet.
 - A Kezdőlap szerkesztésekor a webkártyákat és a többi kártyát is szabadon mozgathatod. A Shift nyomva tartásával kikapcsolhatod az igazítást. A nézet szélén húzás közben görgethetsz.
 - A Messenger mellett a webpanel is vékony, lekerekített keretet kapott. A két panel között 16 képpont marad.
 

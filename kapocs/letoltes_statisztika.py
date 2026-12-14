@@ -5,7 +5,7 @@ import math
 import time
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QBrush, QColor, QConicalGradient, QLinearGradient, QPainter, QPainterPath, QPen
+from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QToolTip, QVBoxLayout, QWidget
 
 from .common import human_size
@@ -13,11 +13,10 @@ from .elemek import card_frame
 
 
 STATUSES = ("Folyamatban", "Hátravan", "Kész")
-COLORS = (("#5145ed", "#00a8ea"), ("#ff502e", "#ffba08"), ("#00a98f", "#74cb36"))
 
 
 def download_status(item):
-    if item.state in ("done", "seeding"):
+    if item.state in ("done", "seeding", "seed_wait"):
         return 2
     if item.state == "running":
         return 0
@@ -30,28 +29,32 @@ class DownloadSpeedChart(QWidget):
     def __init__(self):
         super().__init__()
         self.samples = deque(maxlen=self.PERIOD + 1)
-        self.setMinimumSize(220, 118)
+        self.uploads = deque(maxlen=self.PERIOD + 1)
+        self.setMinimumSize(220, 106)
         self.setMouseTracking(True)
 
-    def add_sample(self, speed):
+    def add_sample(self, speed, upload=0):
         now = time.time()
         self.samples.append((now, max(0, speed)))
+        self.uploads.append(max(0, upload))
         while self.samples and self.samples[0][0] < now - self.PERIOD:
             self.samples.popleft()
+            self.uploads.popleft()
         self.update()
 
     def _plot(self):
-        return QRectF(76, 8, max(1, self.width() - 88), max(1, self.height() - 32))
+        return QRectF(76, 8, max(1, self.width() - 103), max(1, self.height() - 32))
 
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = self._plot()
-        fg = self.palette().text().color()
+        fg = QColor("#42343e")
         grid = QColor(fg)
         grid.setAlpha(38)
         latest = self.samples[-1][0] if self.samples else time.time()
         peak = max((speed for _, speed in self.samples), default=0)
+        peak = max(peak, max(self.uploads, default=0))
         step = 1024
         if peak > 4096:
             scale = 10 ** math.floor(math.log10(peak / 4))
@@ -63,13 +66,13 @@ class DownloadSpeedChart(QWidget):
             p.setPen(fg)
             p.drawText(QRectF(0, y - 9, r.left() - 7, 18),
                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-                       human_size(i * step) + "/s")
+                       f"{i * step * 8 / 1e6:.2f} Mbps" if i else "0 bps")
         for i in range(5):
             x = r.left() + r.width() * i / 4
             p.setPen(grid)
             p.drawLine(QPointF(x, r.top()), QPointF(x, r.bottom()))
             p.setPen(fg)
-            label = "Most" if i == 4 else f"−{(4-i)*30} mp"
+            label = datetime.fromtimestamp(latest - (4-i)*30).strftime("%H:%M")
             p.drawText(QRectF(x - 34, r.bottom() + 4, 68, 18), Qt.AlignmentFlag.AlignCenter, label)
         points = [QPointF(r.right() - (latest - stamp) * r.width() / self.PERIOD,
                           r.bottom() - speed * r.height() / (4 * step))
@@ -87,13 +90,22 @@ class DownloadSpeedChart(QWidget):
             area.lineTo(points[0].x(), r.bottom())
             area.closeSubpath()
             shade = QLinearGradient(r.topLeft(), r.bottomLeft())
-            shade.setColorAt(0, QColor(55, 119, 239, 96))
-            shade.setColorAt(1, QColor(55, 119, 239, 12))
+            shade.setColorAt(0, QColor(213, 87, 67, 96))
+            shade.setColorAt(1, QColor(213, 87, 67, 12))
             p.fillPath(area, shade)
-        p.setPen(QPen(QColor("#3375f0"), 2.4))
+        p.setPen(QPen(QColor("#d15f50"), 2.4))
         p.drawPath(path)
-        p.setBrush(QColor("#3375f0"))
+        p.setBrush(QColor("#d15f50"))
         p.drawEllipse(points[-1], 2.4, 2.4)
+        upload_line = QPainterPath()
+        for i, (point, rate) in enumerate(zip(points, self.uploads)):
+            pos = QPointF(point.x(), r.bottom() - rate * r.height() / (4 * step))
+            if i:
+                upload_line.lineTo(pos)
+            else:
+                upload_line.moveTo(pos)
+        p.setPen(QPen(QColor("#138fa0"), 2))
+        p.drawPath(upload_line)
         p.restore()
 
     def mouseMoveEvent(self, event):
@@ -114,32 +126,26 @@ class DownloadRings(QWidget):
     def __init__(self):
         super().__init__()
         self.counts = (0, 0, 0)
-        self.setFixedSize(126, 126)
+        self.fraction = None
+        self.setFixedSize(110, 110)
         self.setAccessibleName("Letöltések megoszlása")
 
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        center = QPointF(63, 63)
-        total = sum(self.counts)
-        for i, count in enumerate(self.counts):
-            radius = 54 - i * 10
-            circle = QRectF(center.x()-radius, center.y()-radius, radius*2, radius*2)
-            p.setPen(QPen(QColor("#dce4ef"), 6))
-            p.drawEllipse(circle)
-            if count and total:
-                fill = QConicalGradient(center, 90)
-                fill.setColorAt(0, QColor(COLORS[i][0]))
-                fill.setColorAt(0.001, QColor(COLORS[i][1]))
-                fill.setColorAt(1, QColor(COLORS[i][0]))
-                p.setPen(QPen(QBrush(fill), 6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-                p.drawArc(circle, 90 * 16, -round(360 * 16 * count / total))
-        p.setPen(self.palette().text().color())
+        ring = QRectF(13, 20, 84, 70)
+        for offset, base, fill in ((6, "#c8b9b9", "#c48d40"), (0, "#e4d7da", "#f7ad34")):
+            p.setPen(QPen(QColor(base), 17))
+            p.drawEllipse(ring.translated(0, offset))
+            if self.fraction:
+                p.setPen(QPen(QColor(fill), 17))
+                p.drawArc(ring.translated(0, offset), 1440, -round(5760*self.fraction))
+        p.setPen(QColor("#383045"))
         font = p.font()
         font.setBold(True)
         font.setPointSize(16)
         p.setFont(font)
-        p.drawText(QRectF(24, 44, 78, 38), Qt.AlignmentFlag.AlignCenter, str(total))
+        p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "—" if self.fraction is None else f"{self.fraction:.0%}")
 
 
 def gb(value):
@@ -155,6 +161,7 @@ class DownloadStatistics(QFrame):
         font = title.font()
         font.setBold(True)
         title.setFont(font)
+        self.heading = title
         box.addWidget(title)
         row = QHBoxLayout()
         self.rings = DownloadRings()
@@ -169,8 +176,9 @@ class DownloadStatistics(QFrame):
         self.values = []
         for i, label in enumerate((*STATUSES, "Összesen")):
             button = QPushButton(label)
-            if i < len(COLORS):
-                button.setStyleSheet(f"QPushButton {{ border-left: 4px solid {COLORS[i][0]}; }}")
+            button.setStyleSheet("QPushButton {text-align:left;background:transparent;border:none;padding:3px;}"
+                                 "QPushButton:checked {background:#ecd6de;font-weight:600;}"
+                                 "QPushButton:hover {background:#dfdef6;}")
             button.setCheckable(True)
             button.clicked.connect(lambda _, index=i: set_filter(None if index == 3 else index))
             self.buttons.append(button)
@@ -201,6 +209,10 @@ class DownloadStatistics(QFrame):
                     remaining += size - downloaded
                 else:
                     unknown += 1
+            if i == 3:
+                self.heading.setText("Letöltési statisztika   ·   " + gb(total) + (" + ?" if unknown else " összesen"))
+                self.rings.fraction = done / total if total and not unknown else None
+                self.rings.update()
             self.buttons[i].setChecked(selected == (None if i == 3 else i))
             suffix = " + ?" if unknown else ""
             for field, value in zip(self.values[i], (f"{count} db", gb(done), gb(remaining)+suffix, gb(total)+suffix)):

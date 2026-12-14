@@ -25,6 +25,7 @@ class Drive:
     """Egy meghajtó (vagy a saját mappa) a bal sávhoz és a fájlkezelőhöz."""
     def __init__(self, key, path, label, mounted=True, total=0, free=0, cloud=False, network="", online=True):
         self.key, self.path, self.label, self.mounted = key, path, label, mounted
+        self.device, self.external = "", False
         self.total, self.free, self.cloud = total, free, cloud
         self.network, self.online = network, online      # hálózati meghajtó (NAS): a szerver, és elérhető-e
 
@@ -113,6 +114,7 @@ def mounted_drives() -> list:
             d = Drive(root, root, label, True, total, free, network=net["host"] if net else "")
         if prev is not None:
             out.remove(prev)
+        d.device = os.path.realpath(dev) if dev.startswith("/dev/") else ""
         seen[dev] = d
         out.append(d)
     for path, net in nets.items():          # beállított, de most nem csatolt NAS-mappák

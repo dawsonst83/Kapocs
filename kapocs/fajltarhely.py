@@ -250,6 +250,9 @@ class WebDownload(Download):
         self._samples.clear()
         self._samples.append((time.monotonic(), 0))
         req.accept()
+        if len(self.mgr.running()) >= self.mgr.max_parallel:
+            req.pause()
+            self.state = "queued"
         self._emit(True)
 
     def _progress(self, *_):
@@ -290,15 +293,21 @@ class WebDownload(Download):
     # --- kezelés: amíg a böngészőmotor tölt, azt vezéreljük, utána a rendes letöltőt
     def start(self):
         if self.req is not None:
+            if self.state == "queued":
+                self.state, self.error = "running", ""
+                self.req.resume()
+                self._samples.clear()
+                self._samples.append((time.monotonic(), self.done))
+                self._emit(True)
             return
         super().start()
 
     def pause(self):
         if self.req is not None:
-            if self.state == "running":
+            if self.state in ("running", "queued"):
                 self.req.pause()
                 self.state, self.speed = "paused", 0.0
-                self.mgr.save_soon()
+                self.mgr.schedule()
                 self._emit(True)
             return
         super().pause()
@@ -306,10 +315,8 @@ class WebDownload(Download):
     def resume_(self):
         if self.req is not None:
             if self.state == "paused":
-                self.req.resume()
-                self.state, self.error = "running", ""
-                self._samples.clear()
-                self._samples.append((time.monotonic(), self.done))
+                self.state = "queued"
+                self.mgr.schedule()
                 self._emit(True)
             return
         super().resume_()

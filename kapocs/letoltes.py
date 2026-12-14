@@ -14,6 +14,8 @@ from PyQt6.QtCore import QPointF, QRectF
 from PyQt6.QtGui import QLinearGradient
 from PyQt6.QtWidgets import QBoxLayout, QSizePolicy
 
+from .atvitel_stilus import BASE, accent, panel
+from .letoltes_vezerlok import DownloadGrid, DownloadTools, category
 from .letoltes_statisztika import DownloadSpeedChart, DownloadStatistics, download_status
 from PyQt6.QtNetwork import (QNetworkAccessManager, QNetworkRequest, QNetworkReply,  # noqa: E402
                              QNetworkCookie, QNetworkCookieJar)
@@ -438,7 +440,7 @@ class Download(QObject):
         r.deleteLater()
         self.speed = 0.0
         if self.state == "paused":
-            self.mgr.save_soon()
+            self.mgr.schedule()
             self._emit(True)
             return
         if self.state == "cancelled":
@@ -492,7 +494,7 @@ class Download(QObject):
     def _wait_retry(self, msg, delay):
         self.state, self.error = "waiting", msg
         self._retry_timer.start(max(1, int(delay * 1000)))
-        self.mgr.save_soon()
+        self.mgr.schedule()
         self._emit(True)
 
     @staticmethod
@@ -659,6 +661,7 @@ class DownloadManager(QObject):
         self.reserved = set()
         self.closing = False
         self.max_parallel = self._clamp_parallel(QSettings(APP_ID, APP_ID).value(PARALLEL_KEY, MAX_PARALLEL))
+        self.max_seeds = max(0, min(999, QSettings(APP_ID, APP_ID).value("downloads/max_seeds", 10, type=int)))
         self._save_timer = QTimer(self, singleShot=True, interval=1500)
         self._save_timer.timeout.connect(self.save)
         self._tick = QTimer(self, interval=5000)        # futás közben 5 mp-enként menti a helyzetet
@@ -712,7 +715,11 @@ class DownloadManager(QObject):
     def _load_torrent(self, d):
         item = self._wrap(TorrentItem(self, **d))
         self.items.append(item)
-        if item.state in ("running", "seeding", "paused"):
+        if item.state in ("running", "queued", "seeding", "seed_wait", "paused"):
+            if item.state == "running":
+                item.state = "queued"
+            elif item.state == "seeding":
+                item.state = "seed_wait"
             if not torrent_available():
                 item.state, item.error = "error", "A torrenthez telepíteni kell: " + torrent_install_hint()
                 return
@@ -749,7 +756,7 @@ class DownloadManager(QObject):
                     and not i.finished), None)
         if dup is not None:
             raise ValueError(f"Ez a torrent már a listán van: {dup.name}")
-        item = TorrentItem(self, folder=folder, source=source_tag, info_hash=ih, state="running",
+        item = TorrentItem(self, folder=folder, source=source_tag, info_hash=ih, state="queued",
                            priorities=list(priorities or []), files_chosen=priorities is not None or single,
                            **kw)
         if is_torrent_file(source):
@@ -761,7 +768,7 @@ class DownloadManager(QObject):
         self._wrap(item)
         self.items.insert(0, item)
         self.added.emit(item)
-        self.save_soon()
+        self.schedule()
         return item
 
     def save(self):
@@ -890,18 +897,33 @@ class DownloadManager(QObject):
         QSettings(APP_ID, APP_ID).setValue(PARALLEL_KEY, self.max_parallel)
         self.schedule()
 
+    def set_max_seeds(self, value):
+        self.max_seeds = max(0, min(999, int(value)))
+        QSettings(APP_ID, APP_ID).setValue("downloads/max_seeds", self.max_seeds)
+        self.schedule()
+
     def schedule(self):
         if self.closing:
             return
-        queued_kinds = ("http", "video")               # a torrentet a libtorrent maga ütemezi
-        free = self.max_parallel - len([d for d in self.running()
-                                        if getattr(d, "kind", "http") in queued_kinds])
-        for d in reversed(self.items):                 # a legrégebbi sorban álló indul előbb
-            if free <= 0:
-                break
-            if d.state == "queued" and getattr(d, "kind", "http") in queued_kinds:
+        # A kész torrentek saját sorban állnak. A kézzel szüneteltetett
+        # letöltések egyik sorból sem indulnak újra maguktól.
+        seeds = [d for d in reversed(self.items) if d.state == "seeding"]
+        for d in seeds[self.max_seeds:]:
+            d.handle.pause()
+            d.state, d.up_speed = "seed_wait", 0
+            d.seeds = d.peers = 0
+            d._emit(True)
+        seed_slots = self.max_seeds - len(seeds)
+        free = self.max_parallel - len(self.running())
+        for d in reversed(self.items):
+            if seed_slots > 0 and d.state == "seed_wait" and d.handle is not None:
+                d.handle.resume()
+                d.state = "seeding"
+                d._emit(True)
+                seed_slots -= 1
+            elif free > 0 and d.state == "queued":
                 d.start()
-                free -= 1
+                free = self.max_parallel - len(self.running())
         self.save_soon()
 
     def item_done(self, item):
@@ -958,7 +980,7 @@ class DownloadManager(QObject):
             self.items.remove(item)
             self.removed.emit(item)
             item.deleteLater()
-        self.save_soon()
+        self.schedule()
 
     def clear_finished(self):
         for d in [d for d in self.items if d.state in ("done", "cancelled")]:
@@ -1086,7 +1108,7 @@ class DownloadBarLabel(QLabel):
 class DownloadProgress(QProgressBar):
     def __init__(self):
         super().__init__()
-        self.setFixedHeight(38)
+        self.setFixedHeight(29)
         self.setTextVisible(False)
         self.setAccessibleName("Letöltés állapota")
         self.colors = ("#5145ed", "#00a8ea")
@@ -1100,7 +1122,7 @@ class DownloadProgress(QProgressBar):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         inset = p.fontMetrics().horizontalAdvance("100%") / 2 + 3
-        r = QRectF(inset, 24, max(1, self.width() - 2 * inset), 8)
+        r = QRectF(inset, 20, max(1, self.width() - 2 * inset), 6)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor("#dcefe1" if self.complete else "#fff0bb"))
         p.drawRoundedRect(r, 4, 4)
@@ -1118,8 +1140,11 @@ class DownloadProgress(QProgressBar):
         p.setPen(QPen(QColor("#ffffff"), 1.5))
         p.setBrush(QColor(self.colors[-1]))
         p.drawEllipse(QPointF(filled.right(), r.center().y()), 6, 6)
-        p.setPen(self.palette().text().color())
-        p.drawText(QRectF(filled.right() - inset, 1, 2 * inset, 18),
+        badge = QRectF(filled.right() - inset, 0, 2 * inset, 17)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.drawRoundedRect(badge, 4, 4)
+        p.setPen(QColor("white"))
+        p.drawText(badge,
                    Qt.AlignmentFlag.AlignCenter, f"{percent}%")
 
 
@@ -1129,7 +1154,8 @@ class DownloadCard(QFrame):
         card_frame(self)
         self.page, self.item = page, item
         lay = QVBoxLayout(self)
-        lay.setSpacing(6)
+        lay.setSpacing(2)
+        lay.setContentsMargins(8, 6, 8, 6)
         head = QHBoxLayout()
         self.title = DownloadBarLabel(Qt.AlignmentFlag.AlignLeft, Qt.TextElideMode.ElideRight)
         title_font = self.title.font()
@@ -1139,11 +1165,15 @@ class DownloadCard(QFrame):
         self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         head.addWidget(self.title, 1)
         self.detail = DownloadBarLabel(Qt.AlignmentFlag.AlignRight, Qt.TextElideMode.ElideMiddle)
-        head.addWidget(self.detail)
+        self.percent = QLabel()
+        head.addWidget(self.percent)
         lay.addLayout(head)
+        self.detail.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        lay.addWidget(self.detail)
         actions = QHBoxLayout()
         self.bar = DownloadProgress()
-        actions.addWidget(self.bar, 1)
+        lay.addWidget(self.bar)
+        actions.addStretch()
         self.pause_btn = QPushButton()
         self.pause_btn.clicked.connect(self._primary)
         self.folder_btn = QPushButton("Mappa")
@@ -1153,7 +1183,7 @@ class DownloadCard(QFrame):
         button_width = max(self.pause_btn.fontMetrics().horizontalAdvance(label)
                            for label in ("Megnyitás", "Folytatás", "Leállítás")) + 32
         for button in (self.pause_btn, self.folder_btn, self.close_btn):
-            button.setFixedSize(button_width, 34)
+            button.setFixedSize(button_width, 27)
             actions.addWidget(button)
         self.setToolTip("Jobb kattintás a további műveletekhez")
         lay.addLayout(actions)
@@ -1211,7 +1241,7 @@ class DownloadCard(QFrame):
         self.pause_btn.setEnabled(d.state != "cancelled")
         self.pause_btn.setText("Megnyitás" if done else "Szünet" if d.active
                                else "Újra" if d.state == "error" and not d.done else "Folytatás")
-        self.folder_btn.setEnabled(done)
+        self.folder_btn.setEnabled(bool(d.folder))
         self._refresh_check()
         self.close_btn.setText("Törlés" if d.finished else "Mégse")
         self.close_btn.setToolTip("Törlés a listából (a fájl megmarad)" if d.finished
@@ -1219,7 +1249,19 @@ class DownloadCard(QFrame):
 
     def _progress_style(self, done):
         self.bar.complete = done
-        self.bar.colors = ("#00a98f", "#74cb36") if done else ("#5145ed", "#00a8ea")
+        warning = self.item.state in ("error", "waiting")
+        tone = "green" if done else "orange" if warning else "blue"
+        if getattr(self, "_tone", None) != tone:
+            self._tone = tone
+            panel(self, "#edf5ec" if done else "#ffeadc" if warning else "#f7e9ed")
+            self.bar.colors = (("#299976", "#4bb28e") if done else
+                               ("#f19a54", "#d57232") if warning else ("#536dcb", "#398ec3"))
+            self.percent.setStyleSheet(f"background:{self.bar.colors[-1]}; color:white; padding:2px 6px; border-radius:4px;")
+            self.folder_btn.setStyleSheet("background:#ffe0bf; color:#644024; border:1px solid #e8c19b;")
+            self.close_btn.setStyleSheet("background:#ffc7c8; color:#832b38; border:1px solid #e6a1a7;")
+            accent(self.pause_btn, "green" if done else "blue")
+        value = self.bar.percentage()
+        self.percent.setText("…" if value is None else f"{value}%")
         self.bar.update()
 
     def _rename(self):
@@ -1294,6 +1336,9 @@ class DownloadCard(QFrame):
     def _folder(self):
         """A Kapocs saját fájlkezelőjében, a fájl kijelölve; ha az nem megy, a Dolphinban."""
         path = self.item.path
+        if not path or not os.path.exists(path):
+            open_file(self.item.folder)
+            return
         win = getattr(self.page.ctrl, "window", None) if self.page.ctrl is not None else None
         if win is not None and hasattr(win, "show_in_files") and win.show_in_files(path):
             return
@@ -1368,6 +1413,9 @@ class TorrentCard(DownloadCard):
     def __init__(self, page, item):
         self._ready = False
         super().__init__(page, item)
+        self.peer_counts = QLabel()
+        self.peer_counts.setToolTip("Csatlakozott teljes és még letöltő partnerek")
+        self.layout().itemAt(0).layout().insertWidget(1, self.peer_counts)
         self.badge = _pill("torrent", "#FDEFD3", "#8A5300")
         self.layout().itemAt(0).layout().insertWidget(1, self.badge)
         self._ready = True
@@ -1401,7 +1449,7 @@ class TorrentCard(DownloadCard):
         size = human_size(d.done) + (f" / {human_size(d.total)}" if d.total else "")
         parts = []
         if running and d.phase == "metadata":
-            parts += ["Adatok lekérése a hálózatról…", f"{d.peers + d.seeds} peer"]
+            parts += ["Adatok lekérése a hálózatról…", "Kapcsolódás"]
         elif running and d.phase == "checking":
             parts += [f"Ellenőrzés… {int(100 * getattr(d, 'progress_check', 0.0))}%"]
         elif running:
@@ -1410,7 +1458,7 @@ class TorrentCard(DownloadCard):
             eta = d.eta()
             if eta >= 0:
                 parts.append(clock_time(eta))
-            parts.append(f"{d.seeds} seed · {d.peers} peer")
+
         elif d.state == "seeding":
             parts += ["Kész", human_size(d.total), f"↑ {human_size(d.up_speed)}/s"]
             if cfg["mode"] == "ratio":
@@ -1426,6 +1474,10 @@ class TorrentCard(DownloadCard):
                 parts.append(datetime.fromtimestamp(d.ended).strftime("%m.%d. %H:%M"))
             if d.uploaded:
                 parts.append(f"arány {fmt_ratio(d.ratio or (d.uploaded / d.total if d.total else 0))}")
+        elif d.state == "seed_wait":
+            parts += ["Kész · Várakozás visszaosztásra", human_size(d.total)]
+        elif d.state == "queued":
+            parts += ["Sorban áll", size]
         elif d.state == "paused":
             parts += ["Szüneteltetve", size]
         elif d.state == "error":
@@ -1435,21 +1487,22 @@ class TorrentCard(DownloadCard):
         self.detail.setText("  ·  ".join(p for p in parts if p))
         self.detail.setToolTip(self.detail.text())
         self.pause_btn.setEnabled(d.state != "cancelled")
-        self.pause_btn.setText({"running": "Szünet", "seeding": "Leállítás", "done": "Megnyitás",
+        self.peer_counts.setText(f"Feltöltők: {d.seeds}   ·   Letöltők: {d.peers}")
+        self.pause_btn.setText({"queued": "Szünet", "seed_wait": "Leállítás", "running": "Szünet", "seeding": "Leállítás", "done": "Megnyitás",
                                 "error": "Újra"}.get(d.state, "Folytatás"))
         self.pause_btn.setToolTip("Feltöltés leállítása" if d.state == "seeding" else "")
         self.folder_btn.setEnabled(d.complete or bool(d.done))
         self.check.hide()
-        stop = d.finished or d.state == "seeding"
+        stop = d.finished or d.complete
         self.close_btn.setText("Törlés" if stop else "Mégse")
         self.close_btn.setToolTip("Levétel a listáról (a letöltött fájlok megmaradnak)" if stop
                                   else "A torrent megszakítása (a félkész fájlok törlődnek)")
 
     def _toggle(self):
         d = self.item
-        if d.state == "seeding":
+        if d.state in ("seeding", "seed_wait"):
             d.stop_seeding()
-        elif d.state == "running":
+        elif d.state in ("running", "queued"):
             d.pause()
         else:
             d.resume_()
@@ -1471,7 +1524,7 @@ class TorrentCard(DownloadCard):
 
     def _close(self):
         d = self.item
-        if d.finished or d.state == "seeding":
+        if d.finished or d.complete:
             self.page.mgr.remove(d)
             return
         if d.done and not confirm(self, f"Megszakítod a torrentet?\n{d.name}\n\n"
@@ -1503,6 +1556,7 @@ class VideoCard(DownloadCard):
         self.title.setToolTip(self.title.text() + "\n" + url_tooltip(d.url))
         if d.state == "running" and d.note:                   # átalakítás: nincs mit mérni
             self.bar.setRange(0, 0)
+            self.percent.setText("…")
         self.check.hide()
 
     def _menu(self):
@@ -1615,13 +1669,23 @@ class DownloadsPage(QWidget):
         self.selected_status = None
         self.setAcceptDrops(True)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(24, 20, 24, 20)
-        lay.setSpacing(12)
-        lay.addWidget(QLabel("<h2 style='margin:0'>Letöltések</h2>"))
+        self.setObjectName("downloads")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setStyleSheet(BASE + """
+            QWidget#downloads {background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #e7ebfa,stop:0.6 #f9e4e6,stop:1 #efe0ed);}
+            QSpinBox {background:white;color:#243452;border:1px solid #cfbdca;border-radius:4px;padding:3px;}
+        """)
+        lay.setContentsMargins(12, 8, 12, 8)
+        lay.setSpacing(7)
+        header = QHBoxLayout()
+        header.addWidget(QLabel("<b style='font-size:19px'>Letöltések</b>  <span style='color:#5078cb'>●</span>"), 1)
+        self.total_label = QLabel()
+        header.addWidget(self.total_label)
+        lay.addLayout(header)
         self.input_panels = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         lay.addLayout(self.input_panels)
         link_panel = QFrame()
-        card_frame(link_panel)
+        panel(link_panel, "#f9eef2")
         link_layout = QVBoxLayout(link_panel)
         link_layout.addWidget(QLabel("Letöltés linkből"))
         row = QHBoxLayout()
@@ -1642,7 +1706,7 @@ class DownloadsPage(QWidget):
 
         # külön sor a YouTube-videóknak: MP4 videó vagy MP3 hang, egy kattintással
         video_panel = QFrame()
-        card_frame(video_panel)
+        panel(video_panel, "#fbe8eb")
         video_layout = QVBoxLayout(video_panel)
         video_layout.addWidget(QLabel("Letöltés YouTube-ról"))
         vrow = QHBoxLayout()
@@ -1658,44 +1722,42 @@ class DownloadsPage(QWidget):
         self.mp3_btn.setToolTip("Csak a hang letöltése MP3 fájlként (pl. zene)")
         self.mp3_btn.clicked.connect(lambda: self._add_video_link("mp3"))
         vrow.addWidget(self.mp3_btn)
+        for button, color in ((tb, "purple"), (b, "blue"), (self.mp4_btn, "blue"), (self.mp3_btn, "navy")):
+            accent(button, color)
+        for layout in (link_layout, video_layout):
+            layout.setContentsMargins(7, 5, 7, 6)
+            layout.setSpacing(4)
         video_layout.addLayout(vrow)
         self.input_panels.addWidget(video_panel, 1)
 
         self.overview = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         lay.insertLayout(1, self.overview)
         graph_card = QFrame()
-        card_frame(graph_card)
+        panel(graph_card, "qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #f3d9d9,stop:1 #edb8bc)")
         graph_layout = QVBoxLayout(graph_card)
+        graph_layout.setContentsMargins(8, 6, 8, 4)
         graph_head = QHBoxLayout()
-        graph_head.addWidget(QLabel("Letöltési sebesség · utolsó 2 perc"))
-        graph_head.addStretch()
+        graph_head.addWidget(QLabel("<b>Letöltési sebesség</b>"))
         self.summary = QLabel()
+        self.summary.setStyleSheet("background:#c66c78; color:white; border-radius:4px; padding:2px 6px;")
         graph_head.addWidget(self.summary)
+        graph_head.addStretch()
+        self.peak = QLabel()
+        graph_head.addWidget(self.peak)
         graph_layout.addLayout(graph_head)
         self.chart = DownloadSpeedChart()
+        graph_card.setToolTip("Piros: letöltés · Türkiz: torrentfeltöltés")
         graph_layout.addWidget(self.chart, 1)
         self.overview.addWidget(graph_card, 1)
         self.stats = DownloadStatistics(self._filter_downloads)
         self.overview.addWidget(self.stats, 1)
 
-        controls = QFrame()
-        card_frame(controls)
-        tools = QHBoxLayout(controls)
-        tools.addWidget(QLabel("Párhuzamos letöltések"))
-        self.parallel = QSpinBox()
-        self.parallel.setRange(*PARALLEL_RANGE)
-        self.parallel.setSuffix(" letöltés")
-        self.parallel.setToolTip("Ennyi letöltés fut egyszerre, a többi sorban áll, amíg sorra nem kerül.")
-        self.parallel.setValue(mgr.max_parallel)
-        self.parallel.valueChanged.connect(mgr.set_max_parallel)
-        tools.addWidget(self.parallel)
-        tools.addStretch(1)
-        self.clear_btn = QPushButton("Kész letöltések levétele a listáról")
+        panel(self.stats, "#faeaed")
+        self.clear_btn = QPushButton("✓ Kész letöltések levétele a listáról")
         self.clear_btn.clicked.connect(mgr.clear_finished)
-        tools.addWidget(self.clear_btn)
-        lay.addWidget(controls)
-
-        self.cards = CardList()
+        self.tools = DownloadTools(self)
+        lay.addWidget(self.tools)
+        self.cards = DownloadGrid()
         lay.addWidget(self.cards, 1)
         self.empty = QLabel("Még nincs letöltés.")
         self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -1720,6 +1782,7 @@ class DownloadsPage(QWidget):
         direction = QBoxLayout.Direction.LeftToRight if wide else QBoxLayout.Direction.TopToBottom
         self.input_panels.setDirection(direction)
         self.overview.setDirection(direction)
+        self._update_summary()
 
     def _filter_downloads(self, status):
         self.selected_status = status
@@ -1727,7 +1790,10 @@ class DownloadsPage(QWidget):
 
     def _sample_speed(self):
         speed = sum(d.speed for d in self.mgr.running())
-        self.chart.add_sample(speed)
+        self.chart.add_sample(speed, sum(getattr(d, "up_speed", 0) for d in self.mgr.items))
+        self.peak.setText(f"Csúcs: {max(s for _, s in self.chart.samples)*8/1e6:.2f} Mbps")
+        active = len(self.mgr.running())
+        self.total_label.setText(f"{active} aktív letöltés  ·  {human_size(speed)}/s")
         self.summary.setText(human_size(speed) + "/s")
 
     def _ask_name(self, url: str):
@@ -1931,8 +1997,7 @@ class DownloadsPage(QWidget):
         kind = getattr(item, "kind", "")
         card = {"torrent": TorrentCard, "video": VideoCard}.get(kind, DownloadCard)(self, item)
         self.cards_by_id[item.id] = card
-        self.cards.add(card)
-        card.destroyed.disconnect(self.cards._update)
+        card.setParent(self.cards.widget())
         self._update_summary()
 
     def _removed(self, item):
@@ -1950,15 +2015,23 @@ class DownloadsPage(QWidget):
 
     def _update_summary(self):
         items = self.mgr.items
-        self.stats.refresh(items, self.selected_status)
-        visible = 0
-        for card in self.cards_by_id.values():
+        kind = self.tools.kind
+        filtered = [d for d in items if kind == "Összes" or category(d) == kind]
+        self.stats.refresh(filtered, self.selected_status)
+        self.tools.refresh()
+        shown = []
+        allowed = {d.id for d in filtered}
+        for card in reversed(list(self.cards_by_id.values())):
             item = card.item
-            match = self.selected_status is None or (
-                item.state != "cancelled" and download_status(item) == self.selected_status)
-            card.setVisible(match)
-            visible += int(match)
-        self.empty.setText("Még nincs letöltés." if not items else "Ebben az állapotban nincs letöltés.")
+            match = item.id in allowed and (self.selected_status is None or (
+                item.state != "cancelled" and download_status(item) == self.selected_status))
+            if match:
+                shown.append(card)
+            else:
+                card.hide()
+        self.cards.arrange(shown, 2 if self.width() >= 980 else 1)
+        visible = len(shown)
+        self.empty.setText("Még nincs letöltés." if not items else "Nincs a szűrésnek megfelelő letöltés.")
         self.empty.setVisible(visible == 0)
         self.cards.setVisible(visible > 0)
         self.clear_btn.setEnabled(any(d.state == "done" for d in items))

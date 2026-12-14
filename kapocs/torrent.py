@@ -255,7 +255,7 @@ class TorrentItem(QObject):
     @property
     def complete(self) -> bool:
         """A kért fájlok megvannak (feltöltés közben is)."""
-        return self.state in ("seeding", "done")
+        return self.state in ("seeding", "seed_wait", "done")
 
     def to_dict(self) -> dict:
         return {f: getattr(self, f) for f in self.FIELDS}
@@ -271,8 +271,9 @@ class TorrentItem(QObject):
             self._last_emit = now
             self.changed.emit(self)
 
-    def start(self):                    # a http-ütemező nem indítja: a torrent magától fut
-        pass
+    def start(self):
+        if self.state == "queued":
+            self.mgr.torrents.resume(self)
 
     def set_checksum(self, text: str) -> bool:
         return False
@@ -286,8 +287,9 @@ class TorrentItem(QObject):
 
     def pause(self):
         eng = self._engine()
-        if self.state == "running" and eng is not None:
+        if self.state in ("running", "queued") and eng is not None:
             eng.pause(self)
+            self.mgr.schedule()
 
     def resume_(self):
         if self.state not in ("paused", "error"):
@@ -297,7 +299,9 @@ class TorrentItem(QObject):
             self.state, self.error = "error", "A torrenthez telepíteni kell: " + torrent_install_hint()
             self._emit(True)
             return
-        eng.resume(self)
+        self.state, self.error = "queued", ""
+        self._emit(True)
+        self.mgr.schedule()
 
     def cancel(self):
         """Megszakítás: a félkész fájlok törlődnek (mint a http-letöltés .part fájlja)."""
@@ -314,8 +318,9 @@ class TorrentItem(QObject):
 
     def stop_seeding(self):
         eng = self._engine()
-        if self.state == "seeding" and eng is not None:
+        if self.state in ("seeding", "seed_wait") and eng is not None:
             eng.finish(self)
+            self.mgr.schedule()
 
     def files(self) -> list:
         """[(sorszám, útvonal, méret)] – a metaadat megérkezése után."""
@@ -418,7 +423,7 @@ class TorrentEngine(QObject):
         if item.priorities and getattr(atp, "ti", None) is not None:
             atp.file_priorities = item.priorities
         flags = atp.flags & ~lt.torrent_flags.auto_managed        # mi döntjük el, mikor fut
-        if item.state == "paused":
+        if item.state in ("paused", "queued", "seed_wait"):
             flags |= lt.torrent_flags.paused
         else:
             flags &= ~lt.torrent_flags.paused
@@ -566,6 +571,7 @@ class TorrentEngine(QObject):
                 s = h.status()
             except RuntimeError:
                 continue
+            previous = item.state
             self._update(item, s)
             if s.errc.value() and item.state != "error":
                 item.state, item.error = "error", s.errc.message() or "Torrent hiba"
@@ -581,7 +587,8 @@ class TorrentEngine(QObject):
                 item.seeded += dt
                 if seed_goal_reached(cfg, item.ratio, item.seeded):
                     self.finish(item)
-                    continue
+            if previous != item.state:
+                self.mgr.schedule()
             item._emit()
         if now - self._last_resume > 60:                      # percenként mentjük a helyzetet
             self._last_resume = now
@@ -621,7 +628,8 @@ class TorrentEngine(QObject):
         paused = bool(s.flags & lt.torrent_flags.paused)
         item.speed = 0.0 if paused else float(s.download_payload_rate)
         item.up_speed = 0.0 if paused else float(s.upload_payload_rate)
-        item.seeds, item.peers = int(s.num_seeds), max(0, int(s.num_peers) - int(s.num_seeds))
+        item.seeds = 0 if paused else max(0, int(s.num_seeds))
+        item.peers = 0 if paused else max(0, int(s.num_peers) - item.seeds)
         item.uploaded = max(item.uploaded, int(s.all_time_upload))
         item.ratio = item.uploaded / item.total if item.total else 0.0
 

@@ -19,6 +19,7 @@ from PyQt6.QtWidgets import (QApplication, QBoxLayout, QFileDialog, QFrame, QHBo
 
 from .common import open_external
 from .elemek import card_frame, confirm
+from .atvitel_stilus import BASE, accent, panel
 from .elo_beszelgetes_worker import MAX_RECORD, MAX_TEXT
 
 READ_MINUTES_KEY = "chat/read_minutes"
@@ -72,7 +73,8 @@ class LiveChat(QFrame):
     def __init__(self, ctrl, transfer_class, wormhole_path):
         super().__init__()
         card_frame(self)
-        self.setMinimumHeight(380)
+        self.setStyleSheet(BASE + "QFrame#card {background:#fcfdff;border:1px solid #d5deea;border-radius:8px;}")
+        self.setMinimumHeight(212)
         self.ctrl, self.transfer_class, self.wormhole_path = ctrl, transfer_class, wormhole_path
         self.messages = {}
         self.finishing_transfers = {}
@@ -92,6 +94,8 @@ class LiveChat(QFrame):
         self.proc.errorOccurred.connect(self._process_error)
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(7, 6, 7, 6)
+        layout.setSpacing(4)
         header = QHBoxLayout()
         self.end_button = QPushButton("Beszélgetés lezárása")
         self.end_button.clicked.connect(self._confirm_stop)
@@ -153,7 +157,7 @@ class LiveChat(QFrame):
         compose.setContentsMargins(0, 0, 0, 0)
         self.text = _ChatInput()
         self.text.setPlaceholderText("Üzenet írása… (Enter: küldés, Shift+Enter: új sor)")
-        self.text.setFixedHeight(59)
+        self.text.setFixedHeight(43)
         self.text.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.text.send_requested.connect(self._send)
         self.text.textChanged.connect(self._touch_activity)
@@ -167,6 +171,13 @@ class LiveChat(QFrame):
         actions.addWidget(clip)
         self.send = QPushButton("Küldés")
         self.send.clicked.connect(self._send)
+        accent(self.send, "blue")
+        accent(self.join, "blue")
+        self.end_button.setStyleSheet("background:#ffe5e8;color:#96384c;border:1px solid #ebb5bf;")
+        attach.setStyleSheet("background:#e2f1fc;color:#255470;")
+        clip.setStyleSheet("background:#ede7fc;color:#493685;")
+        self.expiry = QLabel()
+        header.addWidget(self.expiry)
         actions.addWidget(self.send)
         compose.addLayout(actions)
         layout.addWidget(self.composer)
@@ -230,6 +241,7 @@ class LiveChat(QFrame):
 
     def _update_presence(self):
         if not self.ready:
+            self.expiry.clear()
             self.online_badge.hide()
             self.online_badge.clear()
         elif self.peer_online:
@@ -445,9 +457,14 @@ class LiveChat(QFrame):
 
     def _add(self, identifier, text, sent, minutes):
         bubble = QFrame()
-        card_frame(bubble)
+        panel(bubble, "#e0f7eb" if sent else "#e1f3ff", "#addcc9" if sent else "#accfe7")
         content = QVBoxLayout(bubble)
         row = QHBoxLayout()
+        stamp = QLabel()
+        stamp.setTextFormat(Qt.TextFormat.PlainText)
+        stamp.setText(("Én" if sent else self.display_peer_name()) + time.strftime("  ·  %H:%M"))
+        stamp.setStyleSheet("font-weight:600; font-size:11px; color:#38576a;")
+        content.addWidget(stamp)
         label = QLabel(text)
         label.setTextFormat(Qt.TextFormat.PlainText)
         label.setWordWrap(True)
@@ -484,6 +501,9 @@ class LiveChat(QFrame):
     def _tick(self):
         now = time.monotonic()
         if self.ready:
+            if self.last_activity:
+                remaining = max(0, int(INACTIVITY_SECONDS - (now - self.last_activity)))
+                self.expiry.setText(f"Lejár: {remaining // 60}:{remaining % 60:02d}")
             if self.last_activity and now - self.last_activity >= INACTIVITY_SECONDS:
                 reason = "A beszélgetés 15 perc tétlenség után bezárult."
                 self._notify_user("Élő beszélgetés", reason)

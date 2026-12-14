@@ -1,0 +1,231 @@
+"""Letöltési sor, mentési hely és a fájltípus szerinti szűrés."""
+import os
+import shutil
+from urllib.parse import urlsplit
+
+from PyQt6.QtCore import Qt, QSettings, QTimer
+from PyQt6.QtWidgets import (QApplication, QBoxLayout, QButtonGroup, QCheckBox, QFileDialog, QFrame, QGridLayout,
+                             QHBoxLayout, QLabel, QMessageBox, QPushButton, QScrollArea, QSizePolicy,
+                             QSpinBox, QVBoxLayout, QWidget)
+
+from .atvitel_stilus import panel
+from .common import APP_ID, APP_NAME, human_size, save_dir
+from .elemek import confirm
+from .torrent import is_magnet
+from .video import is_video_url
+
+
+def category(item):
+    kind = getattr(item, "kind", "")
+    if kind == "torrent":
+        return "Torrent"
+    name = getattr(item, "final_name", "") or item.name or urlsplit(item.url).path
+    name = name.lower()
+    if kind == "video" or name.endswith((".mp4", ".mkv", ".avi", ".mov", ".webm", ".m4v", ".wmv")):
+        return "Videó"
+    if name.endswith((".zip", ".rar", ".7z", ".tar", ".gz", ".xz", ".bz2", ".tgz", ".zst")):
+        return "Archívum"
+    return "Egyéb"
+
+
+class DownloadGrid(QScrollArea):
+    def __init__(self):
+        super().__init__()
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setStyleSheet("QScrollArea, QWidget#downloadsBody {background:transparent;}")
+        body = QWidget()
+        body.setObjectName("downloadsBody")
+        self.grid = QGridLayout(body)
+        self.grid.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setSpacing(8)
+        self.setWidget(body)
+        self.previous = None
+        self.setMinimumHeight(124)
+
+    def arrange(self, cards, columns):
+        key = (tuple(id(c) for c in cards), columns)
+        if key == self.previous:
+            return
+        self.previous = key
+        while self.grid.count():
+            self.grid.takeAt(0)
+        for col in range(2):
+            self.grid.setColumnStretch(col, int(col < columns))
+        for index, card in enumerate(cards):
+            self.grid.addWidget(card, index // columns, index % columns)
+            card.show()
+
+
+class DownloadTools(QFrame):
+    def __init__(self, page):
+        super().__init__()
+        self.page = page
+        self.kind = "Összes"
+        self.pending = set()
+        self.power_check = QTimer(self, singleShot=True, interval=500)
+        self.power_check.timeout.connect(self._finish_batch)
+        panel(self, "#fff6f6")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(7, 5, 7, 5)
+        layout.setSpacing(4)
+        self.rows = []
+        for _ in range(4):
+            row = QHBoxLayout()
+            row.setSpacing(5)
+            self.rows.append(row)
+        top, destination, bottom, options = self.rows
+        top.addWidget(QLabel("Párhuzamos letöltések"))
+        self.numbers = QButtonGroup(self)
+        for n in range(1, 11):
+            button = self._button(self.numbers, str(n), n)
+            button.setFixedWidth(25)
+            button.setChecked(n == page.mgr.max_parallel)
+            top.addWidget(button)
+        self.numbers.idClicked.connect(page.mgr.set_max_parallel)
+        top.addSpacing(6)
+        self.seeds = QSpinBox()
+        self.seeds.setRange(0, 999)
+        self.seeds.setValue(page.mgr.max_seeds)
+        self.seeds.setToolTip("Egyszerre visszaosztott torrentek maximuma. A 0 szünetelteti a visszaosztást.")
+        self.seeds.setAccessibleName("Visszaosztási korlát")
+        self.seeds.valueChanged.connect(page.mgr.set_max_seeds)
+        self.seed_label = QLabel("Visszaosztás")
+        top.addWidget(self.seed_label)
+        top.addWidget(self.seeds)
+        self.folder = QPushButton()
+        self.folder.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.folder.clicked.connect(self._choose_folder)
+        destination.addWidget(self.folder, 1)
+        self.space = QLabel()
+        destination.addWidget(self.space)
+        self.filters = QButtonGroup(self)
+        for n, label in enumerate(("Összes", "Videó", "Archívum", "Torrent")):
+            button = self._button(self.filters, label, n)
+            button.setChecked(not n)
+            bottom.addWidget(button)
+        self.filters.buttonClicked.connect(self._filter)
+        bottom.addStretch()
+        self.clip = QCheckBox("Vágólap figyelése")
+        self.clip.setToolTip("A másolt hivatkozást a megfelelő üres mezőbe írja. A letöltés kézzel indítható.")
+        self.clip.toggled.connect(self._watch)
+        options.addWidget(self.clip)
+        self.power = QCheckBox("Leállítás kész után")
+        self.power.setToolTip("Az aktív letöltések sikeres befejezésekor megerősítést kér a gép leállításához.")
+        self.power.toggled.connect(self._arm)
+        options.addWidget(self.power)
+        options.addStretch()
+        options.addWidget(page.clear_btn)
+        self.lines = []
+        for left, right in ((top, destination), (bottom, options)):
+            line = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+            line.addLayout(left)
+            line.addLayout(right, 1)
+            layout.addLayout(line)
+            self.lines.append(line)
+        self.disk_timer = QTimer(self, interval=15000)
+        self.disk_timer.timeout.connect(self.update_disk)
+        self.disk_timer.start()
+        self.update_disk()
+
+    @staticmethod
+    def _button(group, text, n):
+        b = QPushButton(text)
+        b.setCheckable(True)
+        b.setStyleSheet("QPushButton {padding:4px; background:#f6edef; border:1px solid #e8dadf;}"
+                        "QPushButton:checked {background:#476dd4; color:white; border-color:#476dd4;}"
+                        "QPushButton:hover {border-color:#476dd4;}")
+        group.addButton(b, n)
+        return b
+
+    def _filter(self, button):
+        self.kind = button.text()
+        self.page.selected_status = None
+        self.page._update_summary()
+
+    def update_disk(self):
+        path = save_dir()
+        self.folder.setToolTip("Mentési hely módosítása (a fogadott fájlokra is vonatkozik)\n" + path)
+        self._folder_text(path)
+        try:
+            while not os.path.exists(path) and os.path.dirname(path) != path:
+                path = os.path.dirname(path)
+            self.space.setText("Szabad: " + human_size(shutil.disk_usage(path).free))
+        except OSError:
+            self.space.setText("Szabad: —")
+
+    def _folder_text(self, path):
+        text = self.folder.fontMetrics().elidedText(path, Qt.TextElideMode.ElideMiddle,
+                                                   max(0, self.folder.width() - 115))
+        self.folder.setText((text + "   " if text else "") + "Módosítás…")
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        for line in self.lines:
+            line.setDirection(QBoxLayout.Direction.LeftToRight if event.size().width() >= 930
+                              else QBoxLayout.Direction.TopToBottom)
+        QTimer.singleShot(0, self.update_folder_text)
+
+    def update_folder_text(self):
+        self._folder_text(save_dir())
+
+    def _choose_folder(self):
+        from .letoltes import safe_download_folder
+        path = QFileDialog.getExistingDirectory(self, "Mentési hely módosítása", save_dir())
+        if not path:
+            return
+        if not safe_download_folder(path):
+            QMessageBox.warning(self, APP_NAME, "Ebbe a mappába nem lehet letölteni.")
+            return
+        QSettings(APP_ID, APP_ID).setValue("save/dir", path)
+        if self.page.ctrl:
+            self.page.ctrl.save_dir_changed()
+        self.update_disk()
+
+    def _watch(self, enabled):
+        clip = QApplication.clipboard()
+        if enabled:
+            clip.dataChanged.connect(self._paste_link)
+            self._paste_link()
+        else:
+            clip.dataChanged.disconnect(self._paste_link)
+
+    def _paste_link(self):
+        from .letoltes import valid_url
+        if not self.clip.isChecked() or getattr(self.page.ctrl, "locked", False):
+            return
+        value = QApplication.clipboard().text().strip()
+        if len(value) > 8192 or any(c.isspace() for c in value) or not (valid_url(value) or is_magnet(value)):
+            return
+        field = self.page.video_link if is_video_url(value) else self.page.link
+        if not field.text():
+            field.setText(value)
+
+    def _arm(self, enabled):
+        self.pending = {d.id for d in self.page.mgr.active()} if enabled else set()
+        if enabled and not self.pending:
+            self.power.setChecked(False)
+
+    def refresh(self):
+        mgr = self.page.mgr
+        count = sum(d.state == "seeding" for d in mgr.items)
+        self.seed_label.setText(f"Visszaosztás: {count} /")
+        self.power.setEnabled(bool(mgr.active()) or self.power.isChecked())
+        if self.power.isChecked():
+            self.pending.update(d.id for d in mgr.active())
+            if not mgr.active() and not self.power_check.isActive():
+                self.power_check.start()
+
+    def _finish_batch(self):
+        mgr = self.page.mgr
+        if not self.pending or mgr.active() or mgr.closing:
+            return
+        states = {d.id: d.state for d in mgr.items}
+        success = all(states.get(i) in ("done", "seeding", "seed_wait") for i in self.pending)
+        self.power.setChecked(False)
+        if success and not getattr(self.page.ctrl, "locked", False):
+            if confirm(self.window(), "A letöltések elkészültek. Leállítod a számítógépet? A visszaosztás is leáll."):
+                from .rendszer import power_action
+                if not mgr.active() and not mgr.closing and not power_action("shutdown"):
+                    QMessageBox.warning(self, APP_NAME, "A leállítás nem sikerült.")

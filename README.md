@@ -1,5 +1,9 @@
 # Kapocs 3.1.8
 
+A Letöltések oldalon 1 és 10 között választhatsz párhuzamos letöltési helyet. A Visszaosztás mezőben külön állíthatod a kész torrentek korlátját. A 0 szünetelteti a visszaosztást. A torrentkártyákon a csatlakozott partnerek száma látható.
+
+A külső meghajtók felismeréséhez az lsblk, csatolásukhoz és leválasztásukhoz az udisksctl szükséges. A fájlkezelő helyi menüjében a Konsole a kijelölt mappában vagy az aktuális könyvtárban indul. A Shift+Delete megerősítésekor az Enter végleg töröl, az Esc megszakítja a műveletet.
+
 A Kezdőlap rácsikonjára kattintva bármelyik kártyát áthúzhatod, a webkártyákat is. A Shift nyomva tartásával kikapcsolhatod az automatikus igazítást. Az ablakos és az asztali nézet külön menti a kártyák helyét.
 
 **Csevegés, fájlküldés és fájlkezelés egy ablakban – Linuxra.**
