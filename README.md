@@ -1,6 +1,6 @@
-# Kapocs 3.1.9
+# Kapocs 3.2.0
 
-[Részletes, képes leírás kitalált adatokkal](docs/Kapocs-3.1.9-leiras.html) – letöltés után böngészőben nyisd meg.
+[Részletes, képes leírás kitalált adatokkal](docs/Kapocs-3.2.0-leiras.html) – letöltés után böngészőben nyisd meg.
 
 A Letöltések oldalon 1 és 10 között választhatsz párhuzamos letöltési helyet. Egyszerre legfeljebb 30 kész torrent oszt vissza. A torrentkártyákon a csatlakozott és az ismert partnerek száma, valamint a le- és feltöltött mennyiség látható. A két gyűrű külön mutatja a HTTPS- és a torrentletöltéseket.
 

@@ -1,5 +1,11 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.2.0
+- A Kezdőlapon a kártyák nem csúsznak egymásra: a később csatolt meghajtók és az új kártyák a legközelebbi szabad helyre kerülnek, a már elhelyezettek a helyükön maradnak.
+- A kártyák egyesével rögzíthetők: szerkesztéskor a Rögzítés gomb után a kártya a helyén és a méretében marad, a többi igazodik hozzá. A Rögzítve gomb oldja fel.
+- Szabad asztali módban rendezés közben a többi kártya helyét is megjegyzi a Kapocs, így nem vándorolnak el maguktól.
+- A Kezdőlap szerkesztésekor a „Rejtett kártyák” gomb felirata teljesen kifér.
+
 ## 3.1.9
 - Szabad asztali módban a Kezdőlap görgetésekor nem marad szellemkép a kártyák alatt, és a kattintható terület azonnal követi a kártyákat.
 - Keskenyebb hézagok és feleakkora üvegkeretek az oldalak és a webkártyák körül, alul is hézaggal. Az üveg árnyalata a Beállítások → Általános fülön világos és sötét között állítható.
