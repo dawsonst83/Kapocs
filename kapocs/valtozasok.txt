@@ -4,6 +4,13 @@ Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mu
 - A Kezdőlapon a kártyák nem csúsznak egymásra: a később csatolt meghajtók és az új kártyák a legközelebbi szabad helyre kerülnek, a már elhelyezettek a helyükön maradnak.
 - A kártyák egyesével rögzíthetők: szerkesztéskor a Rögzítés gomb után a kártya a helyén és a méretében marad, a többi igazodik hozzá. A Rögzítve gomb oldja fel.
 - Szabad asztali módban rendezés közben a többi kártya helyét is megjegyzi a Kapocs, így nem vándorolnak el maguktól.
+- Széles képernyőn a Beállításokban választott háttér az oldalak mögött a teljes képernyőt kitölti, nem csak a bal felét.
+- Mindenhol egyforma a rés: a bal sáv, a fejléc, az oldalak, a kártyák, a webkártya és a megnyitott programok között is. A korábbi elrendezést a Kapocs egyszer magától ehhez igazítja.
+- A Programok oldal keresője a CachyOS tárolóinak teljes kínálatában is keres, és a találat onnan telepíthető. A csomagtelepítő is megnyitható innen: a keresett szó a vágólapra kerül.
+- Állítható, milyen szélesen nyíljanak meg a bal sávba felvett programok: Kezdőlap szerkesztése → Programok szélessége, vagy jobb gomb a program fülén, bármelyik oldalon. A Beállítások → Általános fülön is ott van.
+- A megnyitott programok között bármelyik ablakból válthatsz: Ctrl+Alt+PgDn a következő, Ctrl+Alt+PgUp az előző. A billentyűk a Beállítások → Általános fülön módosíthatók.
+- A webkártyák is megjelennek a felső sorban, a megnyitott programok mellett. A gombjuk előhozza a kártyát, a programok közben a tálcára kerülnek. A billentyűs váltás ezeket is sorra veszi.
+- Új a Programok oldalon: Solaar (Logitech eszközökhöz) és Apache OpenOffice (az AUR-ból, a CachyOS csomagtelepítőjével).
 - A Kezdőlap szerkesztésekor a „Rejtett kártyák” gomb felirata teljesen kifér.
 
 ## 3.1.9

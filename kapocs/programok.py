@@ -20,9 +20,10 @@ class App:
     """Egy program a listán. pkg: {"arch": csomagnév, "ubuntu": csomagnév} – ami hiányzik, az
     abban a rendszerben nincs a hivatalos tárolóban."""
 
-    def __init__(self, key, name, desc, icon, pkg, binary=None):
+    def __init__(self, key, name, desc, icon, pkg, binary=None, aur=""):
         self.key, self.name, self.desc, self.icon, self.pkg = key, name, desc, icon, pkg
         self.binary = binary or key
+        self.aur = aur                  # csak a közösségi AUR-ban van: a csomagtelepítő intézi
 
     def package(self, family: str) -> str:
         return self.pkg.get(family, "")
@@ -62,6 +63,8 @@ CATALOG = [
     ("Iroda", "list", [
         App("libreoffice", "LibreOffice", "Szövegszerkesztő, táblázatkezelő, bemutató", "libreoffice-startcenter",
             {"arch": "libreoffice-fresh", "ubuntu": "libreoffice"}, binary="libreoffice"),
+        App("openoffice", "Apache OpenOffice", "Irodai programcsomag (a LibreOffice elődje)", "openoffice4-base", {},
+            binary="/opt/openoffice4/program/soffice", aur="openoffice-bin"),
         App("kate", "Kate", "Szövegszerkesztő programozáshoz is", "kate", _both("kate")),
         App("okular", "Okular", "PDF- és dokumentumnéző", "okular", _both("okular")),
         App("keepassxc", "KeePassXC", "Jelszókezelő", "keepassxc", _both("keepassxc")),
@@ -88,6 +91,7 @@ CATALOG = [
             "org.coolercontrol.CoolerControl", {"arch": "coolercontrol"}),
         App("openrgb", "OpenRGB", "RGB-világítás vezérlése gyártói program nélkül", "org.openrgb.OpenRGB",
             {"arch": "openrgb"}),
+        App("solaar", "Solaar", "Logitech billentyűzetek és egerek beállítása, töltöttsége", "solaar", _both("solaar")),
         App("hardinfo2", "Hardinfo2", "Rendszerinformáció és teljesítményteszt, összevetés más gépekkel",
             "hardinfo2", _both("hardinfo2")),
         App("cpu-x", "CPU-X", "Processzor, alaplap, memória és videokártya adatai (CPU-Z-szerű)",
@@ -180,6 +184,59 @@ def package_command(family: str, action: str, pkg: str) -> list:
     else:
         return []
     return ["pkexec", *args]
+
+
+SEARCH_LIMIT = 30
+
+
+def repo_query(text: str) -> list:
+    """A teljes tároló keresőparancsa. A pacman mintát vár, ezért a szavak különleges jelei védve vannak."""
+    words = text.split()
+    return ["pacman", "-Ss", "--", *(re.sub(r"([^\w\s])", r"\\\1", w) for w in words)] if words else []
+
+
+def parse_repo_search(stdout: str, text: str = "", limit: int = SEARCH_LIMIT) -> list:
+    """A „pacman -Ss” kimenete: [(név, leírás, telepítve)], a névre illők elöl, minden név egyszer."""
+    found = {}
+    lines = (stdout or "").splitlines()
+    for i, line in enumerate(lines):
+        m = re.match(r"^[^\s/]+/(\S+)\s+\S+(.*)$", line)
+        if m is None:
+            continue
+        desc = lines[i + 1].strip() if i + 1 < len(lines) and lines[i + 1][:1].isspace() else ""
+        here = "[installed" in m.group(2)
+        old = found.get(m.group(1))
+        found[m.group(1)] = (old[0] if old else desc, here or bool(old and old[1]))
+    key = "-".join(text.lower().split())
+
+    def rank(name):
+        low = name.lower()
+        return (0 if low == key else 1 if low.startswith(key) else 2 if key in low else 3, len(low), low)
+
+    return [(name, *found[name]) for name in sorted(found, key=rank)[:limit]]
+
+
+def search_repo(text: str) -> list:
+    cmd = repo_query(text)
+    if not cmd or not shutil.which(cmd[0]):
+        return []
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=20, env={**os.environ, "LC_ALL": "C"})
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return parse_repo_search(r.stdout, text)
+
+
+class FoundApp(App):
+    """A tárolóban talált csomag. Eltávolítani innen nem lehet: a keresés rendszercsomagot is megtalál."""
+
+    def __init__(self, name, desc):
+        super().__init__("tarolo:" + name, name, desc, name, {"arch": name}, binary=name)
+
+    @property
+    def launchable(self):
+        return bool(shutil.which(self.binary)) or any(
+            os.path.isfile(os.path.join(os.path.expanduser(d), self.binary + ".desktop")) for d in DESKTOP_DIRS)
 
 
 def app_icon(app: App) -> QIcon:
@@ -291,6 +348,7 @@ class AppCard(QFrame):
                 head.addWidget(p)
         lay.addLayout(head)
         desc = QLabel(app.desc)
+        desc.setTextFormat(Qt.TextFormat.PlainText)
         desc.setWordWrap(True)
         desc.setStyleSheet("color: palette(placeholder-text);")
         lay.addWidget(desc)
@@ -309,7 +367,8 @@ class AppCard(QFrame):
         self.open_btn.clicked.connect(self.open_app)
         row.addWidget(self.open_btn)
         self.btn = QPushButton()
-        self.btn.clicked.connect(lambda: self.page.toggle(self.app))
+        self.btn.clicked.connect(lambda: self.page.search_in_store(self.app.aur) if self.app.aur
+                                 else self.page.toggle(self.app))
         row.addWidget(self.btn)
         lay.addLayout(row)
         self.refresh()
@@ -319,13 +378,17 @@ class AppCard(QFrame):
         fam = pg.view
         pkg = app.package(fam)
         running = fam == pg.family
-        installed = running and pkg in pg.installed
+        from_aur = bool(app.aur) and running and fam == "arch"
+        installed = running and (pkg or (app.aur if from_aur else "")) in pg.installed
         busy = pg.busy_key == app.key
         self.busy.setVisible(busy)
         if busy:
             self.status.setText(pg.busy_text)
             self.status.setStyleSheet("color: palette(placeholder-text);")
-        elif not pkg:
+        elif from_aur and not installed:
+            self.status.setText("Csak az AUR-ban van (közösségi csomag)")
+            self.status.setStyleSheet("color: palette(placeholder-text);")
+        elif not pkg and not installed:
             self.status.setText(f"{FAMILY_LABEL.get(fam, fam)} alatt nincs a hivatalos tárolóban")
             self.status.setStyleSheet("color: palette(placeholder-text);")
         elif installed:
@@ -334,10 +397,12 @@ class AppCard(QFrame):
         else:
             self.status.setText("" if running else f"csomag: {pkg}")
             self.status.setStyleSheet("color: palette(placeholder-text);")
-        self.btn.setVisible(bool(pkg) and not busy)
+        found = isinstance(app, FoundApp)
+        self.btn.setVisible(not busy and (bool(pkg) or from_aur) and not ((found or from_aur) and installed))
         self.btn.setText("Eltávolítás" if installed else "Telepítés")
-        self.open_btn.setVisible(installed and not busy)
-        if installed:                                     # a nevére kattintva is elindul
+        launchable = installed and (not found or app.launchable)
+        self.open_btn.setVisible(launchable and not busy)
+        if launchable:                                    # a nevére kattintva is elindul
             self.name.setText(f'<a href="#" style="color: palette(text); text-decoration: none;">'
                               f'<b>{self.app.name}</b></a>')
             self.name.setToolTip(f"{self.app.name} indítása")
@@ -355,6 +420,10 @@ class AppCard(QFrame):
             self.btn.setToolTip("Előbb a folyamatban lévő telepítés fejeződjön be.")
         else:
             self.btn.setToolTip(f"{'Eltávolítás' if installed else 'Telepítés'}: {pkg} (jelszót kér)")
+        if from_aur and not installed:
+            self.btn.setText("Csomagtelepítő")
+            self.btn.setToolTip(f"Megnyitja a CachyOS csomagtelepítőjét, és vágólapra teszi: {app.aur}. "
+                                "Az AUR csomagjait a felhasználók készítik, telepítés előtt nézd át.")
         self.btn.setStyleSheet("QPushButton { background: transparent; color: #DC2626; "
                                "border: 1px solid #F09595; }" if installed else "")
 
@@ -374,6 +443,7 @@ class AppCard(QFrame):
 
 class ProgramsPage(QWidget):
     _checked = pyqtSignal(object)                    # háttérszálból: a telepített csomagok halmaza
+    _found = pyqtSignal(str, object)                 # háttérszálból: (keresett szöveg, találatok)
 
     def __init__(self, ctrl, parent=None, osr: dict = None):
         super().__init__(parent)
@@ -386,7 +456,7 @@ class ProgramsPage(QWidget):
         self.installed = set()
         self.busy_key, self.busy_text, self.proc = None, "", None
         self.cards, self.sections = [], []
-        self._checked.connect(self._on_checked)
+        self._checked.connect(lambda r: self._on_checked(r[1], r[0]))
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -452,9 +522,11 @@ class ProgramsPage(QWidget):
 
         tools = QHBoxLayout()
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Keresés a programok között")
+        self.search.setPlaceholderText("Keresés a programok között és a tároló teljes kínálatában"
+                                       if self.family == "arch" else "Keresés a programok között")
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(lambda *_: self._filter())
+        self.search.textChanged.connect(self._search_changed)
         tools.addWidget(self.search, 1)
         self.only_installed = QCheckBox("Csak a telepítettek")
         self.only_installed.toggled.connect(lambda *_: self._filter())
@@ -481,6 +553,33 @@ class ProgramsPage(QWidget):
             self.sections.append((hw, grid_w, grid, cards))
             self.lay.addWidget(hw)
             self.lay.addWidget(grid_w)
+        # a beírt szóra a rendszer teljes tárolójában talált csomagok
+        self.found_box = QWidget()
+        fl = QVBoxLayout(self.found_box)
+        fl.setContentsMargins(0, 0, 0, 0)
+        fl.setSpacing(12)
+        fh = QHBoxLayout()
+        self.found_title = QLabel()
+        self.found_title.setWordWrap(True)
+        fh.addWidget(self.found_title, 1)
+        self.found_store = QPushButton("Keresés a csomagtelepítőben")
+        self.found_store.setToolTip("Megnyitja a CachyOS csomagtelepítőjét, és vágólapra teszi a keresett szót: "
+                                    "ott Ctrl+V-vel illesztheted a keresőbe. Az AUR-ban is keres.")
+        self.found_store.clicked.connect(lambda: self.search_in_store(self._search_text()))
+        fh.addWidget(self.found_store)
+        fl.addLayout(fh)
+        grid_w = QWidget()
+        self.found_grid = QGridLayout(grid_w)
+        self.found_grid.setContentsMargins(0, 0, 0, 0)
+        self.found_grid.setSpacing(10)
+        fl.addWidget(grid_w)
+        self.found_cards = []
+        self.found_for = None                        # ehhez a szöveghez tartoznak a találatok
+        self.found_box.hide()
+        self.lay.addWidget(self.found_box)
+        self._found.connect(self._on_found)
+        self.search_timer = QTimer(self, singleShot=True, interval=350)
+        self.search_timer.timeout.connect(self._search_repo)
         self.lay.addStretch(1)
         self.set_view(self.view, save=False)
         QTimer.singleShot(0, self.check_installed)
@@ -508,6 +607,70 @@ class ProgramsPage(QWidget):
         elif not QProcess.startDetached(STORE_COMMAND, [])[0]:
             QMessageBox.warning(self, APP_NAME, "A csomagtelepítő indítása sikertelen.")
 
+    # --- keresés a teljes tárolóban
+    def _search_text(self) -> str:
+        return " ".join(self.search.text().split())
+
+    def _search_changed(self, *_):
+        self.search_timer.stop()
+        self._clear_found()
+        if self.family == "arch" and len(self._search_text()) >= 2:
+            self.search_timer.start()
+        self._sync_found()
+
+    def _clear_found(self):
+        self.found_for = None
+        for card in self.found_cards:
+            self.found_grid.removeWidget(card)
+            card.hide()
+            card.deleteLater()
+        self.found_cards = []
+
+    def _search_repo(self):
+        text = self._search_text()
+
+        def work():
+            res = search_repo(text)
+            try:
+                self._found.emit(text, res)
+            except RuntimeError:
+                pass
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_found(self, text, results):
+        if text != self._search_text():
+            return                                   # közben mást írt be
+        self._clear_found()
+        self.found_for = text
+        known = {a.package("arch") for _c, _i, apps in CATALOG for a in apps}
+        self.installed |= {name for name, _d, here in results if here}
+        self.found_cards = [AppCard(self, FoundApp(name, desc)) for name, desc, _h in results if name not in known]
+        self._sync_found()
+
+    def _sync_found(self):
+        text = self._search_text()
+        on = self.family == "arch" and self.view == "arch" and len(text) >= 2
+        self.found_box.setVisible(on)
+        if not on:
+            return
+        only = self.only_installed.isChecked()
+        shown = [c for c in self.found_cards if not only or c.app.name in self.installed]
+        for c in self.found_cards:
+            c.setVisible(c in shown)
+        self._place(self.found_grid, shown)
+        if self.found_for is None:
+            title = "Keresés a teljes kínálatban…"
+        elif shown:
+            title = f"<b>A tároló teljes kínálatából</b> · {len(shown)} találat"
+        else:
+            title = "A tároló teljes kínálatában nincs több találat."
+        self.found_title.setText(title)
+        self.found_store.setVisible(bool(shutil.which(STORE_COMMAND)))
+
+    def search_in_store(self, text):
+        QApplication.clipboard().setText(text)
+        self.open_store()
+
     # --- nézet
     def set_view(self, fam: str, save=True):
         self.view = fam
@@ -528,7 +691,7 @@ class ProgramsPage(QWidget):
         self._filter()
 
     def _refresh_cards(self):
-        for c in self.cards:
+        for c in self.cards + self.found_cards:
             c.refresh()
 
     def _filter(self):
@@ -540,6 +703,7 @@ class ProgramsPage(QWidget):
             self._place(grid, shown)
             hw.setVisible(bool(shown))
             grid_w.setVisible(bool(shown))
+        self._sync_found()
 
     def _place(self, grid, cards):
         while grid.count():
@@ -563,19 +727,22 @@ class ProgramsPage(QWidget):
     def check_installed(self):
         if not self.family:
             return
-        pkgs = sorted({a.package(self.family) for _c, _i, apps in CATALOG for a in apps} - {""})
+        pkgs = sorted(({a.package(self.family) for _c, _i, apps in CATALOG for a in apps}
+                       | {a.aur for _c, _i, apps in CATALOG for a in apps if self.family == "arch"}
+                       | {c.app.name for c in self.found_cards}) - {""})
         fam = self.family
 
         def work():
             res = installed_packages(fam, pkgs)
             try:
-                self._checked.emit(res)
+                self._checked.emit((pkgs, res))
             except RuntimeError:
                 pass
         threading.Thread(target=work, daemon=True).start()
 
-    def _on_checked(self, installed):
-        self.installed = set(installed)
+    def _on_checked(self, installed, asked=None):
+        # amit most nem kérdeztünk (pl. közben érkezett találat), arról marad a korábbi tudás
+        self.installed = set(installed) | (self.installed - set(asked) if asked is not None else set())
         self._refresh_cards()
         self._filter()
 
@@ -585,6 +752,8 @@ class ProgramsPage(QWidget):
             return
         pkg = app.package(self.family)
         remove = pkg in self.installed
+        if remove and isinstance(app, FoundApp):
+            return
         if remove and not confirm(self, f"Eltávolítod: {app.name}?\n\n"
                                         f"A {pkg} csomag (és amit csak ő használt) lekerül a gépről. "
                                         "A beállításaid a saját mappádban maradnak."):

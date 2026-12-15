@@ -6,14 +6,23 @@ import os
 from pathlib import Path
 import shlex
 import tempfile
+import time
 import uuid
 
 from PyQt6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer, pyqtClassInfo, pyqtSlot
 from PyQt6.QtDBus import QDBusConnection, QDBusMessage
-from PyQt6.QtWidgets import QApplication, QFrame, QHBoxLayout, QToolButton, QWidget
+from PyQt6.QtWidgets import QApplication, QFrame, QHBoxLayout, QInputDialog, QMenu, QToolButton, QWidget
 
+from .. import webikonok
 from ..common import FRAME, GAP
-from ..kezdolap_web import clamp_panel_pct
+from ..kezdolap_web import PANEL_PCT_PRESETS, PANEL_PCT_RANGE, clamp_panel_pct
+
+QUICK_WIDTH_KEY = "desktop/quick_width"
+# váltás a megnyitott programok között, bármelyik ablakból: (beállítás, alapérték, KWin-név, felirat, irány)
+QUICK_SHORTCUTS = (
+    ("desktop/quick_next", "Ctrl+Alt+PgDown", "KapocsKovetkezoProgram", "Kapocs: következő megnyitott program", "next"),
+    ("desktop/quick_previous", "Ctrl+Alt+PgUp", "KapocsElozoProgram", "Kapocs: előző megnyitott program", "previous"),
+)
 
 
 QUICK_WINDOWS_INTERFACE = "org.kapocs.QuickWindows"
@@ -152,6 +161,23 @@ def _kwin_call(path, interface, method, *args):
     return QDBusConnection.sessionBus().call(message, timeout=600)
 
 
+def _forget_shortcut(action):
+    """A KDE megjegyzi a korábbi billentyűt: törölni kell, hogy az új érvényes legyen."""
+    message = QDBusMessage.createMethodCall(
+        "org.kde.kglobalaccel", "/kglobalaccel", "org.kde.KGlobalAccel", "unregister")
+    message.setArguments(["kwin", action])
+    QDBusConnection.sessionBus().call(message, timeout=600)
+
+
+def shortcut_script(keys, service, path):
+    """KWin-szkript a közös billentyűkhöz: a lenyomást a Kapocsnak jelzi."""
+    endpoint = ", ".join(json.dumps(value) for value in (service, path, QUICK_WINDOWS_INTERFACE))
+    return "\n".join(
+        f"registerShortcut({json.dumps(action)}, {json.dumps(label)}, {json.dumps(key)}, function () {{\n"
+        f'    callDBus({endpoint}, "windowEvent", "shortcut", {json.dumps(event)}, "");\n}});'
+        for key, (_setting, _default, action, label, event) in zip(keys, QUICK_SHORTCUTS) if key)
+
+
 def _unload(name):
     _kwin_call("/Scripting", "org.kde.kwin.Scripting", "unloadScript", name)
 
@@ -192,11 +218,30 @@ class QuickWindows(QObject):
         head = window.home_page.header_layout
         head.insertWidget(head.count() - 1, self.panel)
         self.panel.hide()
+        self.panel.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.panel.customContextMenuRequested.connect(self.width_menu)
         self.frame = None
         self.frame_pane = None
+        self.shortcut_script = None
+        self.shortcut_keys = None
+        self.web_buttons = {}                        # "web:" + kártyaazonosító → gomb, a programok előtt
+        self.web_signature = None
+        self.quiet_until = 0.0
+        home = window.home_page
+        if hasattr(home, "dash"):
+            home.dash.changed.connect(self.sync_web)
+            home.web_title_changed.connect(self.sync_web)
+            webikonok.bus().changed.connect(self.web_icons)
+            self.sync_web()
         app = QApplication.instance()
         app.installEventFilter(self)
         app.aboutToQuit.connect(self.close)
+
+    def width_menu(self, pos):
+        menu = QMenu(self.panel)
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        fill_width_menu(menu.addMenu("Programok szélessége"), self.window)
+        menu.popup(self.panel.mapToGlobal(pos))
 
     def eventFilter(self, receiver, event):
         kind = event.type()
@@ -227,6 +272,28 @@ class QuickWindows(QObject):
             self.cycle(direction)
         return True
 
+    def bind_shortcuts(self):
+        """A beállított közös billentyűk élesítése; változatlan billentyűknél nem csinál semmit."""
+        settings = getattr(self.window.ctrl, "settings", None)
+        if settings is None or not self.registered:
+            return
+        keys = [str(settings.value(setting, default) or "") for setting, default, *_ in QUICK_SHORTCUTS]
+        if keys == self.shortcut_keys:
+            return
+        self.release_shortcuts()
+        self.shortcut_keys = keys
+        if any(keys):
+            name = "kapocs-quick-keys-" + uuid.uuid4().hex
+            if _run_script(name, shortcut_script(keys, self.bus.baseService(), self.path)):
+                self.shortcut_script = name
+
+    def release_shortcuts(self):
+        if self.shortcut_script is not None:
+            _unload(self.shortcut_script)
+            for _setting, _default, action, *_ in QUICK_SHORTCUTS:
+                _forget_shortcut(action)
+        self.shortcut_script = self.shortcut_keys = None
+
     def arm(self, item, pane, *, discover=False):
         if discover and not self.registered:
             return
@@ -240,6 +307,42 @@ class QuickWindows(QObject):
             self.entries.pop(token)
             return
         QTimer.singleShot(60000, lambda: self.expire(token))
+
+    def resize_windows(self, pane):
+        """A már nyitott programok átméretezése, majd újra figyelése az új helyükön."""
+        opened = [entry for entry in self.entries.values() if entry["id"] is not None]
+        if not opened:
+            return
+        inner = pane.adjusted(FRAME, FRAME, -FRAME, -FRAME)
+        ids = json.dumps([entry["id"] for entry in opened])
+        box = json.dumps(dict(x=inner.x(), y=inner.y(), width=inner.width(), height=inner.height()))
+        name = "kapocs-quick-resize-" + uuid.uuid4().hex
+        source = f"""
+const ids = {ids};
+const pane = {box};
+for (const window of Array.from(workspace.windowList())) {{
+    if (!ids.includes(String(window.internalId)) || !window.moveable) continue;
+    window.setMaximize(false, false);
+    const previous = window.frameGeometry;
+    window.frameGeometry = {{
+        x: pane.x, y: pane.y,
+        width: window.resizeable ? pane.width : previous.width,
+        height: window.resizeable ? pane.height : previous.height
+    }};
+}}
+"""
+        if not _run_script(name, source):
+            return
+        items = [entry["item"] for entry in opened]
+        for token in [token for token, entry in self.entries.items() if entry["id"] is not None]:
+            self.remove(token)
+
+        def watch_again():
+            _unload(name)
+            for item in items:
+                self.arm(item, pane, discover=True)
+
+        QTimer.singleShot(400, watch_again)
 
     def expire(self, token):
         if token in self.entries and self.entries[token]["id"] is None:
@@ -258,12 +361,17 @@ class QuickWindows(QObject):
         _unload(token)
 
     def close(self):
+        self.release_shortcuts()
         for token in list(self.entries):
             _unload(token)
         self.bus.unregisterObject(self.path)
 
     @pyqtSlot(str, str, str)
     def windowEvent(self, token, event, window_id):
+        if token == "shortcut":
+            if event in ("next", "previous"):
+                self.cycle(1 if event == "next" else -1, keep_focus=False)
+            return
         entry = self.entries.get(token)
         if entry is None:
             return
@@ -277,32 +385,21 @@ class QuickWindows(QObject):
             from ..kezdolap_gyors import quick_action_icon
 
             item = entry["item"]
-            button = QToolButton(self.panel)
-            button.setAutoRaise(True)
-            button.setCheckable(True)
-            button.setIcon(quick_action_icon(item))
-            button.setIconSize(QSize(20, 20))
-            label = item["label"]
-            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-            button.setText(button.fontMetrics().elidedText(label, Qt.TextElideMode.ElideRight, 112))
-            button.setToolTip(label)
-            button.setAccessibleName(label)
-            button.setStyleSheet(
-                "QToolButton { border: 1px solid transparent; border-radius: 6px; padding: 3px; }"
-                "QToolButton:hover { background: rgba(67, 117, 204, 38); }"
-                "QToolButton:checked { background: rgba(67, 117, 204, 84); border-color: #4874bd; }")
+            button = self.header_button(item["label"], quick_action_icon(item))
             button.clicked.connect(lambda: self.activate(token))
             self.row.addWidget(button)
             entry.update(id=window_id, button=button)
             if self.active is None:
                 self.active = token
+            QTimer.singleShot(0, self.bind_shortcuts)
         elif entry["id"] != window_id:
             return
         elif event == "closed":
             QTimer.singleShot(0, lambda: self.remove(token) if token in self.entries else None)
             return
         elif event == "active":
-            self.active = token
+            if time.monotonic() >= self.quiet_until:      # webkártyára váltáskor a programok félreállnak
+                self.active = token
         elif event in ("framed", "unframed"):
             entry["framed"] = event == "framed"
         self.refresh()
@@ -314,6 +411,9 @@ class QuickWindows(QObject):
             if button is not None:
                 button.setChecked(token == self.active)
                 opened += 1
+        for key, button in self.web_buttons.items():
+            button.setChecked(key == self.active)
+            opened += 1
         self.panel.setVisible(opened > 0)
         self.show_frame()
 
@@ -339,13 +439,92 @@ class QuickWindows(QObject):
         self.frame.raise_()
         self.window.side.raise_()
 
-    def cycle(self, direction):
-        opened = [token for token, entry in self.entries.items() if entry["button"] is not None]
+    def cycle(self, direction, keep_focus=True):
+        opened = list(self.web_buttons)
+        opened += [token for token, entry in self.entries.items() if entry["button"] is not None]
         if len(opened) > 1:
             index = opened.index(self.active) + direction if self.active in opened else 0
-            self.activate(opened[index % len(opened)], keep_focus=True)
+            self.activate(opened[index % len(opened)], keep_focus=keep_focus)
+        elif opened and not keep_focus:
+            self.activate(opened[0])                 # egyetlen programnál azt hozza előre
+
+    def header_button(self, label, icon):
+        button = QToolButton(self.panel)
+        button.setAutoRaise(True)
+        button.setCheckable(True)
+        button.setIcon(icon)
+        button.setIconSize(QSize(20, 20))
+        button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        button.setText(button.fontMetrics().elidedText(label, Qt.TextElideMode.ElideRight, 112))
+        button.setToolTip(label)
+        button.setAccessibleName(label)
+        button.setStyleSheet(
+            "QToolButton { border: 1px solid transparent; border-radius: 6px; padding: 3px; }"
+            "QToolButton:hover { background: rgba(67, 117, 204, 38); }"
+            "QToolButton:checked { background: rgba(67, 117, 204, 84); border-color: #4874bd; }")
+        return button
+
+    # --- webkártyák a fejlécben
+    def sync_web(self, *_):
+        """A látható webkártyák gombjai, a Kezdőlap sorrendjében, a programok előtt."""
+        home = self.window.home_page
+        cards = [(cid, home.web_cards[cid].data) for cid in home.dash.visible_ids() if cid in home.web_cards]
+        signature = [(cid, data["title"], data["url"]) for cid, data in cards]
+        if signature == self.web_signature:
+            return
+        self.web_signature = signature
+        for button in self.web_buttons.values():
+            self.row.removeWidget(button)
+            button.hide()
+            button.deleteLater()
+        self.web_buttons = {}
+        for index, (cid, title, url) in enumerate(signature):
+            button = self.header_button(title, webikonok.icon_for(url, title))
+            button.clicked.connect(lambda _=False, cid=cid: self.show_web(cid))
+            self.row.insertWidget(index, button)
+            self.web_buttons["web:" + cid] = button
+        if str(self.active).startswith("web:") and self.active not in self.web_buttons:
+            self.active = None
+        self.refresh()
+        if signature:
+            QTimer.singleShot(0, self.bind_shortcuts)
+
+    def web_icons(self, name):
+        for (_cid, title, url), button in zip(self.web_signature or [], self.web_buttons.values()):
+            if webikonok.host(url) == name:
+                button.setIcon(webikonok.icon_for(url, title))
+
+    def show_web(self, cid):
+        """A webkártyát hozza elő: a programablakok a tálcára kerülnek, a gombjukkal visszajönnek."""
+        if self.window.ctrl.locked or "web:" + cid not in self.web_buttons:
+            self.refresh()
+            return
+        home = self.window.home_page
+        ids = [entry["id"] for entry in self.entries.values() if entry["id"] is not None]
+        if ids:
+            name = "kapocs-quick-web-" + uuid.uuid4().hex
+            if _run_script(name, f"""
+const ids = {json.dumps(ids)};
+for (const window of Array.from(workspace.windowList()))
+    if (ids.includes(String(window.internalId)) && window.minimizable) window.minimized = true;
+"""):
+                QTimer.singleShot(1000, lambda: _unload(name))
+        self.quiet_until = time.monotonic() + 0.8
+        self.active = "web:" + cid
+        panel = getattr(self.window, "web_panel", None)
+        if panel is not None:
+            panel.selected = cid
+            panel.sync()
+        if self.window.stack.currentWidget() is home:
+            card = home.web_cards[cid]
+            home.home_scroll.ensureWidgetVisible(card, 0, 0)
+        self.refresh()
 
     def activate(self, token, *, keep_focus=False):
+        if str(token).startswith("web:"):
+            self.show_web(token[4:])
+            return
+        self.quiet_until = 0.0
         self.refresh()
         entry = self.entries.get(token)
         if self.window.ctrl.locked or entry is None or entry["id"] is None:
@@ -384,6 +563,54 @@ def webcard_column(window):
     return window.central.mapToGlobal(QPoint(left, 0)).x(), width - GAP
 
 
+def quick_width(window) -> int:
+    """A megnyitott programok beállított szélessége a képernyő százalékában; 0 = automatikus."""
+    settings = getattr(window.ctrl, "settings", None)
+    if settings is None:
+        return 0
+    try:
+        pct = int(settings.value(QUICK_WIDTH_KEY, 0) or 0)
+    except (TypeError, ValueError):
+        return 0
+    return clamp_panel_pct(pct) if pct else 0
+
+
+def set_quick_width(window, pct):
+    window.ctrl.settings.setValue(QUICK_WIDTH_KEY, int(pct))
+    card = window.home_page.current_webcard() if hasattr(window.home_page, "current_webcard") else None
+    if pct and card is not None and card.data.get("panel_pct") != pct:
+        card._set(panel_pct=int(pct))          # a többi oldal mellett a webkártya is ugyanilyen széles
+    manager = getattr(window, "_quick_windows", None)
+    pane = _quick_pane(window) if manager is not None else None
+    if pane is not None:
+        manager.resize_windows(pane)
+
+
+def fill_width_menu(menu, window):
+    """A megnyitott programok szélességének választéka (a szerkesztősávban és a fülek jobb gombján)."""
+    menu.clear()
+    current = quick_width(window)
+    choices = [(0, "Automatikus (mint a webkártya, különben a képernyő fele)")]
+    choices += [(pct, f"{pct}%") for pct in PANEL_PCT_PRESETS]
+    for pct, label in choices:
+        action = menu.addAction(label)
+        action.setCheckable(True)
+        action.setChecked(pct == current)
+        action.triggered.connect(lambda _=False, pct=pct: set_quick_width(window, pct))
+    menu.addSeparator()
+    own = current and current not in PANEL_PCT_PRESETS
+    custom = menu.addAction(f"Egyéni ({current}%)…" if own else "Egyéni…")
+
+    def ask():
+        pct, ok = QInputDialog.getInt(
+            window, "Programok szélessége", "A megnyitott programok szélessége a képernyő százalékában:",
+            current or 50, PANEL_PCT_RANGE[0], PANEL_PCT_RANGE[1], 1)
+        if ok:
+            set_quick_width(window, pct)
+
+    custom.triggered.connect(ask)
+
+
 def _quick_pane(window):
     handle = window.windowHandle()
     if handle is None or handle.screen() is None:
@@ -392,6 +619,12 @@ def _quick_pane(window):
     full = screen.geometry()
     header = window.home_page.header_glass
     header_bottom = header.mapToGlobal(QPoint(0, header.height())).y()
+    pct = quick_width(window)
+    if pct:
+        available = screen.availableGeometry()
+        split = full.x() + full.width() - round(full.width() * pct / 100)
+        pane = right_pane(available, header_bottom, split_x=split, gap=GAP)
+        return None if pane.isEmpty() else pane
     column = webcard_column(window)
     if column is not None:
         # pontosan olyan széles, mint a webkártya

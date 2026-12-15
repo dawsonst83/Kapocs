@@ -8,7 +8,7 @@ from PyQt6.QtGui import QColor, QPainter, QPen
 from PyQt6.QtWidgets import QGridLayout, QToolButton, QWidgetItem
 
 from kapocs import kezdolap_racs
-from kapocs.common import lucide_icon
+from kapocs.common import GAP, lucide_icon
 from kapocs.kezdolap_racs import MIME, DashWidget, EditOverlay
 
 
@@ -84,6 +84,29 @@ def free_card_position(target, neighbors, bounds, gap):
         if not any(candidate.intersects(rect) for rect in blocked):
             return candidate.topLeft()
     return QPoint(target.x(), max(rect.bottom() + 1 for rect in blocked))
+
+
+def even_gaps(rects, gap):
+    """{azonosító: QRect} → {azonosító: (x, y)}: a szomszédos kártyák közti kis eltérések (0–24 képpont
+    hézag vagy enyhe átfedés) egységesen gap szélesek lesznek. A szándékos nagy üres helyek maradnak."""
+    def along(start, size, cross, cross_size):
+        result = {}
+        for cid in sorted(rects, key=lambda c: start(rects[c])):
+            here = rects[cid]
+            edge = 0 if start(here) <= 24 else None
+            for other, value in result.items():
+                before = rects[other]
+                beside = (cross(before) < cross(here) + cross_size(here)
+                          and cross(here) < cross(before) + cross_size(before))
+                space = start(here) - start(before) - size(before)
+                if beside and start(before) < start(here) and -20 <= space <= 24:
+                    edge = max(edge or 0, value + size(before) + gap)
+            result[cid] = start(here) if edge is None else edge
+        return result
+
+    xs = along(QRect.x, QRect.width, QRect.y, QRect.height)
+    ys = along(QRect.y, QRect.height, QRect.x, QRect.width)
+    return {cid: (xs[cid], ys[cid]) for cid in rects}
 
 
 class WebGridItem(QWidgetItem):
@@ -343,7 +366,7 @@ class DesktopDashboard(DashWidget):
         sip.delete(self.grid)
         self.grid = DesktopCardGrid(self)
         self.grid.setContentsMargins(0, 0, 0, 0)
-        self.grid.setSpacing(14)
+        self.grid.setSpacing(GAP)
         for column in range(kezdolap_racs.COLS):
             self.grid.setColumnStretch(column, 1)
         self.scroll = None
@@ -415,6 +438,23 @@ class DesktopDashboard(DashWidget):
             if cid != self.panel_id:
                 card = self.cards[cid][0]
                 self.positions[cid] = (card.x(), card.y())
+
+    def even_out(self):
+        """A régebbi, 14 képpontos hézaggal mentett elrendezést egyszer az egységes hézaghoz igazítja."""
+        key = self.positions_key + "_gap"
+        if not (self.keep_all and self.isVisible() and self.positions):
+            return
+        if self.settings.value(key, 0, type=int) == self.grid.spacing():
+            return
+        self.settings.setValue(key, self.grid.spacing())
+        self.grid.activate()
+        # a mentett helyekből számol, nem a képernyőn lévőkből: ott az ütközők már arrébb ugorhattak
+        rects = {cid: QRect(QPoint(*self.positions[cid]), self.cards[cid][0].size())
+                 for cid in self.visible_ids() if cid != self.panel_id and cid in self.positions}
+        self.positions.update(even_gaps(rects, self.grid.spacing()))
+        self.save_positions()
+        self.grid.invalidate()
+        self.grid.activate()
 
     def set_pinned(self, cid, on=True):
         """Egy kártya rögzítése a mostani helyén és méretében, vagy a feloldása."""

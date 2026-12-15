@@ -34,7 +34,7 @@ def test_katalogus_csomagnevei_ervenyesek():
     assert len(keys) == len(set(keys))
     for _c, _i, apps in CATALOG:
         for a in apps:
-            assert any(a.package(f) for f in FAMILIES)
+            assert any(a.package(f) for f in FAMILIES) or a.aur
             for f in FAMILIES:
                 assert a.package(f) == "" or re.fullmatch(r"[a-z0-9@._+-]+", a.package(f))
 

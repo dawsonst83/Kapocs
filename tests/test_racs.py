@@ -158,5 +158,5 @@ def test_free_card_drop_and_reopen(app, tmp_path):
             dash.grid.setGeometry(dash.rect())
             assert dash.moved[-1] == cid
             assert card.geometry() == QRect(37, 31, 200, 150)
-            assert not a.geometry().adjusted(-14, -14, 14, 14).intersects(b.geometry())
+            assert not a.geometry().adjusted(-8, -8, 8, 8).intersects(b.geometry())
         dash.deleteLater()

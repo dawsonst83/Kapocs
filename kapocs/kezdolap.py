@@ -221,6 +221,20 @@ class HomePage(QWidget):
         add_web.setToolTip("Egy weboldal (pl. portfolio.hu, hvg.hu) a Kezdőlapon – akár több is")
         add_web.clicked.connect(self.new_webcard)
         eb.addWidget(add_web)
+        if getattr(ctrl, "desktop_area", None) in ("szabad", "teljes"):
+            # a bal sáv gyorsműveleteiből jobb oldalt megnyíló programablakok
+            self.quick_width_btn = QPushButton("Programok szélessége  ▾")
+            self.quick_width_btn.setStyleSheet("QPushButton::menu-indicator { image: none; width: 0px; }")
+            self.quick_width_btn.setToolTip("Milyen szélesen nyíljanak meg a bal sávba felvett programok")
+            width_menu = QMenu(self.quick_width_btn)
+            self.quick_width_btn.setMenu(width_menu)
+
+            def fill_widths():
+                from .desktop.programablak import fill_width_menu
+                fill_width_menu(width_menu, ctrl.window)
+
+            width_menu.aboutToShow.connect(fill_widths)
+            eb.addWidget(self.quick_width_btn)
         reset = QPushButton("Alaphelyzet")
         reset.setToolTip("Az eredeti elrendezés visszaállítása")
         reset.clicked.connect(self._dash_reset)

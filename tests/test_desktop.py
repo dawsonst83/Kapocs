@@ -92,7 +92,7 @@ def test_initial_desktop_layout_preserves_existing_edits(app, tmp_path, monkeypa
 
 
 def test_ultrawide_pages_use_left_half(app):
-    from PyQt6.QtCore import QRect
+    from PyQt6.QtCore import QPoint, QRect
     from PyQt6.QtWidgets import QHBoxLayout, QStackedWidget, QVBoxLayout, QScrollArea, QWidget
     from kapocs.desktop import configure_desktop_presentation
     from kapocs.desktop.asztali_uveg import TransparentDesktopCentral
@@ -134,20 +134,30 @@ def test_ultrawide_pages_use_left_half(app):
     window.stack.setCurrentWidget(detail)
     window.show()
     app.processEvents()
-    assert window.stack.parentWidget().geometry() == QRect(80, 80, 1614, 1352)
-    assert window.stack.geometry() == QRect(8, 8, 1598, 1336)
+    assert window.stack.parentWidget().geometry() == QRect(58, 80, 1662, 1352)
+    assert window.stack.geometry() == QRect(8, 8, 1646, 1336)
     assert "desktopPageFrame" in window.stack.parentWidget().styleSheet()
     assert header.isVisible() and header.width() > window.stack.width()
     from PyQt6.QtTest import QTest
     QTest.qWait(280)
     assert masks[-1].contains(header.mapTo(window, header.rect().bottomRight()))
     assert window.central.page_boundary == 1720
+    # választott háttérrel mindkét fél egyforma, a jobb fele mégis átkattintható
+    window.central.configure(True, "theme")
+    QTest.qWait(280)
+    assert window.central.page_boundary is None
+    shot = window.central.grab().toImage()
+    assert shot.pixelColor(3300, 1300).alpha() == 255 and shot.pixelColor(1705, 1300).alpha() == 255
+    assert not masks[-1].contains(window.rect().center() + QPoint(900, 300))
+    window.central.configure(False)
+    QTest.qWait(280)
+    assert window.central.page_boundary == 1720
     side.setFixedWidth(230)
     window.sync_desktop_sidebar_overlay()
     app.processEvents()
     frame = window.stack.parentWidget()
-    assert frame.geometry() == QRect(80, 80, 1614, 1352)
-    assert frame.mask().boundingRect() == QRect(150, 0, 1464, 1352)
+    assert frame.geometry() == QRect(58, 80, 1662, 1352)
+    assert frame.mask().boundingRect() == QRect(172, 0, 1490, 1352)
     side.setFixedWidth(54)
     window.sync_desktop_sidebar_overlay()
     assert frame.mask().isEmpty()
