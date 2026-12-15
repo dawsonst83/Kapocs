@@ -22,7 +22,7 @@ from PyQt6.QtWidgets import (QApplication, QBoxLayout, QFileDialog, QFrame, QHBo
 
 from .common import open_external
 from .elemek import card_frame, confirm
-from .atvitel_stilus import BASE, accent, panel
+from .atvitel_stilus import accent, base_style, panel, solid, themed, translate
 from .szoveg_effekt import TextIn, TextOut, enabled as effects_enabled
 from .elo_beszelgetes_worker import MAX_RECORD, MAX_TEXT
 
@@ -92,7 +92,8 @@ class LiveChat(QFrame):
     def __init__(self, ctrl, transfer_class, wormhole_path):
         super().__init__()
         card_frame(self)
-        self.setStyleSheet(BASE + "QFrame#card {background:#fcfdff;border:1px solid #d5deea;border-radius:8px;}")
+        themed(self, lambda: base_style() + translate(
+            "QFrame#card {background:#fcfdff;border:1px solid #d5deea;border-radius:8px;}"))
         self.setMinimumHeight(212)
         self.ctrl, self.transfer_class, self.wormhole_path = ctrl, transfer_class, wormhole_path
         self.messages = {}
@@ -265,11 +266,11 @@ class LiveChat(QFrame):
             self.online_badge.clear()
         elif self.peer_online:
             self.online_badge.setText("● Online")
-            self.online_badge.setStyleSheet("color: #16804b; font-weight: 600;")
+            themed(self.online_badge, "color: #16804b; font-weight: 600;")
             self.online_badge.show()
         else:
             self.online_badge.setText("● Offline")
-            self.online_badge.setStyleSheet("color: #b45309; font-weight: 600;")
+            themed(self.online_badge, "color: #b45309; font-weight: 600;")
             self.online_badge.show()
         self.presence_changed.emit()
 
@@ -458,7 +459,7 @@ class LiveChat(QFrame):
                 message.read = True
                 message.expires = time.monotonic() + 60 * min(message.minutes, read_minutes(packet.get("minutes")))
                 message.status.setText("Olvasva")
-                message.status.setStyleSheet("color: #16804b")
+                themed(message.status, "color: #16804b;")
             return
         if identifier in self.messages or len(self.messages) >= 500:
             return
@@ -487,13 +488,13 @@ class LiveChat(QFrame):
 
     def _add(self, identifier, text, sent, minutes):
         bubble = QFrame()
-        panel(bubble, "#e0f7eb" if sent else "#e1f3ff", "#addcc9" if sent else "#accfe7")
+        panel(bubble, "#e0f7eb" if sent else "#e1f3ff", "#addcc9" if sent else "#accfe7", cover=True)
         content = QVBoxLayout(bubble)
         row = QHBoxLayout()
         stamp = QLabel()
         stamp.setTextFormat(Qt.TextFormat.PlainText)
         stamp.setText(("Én" if sent else self.display_peer_name()) + time.strftime("  ·  %H:%M"))
-        stamp.setStyleSheet("font-weight:600; font-size:11px; color:#38576a;")
+        themed(stamp, "font-weight:600; font-size:11px; color:#38576a;")
         content.addWidget(stamp)
         label = QLabel(text)
         label.setTextFormat(Qt.TextFormat.PlainText)
@@ -503,7 +504,7 @@ class LiveChat(QFrame):
         row.addWidget(label, 1)
         status = QLabel("Olvasatlan" if sent else "")
         if sent:
-            status.setStyleSheet("color: #bd3232")
+            themed(status, "color: #bd3232;")
             row.addWidget(status)
         content.addLayout(row)
         line = QWidget()
@@ -518,7 +519,7 @@ class LiveChat(QFrame):
         follow_tail = sent or scrollbar.value() >= scrollbar.maximum() - 4
         self.log.insertWidget(self.log.count() - 1, line)
         message = ChatMessage(line, status, sent, minutes, expires=time.monotonic() + 60 * minutes, read=False,
-                              label=label, color="#e0f7eb" if sent else "#e1f3ff")
+                              label=label, color=solid("#e0f7eb" if sent else "#e1f3ff"))
         self.messages[identifier] = message
         self._emit_unread()
         if follow_tail:

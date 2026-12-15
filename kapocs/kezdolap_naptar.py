@@ -8,7 +8,7 @@ from .lemezallapot import nvme_health, detail_text, GOOD, WARN, BAD  # noqa: F40
 import pwd as _pwd
 import html as _html
 from PyQt6.QtCore import QRectF as _QRectF, QPointF as _QPointF
-from PyQt6.QtWidgets import QGridLayout, QSizePolicy, QDateEdit, QTimeEdit
+from PyQt6.QtWidgets import QGridLayout, QSizePolicy, QDateEdit, QTimeEdit, QComboBox, QPlainTextEdit
 from PyQt6.QtCore import QDate as _QDate, QTime as _QTime
 from datetime import date as _dt_date, timedelta as _dt_td
 from .kezdolap_elemek import *  # noqa: F401,F403
@@ -170,41 +170,146 @@ class MonthView(QWidget):
 
 
 class ReminderDialog(QDialog):
-    """Új saját emlékeztető (csak a Kapocsban; a Google Naptárba nem kerül át)."""
-    def __init__(self, day, parent=None):
+    """Új esemény vagy emlékeztető, illetve egy Google-esemény szerkesztése.
+
+    google=True: választható, hogy a Google Naptárba kerüljön-e. event: a kitöltött adatok;
+    edit=True: meglévő Google-eseményt módosít (a helye nem változtatható)."""
+    def __init__(self, day, parent=None, google=False, event=None, edit=False, error=""):
         super().__init__(parent)
-        self.setWindowTitle(f"Új emlékeztető – {APP_NAME}")
-        form = QFormLayout(self)
-        self.title = QLineEdit()
+        self.setWindowTitle(f"{'Esemény szerkesztése' if edit else 'Új esemény' if google else 'Új emlékeztető'}"
+                            f" – {APP_NAME}")
+        self.edit = edit
+        ev = event or {}
+        self.event_id = ev.get("id") or uuid.uuid4().hex[:12]
+        self.form = form = QFormLayout(self)
+        self.error = QLabel()
+        self.error.setWordWrap(True)
+        self.error.setStyleSheet("color: #C0392B;")
+        form.addRow(self.error)
+        self._error(error)
+        self.title = QLineEdit(ev.get("title", ""))
         self.title.setPlaceholderText("pl. Gyógyszer kiváltása")
         form.addRow("Mi legyen?", self.title)
-        self.date = QDateEdit(_QDate(day.year, day.month, day.day))
-        self.date.setCalendarPopup(True)
-        self.date.setDisplayFormat("yyyy. MM. dd.")
+        self.target = QComboBox()
+        if google:
+            self.target.addItem("Google Naptár", "google")
+        self.target.addItem("Csak a Kapocs", "local")
+        form.addRow("Hova kerüljön:", self.target)
+        form.setRowVisible(self.target, google and not edit)
+        start = ev.get("start") or datetime(day.year, day.month, day.day, 9, 0)
+        allday = bool(ev.get("allday"))
+        end = event_end(ev) if ev.get("start") else start + _dt_td(hours=1)
+        self.date = self._date_edit(start)
         form.addRow("Nap:", self.date)
         self.allday = QCheckBox("Egész napos (nincs pontos idő)")
+        self.allday.setChecked(allday)
         form.addRow(self.allday)
-        self.time = QTimeEdit(_QTime(9, 0))
-        self.time.setDisplayFormat("HH:mm")
+        self.time = self._time_edit(_QTime(9, 0) if allday else _QTime(start.hour, start.minute))
         form.addRow("Időpont:", self.time)
-        self.allday.toggled.connect(lambda on: self.time.setEnabled(not on))
+        self.end_date = self._date_edit(end)
+        form.addRow("Vége, nap:", self.end_date)
+        self.end_time = self._time_edit(_QTime(10, 0) if allday else _QTime(end.hour, end.minute))
+        form.addRow("Vége, időpont:", self.end_time)
+        self.where = QLineEdit(ev.get("where", ""))
+        form.addRow("Helyszín:", self.where)
+        self.desc = QPlainTextEdit(ev.get("desc", ""))
+        self.desc.setFixedHeight(64)
+        self.desc.setTabChangesFocus(True)
+        form.addRow("Megjegyzés:", self.desc)
+        self._length = self._span()
+        self.date.dateChanged.connect(self._start_moved)
+        self.time.timeChanged.connect(self._start_moved)
+        self.end_date.dateChanged.connect(self._end_moved)
+        self.end_time.timeChanged.connect(self._end_moved)
+        self.allday.toggled.connect(self._show_rows)
+        self.target.currentIndexChanged.connect(self._show_rows)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         bb.button(QDialogButtonBox.StandardButton.Ok).setText("Mentés")
         bb.button(QDialogButtonBox.StandardButton.Cancel).setText("Mégse")
-        bb.accepted.connect(lambda: self.title.text().strip() and self.accept())
+        bb.accepted.connect(self._save)
         bb.rejected.connect(self.reject)
         form.addRow(bb)
+        self._show_rows()
+        self.title.setFocus()
+
+    @staticmethod
+    def _date_edit(d):
+        w = QDateEdit(_QDate(d.year, d.month, d.day))
+        w.setCalendarPopup(True)
+        w.setDisplayFormat("yyyy. MM. dd.")
+        return w
+
+    @staticmethod
+    def _time_edit(t):
+        w = QTimeEdit(t)
+        w.setDisplayFormat("HH:mm")
+        return w
+
+    @staticmethod
+    def _moment(d, t):
+        q, t = d.date(), t.time()
+        return datetime(q.year(), q.month(), q.day(), t.hour(), t.minute())
+
+    def to_google(self):
+        return self.edit or self.target.currentData() == "google"
+
+    def _show_rows(self, *_):
+        google, timed = self.to_google(), not self.allday.isChecked()
+        self.time.setEnabled(timed)
+        for w, on in ((self.end_date, google), (self.end_time, google and timed), (self.where, google),
+                      (self.desc, google)):
+            self.form.setRowVisible(w, on)
+        self._fit()
+
+    def _span(self):
+        return self._moment(self.end_date, self.end_time) - self._moment(self.date, self.time)
+
+    def _start_moved(self, *_):
+        """A kezdéssel a vége is elmozdul, az esemény hossza megmarad."""
+        end = self._moment(self.date, self.time) + self._length
+        for w in (self.end_date, self.end_time):
+            w.blockSignals(True)
+        self.end_date.setDate(_QDate(end.year, end.month, end.day))
+        self.end_time.setTime(_QTime(end.hour, end.minute))
+        for w in (self.end_date, self.end_time):
+            w.blockSignals(False)
+
+    def _end_moved(self, *_):
+        self._length = max(self._span(), _dt_td(0))
+
+    def _error(self, text):
+        self.error.setText(text)
+        self.form.setRowVisible(self.error, bool(text))
+        self._fit()
+
+    def _fit(self):
+        """A rejtett sorok helye ne maradjon üresen."""
+        self.form.invalidate()
+        self.form.activate()
+        self.resize(max(self.width(), 460) if self.isVisible() else 460, self.form.sizeHint().height())
+
+    def _save(self):
+        if not self.title.text().strip():
+            self._error("Írd be, mi legyen az esemény.")
+            return
+        if self.to_google():
+            bad = (self.end_date.date() < self.date.date() if self.allday.isChecked()
+                   else self._span() <= _dt_td(0))
+            if bad:
+                self._error("Az esemény vége nem lehet a kezdése előtt.")
+                return
+        self.accept()
 
     def event_data(self):
-        q = self.date.date()
-        d = _dt_date(q.year(), q.month(), q.day())
-        if self.allday.isChecked():
-            start = d
-        else:
-            t = self.time.time()
-            start = datetime(d.year, d.month, d.day, t.hour(), t.minute())
-        return dict(start=start, allday=self.allday.isChecked(), title=self.title.text().strip(),
-                    id=uuid.uuid4().hex[:12], src="local")
+        allday = self.allday.isChecked()
+        start, end = self._moment(self.date, self.time), self._moment(self.end_date, self.end_time)
+        if allday:
+            start, end = start.date(), end.date()
+        data = dict(start=start, allday=allday, title=self.title.text().strip(), id=self.event_id, src="local")
+        if self.to_google():
+            data.update(src="google", end=end.isoformat(), where=self.where.text().strip(),
+                        desc=self.desc.toPlainText().strip())
+        return data
 
 
 def day_label(d) -> str:

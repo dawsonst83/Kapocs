@@ -10,6 +10,8 @@ from PyQt6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButto
 
 from .common import human_size
 from .elemek import card_frame
+from .kezdolap_elemek import Donut
+from .atvitel_stilus import ink, themed
 
 
 # A sorban álló és szüneteltetett elemek csak az Összesen sorban szerepelnek.
@@ -50,7 +52,7 @@ class DownloadSpeedChart(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = self._plot()
-        fg = QColor("#42343e")
+        fg = QColor(ink("#2b3a4e"))
         grid = QColor(fg)
         grid.setAlpha(38)
         latest = self.samples[-1][0] if self.samples else time.time()
@@ -123,45 +125,62 @@ class DownloadSpeedChart(QWidget):
                           f"{datetime.fromtimestamp(when):%H:%M:%S} · {human_size(speed)}/s", self)
 
 
-class DownloadRings(QWidget):
-    def __init__(self, name, fill, side):
-        super().__init__()
-        self.name, self.fill, self.side = name, fill, side
-        self.count = 0
-        self.fraction = None
-        self.setFixedSize(110, 112)
-        self.setAccessibleName(f"{name}-letöltések készültsége")
+class DownloadShareRing(QWidget):
+    """A letöltött mennyiség megoszlása egy térbeli gyűrűn: hány % HTTPS és hány % torrent."""
+    COLORS = {"https": ("#4f8fe8", "#2f5d9e"), "torrent": ("#f7a52b", "#b87312")}
 
-    def update_items(self, items):
-        done = sum(max(0, d.done) for d in items)
-        total = sum(max(d.done, d.total) for d in items)
-        unknown = any(d.total <= 0 and download_status(d) != 2 for d in items)
-        fraction = done / total if total and not unknown else None
-        self.setToolTip(f"{self.name}: {len(items)} db · {gb(done)} / {gb(total)}"
-                        + (" + ismeretlen méret" if unknown else ""))
-        if (len(items), fraction) != (self.count, self.fraction):
-            self.count, self.fraction = len(items), fraction
+    def __init__(self):
+        super().__init__()
+        self.shares = None                       # (HTTPS %, torrent %) egész számként, összegük 100
+        self.setFixedSize(150, 112)
+        self.setAccessibleName("HTTPS- és torrentletöltések aránya")
+
+    def set_amounts(self, https, torrent):
+        total = https + torrent
+        shares = None
+        if total > 0:
+            part = round(100 * https / total)
+            if https and torrent:                # ami nem nulla, az ne tűnjön 0%-nak
+                part = max(1, min(99, part))
+            shares = (part, 100 - part)
+        if shares != self.shares:
+            self.shares = shares
             self.update()
 
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        ring = QRectF(13, 12, 84, 62)
-        for offset, base, fill in ((6, "#c8b9b9", self.side), (0, "#e4d7da", self.fill)):
-            p.setPen(QPen(QColor(base), 17))
-            p.drawEllipse(ring.translated(0, offset))
-            if self.fraction:
-                p.setPen(QPen(QColor(fill), 17))
-                p.drawArc(ring.translated(0, offset), 1440, -round(5760*self.fraction))
-        p.setPen(QColor("#383045"))
+        depth = 11
+        outer = QRectF(4, 3, self.width() - 8, self.height() - depth - 6)
+        hole = 0.6
+        inner = QRectF(0, 0, outer.width() * hole, outer.height() * hole)
+        inner.moveCenter(outer.center())
+        parts = [(90, -360, "#d3dce6", "#a9b7c6")]
+        if self.shares:
+            sweep = 3.6 * self.shares[0]
+            parts = [(start, size, *self.COLORS[kind])
+                     for start, size, kind in ((90, -sweep, "https"), (90 - sweep, sweep - 360, "torrent")) if size]
+        for shift in range(depth, -1, -1):       # lefelé eltolt, sötétebb rétegek: ettől térbeli
+            for start, size, top, side in parts:
+                path = Donut._segment(outer.translated(0, shift), inner.translated(0, shift), start, size)
+                p.fillPath(path, QColor(side if shift else top))
+        p.setPen(QPen(QColor(255, 255, 255, 120), 1.2))
+        p.drawArc(outer.adjusted(1, 1, -1, -1), 20 * 16, 140 * 16)
         font = p.font()
         font.setBold(True)
-        font.setPixelSize(17)
+        font.setPixelSize(16)
         p.setFont(font)
-        p.drawText(QRectF(0, 12, 110, 62), Qt.AlignmentFlag.AlignCenter, "—" if self.fraction is None else f"{self.fraction:.0%}")
-        font.setPixelSize(12)
-        p.setFont(font)
-        p.drawText(QRectF(0, 94, 110, 18), Qt.AlignmentFlag.AlignCenter, f"{self.name} · {self.count} db")
+        if not self.shares:
+            p.setPen(QColor(ink("#4a5a6e")))
+            p.drawText(outer, Qt.AlignmentFlag.AlignCenter, "—")
+            return
+        shown = [(f"{value}%", self.COLORS[kind][1]) for value, kind in zip(self.shares, ("https", "torrent")) if value]
+        height = 19
+        y = outer.center().y() - height * len(shown) / 2 + 2
+        for text, color in shown:
+            p.setPen(QColor(ink(color)))
+            p.drawText(QRectF(inner.left(), y, inner.width(), height), Qt.AlignmentFlag.AlignCenter, text)
+            y += height
 
 
 def gb(value):
@@ -180,10 +199,12 @@ class DownloadStatistics(QFrame):
         self.heading = title
         box.addWidget(title)
         row = QHBoxLayout()
-        self.https_ring = DownloadRings("HTTPS", "#4f8fe8", "#345f9c")
-        self.torrent_ring = DownloadRings("Torrent", "#f7ad34", "#c48d40")
-        row.addWidget(self.https_ring)
-        row.addWidget(self.torrent_ring)
+        row.setSpacing(10)
+        self.ring = DownloadShareRing()
+        row.addWidget(self.ring)
+        self.legend = QLabel()
+        self.legend.setTextFormat(Qt.TextFormat.RichText)
+        row.addWidget(self.legend)
         table = QGridLayout()
         table.setHorizontalSpacing(8)
         row.addLayout(table, 1)
@@ -194,9 +215,9 @@ class DownloadStatistics(QFrame):
         self.values = []
         for i, (label, status) in enumerate(ROWS):
             button = QPushButton(label)
-            button.setStyleSheet("QPushButton {text-align:left;background:transparent;border:none;padding:3px;}"
-                                 "QPushButton:checked {background:#ecd6de;font-weight:600;}"
-                                 "QPushButton:hover {background:#dfdef6;}")
+            themed(button, "QPushButton {text-align:left;background:transparent;border:none;padding:3px;}"
+                           "QPushButton:checked {background:#cfe0f3;font-weight:600;}"
+                           "QPushButton:hover {background:#e1ebf6;}")
             button.setCheckable(True)
             button.clicked.connect(lambda _, value=status: set_filter(value))
             self.buttons.append(button)
@@ -207,11 +228,26 @@ class DownloadStatistics(QFrame):
                 table.addWidget(field, i+1, col)
             self.values.append(fields)
 
+    def _refresh_shares(self, items):
+        kinds = {"https": [], "torrent": []}
+        for item in items:
+            kinds["torrent" if getattr(item, "kind", "") == "torrent" else "https"].append(item)
+        done = {kind: sum(max(0, d.done) for d in group) for kind, group in kinds.items()}
+        self.ring.set_amounts(done["https"], done["torrent"])
+        text = "<br>".join(
+            f"<span style='color:{DownloadShareRing.COLORS[kind][0]}'>■</span> {name} <b>{gb(done[kind])}</b>"
+            f"<br><span style='color:{ink('#5b6b7f')}'>&nbsp;&nbsp;&nbsp;&nbsp;{len(kinds[kind])} db</span>"
+            for kind, name in (("https", "HTTPS"), ("torrent", "Torrent")))
+        if self.legend.text() != text:
+            self.legend.setText(text)
+            tip = "A letöltött mennyiség megoszlása a listában lévő letöltések között"
+            self.ring.setToolTip(tip)
+            self.legend.setToolTip(tip)
+
     def refresh(self, items, selected):
         groups = [[], [], []]
         live = [d for d in items if d.state != "cancelled"]
-        self.torrent_ring.update_items([d for d in live if getattr(d, "kind", "") == "torrent"])
-        self.https_ring.update_items([d for d in live if getattr(d, "kind", "") != "torrent"])
+        self._refresh_shares(live)
         for item in items:
             if item.state != "cancelled":
                 groups[download_status(item)].append(item)

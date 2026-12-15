@@ -11,10 +11,12 @@ from .rendszer import *  # noqa: F401,F403
 from .idojaras import *  # noqa: F401,F403
 from .kezdolap import *  # noqa: F401,F403
 from .kezdolap_elemek import home_style
-from .atvitel_stilus import SEND_STYLE
+from .csevego_uveg import ChatGlass
+from .atvitel_stilus import _GLASS, restyle, send_style, themed, translate
 from .kulso_meghajtok import ExternalVolumes, sidebar_drives
 from .kezdolap_web import WebCard
 from .utkozes import transfer
+from .atvitel import TransferTab
 from .kezdolap_gyors import QUICK_ACTIONS_KEY, launch_quick_action, quick_action_icon
 from .zar import *  # noqa: F401,F403
 from .telefon import *  # noqa: F401,F403
@@ -29,6 +31,7 @@ from .ebresztes import mac_for  # noqa: F401
 from PyQt6.QtGui import QLinearGradient, QRadialGradient as _QRadialGradient
 from PyQt6.QtCore import QPointF as _QPointF
 from PyQt6.QtCore import QVariantAnimation, QEasingCurve, QEvent
+from PyQt6.QtGui import QImageReader, QPalette
 
 SIDE_NARROW = 58        # a bal sáv szélessége (csak ikonok)
 SIDE_WIDE = 230         # kicsúszva (ikon + név)
@@ -99,30 +102,63 @@ def glob_images(folder):
         return []
 
 
+def background_blur(settings, mode: str) -> bool:
+    """Elmosva látszik-e a háttérkép. Amíg nincs beállítva: a saját kép éles, az asztali elmosott."""
+    return settings.value("glass/blur", mode != "image", type=bool)
+
+
 class GlassCentral(QWidget):
-    """A főablak háttere üveg módban: a háttérkép erősen elmosva, világos fátyollal.
+    """A főablak háttere üveg módban: a háttérkép élesen vagy erősen elmosva, vékony fátyollal.
     Kép nélkül lágy színfoltok. Kikapcsolva a rendszer szokásos háttere látszik."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.enabled = False
         self.source = None
+        self.blur = True
         self.cache = None
 
-    def configure(self, enabled: bool, mode: str = "theme", theme: str = DEFAULT_THEME, image: str = ""):
+    def configure(self, enabled: bool, mode: str = "theme", theme: str = DEFAULT_THEME, image: str = "",
+                  blur: bool = True):
         self.enabled = enabled
+        self.blur = blur
         self.source = None
         self.theme = theme if theme in BG_THEMES else DEFAULT_THEME
         if enabled and mode in ("wallpaper", "image"):
             path = image if mode == "image" else kde_wallpaper()
             if path and os.path.isfile(path):
-                pm = QPixmap(path)
+                reader = QImageReader(path)
+                reader.setAutoTransform(True)                # a telefonos fotó ne feküdjön az oldalán
+                pm = QPixmap.fromImage(reader.read())
                 if not pm.isNull():
                     self.source = pm
         self.cache = None
         self.update()
 
+    def background(self):
+        """A kész háttér. Csak méret-, nagyítás- vagy beállításváltozáskor rajzolja újra."""
+        key = (self.width(), self.height(), self.devicePixelRatioF())
+        if self.cache is None or self.cache_key != key:
+            self.cache, self.cache_key = self._render(), key
+        return self.cache
+
+    def _render_sharp(self):
+        """A kép élesen, arányosan kitöltve, a képernyő valódi felbontásában; a széle középről vágva."""
+        ratio = self.devicePixelRatioF()
+        w, h = max(1, round(self.width() * ratio)), max(1, round(self.height() * ratio))
+        big = self.source.scaled(w, h, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                                 Qt.TransformationMode.SmoothTransformation)
+        out = big.copy((big.width() - w) // 2, (big.height() - h) // 2, w, h)
+        p = QPainter(out)
+        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceAtop)
+        p.fillRect(0, 0, w, h, QColor(12, 15, 19, 40) if is_dark() else QColor(255, 255, 255, 40))
+        p.end()
+        out.setDevicePixelRatio(ratio)
+        return out
+
     def _render(self):
+        if self.source is not None and not self.blur:
+            return self._render_sharp()
         w, h = max(1, self.width()), max(1, self.height())
         out = QPixmap(w, h)
         out.fill(QColor("#ECEAF3"))
@@ -153,10 +189,9 @@ class GlassCentral(QWidget):
     def paintEvent(self, e):
         if not self.enabled:
             return
-        if self.cache is None or self.cache.size() != self.size():
-            self.cache = self._render()
+        pm = self.background()
         p = QPainter(self)
-        p.drawPixmap(0, 0, self.cache)
+        p.drawPixmap(0, 0, pm)
         p.end()
 
 
@@ -185,14 +220,14 @@ class GlassSidebar(QWidget):
             return
         gradient = QLinearGradient(rect.topLeft(), rect.bottomRight())
         dark = is_dark()
-        wide = self.width() > SIDE_NARROW
+        wide = self.width() > SIDE_NARROW               # kinyitva a tartalom fölé ér: nem lehet átlátszó
         if dark:
-            gradient.setColorAt(0, glass_color(53, 56, 76, 248 if wide else 174))
-            gradient.setColorAt(1, glass_color(14, 17, 26, 247 if wide else 137))
+            gradient.setColorAt(0, glass_color(53, 56, 76, 248 if wide else 174, solid=wide))
+            gradient.setColorAt(1, glass_color(14, 17, 26, 247 if wide else 137, solid=wide))
             border = QColor(230, 229, 255, 104)
         else:
-            gradient.setColorAt(0, glass_color(255, 250, 246, 250 if wide else 166))
-            gradient.setColorAt(1, glass_color(255, 240, 240, 246 if wide else 108))
+            gradient.setColorAt(0, glass_color(255, 250, 246, 250 if wide else 166, solid=wide))
+            gradient.setColorAt(1, glass_color(255, 240, 240, 246 if wide else 108, solid=wide))
             border = QColor(255, 255, 255, 216)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -215,13 +250,28 @@ def glass_qss(dark: bool) -> str:
              "QAbstractItemView QScrollBar::add-page, QAbstractItemView QScrollBar::sub-page,"
              " QScrollArea QScrollBar::add-page, QScrollArea QScrollBar::sub-page"
              " { background: transparent; }" % handle)
+    # a Beállítások lapjai és csoportjai is üvegek, ne a rendszer tömör felületei
+    tone, line, text = (((24, 28, 34), "rgba(255,255,255,70)", "#F1F5F9") if dark
+                        else ((255, 255, 255), "rgba(0,0,0,45)", "#1F2933"))
+    pane = glass_css(*tone, 150, dark, LIST_COVER)
+    scrollbars += (
+        f"QWidget#settingsPage QTabWidget::pane {{ background: {pane}; border: 1px solid {line}; border-radius: 8px; }}"
+        f"QWidget#settingsPage QTabBar::tab {{ color: {text}; background: transparent; padding: 7px 12px;"
+        " border: 1px solid transparent; border-radius: 7px; margin: 2px; }"
+        f"QWidget#settingsPage QTabBar::tab:selected {{ background: {pane}; border-color: {line}; }}"
+        f"QWidget#settingsPage QTabBar::tab:hover {{ border-color: {line}; }}"
+        f"QWidget#settingsPage QGroupBox {{ background: transparent; border: 1px solid {line}; border-radius: 8px;"
+        " margin-top: 0; padding-top: 24px; }"
+        "QWidget#settingsPage QGroupBox::title { subcontrol-origin: border; subcontrol-position: top center;"
+        " padding-top: 6px; }")
     if dark:
         return (scrollbars +
-                "QListWidget, QTreeView, QListView { background: " + glass_css(24, 28, 34, 190, True) + "; border-radius: 8px; }"
-                "QFrame#card { background: " + glass_css(24, 28, 34, 150, True) + "; }")
+                "QListWidget, QTreeView, QListView { background: " + glass_css(24, 28, 34, 190, True, LIST_COVER) + "; border-radius: 8px; }"
+                "QFrame#card { background: " + glass_css(24, 28, 34, 150, True) + "; border: 1px solid rgba(255,255,255,80); border-radius: 10px; }")
     return (scrollbars +
-            "QListWidget, QTreeView, QListView { background: " + glass_css(255, 255, 255, 170, False) + "; border-radius: 8px; }"
-            "QFrame#card { background: " + glass_css(255, 255, 255, 120, False) + "; }")
+            "QListWidget, QTreeView, QListView { background: " + glass_css(255, 255, 255, 170, False, LIST_COVER) + "; border-radius: 8px; }"
+            "QFrame#card { background: " + glass_css(255, 255, 255, 120, False)
+            + "; border: 1px solid rgba(255,255,255,210); border-radius: 10px; }")
 
 
 # ================================================================ főablak
@@ -302,6 +352,7 @@ class MainWindow(QMainWindow):
             view.setZoomFactor(float(self.settings.value(f"zoom/{svc.key}", ctrl.default_zoom())))
             view.load(QUrl(svc.url))
             svc.view = view
+            svc.glass = ChatGlass(view, svc.key, self.settings, kde_wallpaper)
             self.stack.addWidget(view)
 
         # Viber: nincs webes változata, a gombja a telepített programot indítja
@@ -331,14 +382,14 @@ class MainWindow(QMainWindow):
         send_layout.setContentsMargins(8, 0, 8, 16)
         send_layout.setSpacing(9)
         send_body.setObjectName("sendBody")
-        send_body.setStyleSheet("QWidget#sendBody {background:#f2f7fc;}")
-        title = QLabel("<span style='color:#5864de'>⇄</span>  Fájlküldés")
-        title.setStyleSheet("font-size:21px; font-weight:700; color:#172034;")
+        themed(send_body, lambda: "" if _GLASS["on"] else translate("QWidget#sendBody {background:#f2f7fc;}"))
+        title = QLabel("⇄  Fájlküldés")
+        themed(title, "font-size:21px; font-weight:700; color:#172034;")
         title.setContentsMargins(16, 8, 16, 0)
         heading = QHBoxLayout()
         heading.addWidget(title, 1)
         subtitle = QLabel("Helyi és internetes átvitel")
-        subtitle.setStyleSheet("color:#37627b;background:#deeffa;padding:3px 7px;border-radius:5px;")
+        themed(subtitle, "color:#37627b;background:#deeffa;padding:3px 7px;border-radius:5px;")
         heading.addWidget(subtitle)
         send_layout.addLayout(heading)
         self.nearby_page = NearbyPage(ctrl)
@@ -426,6 +477,12 @@ class MainWindow(QMainWindow):
         self.home_index = self.stack.addWidget(self.home_page)
         self.home_page.attach_cleaner(self.cleaner)
         self.ftp_page = FtpPage(ctrl)
+        # a másolás / áthelyezés füle a fejlécben, a programok és a webkártyák fülei mellett
+        self.transfer_tab = TransferTab(self.files_page.transfer)
+        head = self.home_page.header_layout
+        head.insertWidget(head.count() - 1, self.transfer_tab)
+        self.ftp_transfer_tab = TransferTab(self.ftp_page.transfer_panel)
+        head.insertWidget(head.count() - 1, self.ftp_transfer_tab)
         self.ftp_index = self.stack.addWidget(self.ftp_page)
         self.group.addButton(self.ftp_btn, self.ftp_index)
         self.ftp_page.changed.connect(lambda: self.rebuild_drives(force=True))
@@ -444,6 +501,7 @@ class MainWindow(QMainWindow):
 
         self.gear_btn = SideButton(ctrl.gear_icon, "Beállítások  (Ctrl+,)", parent=side)
         self.settings_page = QWidget()
+        self.settings_page.setObjectName("settingsPage")
         self.settings_index = self.stack.addWidget(self.settings_page)
         self.settings_layout = QVBoxLayout(self.settings_page)
         self.settings_layout.addWidget(QLabel("<h1>Beállítások</h1>"))
@@ -746,12 +804,27 @@ class MainWindow(QMainWindow):
                 self.programs_index: "general", self.ftp_index: "drives",
                 self.router_index: "general", self.vacuum_index: "general"}.get(i, "messaging")
 
+    def _sync_faint_text(self, bright: bool):
+        """Átlátszó, sötét üvegen a halvány feliratok (éjszakai hőmérséklet, hetek száma…) világosabbak."""
+        if not bright and not getattr(self, "_faint_bright", False):
+            return
+        from .main import dark_palette
+        self._faint_bright = bright
+        app = QApplication.instance()
+        if getattr(self.ctrl, "_forced", False):         # a Kapocs saját palettája van érvényben
+            pal = dark_palette() if is_dark() else app.style().standardPalette()
+        else:
+            pal = QPalette()                             # a többi szín a rendszeré marad
+        if bright:
+            pal.setColor(QPalette.ColorRole.PlaceholderText, QColor("#CBD5DD"))
+        app.setPalette(pal)
+
     def apply_glass(self):
         on = self.ctrl.opt("glass", True)
         st = self.settings
-        self.central.configure(on, str(st.value("glass/mode", "theme") or "theme"),
-                               str(st.value("glass/theme", DEFAULT_THEME) or DEFAULT_THEME),
-                               str(st.value("glass/image", "") or ""))
+        mode = str(st.value("glass/mode", "theme") or "theme")
+        self.central.configure(on, mode, str(st.value("glass/theme", DEFAULT_THEME) or DEFAULT_THEME),
+                               str(st.value("glass/image", "") or ""), background_blur(st, mode))
         self.setStyleSheet(glass_qss(is_dark()) if on else "")
         self.side.set_glass(on)
         self.lock_screen.apply_look()
@@ -763,8 +836,15 @@ class MainWindow(QMainWindow):
         self.phone_page.apply_style(on)
         self.clean_page.apply_style(on)
         transfer_style = home_style(on, theme=str(st.value("glass/theme", DEFAULT_THEME) or DEFAULT_THEME))
-        self.nearby_page.setStyleSheet(transfer_style + SEND_STYLE)
-        self.remote_page.setStyleSheet(transfer_style + SEND_STYLE)
+        restyle(on)
+        self.nearby_page.setStyleSheet(transfer_style + send_style())
+        self.remote_page.setStyleSheet(transfer_style + send_style())
+        # csak szabad asztali módban: a többi oldal mögött is ott látszik az asztal
+        free = on and getattr(self.ctrl, "desktop_area", None) == "szabad"
+        for svc in self.ctrl.services:
+            if getattr(svc, "glass", None) is not None:
+                svc.glass.apply(free)
+        self._sync_faint_text(on and is_dark() and glass_clear() > 30)
         self.side_line.setVisible(not on)
 
     def rebuild_drives(self, force=False):
@@ -865,7 +945,19 @@ class MainWindow(QMainWindow):
             button.setCheckable(False)
             button.setFixedWidth(self.side.width() - 14)
             button.clicked.connect(lambda _checked=False, entry=item: self._launch_quick_action(entry))
+            if item["kind"] == "app" and hasattr(self, "desktop_content_row"):
+                button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+                button.customContextMenuRequested.connect(
+                    lambda pos, b=button, entry=item: self._quick_action_menu(b, pos, entry))
             col.addWidget(button)
+
+    def _quick_action_menu(self, button, pos, item):
+        from .desktop.programablak import fill_width_menu
+        menu = QMenu(self)
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        menu.addAction("Megnyitás", lambda: self._launch_quick_action(item))
+        fill_width_menu(menu.addMenu("Képernyő leosztása"), self)
+        menu.popup(button.mapToGlobal(pos))
 
     def _launch_quick_action(self, item):
         if self.ctrl.locked:

@@ -3,63 +3,65 @@ import os
 
 
 def test_rendszer_felismerese(tmp):
-    from kapocs.programok import read_os_release, system_family, family_label
+    from kapocs.programok import read_os_release, system_family, system_label
     p = os.path.join(tmp, "os-release")
     with open(p, "w") as f:
         f.write('NAME="CachyOS Linux"\nID=cachyos\nID_LIKE="arch"\n# megjegyzés\n')
     osr = read_os_release(p)
-    assert osr["ID"] == "cachyos" and system_family(osr) == "arch" and family_label("arch", osr) == "CachyOS"
-    assert family_label("arch", {"ID": "arch", "NAME": "Arch Linux"}) == "Arch"
-    assert system_family({"ID": "linuxmint", "ID_LIKE": "ubuntu debian"}) == "ubuntu"
-    assert system_family({"ID": "debian"}) == "ubuntu"
+    assert osr["ID"] == "cachyos" and system_family(osr) == "arch" and system_label(osr) == "CachyOS"
+    assert system_label({"ID": "arch", "NAME": "Arch Linux"}) == "Arch"
+    assert system_family({"ID": "linuxmint", "ID_LIKE": "ubuntu debian"}) == ""
     assert system_family({"ID": "fedora"}) == "" and read_os_release(os.path.join(tmp, "nincs")) == {}
 
 
 def test_telepitett_csomagok_es_parancsok():
     from kapocs.programok import parse_installed, package_command, installed_query
     assert parse_installed("arch", "mpv 1:0.39-1\nvlc 3.0.21-2\n") == {"mpv", "vlc"}
-    assert parse_installed("ubuntu", "mpv\tii \nvlc\tun \ngimp:amd64\tii \n") == {"mpv", "gimp"}
     assert installed_query("arch", ["mpv"]) == ["pacman", "-Q", "mpv"]
     assert package_command("arch", "install", "mpv") == ["pkexec", "pacman", "-S", "--noconfirm", "--needed", "mpv"]
     assert package_command("arch", "remove", "mpv") == ["pkexec", "pacman", "-Rs", "--noconfirm", "mpv"]
-    assert package_command("ubuntu", "install", "vlc")[-3:] == ["-y", "install", "vlc"]
+    assert package_command("", "install", "vlc") == []                        # nem Arch-alapú rendszer
     assert package_command("arch", "install", "mpv; rm -rf /") == []          # csak csomagnév mehet
     assert package_command("fedora", "install", "mpv") == []
 
 
 def test_katalogus_csomagnevei_ervenyesek():
     import re
-    from kapocs.programok import CATALOG, FAMILIES
+    from kapocs.programok import CATALOG
     keys = [a.key for _c, _i, apps in CATALOG for a in apps]
     assert len(keys) == len(set(keys))
     for _c, _i, apps in CATALOG:
         for a in apps:
-            assert any(a.package(f) for f in FAMILIES) or a.aur
-            for f in FAMILIES:
-                assert a.package(f) == "" or re.fullmatch(r"[a-z0-9@._+-]+", a.package(f))
+            assert a.pkg or a.aur
+            assert a.pkg == "" or re.fullmatch(r"[a-z0-9@._+-]+", a.pkg)
 
 
 def test_programok_oldal_kartyai(app):
     from kapocs.programok import ProgramsPage
     page = ProgramsPage(None, osr={"ID": "cachyos", "ID_LIKE": "arch", "NAME": "CachyOS Linux"})
     page.resize(1100, 800)
-    page.set_view("arch", save=False)
     page._on_checked({"mpv"})
     card = {c.app.key: c for c in page.cards}
-    mpv, vlc, discord = card["mpv"], card["vlc"], card["discord"]
+    mpv, vlc = card["mpv"], card["vlc"]
     assert mpv.status.text() == "✓ Telepítve" and mpv.btn.text() == "Eltávolítás" and mpv.btn.isEnabled()
     assert vlc.btn.text() == "Telepítés" and vlc.btn.isEnabled()
-    assert set(mpv.pills) == {"arch", "ubuntu"} and set(discord.pills) == {"arch"}
     page.only_installed.setChecked(True)
     assert not mpv.isHidden() and vlc.isHidden()
     page.only_installed.setChecked(False)
     page.search.setText("vide")                       # MPV, Kdenlive, HandBrake…
     assert not mpv.isHidden() and card["gimp"].isHidden()
     page.search.clear()
-    page.set_view("ubuntu", save=False)               # másik rendszer: csak nézelődni lehet
-    assert not mpv.btn.isEnabled() and "Csak a gépen futó" in mpv.btn.toolTip()
-    assert discord.btn.isHidden() and "nincs a hivatalos tárolóban" in discord.status.text()
-    assert "CachyOS" in page.note.text()
+    page.deleteLater()
+
+
+def test_mas_rendszeren_csak_nezelodni_lehet(app):
+    from kapocs.programok import ProgramsPage
+    page = ProgramsPage(None, osr={"ID": "ubuntu", "ID_LIKE": "debian", "NAME": "Ubuntu"})
+    mpv = {c.app.key: c for c in page.cards}["mpv"]
+    assert not mpv.btn.isEnabled() and "csak CachyOS/Arch" in mpv.btn.toolTip()
+    assert "nem tud programot telepíteni" in page.note.text() and page.store_panel.isHidden()
+    page.toggle(mpv.app)
+    assert page.proc is None and page.busy_key is None
     page.deleteLater()
 
 
@@ -101,7 +103,6 @@ def test_telepitett_program_inditasa(app, tmp, monkeypatch):
     started = []
     monkeypatch.setattr(programok, "launch_app", lambda a: started.append(a.key) or True)
     page = ProgramsPage(None, osr={"ID": "cachyos", "ID_LIKE": "arch", "NAME": "CachyOS Linux"})
-    page.set_view("arch", save=False)
     page._on_checked({"mpv"})
     card = {c.app.key: c for c in page.cards}
     mpv, vlc = card["mpv"], card["vlc"]

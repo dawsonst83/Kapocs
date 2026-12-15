@@ -1,6 +1,8 @@
 """
-Kapocs – csevegés, fájlküldés és fájlkezelés egy ablakban, Linuxra.
+Kapocs – csevegés, fájlküldés és fájlkezelés egy ablakban, CachyOS-re és KDE Plasmára.
 Created by Pezo
+
+Amire szükség van: CachyOS, KDE Plasma 6, Wayland munkamenet. Más Linuxon a működése nem garantált.
 
 Csak hivatalos Arch/CachyOS csomagokat használ:
     sudo pacman -S --needed python-pyqt6 python-pyqt6-webengine magic-wormhole openssl
@@ -9,6 +11,7 @@ A bal oldali sáv:
   🏠 Kezdőlap        – idő, gépterhelés, tárolók, frissítések      → kezdolap.py
                        (+ kezdolap_elemek.py: stílus, kártyák, grafikonok;
                           kezdolap_naptar.py: havi nézet, emlékeztetők;
+                          naptar.py: a Google Naptár olvasása, naptar_iras.py: írása;
                           kezdolap_lemezek.py: meghajtókártyák;
                           rendszer.py, idojaras.py, lemezallapot.py: NVMe-egészség)
   💬 Messenger       – a Facebook Messenger saját ablakban, tartós bejelentkezéssel,

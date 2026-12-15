@@ -2,6 +2,7 @@
 tárolók (pendrive is, kiadás gombbal), átvitelek és letöltések, elérhető eszközök, Messenger."""
 from .idojaras import *  # noqa: F401,F403
 from .naptar import *  # noqa: F401,F403
+from .naptar_iras import CalendarLinkDialog
 from .kdeconnect import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .lemezallapot import nvme_health, detail_text, GOOD, WARN, BAD  # noqa: F401
@@ -20,6 +21,7 @@ from .kezdolap_racs import *  # noqa: F401,F403
 from .desktop.szabad_racs import WindowDashboard as DashWidget
 from .kezdolap_web import *  # noqa: F401,F403
 from .turbo import TurboButton
+from .ertesitesek import NoticeButton
 from .kezdolap_hutes import *  # noqa: F401,F403
 from .kezdolap_openrgb import OpenRGBCard
 from .kezdolap_konsole import KonsoleCard
@@ -169,6 +171,10 @@ class HomePage(QWidget):
             prow.addWidget(b)
         self.turbo_btn = TurboButton(ctrl.settings, _hdr_icon_color())
         prow.insertWidget(1, self.turbo_btn)
+        self.notice_btn = NoticeButton(ctrl.notices, _hdr_icon_color(), lambda: getattr(ctrl, "locked", False))
+        ctrl.notices.turbo_status = lambda: self.turbo_btn.status
+        self.turbo_btn.status_changed.connect(self.notice_btn.sync)
+        prow.insertWidget(1, self.notice_btn)
         self.edit_btn = QToolButton()
         self.edit_btn.setIcon(lucide_icon("layout-grid", _hdr_icon_color(), 40))
         self._hdr_icons.append((self.edit_btn, "layout-grid"))
@@ -181,13 +187,14 @@ class HomePage(QWidget):
                                     "QToolButton:hover, QToolButton:checked { background: qlineargradient("
                                     "x1:0, y1:0, x2:1, y2:1, stop:0 #93C5FD, stop:1 #3B82F6); }")
         self.edit_btn.toggled.connect(self.set_editing)
-        prow.insertWidget(2, self.edit_btn)
+        prow.insertWidget(3, self.edit_btn)
         rcol.addLayout(prow)
         rcol.addStretch(1)
         credit = QHBoxLayout()
         credit.setSpacing(6)
         credit.addStretch(1)
-        self.host = QLabel("Created by Pezo")
+        self.host = QLabel(f"{APP_PLATFORM} · Created by Pezo")
+        self.host.setToolTip("A Kapocshoz CachyOS és KDE Plasma 6 kell, Wayland munkamenettel.")
         self.host.setProperty("muted", True)
         self.host.setToolTip(f"Gép: {socket.gethostname().split('.')[0]}")
         credit.addWidget(self.host)
@@ -223,7 +230,7 @@ class HomePage(QWidget):
         eb.addWidget(add_web)
         if getattr(ctrl, "desktop_area", None) in ("szabad", "teljes"):
             # a bal sáv gyorsműveleteiből jobb oldalt megnyíló programablakok
-            self.quick_width_btn = QPushButton("Programok szélessége  ▾")
+            self.quick_width_btn = QPushButton("Képernyő leosztása  ▾")
             self.quick_width_btn.setStyleSheet("QPushButton::menu-indicator { image: none; width: 0px; }")
             self.quick_width_btn.setToolTip("Milyen szélesen nyíljanak meg a bal sávba felvett programok")
             width_menu = QMenu(self.quick_width_btn)
@@ -335,6 +342,8 @@ class HomePage(QWidget):
         self.cal_fetcher = CalendarFetcher(ctrl.settings, self)
         self.cal_fetcher.done.connect(self._cal_done)
         self.cal_events = self.cal_fetcher.cached()
+        self.cal_writer = CalendarWriter(self)
+        self.cal_writer.done.connect(self._cal_written)
         self.cal_err = ""
         self.cal_notified = set()
 
@@ -443,7 +452,7 @@ class HomePage(QWidget):
         self.hist_empty.setWordWrap(True)
         self.c_hist.lay.addWidget(self.hist_empty)
 
-        # csatlakozott telefon/tablet (KDE Connect): a „Átvitelek és letöltések” helyén jelenik meg
+        # csatlakozott telefon/tablet (KDE Connect): saját kártyán, csak ha van ilyen eszköz
         self.c_phone = HCard("Telefonom", "smartphone")
         self.phone_status = PhoneStatus(
             ctrl.kdc, 3, notify=lambda t, b: ctrl._notify(t, b, ctrl.app_icon, 8000))
@@ -462,7 +471,6 @@ class HomePage(QWidget):
         prow.addWidget(more)
         prow.addStretch(1)
         self.c_phone.lay.addLayout(prow)
-        self.c_phone.hide()
         self.phone_id = None
         self.kdc_tick = 0
 
@@ -529,20 +537,14 @@ class HomePage(QWidget):
         cb.addStretch(1)
         self.c_clean.lay.addLayout(cb)
 
-        # „Átvitelek és letöltések” és „Telefonom” egy helyen (ha van telefon, az látszik)
-        self.hist_slot = QWidget()
-        hs = QVBoxLayout(self.hist_slot)
-        hs.setContentsMargins(0, 0, 0, 0)
-        hs.addWidget(self.c_hist)
-        hs.addWidget(self.c_phone)
-
         # --- a testreszabható rács (sorrend, méret, elrejtés: Szerkesztés gomb a jobb felső sarokban)
         hw = 3 if self.gpu.vendor else 4
         self.c_messages = HCard("Üzenetek", "message-circle")
         self.c_messages.setMinimumHeight(450)
         self.dash_defaults = {"messages": 6, "weather": 6, "calendar": 6, "cpu": hw, "gpu": 3, "mem": hw, "net": hw,
                               "cooling": 4, "openrgb": 4, "konsole": 3, "backup": 4,
-                              "programs": 5, "history": 6, "devices": 3, "updates": 3, "clean": 3}
+                              "programs": 5, "history": 6, "devices": 3, "updates": 3, "clean": 3,
+                              "phone": 4}
         self.dash = DashWidget(ctrl.settings, {
             "messages": (self.c_messages, "Üzenetek"),
             "weather": (self.weather, "Időjárás"), "calendar": (self.c_cal, "Naptár"),
@@ -553,7 +555,8 @@ class HomePage(QWidget):
             "konsole": (self.c_konsole, "Konsole"),
             "backup": (self.c_backup, "Mentések"),
             "programs": (self.c_procs, "Programok"),
-            "history": (self.hist_slot, "Átvitelek / Telefonom"), "devices": (self.c_devs, "Elérhető eszközök"),
+            "history": (self.c_hist, "Átvitelek és letöltések"),
+            "phone": (self.c_phone, "Telefonom"), "devices": (self.c_devs, "Elérhető eszközök"),
             "updates": (self.c_upd, "Rendszerfrissítések"), "clean": (self.c_clean, "Tisztítás")},
             self.dash_defaults)
         # egyedi meghajtók és weblap-kártyák regisztrálása a mentett elrendezés betöltése előtt
@@ -571,6 +574,7 @@ class HomePage(QWidget):
             self.dash.extra_hidden.add("gpu")
         if not self.c_cool.client.is_alive():
             self.dash.extra_hidden.add("cooling")
+        self.dash.extra_hidden.add("phone")                    # csak csatlakozott telefonnál (refresh_phone)
 
         # egyszeri átállás: az Átvitelek és letöltések alapból kétszer olyan széles (3 → 6); ha valaki
         # a régi alapméreten hagyta, az övé is kiszélesedik, a kézzel beállított méreteket nem bántja
@@ -678,6 +682,7 @@ class HomePage(QWidget):
         for b, name in getattr(self, "_hdr_icons", ()):
             b.setIcon(lucide_icon(name, color, 40))
         self.turbo_btn.set_color(color)
+        self.notice_btn.set_color(color)
         if getattr(self, "header_glass", None) is not None:
             self.header_glass.update()
         if hasattr(self, "days"):
@@ -708,8 +713,6 @@ class HomePage(QWidget):
         calendar_span = effective_span(self.dash.layout_data["span"]["calendar"], width)
         self.calendar_layout.setDirection(horizontal if width * calendar_span >= 500 * COLS else vertical)
         self._layout_peripherals(width)
-        (self.c_hist if self.phone_id else self.c_phone).hide()
-        (self.c_phone if self.phone_id else self.c_hist).show()
         weather_span = effective_span(self.dash.layout_data["span"]["weather"], width)
         self.weather_details_layout.setDirection(horizontal if width * weather_span >= 500 * COLS else vertical)
         for i, day in enumerate(self.days):
@@ -832,6 +835,7 @@ class HomePage(QWidget):
             return
         self.dash.remove_card(cid)
         card.shutdown()
+        card.forget_tabs()
         card.deleteLater()
         self._save_webcards()
 
@@ -988,7 +992,7 @@ class HomePage(QWidget):
             b.setChecked(False)
 
     def refresh_phone(self):
-        """Csatlakozott telefon (KDE Connect) – 10 mp-enként; ha van, a „Átvitelek és letöltések” helyére kerül."""
+        """Csatlakozott telefon (KDE Connect) – 10 mp-enként; a saját kártyája csak ilyenkor látszik."""
         self.kdc_tick = (self.kdc_tick + 1) % 5
         if self.kdc_tick != 1:
             return
@@ -997,7 +1001,8 @@ class HomePage(QWidget):
         if not devs:
             self.phone_id = None
             if had:
-                self._reflow()
+                self.dash.extra_hidden.add("phone")
+                self._dash_changed()
             return
         d = devs[0]
         self.phone_id = d["id"]
@@ -1009,7 +1014,8 @@ class HomePage(QWidget):
                 ic.setPixmap(pm)
         self.phone_status.set(d)
         if not had:
-            self._reflow()
+            self.dash.extra_hidden.discard("phone")
+            self._dash_changed()
         # a felső sor akku-chipje is azonnal kövesse (töltőre tétel / levétel), ne csak percenként
         sig = [(x.get("name"), x.get("charge"), bool(x.get("charging"))) for x in devs]
         if sig != getattr(self, "kdc_sig", None):
@@ -1233,25 +1239,88 @@ class HomePage(QWidget):
             it = QListWidgetItem("Nincs közelgő esemény.")
             it.setFlags(Qt.ItemFlag.NoItemFlags)
             self.cal_list.addItem(it)
-        if self.cal_err:
+        if self.cal_writer.busy:
+            self.cal_status.setText("Mentés a Google Naptárba…")
+        elif self.cal_err:
             self.cal_status.setText(f"⚠ Google Naptár: {self.cal_err}")
-        elif not self.cal_fetcher.urls():
+        elif not self.cal_fetcher.urls() and not linked():
             self.cal_status.setText("Google Naptár: ⚙ Beállítások → Kezdőlap")
         else:
             self.cal_status.setText("")
 
     def _cal_done(self, events, err):
+        if self.cal_fetcher.again:             # közben mentettünk valamit: ez a lista már elavult
+            self.cal_fetcher.again = False
+            self.cal_fetcher.fetch()
+            return
         if events is not None:
             self.cal_events = events
-        self.cal_err = err if events is None else ""
+        self.cal_err = err if events is None else self.cal_fetcher.script_err
         self.refresh_calendar()
 
-    def add_reminder(self, day):
-        dlg = ReminderDialog(day, self.window())
+    def add_reminder(self, day, event=None, error=""):
+        dlg = ReminderDialog(day, self.window(), google=linked(), event=event, error=error)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        data = dlg.event_data()
+        if data["src"] == "google":
+            self._cal_send("uj", data)
+            return
+        save_local_reminders(self.ctrl.settings, local_reminders(self.ctrl.settings) + [data])
+        self.refresh_calendar()
+
+    def edit_event(self, old, event=None, error=""):
+        dlg = ReminderDialog(ev_date(old), self.window(), google=True, event=event or old, edit=True, error=error)
         if dlg.exec() == QDialog.DialogCode.Accepted:
-            ev = local_reminders(self.ctrl.settings) + [dlg.event_data()]
-            save_local_reminders(self.ctrl.settings, ev)
-            self.refresh_calendar()
+            self._cal_send("modosit", dlg.event_data(), old)
+
+    def delete_event(self, e):
+        extra = " Az ismétlődő eseménynek csak ez az alkalma törlődik." if e.get("rec") else ""
+        box = QMessageBox(QMessageBox.Icon.Question, f"Esemény törlése – {APP_NAME}",
+                          f"Törlöd a Google Naptárból: {e['title']} ({day_label(ev_date(e))})?{extra}",
+                          parent=self.window())
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        yes = box.addButton("Törlés", QMessageBox.ButtonRole.DestructiveRole)
+        box.setDefaultButton(box.addButton("Mégse", QMessageBox.ButtonRole.RejectRole))
+        box.exec()
+        if box.clickedButton() is yes:
+            self._cal_send("torol", None, e)
+
+    def _cal_send(self, what, event=None, old=None):
+        self.cal_writer.send(what, event, old)
+        self.refresh_calendar_list()
+
+    def _cal_written(self, what, event, old, new, err):
+        self.cal_writer.busy -= 1
+        if err:
+            self.refresh_calendar_list()
+            text = f"Nem sikerült a Google Naptárba menteni: {err}."
+            if what == "uj":                   # a beírt adatok nem vesznek el
+                self.add_reminder(ev_date(event), event, text)
+            elif what == "modosit":
+                self.edit_event(old, event, text)
+            else:
+                QMessageBox.warning(self.window(), APP_NAME, f"Nem sikerült törölni: {err}.")
+            return
+        gone = [x for x in (old, new) if x]
+        self.cal_events = [e for e in self.cal_events if not any(same_event(e, x) for x in gone)]
+        if new:
+            self.cal_events.append(new)
+        self.cal_fetcher.store(self.cal_events)
+        self.refresh_calendar()
+        self.cal_fetcher.fetch()
+
+    def link_calendar(self):
+        CalendarLinkDialog(self.window()).exec()
+        self.calendar_source_changed()
+
+    def calendar_source_changed(self):
+        if not linked():
+            self.cal_events = [e for e in self.cal_events if not e.get("script")]
+            self.cal_fetcher.store(self.cal_events)
+        self.cal_err = ""
+        self.refresh_calendar()
+        self.cal_fetcher.fetch()
 
     def _cal_menu(self, pos):
         it = self.cal_list.itemAt(pos)
@@ -1261,9 +1330,15 @@ class HomePage(QWidget):
         m = QMenu(self)
         if e.get("src") == "local":
             m.addAction("Emlékeztető törlése", lambda: self._del_reminder(e))
+        elif e.get("script") and e.get("own") and linked():
+            only = " (csak ez az alkalom)" if e.get("rec") else ""
+            m.addAction(f"Szerkesztés…{only}", lambda: self.edit_event(e))
+            m.addAction(f"Törlés a Google Naptárból…{only}", lambda: self.delete_event(e))
         else:
-            a = m.addAction("Google Naptár eseménye (itt csak olvasható)")
+            a = m.addAction("Ez az esemény itt csak olvasható")
             a.setEnabled(False)
+            if not linked():
+                m.addAction("Írás a Google Naptárba…", self.link_calendar)
         m.exec(self.cal_list.viewport().mapToGlobal(pos))
 
     def _del_reminder(self, e):

@@ -19,7 +19,7 @@ WEB_PREFIX = "web-"
 from . import webikonok
 from .konyvjelzok import Bookmarks, BOOKMARKS_KEY
 from .konyvjelzo_sav import BookmarkBar
-from .weblapok import ColorTabBar, GoogleLogin
+from .weblapok import ColorTabBar, GoogleLogin, fill_tab_width_menu
 from PyQt6.QtGui import QDrag
 
 ASSISTANTS = (("Gemini", "https://gemini.google.com/app"), ("Claude", "https://claude.ai/new"),
@@ -34,7 +34,7 @@ REFRESHES = ((0, "Nincs"), (5, "5 percenként"), (15, "15 percenként"), (30, "3
 DEFAULT_HEIGHT, DEFAULT_ZOOM = 480, 90
 PANEL_PCT_DEFAULT = 50
 PANEL_PCT_RANGE = (20, 80)
-PANEL_PCT_PRESETS = (25, 30, 35, 40, 50, 60, 65, 70)
+PANEL_PCT_PRESETS = (25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80)
 
 
 def add_split_ratio_menu(menu, card):
@@ -131,6 +131,27 @@ def new_webcard(url: str, title: str = "", panel_pct: int = PANEL_PCT_DEFAULT) -
     if not u:
         raise ValueError("Ez nem weblap címe (pl. https://hvg.hu vagy portfolio.hu).")
     return _clean(dict(id=WEB_PREFIX + uuid.uuid4().hex[:8], url=u, title=title, panel_pct=panel_pct))
+
+
+TABS_KEY = "web/tabs/"                    # + kártyaazonosító: a nyitott lapok
+KEEP_TABS_KEY = "web/keep_tabs"
+MAX_KEPT_TABS = 30
+
+
+def load_tabs(settings, cid):
+    """([{url, title, start}], az aktív lap sorszáma). A start lap címe üres, ha a kártya saját címe nyílik meg."""
+    if not settings.value(KEEP_TABS_KEY, True, type=bool):
+        return [], 0
+    try:
+        data = json.loads(str(settings.value(TABS_KEY + cid, "") or "{}"))
+        tabs = [dict(url=normalize_url(t.get("url")), title=str(t.get("title") or ""), start=bool(t.get("start")))
+                for t in data.get("tabs", [])[:MAX_KEPT_TABS]]
+        current = int(data.get("current", 0))
+    except (ValueError, TypeError, AttributeError):
+        return [], 0
+    if sum(t["start"] for t in tabs) != 1 or not all(t["url"] or t["start"] for t in tabs):
+        return [], 0                                 # sérült vagy kézzel átírt mentés
+    return tabs, max(0, min(len(tabs) - 1, current))
 
 
 # ---------------------------------------------------------------- böngésző
@@ -231,9 +252,9 @@ class AddressBar(QLineEdit):
 
 
 class BookmarkTabs(QTabWidget):
-    def __init__(self):
+    def __init__(self, settings):
         super().__init__()
-        self.setTabBar(ColorTabBar(self))
+        self.setTabBar(ColorTabBar(self, settings))
         self.setUsesScrollButtons(True)
 
     def minimumSizeHint(self):
@@ -253,6 +274,8 @@ class WebCard(HCard):
         super().__init__(data["title"], "globe", parent)
         self.in_panel = False
         self.private_profile = private_profile
+        self.start_url = ""
+        self.closing = False
         self.data = dict(data)
         self.settings = settings if settings is not None else QSettings(APP_ID, APP_ID)
         self.loaded = False
@@ -328,8 +351,9 @@ class WebCard(HCard):
         navigation.addWidget(self._navigation_button("plus", "Új lap", self._open_new_tab))
         self.lay.addLayout(navigation)
 
-        self.tabs = BookmarkTabs()
+        self.tabs = BookmarkTabs(self.settings)
         self.tabs.setDocumentMode(True)
+        self.tabs.tabBar().setExpanding(False)       # kevés lapnál se nyúljanak szét a fülek
         self.tabs.setMovable(True)
         self.tabs.setElideMode(Qt.TextElideMode.ElideRight)
         self.tabs.currentChanged.connect(self._sync_navigation)
@@ -346,7 +370,13 @@ class WebCard(HCard):
                 shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
                 shortcut.activated.connect(action)
         self.lay.addWidget(self.tabs, 1)
+        self.tabs_timer = QTimer(self, singleShot=True, interval=1500)
+        self.tabs_timer.timeout.connect(self.save_tabs)
+        self.start_replaced = False                  # az eredeti első lapot bezárták: a mostani címét is megjegyzi
         self.start_view = self._new_tab()
+        self._restore_tabs()
+        self.tabs.currentChanged.connect(self._tabs_changed)
+        bar.tabMoved.connect(self._tabs_changed)
         self.start_view.page().profile().downloadRequested.connect(self._route_download)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._reload_start_tab)
@@ -355,6 +385,74 @@ class WebCard(HCard):
     @property
     def view(self):
         return self.tabs.currentWidget()
+
+    # --- a nyitott lapok megjegyzése (a VPN-ablaké soha)
+    def _tab_url(self, view) -> str:
+        return view.property("pending_url") or view.url().toString()
+
+    def _tabs_changed(self, *_):
+        if self.private_profile is None and not self.closing:
+            self.tabs_timer.start()
+
+    def save_tabs(self):
+        self.tabs_timer.stop()
+        if self.private_profile is not None or not self.settings.value(KEEP_TABS_KEY, True, type=bool):
+            return
+        kept, current = [], 0
+        for index in range(self.tabs.count()):
+            view = self.tabs.widget(index)
+            start = view is self.start_view
+            url = normalize_url(self._tab_url(view))
+            if start and not self.start_replaced:
+                url = ""                             # a kártya saját címe nyílik meg
+            elif not url and not start:
+                continue                             # üres lap
+            if view is self.view:
+                current = len(kept)
+            kept.append(dict(url=url, title=self.tabs.tabText(index).replace("&&", "&"), start=start))
+        key = TABS_KEY + self.data["id"]
+        if len(kept) > 1 or self.start_replaced:
+            self.settings.setValue(key, json.dumps(dict(tabs=kept[:MAX_KEPT_TABS], current=current),
+                                                   ensure_ascii=False))
+        else:
+            self.settings.remove(key)
+
+    def forget_tabs(self):
+        self.tabs_timer.stop()
+        self.settings.remove(TABS_KEY + self.data["id"])
+
+    def _restore_tabs(self):
+        """A lapok a helyükre kerülnek, de csak akkor töltődnek be, amikor rájuk kattintasz."""
+        if self.private_profile is not None:
+            return
+        entries, current = load_tabs(self.settings, self.data["id"])
+        for position, entry in enumerate(entries):
+            if entry["start"]:
+                self.start_url = entry["url"]
+                self.start_replaced = bool(self.start_url)
+                self.tabs.tabBar().moveTab(self.tabs.indexOf(self.start_view), position)
+                continue
+            view = self._new_tab(make_current=False)
+            view.setProperty("pending_url", entry["url"])
+            self._update_tab_title(view, entry["title"] or entry["url"])
+            self.tabs.setTabIcon(self.tabs.indexOf(view), webikonok.icon_for(entry["url"], entry["title"]))
+            self.tabs.tabBar().moveTab(self.tabs.indexOf(view), position)
+        if entries:
+            self.tabs.setCurrentIndex(current)
+
+    def _load_pending(self, view):
+        url = view.property("pending_url") if view is not None else None
+        if url and self.loaded:
+            view.setProperty("pending_url", None)
+            view.setUrl(QUrl(url))
+
+    def _keep_tabs(self, on):
+        self.settings.setValue(KEEP_TABS_KEY, bool(on))
+        if on:
+            self.save_tabs()
+        else:                                        # kikapcsoláskor a már mentett lapok is törlődnek
+            for key in [k for k in self.settings.allKeys() if k.startswith(TABS_KEY)]:
+                self.settings.remove(key)
 
     def _bookmarks(self):
         return {url: str(title) for url, title in self.settings.value(BOOKMARKS_KEY, {}, type=dict).items()
@@ -414,7 +512,7 @@ class WebCard(HCard):
         source = self.tabs.widget(index)
         view = self._new_tab()
         self.tabs.tabBar().moveTab(self.tabs.indexOf(view), index + 1)
-        view.setUrl(source.url())
+        view.setUrl(QUrl(self._tab_url(source)))
         return view
 
     def toggle_mute(self, index):
@@ -437,6 +535,8 @@ class WebCard(HCard):
         index = bar.tabAt(pos)
         if index >= 0:
             menu = self.tab_menu(index)
+            menu.addSeparator()
+            fill_tab_width_menu(menu.addMenu("Fülek szélessége"), self.settings, self)
             menu.exec(bar.mapToGlobal(pos))
             menu.deleteLater()
 
@@ -505,6 +605,8 @@ class WebCard(HCard):
         view.deleteLater()
         if view is self.start_view:
             self.start_view = self.tabs.widget(0)
+            self.start_replaced = True
+        self._tabs_changed()
         self.tabs.setTabsClosable(self.tabs.count() > 1)
 
     def _open_address(self):
@@ -520,6 +622,7 @@ class WebCard(HCard):
         self.forward_btn.setEnabled(view is not None and view.history().canGoForward())
 
     def _update_address(self, view):
+        self._tabs_changed()
         if view is self.view:
             self.bookmarks.update()
         if view is self.view and not (self.address.hasFocus() and self.address.isModified()):
@@ -529,7 +632,8 @@ class WebCard(HCard):
         self.bookmarks.update()
         self._sync_history_buttons()
         view = self.view
-        self.address.setText(view.url().toDisplayString() if view is not None else "")
+        self._load_pending(view)
+        self.address.setText(QUrl(self._tab_url(view)).toDisplayString() if view is not None else "")
 
     # --- beállítások
     @property
@@ -554,6 +658,8 @@ class WebCard(HCard):
         url_changed = "url" in kw and kw["url"] != self.data["url"]
         self.data.update(kw)
         self.apply()
+        if url_changed:
+            self.start_url, self.start_replaced = "", False
         if url_changed and self.loaded:
             self.start_view.setUrl(QUrl(self.data["url"]))
         self.changed.emit(dict(self.data))
@@ -564,7 +670,9 @@ class WebCard(HCard):
         if not self.loaded:
             self.loaded = True
             self.side.setText("Betöltés…")
-            self.start_view.setUrl(QUrl(self.data["url"]))
+            self.start_view.setProperty("pending_url", None)
+            self.start_view.setUrl(QUrl(self.start_url or self.data["url"]))
+            self._load_pending(self.view)
 
     def _loaded(self, view, ok):
         if view is self.view:
@@ -604,6 +712,11 @@ class WebCard(HCard):
                 a.setChecked(self.data[key] == val)
                 a.triggered.connect(lambda _=False, k=key, v=val: self._set(**{k: v}))
         add_split_ratio_menu(m, self)
+        fill_tab_width_menu(m.addMenu("Fülek szélessége"), self.settings, self)
+        keep = m.addAction("Nyitott lapok megjegyzése")
+        keep.setCheckable(True)
+        keep.setChecked(self.settings.value(KEEP_TABS_KEY, True, type=bool))
+        keep.toggled.connect(self._keep_tabs)
         m.addSeparator()
         firefox = m.addMenu("Firefox")
         firefox.addAction("Bejelentkezés a Firefox-fiókba…", lambda: self.open_url(FIREFOX_ACCOUNT_URL))
@@ -638,6 +751,9 @@ class WebCard(HCard):
 
     def shutdown(self):
         self.timer.stop()
+        if not self.closing:
+            self.save_tabs()
+        self.closing, self.loaded = True, False      # a lapok lebontása már ne töltsön és ne mentsen
         while self.tabs.count():
             view = self.tabs.widget(0)
             view.stop()

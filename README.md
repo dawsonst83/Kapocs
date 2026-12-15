@@ -1,8 +1,8 @@
-# Kapocs 3.2.0
+# Kapocs 3.2.1
 
-[Részletes, képes leírás kitalált adatokkal](docs/Kapocs-3.2.0-leiras.html) – letöltés után böngészőben nyisd meg.
+[Részletes, képes leírás kitalált adatokkal](docs/Kapocs-3.2.1-leiras.html) – letöltés után böngészőben nyisd meg.
 
-A Letöltések oldalon 1 és 10 között választhatsz párhuzamos letöltési helyet. Egyszerre legfeljebb 30 kész torrent oszt vissza. A torrentkártyákon a csatlakozott és az ismert partnerek száma, valamint a le- és feltöltött mennyiség látható. A két gyűrű külön mutatja a HTTPS- és a torrentletöltéseket.
+A Letöltések oldalon 1 és 10 között választhatsz párhuzamos letöltési helyet. Egyszerre legfeljebb 30 kész torrent oszt vissza. A torrentkártyákon a csatlakozott és az ismert partnerek száma, valamint a le- és feltöltött mennyiség látható. A gyűrű azt mutatja, hogy a letöltött mennyiség hány százaléka HTTPS és hány torrent.
 
 A külső meghajtók felismeréséhez az lsblk, csatolásukhoz és leválasztásukhoz az udisksctl szükséges. A fájlkezelő helyi menüjében a Konsole a kijelölt mappában vagy az aktuális könyvtárban indul. A Shift+Delete megerősítésekor az Enter végleg töröl, az Esc megszakítja a műveletet.
 
@@ -27,7 +27,8 @@ A Kapocs egy kis asztali program KDE-re (és más Linux-asztalokra): egy helyen 
 - **Fájlküldés** – a bal oldali sávból egy helyen érhető el mindkét mód. Az Internet részen kóddal indítható élő beszélgetés és fájlküldés is. Az üzenetek az első megtekintés után 5–60 percig láthatók, alapból 5 percig.
   - **Wi-Fi** – küldés és fogadás a közös wifin lévő telefonokkal és gépekkel, kód nélkül. Kompatibilis a [LocalSend](https://localsend.org/) appal (Android, iPhone, Windows, Mac). A saját eszközeidtől kérdés nélkül is fogadhat – a felismerés a titkosító tanúsítványuk alapján történik, így nem hamisítható.
   - **Internet** – fájl vagy mappa bárhová egy rövid kóddal, titkosítva és méretkorlát nélkül. [Magic Wormhole](https://magic-wormhole.readthedocs.io/)
-- **🟦 Fájlkezelő** – minden meghajtó saját betűs ikont kap (pendrive is); ikon- és listanézet, küldés jobb klikkel, vágólap közösen a Dolphinnal.
+- **🔔 Értesítések** – minden esemény eljut a rendszer értesítései közé; a felső sáv harangja a legutóbbiak listáját és a Ne zavarjanak módot adja.
+- **🟦 Fájlkezelő** – minden meghajtó saját betűs ikont kap (pendrive is); ikon- és listanézet, küldés jobb klikkel, vágólap közösen a Dolphinnal. A másolás kis ablakban követhető, több művelet sorba áll.
 - **📅 Naptár** – a Kezdőlapon a hónap a hetek számával és a közelgő emlékeztetők; a Google Naptár olvasható a titkos iCal-címével, saját emlékeztetők és értesítések.
 - **🧹 Tisztítás** – megmutatja, mennyi hely szabadítható fel (gyorsítótár, Kuka, régi csomagverziók, árva csomagok, régi naplók), és egy kattintással takarít. A rendszerhez egyszer kér jelszót.
 - **🌙 Sötét mód** – követi a KDE témáját, vagy állandóan világos/sötét.

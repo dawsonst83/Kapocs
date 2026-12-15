@@ -176,11 +176,10 @@ def test_talalatok_a_programok_oldalon(app, monkeypatch):
     monkeypatch.setattr(P, "search_repo", lambda text: P.parse_repo_search(PACMAN_SS, text))
     monkeypatch.setattr(P, "installed_packages", lambda fam, pkgs: {"obs-studio", "libtenacity"} & set(pkgs))
     page = P.ProgramsPage(None, osr={"ID": "cachyos", "ID_LIKE": "arch"})
-    page.set_view("arch", save=False)
     page.resize(1000, 700)
     page.show()
     started = []
-    monkeypatch.setattr(page, "toggle", lambda a: started.append(a.package("arch")))
+    monkeypatch.setattr(page, "toggle", lambda a: started.append(a.pkg))
     page.search.setText("tenacity")
     from PyQt6.QtTest import QTest
     for _ in range(40):
@@ -194,10 +193,8 @@ def test_talalatok_a_programok_oldalon(app, monkeypatch):
     assert started == ["tenacity"]
     QTest.qWait(100)
     assert not cards["libtenacity"].btn.isVisible()          # telepített csomag innen nem törölhető
-    page.set_view("ubuntu", save=False)
-    assert not page.found_box.isVisible()
     page.search.clear()
-    assert page.found_cards == []
+    assert page.found_cards == [] and not page.found_box.isVisible()
     page.close()
     page.deleteLater()
 
@@ -216,7 +213,7 @@ def test_programok_szelessege(app, tmp_path, monkeypatch):
     assert B.quick_width(window) == 0 and B._quick_pane(window).x() == 1728
     menu = QMenu()
     B.fill_width_menu(menu, window)
-    next(a for a in menu.actions() if a.text() == "40%").trigger()
+    next(a for a in menu.actions() if a.text() == B.split_label(40)).trigger()
     assert B.quick_width(window) == 40
     pane = B._quick_pane(window)
     assert pane.x() == 3440 - 1376 + 8 and pane.right() == 3440 - 8 - 1 and resized == [pane]
@@ -228,10 +225,9 @@ def test_solaar_es_openoffice(app, monkeypatch):
     from kapocs import programok as P
     monkeypatch.setattr(P, "installed_packages", lambda fam, pkgs: set())
     page = P.ProgramsPage(None, osr={"ID": "cachyos", "ID_LIKE": "arch"})
-    page.set_view("arch", save=False)
     page.show()
     cards = {c.app.key: c for c in page.cards}
-    assert cards["solaar"].btn.text() == "Telepítés" and cards["solaar"].app.package("arch") == "solaar"
+    assert cards["solaar"].btn.text() == "Telepítés" and cards["solaar"].app.pkg == "solaar"
     opened = []
     monkeypatch.setattr(page, "open_store", lambda: opened.append(P.QApplication.clipboard().text()))
     office = cards["openoffice"]
@@ -240,8 +236,6 @@ def test_solaar_es_openoffice(app, monkeypatch):
     assert opened == ["openoffice-bin"]
     page._on_checked({"openoffice-bin"})
     assert office.status.text() == "✓ Telepítve" and office.btn.isHidden()
-    page.set_view("ubuntu", save=False)
-    assert office.btn.isHidden()
     page.close()
     page.deleteLater()
 

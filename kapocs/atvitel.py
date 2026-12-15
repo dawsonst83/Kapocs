@@ -1,6 +1,6 @@
-"""Átvitel-panel: másolás / áthelyezés sebességgörbével (a Dolphin értesítőjéhez hasonlóan, szélesen).
+"""Átvitel-ablak: másolás / áthelyezés kis felugró ablakban, gyűrűvel és sebességgörbével.
 
-A FileOps másolószála adatokat küld (sig_stats: dict); a panel ezekből fél másodpercenként egy pontot
+A FileOps másolószála adatokat küld (sig_stats: dict); az ablak ezekből fél másodpercenként egy pontot
 tesz a grafikonra. A grafikon a teljes átvitelt mutatja az elejétől (nem gördül ki belőle semmi);
 ha sok a pont, kettesével összevonja őket.
 """
@@ -9,14 +9,21 @@ from .elemek import *  # noqa: F401,F403
 
 from PyQt6.QtCore import QPointF, QRectF  # noqa: E402
 from PyQt6.QtGui import QPainterPath, QPalette, QPen  # noqa: E402
-from PyQt6.QtWidgets import QGridLayout, QSizePolicy  # noqa: E402
+from PyQt6.QtWidgets import QSizePolicy  # noqa: E402
 
 COPY_COLOR = "#2563EB"          # másolás: kék
 MOVE_COLOR = "#E11D48"          # áthelyezés: piros
 SAMPLE_MS = 500                 # ilyen sűrűn kerül pont a grafikonra
 MAX_POINTS = 480                # ennél több pontnál kettesével összevonja (a teljes idő látszik)
-HIDE_AFTER_MS = 4000            # a kész / megszakított panel ennyi idő után eltűnik
-DETAILS_KEY = "files/transfer_details"
+OPEN_AFTER_MS = 500             # ennél rövidebb műveletnél nem villan fel az ablak
+HIDE_AFTER_MS = 2000            # a kész / megszakított művelet ablaka ennyi idő után bezárul
+AUTOCLOSE_KEY = "files/transfer_autoclose"
+WINDOW_W = 410
+# a fejléc füleinek közös kinézete (programok, webkártyák, másolás)
+HEADER_TAB_QSS = (
+    "QToolButton { border: 1px solid transparent; border-radius: 6px; padding: 3px; }"
+    "QToolButton:hover { background: rgba(67, 117, 204, 38); }"
+    "QToolButton:checked { background: rgba(67, 117, 204, 84); border-color: #4874bd; }")
 
 
 def rate_text(bps) -> str:
@@ -29,18 +36,19 @@ def nice_max(v: float) -> float:
 
 
 class SpeedGraph(QWidget):
-    """Kitöltött sebességgörbe tengelyfeliratokkal és szaggatott átlagvonallal."""
+    """Vonalas sebességgörbe rácson, mint a Hálózat kártyán; az átlag szaggatott vonal."""
 
-    LABEL_W = 78
+    LABEL_W = 66
+    COLUMNS = 4                                  # függőleges rácsközök
+    STEPS = 2                                    # ennyi sáv van a tengelyen
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.values = []
         self.avg = 0.0
         self.color = QColor(COPY_COLOR)
-        self.setMinimumHeight(110)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.setFixedHeight(130)
+        self.setFixedHeight(84)
 
     def set_color(self, color: str):
         self.color = QColor(color)
@@ -67,42 +75,40 @@ class SpeedGraph(QWidget):
         grid = QColor(muted)
         grid.setAlpha(60)
         f = p.font()
-        f.setPointSizeF(max(7.0, f.pointSizeF() * 0.82))
+        f.setPointSizeF(max(7.0, f.pointSizeF() * 0.8))
         p.setFont(f)
-        top, bottom = 6, self.height() - 8
+        top, bottom = 8, self.height() - 8
         left, right = self.LABEL_W, self.width() - 4
         h, w = bottom - top, max(1, right - left)
         mx = nice_max(max(self.values + [self.avg, 0.0]))
-        for i in range(5):                                   # vízszintes rácsvonalak + feliratok
-            y = top + h * i / 4
+        n_lines = self.STEPS
+        for i in range(n_lines + 1):                         # vízszintes rácsvonalak + feliratok
+            y = top + h * i / n_lines
             p.setPen(QPen(grid, 1))
             p.drawLine(QPointF(left, y), QPointF(right, y))
             p.setPen(muted)
             p.drawText(QRectF(0, y - 9, left - 8, 18),
                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-                       rate_text(mx * (4 - i) / 4) if i < 4 else "0 B/s")
-        axis = QColor(muted)
-        axis.setAlpha(140)
-        p.setPen(QPen(axis, 1))
-        p.drawLine(QPointF(left, top), QPointF(left, bottom))
-        p.drawLine(QPointF(left, bottom), QPointF(right, bottom))
+                       rate_text(mx * (n_lines - i) / n_lines) if i < n_lines else "0 B/s")
+        p.setPen(QPen(grid, 1))
+        for i in range(self.COLUMNS + 1):
+            x = left + w * i / self.COLUMNS
+            p.drawLine(QPointF(x, top), QPointF(x, bottom))
         n = len(self.values)
         if n >= 2:
             pts = [QPointF(left + w * i / (n - 1), bottom - h * min(v, mx) / mx)
                    for i, v in enumerate(self.values)]
-            path = QPainterPath(QPointF(left, bottom))
-            for pt in pts:
+            path = QPainterPath(pts[0])
+            for pt in pts[1:]:
                 path.lineTo(pt)
-            path.lineTo(QPointF(right, bottom))
-            path.closeSubpath()
-            fill = QColor(self.color)
-            fill.setAlpha(215)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(fill)
+            pen = QPen(self.color, 2)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            p.setPen(pen)
+            p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawPath(path)
         if self.avg > 0:                                      # átlag: szaggatott vonal
             y = bottom - h * min(self.avg, mx) / mx
-            pen = QPen(pal.color(QPalette.ColorRole.WindowText), 1, Qt.PenStyle.DashLine)
+            pen = QPen(muted, 1, Qt.PenStyle.DashLine)
             p.setPen(pen)
             p.drawLine(QPointF(left, y), QPointF(right, y))
         p.end()
@@ -127,114 +133,206 @@ class _Swatch(QWidget):
         p.end()
 
 
-class TransferPanel(QFrame):
-    """A fájlkezelő alján, másolás / áthelyezés közben. Jelzések: pause_requested(bool: szünet-e),
-    cancel_requested(), open_dest(mappa)."""
+class TransferPanel(QDialog):
+    """Kis felugró ablak másolás / áthelyezés közben. A „Háttérben” gomb, az Esc és az ablak bezárása
+    csak elrejti (a művelet fut tovább). Visszahozni a fejléc fülével (TransferTab) lehet, ablakos
+    módban, ahol a fejléc csak a Kezdőlapon látszik, a fájlkezelő alján lévő vékony sávval (strip) is.
+    Jelzések: pause_requested(bool: szünet-e), cancel_requested(), open_dest(mappa),
+    finished_hidden(szöveg): a művelet a háttérben ért véget."""
     pause_requested = pyqtSignal(bool)
     cancel_requested = pyqtSignal()
     open_dest = pyqtSignal(str)
+    finished_hidden = pyqtSignal(str)
+    changed = pyqtSignal()                           # állapot, százalék vagy láthatóság
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, may_show=lambda: True, use_strip=True):
+        from .kezdolap_elemek import Donut           # itt, mert az a modul közvetve erre épül
+
         super().__init__(parent)
-        card_frame(self)
+        self.use_strip = use_strip
+        self.opened = False                          # elég hosszú ahhoz, hogy ablaka és füle legyen
+        self.may_show = may_show                     # zárolt Kapocsnál nem jelenhet meg (fájlnevek)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)
+        self.setFixedWidth(WINDOW_W)
         self.active = False
         self.paused = False
+        self.background = False
+        self.queued = 0
+        self._keep_hidden = False                    # a sor következő eleme is a háttérben indul
         self.stats = {}
         self._stats_t = 0.0
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(14, 10, 14, 10)
+        lay.setContentsMargins(12, 10, 12, 10)
         lay.setSpacing(6)
+        lay.setSizeConstraint(QVBoxLayout.SizeConstraint.SetFixedSize)
 
         head = QHBoxLayout()
+        head.setSpacing(12)
+        self.ring = Donut(COPY_COLOR, 76)
+        head.addWidget(self.ring)
+        info = QVBoxLayout()
+        info.setSpacing(1)
         self.title = QLabel()
         f = self.title.font()
         f.setBold(True)
-        f.setPointSizeF(f.pointSizeF() * 1.12)
         self.title.setFont(f)
-        head.addWidget(self.title)
+        self.title.setTextFormat(Qt.TextFormat.PlainText)
+        self.source = QLabel()
+        self.source.setTextFormat(Qt.TextFormat.PlainText)
         self.sub = QLabel()
         self.sub.setTextFormat(Qt.TextFormat.RichText)
         self.sub.linkActivated.connect(lambda _l: self.open_dest.emit(self.stats.get("dest", "")))
-        head.addWidget(self.sub)
-        head.addStretch(1)
+        self.amount = QLabel()
         self.eta = QLabel()
         self.eta.setStyleSheet("color: palette(placeholder-text);")
-        head.addWidget(self.eta)
+        self.eta.setWordWrap(True)
+        for label in (self.title, self.source, self.sub, self.amount, self.eta):
+            info.addWidget(label)
+        head.addLayout(info, 1)
         lay.addLayout(head)
 
         self.graph = SpeedGraph(self)
+        self.graph.setFixedWidth(WINDOW_W - 24)
         lay.addWidget(self.graph)
 
         srow = QHBoxLayout()
-        srow.setContentsMargins(SpeedGraph.LABEL_W, 0, 0, 0)
+        srow.setSpacing(5)
         self.swatch = _Swatch(self)
         srow.addWidget(self.swatch)
         self.speed = QLabel()
         srow.addWidget(self.speed)
-        srow.addSpacing(18)
+        srow.addSpacing(12)
         self.avg = QLabel()
         srow.addWidget(self.avg)
         srow.addStretch(1)
-        self.amount = QLabel()
-        self.amount.setStyleSheet("color: palette(placeholder-text);")
-        srow.addWidget(self.amount)
         lay.addLayout(srow)
 
+        # a sorban álló műveletek
+        self.queue_row = QWidget()
+        qrow = QHBoxLayout(self.queue_row)
+        qrow.setContentsMargins(0, 0, 0, 0)
+        self.queue_text = QLabel()
+        qrow.addWidget(self.queue_text, 1)
+        self.queue_btn = QPushButton("Sor törlése")
+        self.queue_btn.setToolTip("A várakozó műveletek elmaradnak, a most futó folytatódik")
+        self.queue_btn.setAutoDefault(False)
+        self.queue_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)    # véletlen szóköz ne törölje a sort
+        self.queue_btn.setStyleSheet("padding: 2px 8px;")
+        qrow.addWidget(self.queue_btn)
+        self.queue_row.hide()
+        lay.addWidget(self.queue_row)
+
         brow = QHBoxLayout()
-        self.details_btn = QPushButton("Részletek")
-        self.details_btn.setCheckable(True)
-        self.details_btn.toggled.connect(self._toggle_details)
-        brow.addWidget(self.details_btn)
+        brow.setSpacing(5)
+        self.autoclose = QCheckBox("Bezárás, ha kész")
+        self.autoclose.setChecked(QSettings(APP_ID, APP_ID).value(AUTOCLOSE_KEY, True, type=bool))
+        self.autoclose.toggled.connect(lambda on: QSettings(APP_ID, APP_ID).setValue(AUTOCLOSE_KEY, bool(on)))
+        brow.addWidget(self.autoclose)
         brow.addStretch(1)
+        self.back_btn = QPushButton("Háttérben")
+        self.back_btn.setToolTip("Az ablak elrejtése, a művelet fut tovább. A fenti fülével hozható vissza.")
+        self.back_btn.clicked.connect(self.to_background)
         self.pause_btn = QPushButton()
         self.pause_btn.clicked.connect(self._pause_clicked)
-        brow.addWidget(self.pause_btn)
-        self.cancel_btn = QPushButton("Mégse")
-        self.cancel_btn.setIcon(lucide_icon("x", "#5D6166", 40))
-        self.cancel_btn.setToolTip("Leállítás: a félkész fájl törlődik, az eredeti megmarad")
-        self.cancel_btn.clicked.connect(self.cancel_requested)
-        brow.addWidget(self.cancel_btn)
+        self.cancel_btn = QPushButton()
+        self.cancel_btn.clicked.connect(self._cancel_clicked)
+        for b in (self.back_btn, self.pause_btn, self.cancel_btn):
+            b.setAutoDefault(False)
+            b.setStyleSheet("padding: 3px 8px;")
+            brow.addWidget(b)
         lay.addLayout(brow)
 
-        self.details = QWidget()
-        grid = QGridLayout(self.details)
-        grid.setContentsMargins(0, 4, 0, 0)
-        grid.setHorizontalSpacing(10)
-        self.d_src, self.d_dst, self.d_file = QLabel(), QLabel(), QLabel()
-        for row, (label, w) in enumerate((("Forrás:", self.d_src), ("Cél:", self.d_dst),
-                                          ("Fájl:", self.d_file))):
-            lb = QLabel(label)
-            lb.setStyleSheet("color: palette(placeholder-text);")
-            lb.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
-            w.setWordWrap(True)
-            w.setTextFormat(Qt.TextFormat.PlainText)
-            w.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            grid.addWidget(lb, row, 0)
-            grid.addWidget(w, row, 1)
-        grid.setColumnStretch(1, 1)
-        lay.addWidget(self.details)
+        # a háttérbe tett művelet sávja: a fájlkezelő teszi ki az aljára
+        self.strip = QFrame()
+        card_frame(self.strip)
+        row = QHBoxLayout(self.strip)
+        row.setContentsMargins(10, 3, 6, 3)
+        self.strip_text = QLabel()
+        row.addWidget(self.strip_text, 1)
+        show_btn = QPushButton("Megnyitás")
+        show_btn.setStyleSheet("padding: 2px 8px;")
+        show_btn.clicked.connect(self.to_front)
+        row.addWidget(show_btn)
+        self.strip.hide()
 
         self._sampler = QTimer(self, interval=SAMPLE_MS)
         self._sampler.timeout.connect(self._sample)
+        self._opener = QTimer(self, singleShot=True, interval=OPEN_AFTER_MS)
+        self._opener.timeout.connect(self._open_now)
         self._hider = QTimer(self, singleShot=True, interval=HIDE_AFTER_MS)
         self._hider.timeout.connect(self._hide_now)
-        on = QSettings(APP_ID, APP_ID).value(DETAILS_KEY, False, type=bool)
-        self.details_btn.setChecked(on)
-        self._toggle_details(on)
-        self._set_pause_btn()
+        self._set_buttons()
+
+    def bind(self, ops):
+        """Egy FileOps gombjai és sora."""
+        self.pause_requested.connect(ops.pause)
+        self.cancel_requested.connect(ops.cancel)
+        self.queue_btn.clicked.connect(ops.clear_queue)
+        ops.sig_queue.connect(self.set_queue)
+
+    def set_queue(self, count: int):
+        self.queued = count
+        self.queue_text.setText(f"Utána még {count} művelet vár")
+        self.queue_row.setVisible(count > 0)
+        if self.stats:
+            self._refresh()
+        self.changed.emit()
+
+    # --- megjelenés
+    def _open_now(self):
+        if not self.active:
+            return
+        self.opened = True
+        if self.may_show():
+            self.show()
+        else:
+            self.to_background()
+
+    def to_background(self):
+        """Elrejti az ablakot; ha még fut a művelet, a fájlkezelő alján sáv jelzi."""
+        self.background = self.active
+        self.strip.setVisible(self.active and self.use_strip)
         self.hide()
+        self.changed.emit()
+
+    def to_front(self):
+        if not self.may_show():
+            return
+        self.background = False
+        self.strip.hide()
+        self.hide()                                  # Waylanden csak az újra megnyitott ablak kerül előre
+        self.show()
+        self.raise_()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.changed.emit()
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self.changed.emit()
+
+    def reject(self):                                # Esc
+        self.to_background()
+
+    def closeEvent(self, event):                     # az ablak X gombja: nem szakítja meg a műveletet
+        self.to_background()
+        event.accept()
 
     # --- adatok a másolószálból
     def begin(self):
         self._hider.stop()
-        self.active, self.paused = True, False
+        self.active, self.paused, self.background = True, False, self._keep_hidden
+        self._keep_hidden = False
         self.stats = {}
         self.graph.clear()
-        self.pause_btn.show()
-        self.cancel_btn.show()
-        self._set_pause_btn()
+        self.strip.setVisible(self.background and self.use_strip)
+        self._set_buttons()
         self._sampler.start()
-        self.show()
+        self.opened = self.isVisible() or self.background
+        if not self.opened:
+            self._opener.start()
 
     def update_stats(self, st: dict):
         if not self.active:
@@ -245,6 +343,9 @@ class TransferPanel(QFrame):
         self.graph.set_color(color)
         self.swatch.set_color(color)
         self._refresh()
+        if self.isVisible() and not self.may_show():
+            self.to_background()
+        self.changed.emit()
 
     def _sample(self):
         st = self.stats
@@ -258,11 +359,22 @@ class TransferPanel(QFrame):
         st = self.stats
         total, done = int(st.get("total") or 0), int(st.get("done") or 0)
         pct = int(done * 100 / total) if total else 0
-        self.title.setText(st.get("verb", "Másolás"))
-        dest = st.get("dest", "")
-        dname = os.path.basename(os.path.normpath(dest)) or dest
-        self.sub.setText(f"{st.get('n', 0)} / {st.get('count', 0)} fájl ide: "
-                         f"<a href='#'>{_esc(dname)}</a>")
+        verb = st.get("verb", "Másolás")
+        self.setWindowTitle(f"{verb} – {pct}%")
+        self.ring.set(pct)
+        room = WINDOW_W - 24 - 12 - self.ring.width()
+        name = os.path.basename(os.path.normpath(st.get("src", ""))) if st.get("src") else verb
+        self.title.setText(self.title.fontMetrics().elidedText(name, Qt.TextElideMode.ElideMiddle, room))
+        self.title.setToolTip(st.get("src", ""))
+        origin, dest = os.path.dirname(st.get("src", "")), st.get("dest", "")
+        fm = self.sub.fontMetrics()
+
+        def fitted(lead, path):                      # a hosszú út eleje marad el: a vége a lényeg
+            return fm.elidedText(short_path(path), Qt.TextElideMode.ElideLeft,
+                                 room - fm.horizontalAdvance(lead) - 4)
+        self.source.setText("Honnan: " + fitted("Honnan: ", origin))
+        self.source.setToolTip(origin)
+        self.sub.setText(f"Hova: <a href='#'>{_esc(fitted('Hova: ', dest))}</a>")
         self.sub.setToolTip(dest)
         if self.paused:
             self.eta.setText(f"Szüneteltetve · {pct}%")
@@ -270,49 +382,104 @@ class TransferPanel(QFrame):
             self.eta.setText(f"{human_time(st['eta'])} van hátra · {pct}%")
         else:
             self.eta.setText(f"{pct}%")
+        self.strip_text.setText(f"{verb} · {self.eta.text()}" + (f" · még {self.queued} vár" if self.queued else ""))
         self.speed.setText(f"Sebesség <b>{rate_text(0 if self.paused else st.get('speed', 0))}</b>")
         self.avg.setText(f"Átlag <b>{rate_text(st.get('avg', 0))}</b>")
-        self.amount.setText(f"{human_size(done)} / {human_size(total)}")
-        self.d_src.setText(st.get("src", ""))
-        self.d_dst.setText(st.get("dst", ""))
-        self.d_file.setText(f"{human_size(st.get('file_done', 0))} / {human_size(st.get('file_total', 0))}"
-                            f"  ·  {st.get('n', 0)} / {st.get('count', 0)} fájl")
+        self.amount.setText(f"{human_size(done)} / {human_size(total)}  ·  "
+                            f"{st.get('n', 0)} / {st.get('count', 0)} fájl")
 
     def finish(self, text: str):
-        """A művelet véget ért (kész, hiba vagy Mégse): kiírja, és pár mp múlva eltűnik."""
+        """A művelet véget ért. Siker vagy Mégse után az ablak bezárul; hibánál nyitva marad."""
         if not self.active:
+            self._keep_hidden = self._keep_hidden and self.queued > 0
             return
-        self.active, self.paused = False, False
+        hidden = self.background
+        self._keep_hidden = hidden and self.queued > 0
+        self.active, self.paused, self.background = False, False, False
+        self._opener.stop()
         self._sampler.stop()
+        self.strip.hide()
         self.graph.push(0, self.stats.get("avg", 0))
-        self.title.setText(text.lstrip("✅⚠⛔ ").split(" (")[0] if text else "Kész")
-        self.sub.setText("")
+        head = text.lstrip("✅⚠️⛔❌ ").split(" (")[0] if text else "Kész"
+        self.setWindowTitle(self.stats.get("verb", "Másolás"))
+        self.title.setText(self.title.fontMetrics().elidedText(
+            head, Qt.TextElideMode.ElideRight, WINDOW_W - 36 - self.ring.width()))
+        self.title.setToolTip(text)
         self.eta.setText(text)
+        if text.startswith("✅"):
+            self.ring.set(100)
         self.speed.setText(f"Sebesség <b>{rate_text(0)}</b>")
-        self.pause_btn.hide()
-        self.cancel_btn.hide()
-        self._hider.start()
+        self._set_buttons()
+        if hidden:
+            self.finished_hidden.emit(text)
+        stopped = "egszakítva" in text
+        if stopped or (text.startswith("✅") and self.autoclose.isChecked()):
+            self._hider.start()
+        self.changed.emit()
 
     def _hide_now(self):
         if not self.active:
             self.hide()
 
     # --- gombok
-    def _set_pause_btn(self):
+    def _set_buttons(self):
+        self.pause_btn.setVisible(self.active)
+        self.back_btn.setVisible(self.active)
         self.pause_btn.setText("Folytatás" if self.paused else "Szünet")
-        self.pause_btn.setIcon(lucide_icon("play" if self.paused else "pause", "#5D6166", 40))
+        self.pause_btn.setIcon(lucide_icon("play" if self.paused else "pause",
+                                           "#E6E9ED" if is_dark() else "#5D6166", 40))
+        self.cancel_btn.setText("Mégse" if self.active else "Bezárás")
+        self.cancel_btn.setToolTip("Leállítás: a félkész fájl törlődik, az eredeti megmarad" if self.active else "")
+
+    def _cancel_clicked(self):
+        if self.active:
+            self.cancel_requested.emit()
+        else:
+            self.hide()
 
     def _pause_clicked(self):
         self.paused = not self.paused
-        self._set_pause_btn()
+        self._set_buttons()
         self.pause_requested.emit(self.paused)
         if self.stats:
             self._refresh()
 
-    def _toggle_details(self, on):
-        self.details.setVisible(bool(on))
-        self.details_btn.setIcon(lucide_icon("chevron-up" if on else "chevron-down", "#5D6166", 40))
-        QSettings(APP_ID, APP_ID).setValue(DETAILS_KEY, bool(on))
+
+class TransferTab(QToolButton):
+    """A futó másolás / áthelyezés füle a fejlécben; kattintásra előhozza az ablakát."""
+
+    def __init__(self, panel, parent=None):
+        super().__init__(parent)
+        self.panel = panel
+        self.setAutoRaise(True)
+        self.setCheckable(True)
+        self.setIconSize(QSize(20, 20))
+        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.setStyleSheet(HEADER_TAB_QSS)
+        self._move = None
+        self.clicked.connect(self._clicked)
+        panel.changed.connect(self.sync)
+        self.sync()
+
+    def _clicked(self):
+        self.panel.to_front()
+        self.sync()
+
+    def sync(self):
+        p = self.panel
+        self.setVisible(p.isVisible() or (p.active and p.opened))
+        self.setChecked(p.isVisible())
+        move = bool(p.stats.get("move"))
+        if move != self._move:
+            self._move = move
+            self.setIcon(lucide_icon("folder-open" if move else "copy", MOVE_COLOR if move else COPY_COLOR, 40))
+        verb = p.stats.get("verb", "Másolás")
+        total, done = int(p.stats.get("total") or 0), int(p.stats.get("done") or 0)
+        text = f"{verb} {int(done * 100 / total) if total else 0}%" if p.active else verb
+        if text != self.text():
+            self.setText(text)
+            self.setAccessibleName(text)
+        self.setToolTip(p.eta.text() + (f"\nUtána még {p.queued} művelet vár" if p.queued else ""))
 
 
 def _esc(s: str) -> str:

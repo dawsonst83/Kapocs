@@ -48,6 +48,7 @@ def shared_ctrl(app, request):
     from kapocs.main import Controller
     # Sem a tálca, sem a notify-send ne érje el a valódi asztalt.
     guard = pytest.MonkeyPatch()
+    Controller.real_notify = Controller._notify
     guard.setattr(Controller, "_notify", lambda *args, **kwargs: None)
     request.addfinalizer(guard.undo)
     c = Controller(app)
@@ -66,3 +67,12 @@ def ctrl_home(shared_ctrl, app):
     w.select(w.home_index)
     app.processEvents()
     return w.home_page, app
+
+
+@pytest.fixture(autouse=True)
+def _takaritas():
+    """Minden próba után eltakarítja az elhagyott Qt-objektumokat. Különben több próba maradéka gyűlne össze,
+    és egy későbbi, véletlen pillanatban, rossz sorrendben törlődne: ettől a Qt néha összeomlott."""
+    yield
+    import gc
+    gc.collect()

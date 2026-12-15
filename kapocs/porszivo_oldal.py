@@ -6,6 +6,7 @@ A hálózati munka (Xiaomi felhő) mind háttérszálon fut, a felület nem akad
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from PyQt6.QtWidgets import QComboBox, QStackedWidget  # noqa: E402
+from .atvitel_stilus import themed
 from .porszivo import (XiaomiCloud, XiaomiError, NeedVerification, NeedCaptcha, REGIONS, vacuums,  # noqa: F401
                        fetch_spec, parse_spec, status_text, load_store, save_store, forget_store,
                        room_command, room_methods)
@@ -201,7 +202,7 @@ class VacuumPage(QWidget):
         cl.addLayout(brow)
         self.fault = QLabel()
         self.fault.setWordWrap(True)
-        self.fault.setStyleSheet("color: #dc2626;")
+        themed(self.fault, "color: #dc2626;")
         cl.addWidget(self.fault)
         acts = QHBoxLayout()
         self.act_btns = {}

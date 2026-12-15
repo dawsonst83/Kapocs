@@ -72,9 +72,11 @@ class FavoriteActions:
 
 
 class QuickActionsCard(HCard):
-    def __init__(self, settings, rgb, parent=None, *, on_changed=None):
+    def __init__(self, settings, rgb, parent=None, *, on_changed=None, window=None, on_split=None):
         super().__init__("Gyorsműveletek", "zap", parent)
         self.rgb = rgb
+        self.on_split = on_split                  # a Beállítások másik választója is kövesse
+        self.owner = window                       # a főablak: a program a jobb oldali helyére kerül
         self.favorites = FavoriteActions(self, settings, QUICK_ACTIONS_KEY, self._launch, on_changed=on_changed)
         add = QPushButton("Hozzáadás…")
         menu = QMenu(add)
@@ -83,6 +85,27 @@ class QuickActionsCard(HCard):
         menu.addAction("OpenRGB-profil…", self._add_rgb)
         add.setMenu(menu)
         self.favorites.buttons.insertWidget(0, add)
+        if window is not None and hasattr(window, "desktop_content_row"):
+            self.split = QPushButton()
+            self.split.setToolTip("Ekkora részt kap a képernyő jobb oldalán a megnyitott program")
+            split_menu = QMenu(self.split)
+            split_menu.aboutToShow.connect(lambda: self._fill_split(split_menu))
+            split_menu.triggered.connect(lambda _a: self._sync_split(True))
+            self.split.setMenu(split_menu)
+            self.lay.addWidget(self.split)
+            self._sync_split()
+
+    def _fill_split(self, menu):
+        from .desktop.programablak import fill_width_menu
+        fill_width_menu(menu, self.owner)
+
+    def _sync_split(self, changed=False):
+        from .desktop.programablak import quick_width, split_label
+        pct = quick_width(self.owner)
+        if changed and self.on_split is not None:
+            self.on_split(pct)
+        self.split.setText(f"Képernyő leosztása: {split_label(pct)}" if pct
+                           else "Képernyő leosztása: automatikus")
 
     def _add_folder(self):
         path = QFileDialog.getExistingDirectory(self, "Mappa hozzáadása", os.path.expanduser("~"))
@@ -115,7 +138,8 @@ class QuickActionsCard(HCard):
 
     def _launch(self, item):
         self.side.clear()
-        launch_quick_action(item, self.rgb, self, self.side.setText)
+        place = self.owner is not None and hasattr(self.owner, "desktop_content_row")
+        launch_quick_action(item, self.rgb, self.owner if place else self, self.side.setText, place_window=place)
 
 
 def quick_action_icon(item):

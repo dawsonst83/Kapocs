@@ -113,7 +113,8 @@ class FileOps(QObject):
     sig_password = pyqtSignal(str, str, bool, bool)   # (archívum, célmappa, saját mappa?, hibás volt?)
     sig_cancellable = pyqtSignal(bool)                 # a „Mégse” gomb látszódjon-e (másolás közben)
     sig_stats = pyqtSignal(dict)                       # másolás / áthelyezés adatai az átvitel-panelnek
-    sig_busy = pyqtSignal()                            # új művelet jött, de még fut az előző
+    sig_queue = pyqtSignal(int)                        # ennyi művelet vár a most futó után
+    sig_idle = pyqtSignal()                            # (belső) a szál végzett: jöhet a következő
 
     CHUNK = 4 * 1024 * 1024
 
@@ -123,6 +124,8 @@ class FileOps(QObject):
         self._pause = threading.Event()
         self._reset_stats()
         self._busy = False
+        self._queue = deque()
+        self.sig_idle.connect(self._next)
 
     def _reset_stats(self):
         self._job = {}
@@ -138,13 +141,31 @@ class FileOps(QObject):
         return self._busy
 
     def _start(self, target, *args) -> bool:
-        """Egyszerre egy művelet: a számlálók és a Mégse közösek, két szál összeakadna."""
-        if self._busy:
-            try:
-                self.sig_busy.emit()
-            except RuntimeError:
-                pass
-            return False
+        """Egyszerre egy művelet fut (a számlálók és a Mégse közösek), a többi sorba áll."""
+        if self._busy or self._queue:
+            self._queue.append((target, args))
+            self._emit(self.sig_queue, len(self._queue))
+        else:
+            self._launch(target, args)
+        return True
+
+    def _next(self):
+        if self._busy or not self._queue:
+            return
+        target, args = self._queue.popleft()
+        self._emit(self.sig_queue, len(self._queue))
+        self._launch(target, args)
+
+    @property
+    def queued(self) -> int:
+        return len(self._queue)
+
+    def clear_queue(self):
+        """A várakozók törlése; a most futó művelet folytatódik."""
+        self._queue.clear()
+        self._emit(self.sig_queue, 0)
+
+    def _launch(self, target, args):
         self._busy = True
         self._cancel.clear()
         self._pause.clear()
@@ -157,8 +178,11 @@ class FileOps(QObject):
                 self._reset_stats()
                 self._pause.clear()
                 self._busy = False
+                try:
+                    self.sig_idle.emit()
+                except RuntimeError:                 # közben bezárult az oldal
+                    pass
         threading.Thread(target=wrapped, daemon=True).start()
-        return True
 
     def run(self, paths, dest, move, policy=None) -> bool:
         """policy: {forrás: "rename" | "overwrite"} a már foglalt nevekhez (utkozes.transfer kérdezi meg)."""
@@ -190,19 +214,18 @@ class FileOps(QObject):
 
     def compress(self, paths, target, fmt):
         def work():
-            name = os.path.basename(target)
+            # sorban állás közben a név foglalttá válhatott: meglévő archívumot nem ír felül
+            path = unique_path(os.path.dirname(target), os.path.basename(target))
+            name = os.path.basename(path)
             try:
                 def prog(i, n):
                     self._emit(self.sig_progress, f"Tömörítés… {i * 100 // n}% – {name}")
                     self._emit(self.sig_percent, i * 100 // n)
-                make_archive(paths, target, fmt, prog)
-                self._emit(self.sig_done, f"✅ Elkészült: {name} ({human_size(os.path.getsize(target))})")
+                make_archive(paths, path, fmt, prog)
+                self._emit(self.sig_done, f"✅ Elkészült: {name} ({human_size(os.path.getsize(path))})")
             except (OSError, ValueError) as e:
                 self._emit(self.sig_done, f"⚠ A tömörítés nem sikerült: {e}")
-        if not self._start(work):
-            return False
-        self._emit(self.sig_progress, f"Tömörítés… {os.path.basename(target)}")
-        return True
+        return self._start(work)
 
     def extract(self, archives, folder, own_folder=True, password=None):
         firsts = list(dict.fromkeys(first_volume(a) for a in archives))
@@ -875,8 +898,6 @@ class FilesPage(QWidget):
         self.ops.sig_password.connect(self._ask_archive_password)
         self.ops.sig_cancellable.connect(self._set_cancellable)
         self.ops.sig_stats.connect(self._transfer_stats)
-        self.ops.sig_busy.connect(lambda: QMessageBox.information(
-            self.window(), APP_NAME, "Még fut az előző fájlművelet. Várd meg, vagy állítsd le (Mégse)."))
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 14, 16, 10)
@@ -1022,11 +1043,14 @@ class FilesPage(QWidget):
         self.bar.setFormat("%p%")
         self.bar.hide()
 
-        self.transfer = TransferPanel(self)
-        self.transfer.pause_requested.connect(self.ops.pause)
-        self.transfer.cancel_requested.connect(self.ops.cancel)
+        # kis felugró ablak; a fő oldalon csak a háttérbe tett művelet vékony sávja látszik
+        self.transfer = TransferPanel(self, may_show=lambda: not getattr(self.ctrl, "locked", False),
+                                      use_strip=not getattr(self.ctrl, "desktop_area", None))
+        self.transfer.finished_hidden.connect(lambda text: self.ctrl.notify("Fájlkezelő", text))
+        self.transfer.bind(self.ops)
+        self.ops.sig_queue.connect(self._queue_changed)
         self.transfer.open_dest.connect(lambda d: d and os.path.isdir(d) and self.go(d))
-        lay.addWidget(self.transfer)
+        lay.addWidget(self.transfer.strip)
 
         status_row = QHBoxLayout()
         status_row.setContentsMargins(0, 0, 0, 0)
@@ -1284,6 +1308,10 @@ class FilesPage(QWidget):
         if self.transfer.active:
             return
         self.status.setText(text)
+
+    def _queue_changed(self, count):
+        if count and not self.transfer.active:
+            self.status.setText(f"Sorba állítva: {count} művelet vár a most futó után.")
 
     def _transfer_stats(self, st):
         if not self.transfer.active and st.get("done", 0) >= st.get("total", 0):

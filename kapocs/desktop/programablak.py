@@ -14,6 +14,7 @@ from PyQt6.QtDBus import QDBusConnection, QDBusMessage
 from PyQt6.QtWidgets import QApplication, QFrame, QHBoxLayout, QInputDialog, QMenu, QToolButton, QWidget
 
 from .. import webikonok
+from ..atvitel import HEADER_TAB_QSS
 from ..common import FRAME, GAP
 from ..kezdolap_web import PANEL_PCT_PRESETS, PANEL_PCT_RANGE, clamp_panel_pct
 
@@ -71,48 +72,194 @@ def _app_ids(desktop_file):
     return sorted(ids)
 
 
-def placement_script(app_ids, pane, service, path, token, *, discover=False):
+def _plain(text) -> str:
+    """Összehasonlítható név: „Double Commander” és „double-commander” ugyanaz."""
+    return "".join(ch for ch in str(text).casefold() if ch.isalnum())
+
+
+def _app_title(desktop_file) -> str:
+    """A program neve a menüben; az ablak címe gyakran ezzel kezdődik."""
+    parser = configparser.ConfigParser(interpolation=None, strict=False)
+    try:
+        parser.read(desktop_file, encoding="utf-8")
+        return parser.get("Desktop Entry", "Name", fallback="").strip()
+    except (OSError, UnicodeError, configparser.Error):
+        return ""
+
+
+def runs_in_terminal(desktop_file) -> bool:
+    """Terminálban futó program (pl. btop, htop): az ablaka a terminálé (Konsole), nem a sajátja."""
+    parser = configparser.ConfigParser(interpolation=None, strict=False)
+    try:
+        parser.read(desktop_file, encoding="utf-8")
+        return parser.get("Desktop Entry", "Terminal", fallback="").strip().casefold() in ("true", "1")
+    except (OSError, UnicodeError, configparser.Error):
+        return False
+
+
+def _words(base) -> list:
+    return [word for word in (base / "cmdline").read_bytes().decode("utf-8", "replace").split("\0") if word]
+
+
+def terminal_runs(pid, app_ids, proc="/proc") -> bool:
+    """A terminál (pid) épp a keresett programot futtatja-e: a parancsában vagy a gyerekfolyamatai közt."""
+    wanted = {_plain(name) for name in app_ids if len(_plain(name)) > 1}
+
+    def named(base, limit=None):
+        try:
+            return {_plain(Path(word).name) for word in _words(base)[:limit]} & wanted
+        except OSError:
+            return set()
+    if pid <= 1 or pid == os.getpid():
+        return False
+    if named(Path(proc) / str(pid)):                  # konsole -e btop
+        return True
+    children = {}
+    for base in Path(proc).iterdir():
+        if base.name.isdigit():
+            try:
+                status = (base / "status").read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            parent = next((line.split()[1] for line in status.splitlines() if line.startswith("PPid:")), "")
+            children.setdefault(parent, []).append(base)
+    level = [str(pid)]
+    for _ in range(4):
+        found = [base for parent in level for base in children.get(parent, [])]
+        if any(named(base, 2) for base in found):
+            return True
+        level = [base.name for base in found]
+    return False
+
+
+def process_belongs(pid, app_ids, proc="/proc") -> bool:
+    """A folyamat (vagy valamelyik közeli szülője) a keresett program-e. Arra az esetre, ha az ablak
+    neve semmiben nem hasonlít a menübejegyzésre."""
+    wanted = {_plain(name) for name in app_ids if len(_plain(name)) > 2}
+    for _ in range(4):
+        if pid <= 1 or pid == os.getpid():
+            return False
+        base = Path(proc) / str(pid)
+        try:
+            words = _words(base)[:2]
+            status = (base / "status").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return False
+        names = {_plain(Path(word).name.removesuffix(".py")) for word in words if word and not word.startswith("-")}
+        try:
+            names.add(_plain(Path(os.readlink(base / "exe")).name))
+        except OSError:
+            pass
+        try:
+            scope = (base / "cgroup").read_text(encoding="utf-8", errors="replace").strip().rsplit("/", 1)[-1]
+            names.update(_plain(part) for part in scope.replace("\\x2d", "-").split("-"))
+        except OSError:
+            pass
+        if names & wanted:
+            return True
+        parent = next((line.split()[1] for line in status.splitlines() if line.startswith("PPid:")), "0")
+        pid = int(parent)
+    return False
+
+
+def placement_script(app_ids, pane, service, path, token, *, discover=False, title="", window_id="", sweep=False):
+    """window_id: ha már tudjuk, melyik ablak az, csak azt helyezi el. sweep: a program legfelső ablakát,
+    bárhol is van (ha az indításkor nem sikerült elkapni)."""
     names = json.dumps(app_ids, ensure_ascii=True)
+    plain = json.dumps(sorted({_plain(name) for name in (*app_ids, title) if len(_plain(name)) > 2}))
+    start_of_title = json.dumps(_plain(title) if len(_plain(title)) > 4 else "")
     geometry = json.dumps(dict(x=pane.x(), y=pane.y(), width=pane.width(), height=pane.height()))
     endpoint = ", ".join(json.dumps(value) for value in (service, path, QUICK_WINDOWS_INTERFACE))
     ticket = json.dumps(token)
     start = """
 const stacked = workspace.stackingOrder || workspace.windowList();
 const existing = Array.from(stacked).reverse().find(window => {
-    if (!matches(window)) return false;
-    const frame = window.frameGeometry;
-    return frame.x >= pane.x - 24 && frame.x < pane.x + pane.width &&
-           frame.y >= pane.y - 24 && frame.y < pane.y + pane.height;
+    return matches(window) && inPane(window);
 });
 if (existing) track(existing);
+else {
+    // terminálban futó vagy más nevű program: a Kapocs a folyamatok alapján dönt
+    for (const window of Array.from(stacked).reverse())
+        if (window.normalWindow && inPane(window)) report("candidate", String(window.internalId) + "|" + String(window.pid));
+    report("missing", "");
+}
+""" if discover else """
+const stacked = workspace.stackingOrder || workspace.windowList();
+const lost = Array.from(stacked).reverse().find(window => !window.minimized && !window.transient && matches(window));
+if (lost) settle(lost);
 else report("missing", "");
-""" if discover else """workspace.windowAdded.connect(place);
+""" if sweep else f"""
+const chosen = Array.from(workspace.windowList()).find(window => String(window.internalId) === {json.dumps(window_id)});
+if (chosen) {{
+    settle(chosen);
+    workspace.windowAdded.connect(followed);
+}}
+else report("missing", "");
+""" if window_id else """workspace.windowAdded.connect(added);
 workspace.windowActivated.connect(reused);"""
     return f"""
 const names = {names};
+const plain = {plain};
+const title = {start_of_title};
+const timers = [];
 const pane = {geometry};
+function simple(text) {{
+    return Array.from(String(text).toLowerCase()).filter(
+        ch => ch !== ch.toUpperCase() || (ch >= "0" && ch <= "9")).join("");
+}}
 function matches(window) {{
     if (!window.normalWindow || window.fullScreen) return false;
     const app = String(window.desktopFileName).toLowerCase().replace(/\\.desktop$/, "").split("/").pop();
     const cls = String(window.resourceClass).toLowerCase();
-    return names.includes(app) || names.includes(cls);
+    return names.includes(app) || names.includes(cls) || plain.includes(simple(app)) || plain.includes(simple(cls));
+}}
+function inPane(window) {{
+    const frame = window.frameGeometry;
+    return frame.x >= pane.x - 24 && frame.x < pane.x + pane.width &&
+           frame.y >= pane.y - 24 && frame.y < pane.y + pane.height;
 }}
 function report(event, id) {{
     if ({json.dumps(service)}) callDBus({endpoint}, "windowEvent", {ticket}, event, id);
 }}
+function after(ms, work) {{
+    if (typeof QTimer === "undefined") {{
+        work();
+        return;
+    }}
+    const timer = new QTimer();
+    timers.push(timer);                      // hivatkozás nélkül idő előtt megszűnhetne
+    timer.interval = ms;
+    timer.timeout.connect(function () {{
+        timer.stop();
+        work();
+    }});
+    timer.start();
+}}
+let current = "";                            // a követett ablak
+let gone = false;                            // az ideiglenes ablak már eltűnt
+let firstArea = 0;
+let started = 0;
 function track(window) {{
     const id = String(window.internalId);
+    current = id;
+    gone = false;
     function activated(active) {{
-        if (active && String(active.internalId) === id) report("active", id);
+        if (current === id && active && String(active.internalId) === id) report("active", id);
     }}
     function removed(closed) {{
         if (String(closed.internalId) !== id) return;
         workspace.windowActivated.disconnect(activated);
         workspace.windowRemoved.disconnect(removed);
-        report("closed", id);
+        if (current !== id) return;                      // már az igazi ablakot követjük
+        gone = true;
+        const finish = function () {{ if (current === id && gone) report("closed", id); }};
+        // induláskor az ideiglenes ablak után még jöhet az igazi: addig ne vegyük bezártnak
+        if (Date.now() - started < 10000) after(2500, finish);
+        else finish();
     }}
     let framed = null;
     function shape() {{
+        if (current !== id) return;
         // Az üvegkeret csak addig látszik, amíg az ablak a kijelölt helyén van.
         const f = window.frameGeometry;
         const now = !window.minimized && !window.fullScreen &&
@@ -132,24 +279,76 @@ function track(window) {{
     activated(workspace.activeWindow);
     shape();
 }}
-function place(window) {{
-    if (!matches(window)) return;
-    workspace.windowAdded.disconnect(place);
-    workspace.windowActivated.disconnect(reused);
+function settle(window) {{
+    const size = window.frameGeometry;
+    firstArea = size.width * size.height;
+    if (!started) started = Date.now();
     if ({json.dumps(service)}) track(window);
     if (!window.moveable) return;
-    window.setMaximize(false, false);
-    const previous = window.frameGeometry;
-    window.frameGeometry = {{
-        x: pane.x,
-        y: pane.y,
-        width: window.resizeable ? pane.width : previous.width,
-        height: window.resizeable ? pane.height : previous.height
-    }};
+    function put() {{
+        window.setMaximize(false, false);
+        const previous = window.frameGeometry;
+        window.frameGeometry = {{
+            x: pane.x,
+            y: pane.y,
+            width: window.resizeable ? pane.width : previous.width,
+            height: window.resizeable ? pane.height : previous.height
+        }};
+    }}
+    // Sok program indulás után visszaugrik a saját elmentett helyére: az első pár másodpercben
+    // ilyenkor vissza a kijelölt helyre. Ha a felhasználó húzza, nem szól bele.
+    const since = Date.now();
+    let tries = 8;
+    function hold() {{
+        if (current !== String(window.internalId) && {json.dumps(bool(service))}) return;
+        if (tries <= 0 || Date.now() - since > 4000 || window.move || window.resize || window.minimized) return;
+        const f = window.frameGeometry;
+        if (Math.abs(f.x - pane.x) < 4 && Math.abs(f.y - pane.y) < 4 &&
+            (!window.resizeable || Math.abs(f.width - pane.width) < 4 && Math.abs(f.height - pane.height) < 4)) return;
+        tries--;
+        put();
+    }}
+    put();
+    if (window.frameGeometryChanged) window.frameGeometryChanged.connect(hold);
+    if (typeof QTimer !== "undefined") {{
+        const later = new QTimer();
+        timers.push(later);                  // hivatkozás nélkül idő előtt megszűnhetne
+        later.interval = 500;
+        let rounds = 6;
+        later.timeout.connect(function () {{
+            hold();
+            if (--rounds <= 0) later.stop();
+        }});
+        later.start();
+    }}
+}}
+function take(window) {{
+    workspace.windowAdded.disconnect(added);
+    workspace.windowActivated.disconnect(reused);
+    workspace.windowAdded.connect(followed);
+    settle(window);
+}}
+// Több program először egy ideiglenes (üres vagy nagyon kicsi) ablakot hoz létre, és csak utána az igazit.
+function followed(window) {{
+    if (!window || window.transient || String(window.internalId) === current) return;
+    if (Date.now() - started > 10000) {{
+        workspace.windowAdded.disconnect(followed);
+        return;
+    }}
+    const size = window.frameGeometry;
+    if (matches(window) && (gone || firstArea < 0.4 * size.width * size.height)) settle(window);
+}}
+function added(window) {{
+    if (!window) return;
+    if (matches(window)) take(window);
+    else if (window.normalWindow && !window.fullScreen && !window.transient) {{
+        if (title && simple(window.caption).startsWith(title)) take(window);
+        else report("candidate", String(window.internalId) + "|" + String(window.pid));
+    }}
 }}
 // Az egypéldányos program új ablak helyett a már futót hozza előre.
 function reused(window) {{
-    if (window) place(window);
+    if (window && matches(window)) take(window);
 }}
 {start}
 """
@@ -200,11 +399,59 @@ def _run_script(name, source):
     return False
 
 
+TAB_WIDTH, TAB_MIN_WIDTH = 160, 100
+
+
+class HeaderTab(QToolButton):
+    """Egy megnyitott program vagy webkártya füle a fejlécben; a programokén bezáró X van a jobb felső sarokban."""
+    def __init__(self, label, icon, parent=None, on_close=None):
+        super().__init__(parent)
+        self.label, self.on_close, self.close_button = label, on_close, None
+        self.setAutoRaise(True)
+        self.setCheckable(True)
+        self.setIcon(icon)
+        self.setIconSize(QSize(20, 20))
+        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.setToolTip(label)
+        self.setAccessibleName(label)
+        self.setStyleSheet(HEADER_TAB_QSS)
+        if on_close is not None:
+            x = self.close_button = QToolButton(self)
+            x.setText("✕")
+            x.setFixedSize(16, 16)
+            x.setCursor(Qt.CursorShape.PointingHandCursor)
+            x.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            x.setToolTip(f"{label} bezárása")
+            x.setAccessibleName(x.toolTip())
+            x.setStyleSheet("QToolButton { border: none; border-radius: 8px; padding: 0; font-size: 10px;"
+                            " background: transparent; }"
+                            "QToolButton:hover { background: #D64545; color: white; }")
+            x.clicked.connect(lambda: on_close())
+        self.set_width(TAB_WIDTH)
+
+    def set_width(self, width):
+        self.setFixedWidth(width)
+        room = width - self.iconSize().width() - 24 - (16 if self.close_button is not None else 0)
+        self.setText(self.fontMetrics().elidedText(self.label, Qt.TextElideMode.ElideRight, room))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.close_button is not None:
+            self.close_button.move(self.width() - self.close_button.width() - 2, 2)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.MiddleButton and self.on_close is not None:
+            self.on_close()
+            return
+        super().mouseReleaseEvent(event)
+
+
 @pyqtClassInfo("D-Bus Interface", QUICK_WINDOWS_INTERFACE)
 class QuickWindows(QObject):
     def __init__(self, window):
         super().__init__(window)
         self.window = window
+        self.closed = False
         self.entries = {}
         self.active = None
         self.bus = QDBusConnection.sessionBus()
@@ -237,10 +484,17 @@ class QuickWindows(QObject):
         app.installEventFilter(self)
         app.aboutToQuit.connect(self.close)
 
+    def later(self, ms, work):
+        """Késleltetett hívás, amely a főablakkal együtt megszűnik: kilépéskor ne nyúljon a már törölt gombokhoz."""
+        timer = QTimer(self, singleShot=True, interval=ms)
+        timer.timeout.connect(lambda: None if self.closed else work())
+        timer.timeout.connect(timer.deleteLater)
+        timer.start()
+
     def width_menu(self, pos):
         menu = QMenu(self.panel)
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        fill_width_menu(menu.addMenu("Programok szélessége"), self.window)
+        fill_width_menu(menu.addMenu("Képernyő leosztása"), self.window)
         menu.popup(self.panel.mapToGlobal(pos))
 
     def eventFilter(self, receiver, event):
@@ -294,7 +548,7 @@ class QuickWindows(QObject):
                 _forget_shortcut(action)
         self.shortcut_script = self.shortcut_keys = None
 
-    def arm(self, item, pane, *, discover=False):
+    def arm(self, item, pane, *, discover=False, window_id="", sweep=False):
         if discover and not self.registered:
             return
         self.frame_pane = QRect(pane)
@@ -302,11 +556,23 @@ class QuickWindows(QObject):
         token = "kapocs-quick-launch-" + uuid.uuid4().hex
         self.entries[token] = {"item": item, "id": None, "button": None}
         service = self.bus.baseService() if self.registered else ""
-        source = placement_script(_app_ids(item["target"]), pane, service, self.path, token, discover=discover)
+        source = placement_script(_app_ids(item["target"]), pane, service, self.path, token, discover=discover,
+                                  title=_app_title(item["target"]), window_id=window_id, sweep=sweep)
         if not _run_script(token, source):
             self.entries.pop(token)
             return
-        QTimer.singleShot(60000, lambda: self.expire(token))
+        self.later(60000, lambda: self.expire(token))
+
+    def rescue(self, item):
+        """Pár másodperccel az indítás után: ha az ablak mégsem került a helyére, megkeresi és odateszi."""
+        tokens = [token for token, entry in self.entries.items() if entry["item"] is item]
+        if self.frame_pane is None or any(self.entries[token].get("framed") for token in tokens):
+            return
+        pane = QRect(self.frame_pane)
+        for token in tokens:
+            if self.entries[token]["id"] is not None:     # a még várakozó marad: lassan induló program is lehet
+                self.remove(token)
+        self.arm(item, pane, sweep=True)
 
     def resize_windows(self, pane):
         """A már nyitott programok átméretezése, majd újra figyelése az új helyükön."""
@@ -333,16 +599,16 @@ for (const window of Array.from(workspace.windowList())) {{
 """
         if not _run_script(name, source):
             return
-        items = [entry["item"] for entry in opened]
+        items = [(entry["item"], entry["id"]) for entry in opened]
         for token in [token for token, entry in self.entries.items() if entry["id"] is not None]:
             self.remove(token)
 
         def watch_again():
             _unload(name)
-            for item in items:
-                self.arm(item, pane, discover=True)
+            for item, window_id in items:             # ugyanazokat az ablakokat, bármi is a nevük
+                self.arm(item, pane, window_id=window_id)
 
-        QTimer.singleShot(400, watch_again)
+        self.later(400, watch_again)
 
     def expire(self, token):
         if token in self.entries and self.entries[token]["id"] is None:
@@ -362,12 +628,16 @@ for (const window of Array.from(workspace.windowList())) {{
 
     def close(self):
         self.release_shortcuts()
+        self.closed = True
         for token in list(self.entries):
             _unload(token)
+        self.entries.clear()
         self.bus.unregisterObject(self.path)
 
     @pyqtSlot(str, str, str)
     def windowEvent(self, token, event, window_id):
+        if self.closed:
+            return
         if token == "shortcut":
             if event in ("next", "previous"):
                 self.cycle(1 if event == "next" else -1, keep_focus=False)
@@ -375,27 +645,35 @@ for (const window of Array.from(workspace.windowList())) {{
         entry = self.entries.get(token)
         if entry is None:
             return
+        if event == "candidate":
+            found, _, pid = window_id.partition("|")
+            if entry["id"] is None and pid.isdigit():
+                self.later(0, lambda: self.consider(token, found, int(pid)))
+            return
         if event == "missing" and entry["id"] is None:
-            QTimer.singleShot(0, lambda: self.expire(token))
+            self.later(0, lambda: self.expire(token))
             return
         if event == "open" and entry["id"] is None:
             if any(other["id"] == window_id for other in self.entries.values()):
-                QTimer.singleShot(0, lambda: self.expire(token))
+                self.later(0, lambda: self.expire(token))
                 return
             from ..kezdolap_gyors import quick_action_icon
 
             item = entry["item"]
-            button = self.header_button(item["label"], quick_action_icon(item))
+            button = self.header_button(item["label"], quick_action_icon(item), lambda: self.close_window(token))
             button.clicked.connect(lambda: self.activate(token))
             self.row.addWidget(button)
             entry.update(id=window_id, button=button)
             if self.active is None:
                 self.active = token
-            QTimer.singleShot(0, self.bind_shortcuts)
+            self.later(0, self.bind_shortcuts)
+        elif event == "open":                          # az ideiglenes ablak után megjött az igazi
+            if not any(other["id"] == window_id for other in self.entries.values()):
+                entry.update(id=window_id, framed=False)
         elif entry["id"] != window_id:
             return
         elif event == "closed":
-            QTimer.singleShot(0, lambda: self.remove(token) if token in self.entries else None)
+            self.later(0, lambda: self.remove(token) if token in self.entries else None)
             return
         elif event == "active":
             if time.monotonic() >= self.quiet_until:      # webkártyára váltáskor a programok félreállnak
@@ -403,6 +681,22 @@ for (const window of Array.from(workspace.windowList())) {{
         elif event in ("framed", "unframed"):
             entry["framed"] = event == "framed"
         self.refresh()
+
+    def consider(self, token, window_id, pid, waits=(400, 1200)):
+        """Új ablak, amelynek a neve nem árulja el, hogy a most indított programé: a folyamata dönt."""
+        entry = self.entries.get(token)
+        if entry is None or entry["id"] is not None or self.frame_pane is None:
+            return
+        item = entry["item"]
+        ids = _app_ids(item["target"])
+        mine = (terminal_runs if runs_in_terminal(item["target"]) else process_belongs)(pid, ids)
+        if not mine:
+            if waits:                                 # a terminál a programot csak az ablaka után indítja el
+                self.later(waits[0], lambda: self.consider(token, window_id, pid, waits[1:]))
+            return
+        pane = QRect(self.frame_pane)
+        self.remove(token)
+        self.arm(item, pane, window_id=window_id)
 
     def refresh(self):
         opened = 0
@@ -414,6 +708,7 @@ for (const window of Array.from(workspace.windowList())) {{
         for key, button in self.web_buttons.items():
             button.setChecked(key == self.active)
             opened += 1
+        self.fit_tabs()
         self.panel.setVisible(opened > 0)
         self.show_frame()
 
@@ -421,6 +716,9 @@ for (const window of Array.from(workspace.windowList())) {{
         """Vékony üvegkeret a program ablaka mögött, ugyanakkora, mint a webkártyáé."""
         wanted = (self.frame_pane is not None and not self.window.ctrl.locked
                   and any(entry.get("framed") for entry in self.entries.values()))
+        dash = getattr(self.window.home_page, "dash", None)
+        if hasattr(dash, "set_beside"):                   # a Kezdőlap kártyái elférjenek az ablak mellett
+            dash.set_beside(dash.mapFromGlobal(QPoint(self.frame_pane.left() - GAP, 0)).x() if wanted else 0)
         if not wanted:
             if self.frame is not None:
                 self.frame.hide()
@@ -448,21 +746,31 @@ for (const window of Array.from(workspace.windowList())) {{
         elif opened and not keep_focus:
             self.activate(opened[0])                 # egyetlen programnál azt hozza előre
 
-    def header_button(self, label, icon):
-        button = QToolButton(self.panel)
-        button.setAutoRaise(True)
-        button.setCheckable(True)
-        button.setIcon(icon)
-        button.setIconSize(QSize(20, 20))
-        button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        button.setText(button.fontMetrics().elidedText(label, Qt.TextElideMode.ElideRight, 112))
-        button.setToolTip(label)
-        button.setAccessibleName(label)
-        button.setStyleSheet(
-            "QToolButton { border: 1px solid transparent; border-radius: 6px; padding: 3px; }"
-            "QToolButton:hover { background: rgba(67, 117, 204, 38); }"
-            "QToolButton:checked { background: rgba(67, 117, 204, 84); border-color: #4874bd; }")
-        return button
+    def header_button(self, label, icon, on_close=None):
+        return HeaderTab(label, icon, self.panel, on_close)
+
+    def fit_tabs(self):
+        """Sok fülnél vagy keskeny ablaknál keskenyebbek, hogy a fejléc többi része is elférjen."""
+        tabs = [entry["button"] for entry in self.entries.values() if isinstance(entry["button"], HeaderTab)]
+        tabs += list(self.web_buttons.values())
+        if tabs:
+            room = self.panel.window().width() * 2 // 5
+            for tab in tabs:
+                tab.set_width(max(TAB_MIN_WIDTH, min(TAB_WIDTH, room // len(tabs))))
+
+    def close_window(self, token):
+        """Bezárást kér a programtól, mint az ablaka X gombja: a mentetlen munkára rákérdezhet.
+        A fül akkor tűnik el, amikor az ablak valóban bezárult."""
+        entry = self.entries.get(token)
+        if self.window.ctrl.locked or entry is None or entry["id"] is None:
+            return
+        name = "kapocs-quick-close-" + uuid.uuid4().hex
+        if _run_script(name, f"""
+const window = Array.from(workspace.windowList()).find(
+    candidate => String(candidate.internalId) === {json.dumps(entry["id"])});
+if (window && window.closeable) window.closeWindow();
+"""):
+            self.later(1000, lambda: _unload(name))
 
     # --- webkártyák a fejlécben
     def sync_web(self, *_):
@@ -487,7 +795,7 @@ for (const window of Array.from(workspace.windowList())) {{
             self.active = None
         self.refresh()
         if signature:
-            QTimer.singleShot(0, self.bind_shortcuts)
+            self.later(0, self.bind_shortcuts)
 
     def web_icons(self, name):
         for (_cid, title, url), button in zip(self.web_signature or [], self.web_buttons.values()):
@@ -508,7 +816,7 @@ const ids = {json.dumps(ids)};
 for (const window of Array.from(workspace.windowList()))
     if (ids.includes(String(window.internalId)) && window.minimizable) window.minimized = true;
 """):
-                QTimer.singleShot(1000, lambda: _unload(name))
+                self.later(1000, lambda: _unload(name))
         self.quiet_until = time.monotonic() + 0.8
         self.active = "web:" + cid
         panel = getattr(self.window, "web_panel", None)
@@ -542,7 +850,7 @@ if (window) {{
         if _run_script(name, source):
             self.active = token
             self.refresh()
-            QTimer.singleShot(1000, lambda: _unload(name))
+            self.later(1000, lambda: _unload(name))
 
 
 def webcard_column(window):
@@ -586,12 +894,17 @@ def set_quick_width(window, pct):
         manager.resize_windows(pane)
 
 
+def split_label(pct: int) -> str:
+    """A leosztás felirata: a bal oldal a Kapocsé, a jobb a megnyitott programé."""
+    return f"bal {100 - pct}%  ·  jobb {pct}%"
+
+
 def fill_width_menu(menu, window):
     """A megnyitott programok szélességének választéka (a szerkesztősávban és a fülek jobb gombján)."""
     menu.clear()
     current = quick_width(window)
     choices = [(0, "Automatikus (mint a webkártya, különben a képernyő fele)")]
-    choices += [(pct, f"{pct}%") for pct in PANEL_PCT_PRESETS]
+    choices += [(pct, split_label(pct)) for pct in PANEL_PCT_PRESETS]
     for pct, label in choices:
         action = menu.addAction(label)
         action.setCheckable(True)
@@ -599,11 +912,11 @@ def fill_width_menu(menu, window):
         action.triggered.connect(lambda _=False, pct=pct: set_quick_width(window, pct))
     menu.addSeparator()
     own = current and current not in PANEL_PCT_PRESETS
-    custom = menu.addAction(f"Egyéni ({current}%)…" if own else "Egyéni…")
+    custom = menu.addAction(f"Egyéni ({split_label(current)})…" if own else "Egyéni…")
 
     def ask():
         pct, ok = QInputDialog.getInt(
-            window, "Programok szélessége", "A megnyitott programok szélessége a képernyő százalékában:",
+            window, "Képernyő leosztása", "Ekkora részt kap jobb oldalt a megnyitott program (%):",
             current or 50, PANEL_PCT_RANGE[0], PANEL_PCT_RANGE[1], 1)
         if ok:
             set_quick_width(window, pct)
@@ -666,4 +979,6 @@ def arm_quick_launch(window, item):
             manager.activate(token)
             return True
     manager.arm(item, pane)
+    if not runs_in_terminal(item["target"]):         # a terminál neve nem árulja el, melyik ablak az
+        manager.later(3500, lambda: manager.rescue(item))
     return False

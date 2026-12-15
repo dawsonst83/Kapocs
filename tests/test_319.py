@@ -1,6 +1,7 @@
 """A 3.1.9 újdonságai: ütközés másoláskor, húzás mappába, üvegárnyalat, webkártya, felső könyvjelzők, túrbó."""
 import os
 import sqlite3
+import sys
 import time
 from types import SimpleNamespace
 
@@ -177,6 +178,69 @@ def test_uveg_arnyalata_olvashato_marad():
         assert glass_color(1, 2, 3, 4, True).getRgb() == (1, 2, 3, 4)
     finally:
         set_glass_shade(50)
+
+
+def test_sajat_hatterkep_elesen(app, tmp_path):
+    from PyQt6.QtGui import QColor, QImage, QPainter
+    from kapocs.ablak import GlassCentral, background_blur
+    path = str(tmp_path / "csikos.png")
+    img = QImage(800, 400, QImage.Format.Format_RGB32)
+    img.fill(QColor("white"))
+    p = QPainter(img)
+    for x in range(0, 800, 8):
+        p.fillRect(x, 0, 4, 400, QColor("black"))
+    p.end()
+    assert img.save(path)
+    central = GlassCentral()
+    central.resize(800, 400)
+
+    def spread():
+        row = central.background().toImage()
+        values = [row.pixelColor(x, 200).lightness() for x in range(200, 400)]
+        return max(values) - min(values)
+    central.configure(True, "image", image=path, blur=False)
+    sharp = central.background()
+    assert spread() > 180 and central.background() is sharp        # éles, és nem rajzolja újra feleslegesen
+    central.configure(True, "image", image=path, blur=True)
+    assert spread() < 40
+    central.resize(300, 500)                                       # más arányú ablakot is kitölt
+    central.configure(True, "image", image=path, blur=False)
+    assert central.background().deviceIndependentSize().toSize() == central.size()
+    settings = QSettings(str(tmp_path / "h.ini"), QSettings.Format.IniFormat)
+    assert not background_blur(settings, "image") and background_blur(settings, "wallpaper")
+    settings.setValue("glass/blur", True)
+    assert background_blur(settings, "image")
+    central.deleteLater()
+
+
+def test_uveg_atlatszosaga(shared_ctrl, app):
+    from kapocs.beallitasok import SettingsDialog
+    from kapocs.common import GLASS_CLEAR_KEY, glass_clear, glass_color, set_glass_clear
+    from kapocs.kezdolap_elemek import home_style
+    try:
+        assert glass_clear() == 0 and glass_color(28, 33, 40, 175, True).alpha() == 175
+        set_glass_clear(50)
+        assert glass_color(28, 33, 40, 175, True).alpha() == 88
+        set_glass_clear(100)
+        assert glass_color(28, 33, 40, 175, True).alpha() == 0
+        assert glass_color(53, 56, 76, 195, True, solid=True).alpha() == 195     # a kinyíló sáv olvasható marad
+        for dark in (True, False):
+            assert ",0)" in home_style(True, dark) and "palette(base)" in home_style(False, dark)
+        set_glass_clear("rossz")
+        assert glass_clear() == 0
+        dialog = SettingsDialog(shared_ctrl)
+        dialog.clear_btn.click()
+        assert dialog.glass_clear.value() == 100 and dialog.clear_label.text() == "100%"
+        from PyQt6.QtTest import QTest
+        QTest.qWait(150)
+        assert glass_clear() == 100                        # azonnali előnézet
+        dialog.reject()
+        assert glass_clear() == 0                          # Mégse: vissza
+        assert not shared_ctrl.settings.contains(GLASS_CLEAR_KEY)
+        dialog.deleteLater()
+    finally:
+        set_glass_clear(0)
+        shared_ctrl.window.apply_glass()
 
 
 @pytest.fixture
@@ -469,6 +533,9 @@ def test_programablak_uvegkerete(app, monkeypatch):
         assert f'"width": {pane.width() - 2 * FRAME}' in scripts[0] and "frameGeometryChanged" in scripts[0]
         manager.windowEvent(token, "open", "w1")
         assert manager.frame is None
+        manager.windowEvent(token, "open", "w0")              # ideiglenes ablak helyett az igazi
+        assert manager.entries[token]["id"] == "w0"
+        manager.windowEvent(token, "open", "w1")
         manager.windowEvent(token, "framed", "w1")
         assert manager.frame.isVisible() and manager.frame.size() == pane.size()
         assert manager.frame.mapToGlobal(manager.frame.rect().topLeft()) == pane.topLeft()
@@ -523,6 +590,270 @@ def test_programablak_azonositoi(tmp_path):
     assert "windowActivated.connect(reused)" in script
 
 
+KWIN = """
+function Signal() { this.list = []; }
+Signal.prototype.connect = function (f) { this.list.push(f); };
+Signal.prototype.disconnect = function (f) { this.list = this.list.filter(g => g !== f); };
+Signal.prototype.emit = function () { for (const f of this.list.slice()) f.apply(null, arguments); };
+var calls = [];
+function callDBus(service, path, face, method, token, event, id) { calls.push(event + ":" + id); }
+function QTimer() { this.timeout = new Signal(); QTimer.all.push(this); }
+QTimer.all = [];
+QTimer.prototype.start = function () { this.on = true; };
+QTimer.prototype.stop = function () { this.on = false; };
+function makeWindow(id, extra) {
+    const w = Object.assign({internalId: id, normalWindow: true, fullScreen: false, desktopFileName: "", pid: 4242,
+        resourceClass: "", caption: "", moveable: true, resizeable: true, minimized: false, transient: false,
+        move: false, resize: false, setMaximize() {}, frameGeometryChanged: new Signal()}, extra);
+    let box = w.tiny ? {x: 80, y: 40, width: 120, height: 80} : {x: 80, y: 40, width: 1690, height: 900};
+    Object.defineProperty(w, "frameGeometry", {get() { return box; },
+        set(v) { box = v; w.frameGeometryChanged.emit(); }});
+    return w;
+}
+var windows = [];
+var workspace = {windowAdded: new Signal(), windowActivated: new Signal(), windowRemoved: new Signal(),
+    activeWindow: null, windowList: () => windows, stackingOrder: windows};
+"""
+
+
+def test_programablak_barmilyen_programot_a_helyere_tesz(app, tmp_path):
+    """A KWin-szkript valódi futtatása (ugyanaz a JavaScript-motor), utánzott ablakkezelővel."""
+    qml = pytest.importorskip("PyQt6.QtQml")
+    from PyQt6.QtCore import QRect
+    from kapocs.desktop.programablak import _app_ids, _app_title, placement_script
+    entry = tmp_path / "doublecmd.desktop"
+    entry.write_text("[Desktop Entry]\nName=Double Commander\nExec=doublecmd %F\n")
+    ids, title = _app_ids(str(entry)), _app_title(str(entry))
+    pane = QRect(1728, 100, 1696, 1320)
+
+    def run(window, **options):
+        engine = qml.QJSEngine()
+        source = placement_script(ids, pane, ":1.5", "/x", "t", title=title, **options)
+        for code in (KWIN + f"var w = makeWindow('w1', {window});" + ("windows.push(w);" if options else ""), source):
+            result = engine.evaluate(code)
+            assert not result.isError(), result.toString()
+        value = lambda code: engine.evaluate(code).toVariant()
+        if not options:
+            engine.evaluate("workspace.windowAdded.emit(w)")
+        return value
+    box = "[w.frameGeometry.x, w.frameGeometry.y, w.frameGeometry.width, w.frameGeometry.height].join()"
+    place = "1728,100,1696,1320"
+    for window in ("{resourceClass: 'doublecmd'}", "{resourceClass: 'Double-Commander'}",
+                   "{desktopFileName: '/usr/share/applications/doublecmd.desktop'}",
+                   "{resourceClass: 'valami', caption: 'Double Commander 1.2.11~423'}"):
+        value = run(window)
+        assert value(box) == place and "framed:w1" in value("calls.join()"), window
+    # visszaugrik a saját elmentett helyére: vissza a kijelöltre; ha a felhasználó húzza, nem szól bele
+    value = run("{resourceClass: 'doublecmd'}")
+    value("w.frameGeometry = {x: 80, y: 40, width: 1690, height: 900}")
+    assert value(box) == place
+    value("w.move = true; w.frameGeometry = {x: 5, y: 5, width: 600, height: 400}")
+    assert value(box) == "5,5,600,400"
+    # először ideiglenes ablak jön, az eltűnik, és csak utána az igazi: azt kell a helyére tenni
+    second = """var w2 = makeWindow('w2', {resourceClass: 'doublecmd'}); windows.push(w2); workspace.windowAdded.emit(w2);
+        [w2.frameGeometry.x, w2.frameGeometry.y, w2.frameGeometry.width, w2.frameGeometry.height].join()"""
+    ticks = "QTimer.all.slice().forEach(t => { if (t.on) t.timeout.emit(); });"
+    value = run("{resourceClass: 'doublecmd'}")
+    value("workspace.windowRemoved.emit(w)")
+    assert "closed" not in value("calls.join()")
+    assert value(second) == place and "open:w2" in value("calls.join()") and "framed:w2" in value("calls.join()")
+    value(ticks)
+    assert "closed" not in value("calls.join()")                          # az ideiglenes nem számít bezárásnak
+    # az ideiglenes ablak megmarad, de apró
+    value = run("{resourceClass: 'doublecmd', tiny: true}")
+    assert value(second) == place
+    # rendes ablak mellé nyitott második: az elsőt követi tovább
+    value = run("{resourceClass: 'doublecmd'}")
+    assert value(second) == "80,40,1690,900"
+    # utólagos mentés: a középen maradt ablakot is megtalálja
+    assert run("{resourceClass: 'doublecmd'}", sweep=True)(box) == place
+    assert run("{resourceClass: 'firefox'}", sweep=True)("calls.join()") == "missing:"
+    # ha nem jön másik, a bezárás kis késéssel érvényes
+    value = run("{resourceClass: 'doublecmd'}")
+    value("workspace.windowRemoved.emit(w)")
+    value(ticks)
+    assert value("calls.join()").endswith("closed:w1")
+    # ismeretlen nevű ablak: a Kapocs a folyamata alapján dönt, addig nem nyúl hozzá
+    value = run("{resourceClass: 'mas', caption: 'Egyéb'}")
+    assert value(box) == "80,40,1690,900" and value("calls.join()") == "candidate:w1|4242"
+    assert run("{resourceClass: 'mas'}", window_id="w1")(box) == place
+    # a Kapocs újraindulásakor a helyén lévő, más nevű ablakról is a folyamata dönt; a máshol lévőről nem kérdez
+    inside = "{resourceClass: 'org.kde.konsole'}); w.frameGeometry = {x: 1728, y: 100, width: 900, height: 700}; void (0"
+    assert run(inside, discover=True)("calls.join()") == "candidate:w1|4242,missing:"
+    assert run("{resourceClass: 'org.kde.konsole'}", discover=True)("calls.join()") == "missing:"
+
+
+def test_terminalos_program_is_a_helyere_kerul(app, tmp_path, monkeypatch):
+    """btop: az ablak a Konsole-é. Késve induló programnál is, és a leosztás váltása után is megmarad."""
+    from PyQt6.QtCore import QRect
+    from PyQt6.QtWidgets import QHBoxLayout, QWidget
+    from kapocs.desktop import programablak as B
+    monkeypatch.setattr(B, "QDBusConnection", SimpleNamespace(
+        sessionBus=lambda: SimpleNamespace(registerObject=lambda *args: True, baseService=lambda: ":1.5",
+                                           unregisterObject=lambda path: None),
+        RegisterOption=SimpleNamespace(ExportAllSlots=0)))
+    monkeypatch.setattr(B, "_unload", lambda name: None)
+    scripts, answers = [], [False, True]
+    monkeypatch.setattr(B, "_run_script", lambda name, source: scripts.append((name, source)) or True)
+    monkeypatch.setattr(B, "terminal_runs", lambda pid, ids: pid == 77 and answers.pop(0))
+    entry = tmp_path / "btop.desktop"
+    entry.write_text("[Desktop Entry]\nName=btop++\nExec=btop\nTerminal=true\n")
+    window = QWidget()
+    window.central, window.side = QWidget(window), QWidget(window)
+    window.ctrl = SimpleNamespace(locked=False, opt=lambda key, default: default)
+    window.home_page = SimpleNamespace(header_layout=QHBoxLayout(QWidget(window)))
+    window.home_page.header_layout.addWidget(QWidget())
+    manager = B.QuickWindows(window)
+    try:
+        manager.arm(dict(kind="app", label="btop++", target=str(entry)), QRect(800, 100, 900, 700))
+        item = manager.entries[next(iter(manager.entries))]["item"]
+        manager.entries[next(iter(manager.entries))]["framed"] = True
+        manager.rescue(item)                                              # a helyén van: nincs teendő
+        assert len(scripts) == 1
+        manager.entries[next(iter(manager.entries))]["framed"] = False
+        manager.rescue(item)
+        assert len(manager.entries) == 2 and "const lost" in scripts[-1][1]
+        manager.windowEvent(list(manager.entries)[1], "missing", "")       # még nem indult el: tovább vár rá
+        assert _wait(app, lambda: len(manager.entries) == 1, 3)
+        first = next(iter(manager.entries))
+        manager.windowEvent(first, "candidate", "k1|12")                 # egy másik, közben nyíló ablak
+        manager.windowEvent(first, "candidate", "k2|77")
+        assert _wait(app, lambda: first not in manager.entries, 3)
+        token = next(iter(manager.entries))
+        assert len(manager.entries) == 1 and '=== "k2"' in scripts[-1][1]
+        manager.windowEvent(token, "open", "k2")
+        manager.resize_windows(QRect(600, 100, 1100, 700))               # leosztás váltása
+        assert _wait(app, lambda: len(manager.entries) == 1 and token not in manager.entries, 3)
+        assert '=== "k2"' in scripts[-1][1] and '"width": 1086' in scripts[-1][1]
+    finally:
+        app.removeEventFilter(manager)
+        app.aboutToQuit.disconnect(manager.close)
+        window.close()
+
+
+def test_kilepes_utan_a_programablak_idozitoi_nem_futnak(app, monkeypatch):
+    """Kilépéskor a gombok már törlődtek; egy hátralévő időzítő korábban hibaablakot hozott fel."""
+    from PyQt6 import sip
+    from PyQt6.QtCore import QRect
+    from PyQt6.QtWidgets import QHBoxLayout, QWidget
+    from kapocs.desktop import programablak as B
+    monkeypatch.setattr(B, "QDBusConnection", SimpleNamespace(
+        sessionBus=lambda: SimpleNamespace(registerObject=lambda *args: True, baseService=lambda: ":1.5",
+                                           unregisterObject=lambda path: None),
+        RegisterOption=SimpleNamespace(ExportAllSlots=0)))
+    monkeypatch.setattr(B, "_unload", lambda name: None)
+    monkeypatch.setattr(B, "_run_script", lambda name, source: True)
+    errors = []
+    monkeypatch.setattr(sys, "excepthook", lambda *args: errors.append(args))
+    for quit_first in (True, False):
+        window = QWidget()
+        window.central, window.side = QWidget(window), QWidget(window)
+        window.ctrl = SimpleNamespace(locked=False, opt=lambda key, default: default)
+        window.home_page = SimpleNamespace(header_layout=QHBoxLayout(QWidget(window)))
+        window.home_page.header_layout.addWidget(QWidget())
+        manager = B.QuickWindows(window)
+        for label in ("nyitva", "nem-jott"):
+            manager.arm(dict(kind="app", label=label, target=f"/nincs/{label}.desktop"), QRect(0, 0, 500, 400))
+        first, second = list(manager.entries)
+        manager.windowEvent(first, "open", "w1")
+        manager.later(30, lambda m=manager, t=second: m.expire(t))     # ez az, ami egy perc múlva jönne
+        if quit_first:
+            manager.close()
+        app.aboutToQuit.disconnect(manager.close)
+        app.removeEventFilter(manager)
+        sip.delete(window)
+        _wait(app, lambda: False, .15)
+    assert not errors
+
+
+def test_kezdolap_kartyai_elfernek_a_programablak_mellett():
+    from PyQt6.QtCore import QRect
+    from kapocs.desktop.szabad_racs import beside_rects
+    rects = {"ido": QRect(0, 0, 860, 300), "naptar": QRect(868, 0, 844, 300), "cpu": QRect(0, 308, 600, 250),
+             "mem": QRect(608, 308, 548, 250), "net": QRect(1164, 308, 548, 250), "web": QRect(1720, 0, 1660, 900)}
+    tall = lambda cid, width: (200, 340 if cid == "naptar" and width < 700 else 100)
+    assert beside_rects(rects, 1712, 3380, 8, tall) == {}                  # pontosan elfér: semmi nem mozdul
+    places = beside_rects(rects, 1368, 3380, 8, tall)                      # 60%-os programablak
+    assert set(places) == set(rects) - {"web"}
+    assert max(r.x() + r.width() for r in places.values()) == 1368
+    boxes = list(places.values())
+    assert not any(a.intersects(b) for i, a in enumerate(boxes) for b in boxes[i + 1:])
+    assert places["naptar"].height() == 340 and places["net"].y() == 348   # ami magasabb lett, lejjebb tolja
+    assert places["cpu"].y() == 308 and places["naptar"].x() - places["ido"].right() - 1 == 8
+    # a keskenyíthetetlen jobb szélső oszlop helyét a tőle balra lévők adják
+    stiff = beside_rects(rects, 1368, 3380, 8, lambda cid, width: (500 if cid == "net" else 200, 100))
+    assert stiff["net"].y() == 308 and stiff["net"].width() == 500 and stiff["mem"].right() + 9 == stiff["net"].x()
+    wide = beside_rects(rects, 1368, 3380, 8, lambda cid, width: (700, 100))   # ha nem fér egymás mellé: alá
+    boxes = list(wide.values())
+    assert all(r.x() >= 0 and r.x() + r.width() <= 1368 for r in boxes)
+    assert not any(a.intersects(b) for i, a in enumerate(boxes) for b in boxes[i + 1:])
+
+
+def test_kezdolap_visszaall_a_programablak_utan(app, tmp_path):
+    from PyQt6.QtWidgets import QLabel
+    from kapocs.desktop.szabad_racs import DesktopDashboard
+    settings = QSettings(str(tmp_path / "b.ini"), QSettings.Format.IniFormat)
+    settings.setValue("home/desktop_card_positions", '{"a": [0, 0], "b": [608, 0], "c": [1300, 0]}')
+    cards = {cid: (QLabel(cid), cid) for cid in "abc"}
+    for card, _title in cards.values():
+        card.setFixedHeight(120)
+    dash = DesktopDashboard(settings, cards, {"a": 4, "b": 4, "c": 4})
+    dash.load_positions()
+    dash.resize(1900, 600)
+    dash.show()
+    dash.place(1900)
+    shape = lambda: {cid: card.geometry().getRect() for cid, (card, _t) in cards.items()}
+    _wait(app, lambda: False, .2)
+    before, saved = shape(), settings.value("home/desktop_card_positions")
+    dash.set_beside(900)
+    _wait(app, lambda: False, .2)
+    after = shape()
+    assert after["a"][2] < before["a"][2] and after["b"][0] + after["b"][2] == 900 and after["c"] == before["c"]
+    runs = []
+    original = dash.grid.arrange
+    dash.grid.arrange = lambda geometry: runs.append(1) or original(geometry)
+    _wait(app, lambda: False, .3)
+    assert len(runs) < 3                                                  # megnyugszik, nem számol folyton
+    dash.set_editing(True)
+    assert shape() == before                                              # szerkesztéskor a valódi helyek
+    dash.set_editing(False)
+    assert shape() == after
+    dash.set_beside(0)
+    assert shape() == before and settings.value("home/desktop_card_positions") == saved
+    dash.close()
+
+
+def test_folyamat_alapjan_is_felismeri(tmp_path):
+    from kapocs.desktop.programablak import process_belongs
+    proc = tmp_path / "proc"
+
+    def add(pid, parent, cmd, scope=""):
+        base = proc / str(pid)
+        base.mkdir(parents=True)
+        (base / "cmdline").write_bytes(cmd.replace(" ", "\0").encode())
+        (base / "status").write_text(f"Name:\tx\nPPid:\t{parent}\n")
+        (base / "cgroup").write_text("0::/user.slice/" + scope + "\n")
+    add(9999900, 1, "/usr/lib/doublecmd/doublecmd")
+    add(9999901, 9999900, "/usr/bin/segito")
+    add(9999902, 1, "/usr/bin/firefox")
+    add(9999903, 1, "/app/bin/furcsa", "app-flatpak-org.pelda.Nezo-77.scope")
+    add(9999904, 1, "/usr/bin/python3 /opt/minta/minta-program.py")
+    from kapocs.desktop.programablak import runs_in_terminal, terminal_runs
+    add(9999910, 1, "/usr/bin/konsole -e btop")
+    add(9999911, 1, "/usr/bin/konsole")
+    add(9999912, 9999911, "/bin/bash")
+    add(9999913, 9999912, "btop")
+    add(9999914, 1, "/usr/bin/konsole")
+    for pid, expected in ((9999910, True), (9999911, True), (9999914, False), (9999902, False)):
+        assert terminal_runs(pid, ["btop"], proc=str(proc)) is expected, pid
+    entry = tmp_path / "btop.desktop"
+    entry.write_text("[Desktop Entry]\nName=btop++\nExec=btop\nTerminal=true\n")
+    assert runs_in_terminal(str(entry)) and not runs_in_terminal(str(tmp_path / "nincs.desktop"))
+    check = lambda pid, *ids: process_belongs(pid, ids, proc=str(proc))
+    assert check(9999900, "doublecmd") and check(9999901, "doublecmd") and not check(9999902, "doublecmd")
+    assert check(9999903, "org.pelda.nezo") and check(9999904, "minta-program") and not check(77777, "doublecmd")
+
+
 def test_uzenet_effekt(app, tmp_path, monkeypatch):
     from kapocs import szoveg_effekt
     from kapocs.szoveg_effekt import TextIn, TextOut
@@ -542,6 +873,147 @@ def test_uzenet_effekt(app, tmp_path, monkeypatch):
     assert not chat.messages and chat.findChildren(TextOut)
     assert _wait(app, lambda: not chat.findChildren(TextOut), 3)
     page.close()
+
+
+@pytest.fixture
+def chat_site():
+    """Egy csevegőre hasonlító oldal, szigorú CSP-vel (mint a Facebooké)."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    body = b"""<!doctype html><meta charset=utf-8><link rel=stylesheet href=/s.css><body>
+    <div id=app><nav id=lista><div class=sor>Minta Anna</div></nav>
+    <main id=fal><div class=buborek>Szia!</div></main><div role=dialog id=ablak>Felugr\xc3\xb3</div></div>"""
+    css = (b"html,body{margin:0;height:100%;background:#18191a;color:#eee;font:15px sans-serif}"
+           b"#app{display:flex;height:100vh;background:#242526}#lista{width:260px;background:#242526}"
+           b"#fal{flex:1;background:#18191a}.buborek{width:120px;margin:20px;padding:9px;background:#0a7cff}"
+           b"#ablak{position:fixed;left:400px;top:150px;width:300px;height:260px;background:#333}"
+           b".feher,.feher body,.feher #app,.feher #lista,.feher #fal{background:#fff}")
+
+    class Site(BaseHTTPRequestHandler):
+        def do_GET(self):
+            data, kind = (css, "text/css") if self.path == "/s.css" else (body, "text/html; charset=utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'none'")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *_):
+            pass
+    server = HTTPServer(("127.0.0.1", 0), Site)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}/"
+    server.shutdown()
+
+
+def test_csevego_atlatszo_hattere_es_sajat_stilusa(app, tmp_path, monkeypatch, chat_site):
+    import json
+    from PyQt6.QtCore import QUrl
+    from PyQt6.QtGui import QColor, QImage
+    from PyQt6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile
+    from PyQt6.QtWebEngineWidgets import QWebEngineView
+    from kapocs import csevego_uveg as U
+    monkeypatch.setattr(U, "STYLE_DIR", str(tmp_path / "stilus"))
+    settings = QSettings(str(tmp_path / "cs.ini"), QSettings.Format.IniFormat)
+    profile = QWebEngineProfile()
+    view = QWebEngineView()
+    page = QWebEnginePage(profile, view)
+    view.setPage(page)
+    view.resize(900, 600)
+    view.show()
+    loaded = []
+    page.loadFinished.connect(loaded.append)
+    page.load(QUrl(chat_site))
+    assert _wait(app, lambda: loaded, 15) and loaded[0]
+
+    def look():
+        got = []
+        page.runJavaScript("""JSON.stringify(['html','body','#app','#lista','#fal','.buborek','#ablak'].map(
+            q => getComputedStyle(document.querySelector(q)).backgroundColor).concat(
+            getComputedStyle(document.querySelector('.buborek')).fontSize))""", got.append)
+        assert _wait(app, lambda: got, 5)
+        return json.loads(got[0])
+    clear = "rgba(0, 0, 0, 0)"
+    before = look()
+    wall = str(tmp_path / "asztal.png")
+    picture = QImage(1600, 900, QImage.Format.Format_RGB32)
+    picture.fill(QColor("#ff0000"))
+    assert picture.save(wall)
+    glass = U.ChatGlass(view, "messenger", settings, lambda: wall)
+    glass.apply(True)
+    assert look() == before and not page.scripts().find(U.SCRIPT_NAME)          # kikapcsolva nem nyúl a laphoz
+    settings.setValue(U.clear_key("messenger"), True)
+    glass.refresh()
+    assert _wait(app, lambda: look()[4] == clear, 5)
+    html, body, root, side, wall, bubble, dialog, _size = look()
+    assert body == root == side == wall == clear and html == "rgb(24, 25, 26)"
+    assert bubble == "rgb(10, 124, 255)" and dialog == "rgb(51, 51, 51)"         # ezek tömörek maradnak
+
+    def pixel():                                              # a háttérkép a fedéssel, a tartalom mögött
+        got = []
+        page.runJavaScript("""(() => { const c = document.querySelector('canvas[data-kapocs-hatter]');
+            return c ? Array.from(c.getContext('2d').getImageData(5, 5, 1, 1).data).join() : ''; })()""", got.append)
+        assert _wait(app, lambda: got, 5)
+        return got[0]
+    assert _wait(app, lambda: pixel(), 5)
+    red, green, _blue, alpha = map(int, pixel().split(","))
+    assert 40 < red < 60 and 18 < green < 30 and alpha == 255                     # 90% fedés: piros sejlik át
+    page.runJavaScript("document.documentElement.className = 'feher'")           # témaváltás az oldalon
+    assert _wait(app, lambda: pixel() and int(pixel().split(",")[1]) > 200 and look()[4] == clear, 8)
+    page.runJavaScript("document.documentElement.className = ''")
+    assert _wait(app, lambda: pixel() and int(pixel().split(",")[1]) < 60, 8)
+    path = U.ensure_style("messenger", "Messenger")
+    glass.refresh()
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(".buborek{font-size:21px !important} /* </script> */")
+    assert _wait(app, lambda: look()[7] == "21px", 8)                             # mentéskor azonnal
+    loaded.clear()
+    page.load(QUrl(chat_site + "masik"))                                          # új betöltésnél is
+    assert _wait(app, lambda: loaded, 15)
+    assert _wait(app, lambda: look()[4] == clear and look()[7] == "21px", 8)
+    open(path, "w").close()
+    glass.apply(False)                                                            # pl. ablakos mód
+    assert _wait(app, lambda: look() == before, 8) and not pixel()
+    view.close()
+    view.deleteLater()
+
+
+def test_minden_oldal_koveti_az_uveget(shared_ctrl, app):
+    """A világosra tervezett oldalak sötét módban és átlátszó üvegnél is átszíneződnek, majd vissza."""
+    from PyQt6.QtGui import QColor
+    from kapocs.ablak import glass_qss
+    from kapocs.atvitel_stilus import ink, restyle, solid, translate
+    from kapocs.common import LIST_COVER, glass_color, is_dark, set_dark, set_glass_clear
+    window, before = shared_ctrl.window, is_dark()
+    page = window.downloads_page
+    try:
+        set_dark(False)
+        set_glass_clear(0)
+        window.apply_glass()
+        light = page.styleSheet()
+        assert "#212c3e" in light and "QWidget#downloads {background:transparent;}" in light
+        assert translate("color:#212c3e;background:#f4f8fc;") == "color:#212c3e;background:#f4f8fc;"
+        set_dark(True)
+        set_glass_clear(100)
+        window.apply_glass()
+        assert "#212c3e" not in page.styleSheet() and page.styleSheet() != light
+        assert translate("background:#f4f8fc;").endswith(",0);")                # teljesen átlátszó
+        assert translate("background:#7543cf;color:white;") == "background:#7543cf;color:white;"
+        for color in ("#212c3e", "#1E8449", "#DC2626", "#b45309", "#38576a"):
+            assert _contrast(QColor("#14403F"), QColor(ink(color))) >= 4.5, color
+        assert QColor(solid("#e0f7eb")).lightness() < 80                        # a buborék tömör, de sötét
+        assert glass_color(24, 28, 34, 190, True, least=LIST_COVER).alpha() == LIST_COVER
+        assert f",{LIST_COVER})" in glass_qss(True)
+        restyle(False)                                                          # üveg nélkül tömör
+        assert "transparent;}" not in page.styleSheet().split("QWidget#downloads", 1)[1].split("}")[0] + "}"
+        set_dark(False)
+        set_glass_clear(0)
+        window.apply_glass()
+        assert page.styleSheet() == light
+    finally:
+        set_dark(before)
+        set_glass_clear(0)
+        window.apply_glass()
 
 
 def test_atlatszo_kezdolap_torli_az_elozo_kepet(app):

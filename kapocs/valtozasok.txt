@@ -1,5 +1,30 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.2.1
+- A megnyitott programok fülei a fejlécben szélesebbek, és a jobb felső sarkukban lévő X-szel (vagy középső kattintással) a program is bezárható.
+- A Kapocsból már a Google Naptárba is lehet írni: új esemény helyszínnel, befejezéssel és megjegyzéssel, jobb gombbal pedig szerkesztés és törlés. Egyszer kell összekötni: Beállítások → Kezdőlap → Írás a Google Naptárba. Összekötés nélkül minden a régi módon működik.
+- Ha jobb oldalt program van nyitva, a Kezdőlap bal oldali kártyái a leosztáshoz igazodnak, így az ablak nem takar el félig egyet sem. Bezárás vagy lekicsinyítés után visszaállnak a mentett helyükre.
+- A gyorsműveletként felvett programok biztosabban nyílnak a kijelölt helyükön, a jobb oldalon, üvegkerettel: azok is, amelyek más néven jelentkeznek be, indulás után visszaugranának a saját elmentett helyükre, vagy először egy ideiglenes ablakot nyitnak (pl. Double Commander), és a terminálban futók is (pl. btop).
+- A képernyő leosztása a program ikonjának jobb gombjával is állítható a bal sávban, és a Gyorsműveletek kártyáján is. A lista mindkét oldal arányát kiírja, 5%-os lépésekben.
+- A csevegők (Messenger, Gmail, WhatsApp…) háttere átlátszóvá tehető szabad asztali módban: Beállítások → Üzenetküldés → Átlátszó. Ugyanitt a Stílus… gombbal minden csevegőhöz saját CSS írható, amely mentéskor azonnal érvényes.
+- Szabad asztali módban minden oldal olyan, mint a Kezdőlap: az asztal háttérképe látszik mögötte, és az üveg átlátszósága mindenhol érvényes. A Letöltések, a Fájlküldés és az élő beszélgetés is követi a sötét témát. A listák mögött mindig marad fedés, hogy olvashatók legyenek.
+- Átlátszó, sötét üvegen a halvány feliratok (éjszakai hőmérséklet, a hetek száma, leírások) világosabbak.
+- A Saját kép háttérnek választva élesen látszik, nem elmosott színfoltként. Az elmosás a Beállítások → Megjelenés alatt kapcsolható, az asztali háttérképnél is.
+- Állítható az üveg átlátszósága: Beállítások → Megjelenés → Üveg átlátszósága. 100%-nál csak a kártyák kerete és tartalma marad, szabad asztali módban a Kezdőlapon a háttérkép élesen átlátszik.
+- A Kapocshoz CachyOS és KDE Plasma 6 kell, Wayland munkamenettel. Ez a Kezdőlap fejlécében és a Névjegyben is olvasható.
+- A Programok oldalról kikerült az Ubuntu kínálata: csak a CachyOS/Arch tárolóiból telepít.
+- Az „Átvitelek és letöltések” kártya csatlakozott telefon mellett is látszik a Kezdőlapon. A telefon saját, külön mozgatható és elrejthető kártyát kapott, amely csak csatlakozott telefonnál jelenik meg.
+- A Messenger, a Gmail és a többi csevegő új üzeneteiről asztali értesítés jön, ha a Beállítások → Üzenetküldés fülön be van kapcsolva. Az engedélyt a Kapocs minden induláskor megadja; ha az oldal maga nem szól, az olvasatlanok számának növekedésekor értesít. A kamerához, a mikrofonhoz és a képernyőmegosztáshoz továbbra is külön engedélyt kér.
+- A fájlküldés, az élő beszélgetés és a többi esemény értesítése akkor is megjelenik, ha a Kapocs van előtérben. A sikertelen küldésről és fogadásról is jön értesítés.
+- A Letöltések oldal rózsaszín háttere helyett világos kékesszürke lett. A statisztikában egy közös gyűrű mutatja, hogy a letöltött mennyiség hány százaléka HTTPS és hány torrent.
+- A fájlkezelőben a másolás és az áthelyezés állása kis felugró ablakban látszik: honnan hova megy, százalékgyűrű, sebességgörbe, hátralévő idő. A Háttérben gomb elrejti, a művelet fut tovább. A felső sorban saját füle van a százalékkal, kattintásra visszahozza az ablakot.
+- Több másolás, áthelyezés, tömörítés és kibontás sorba állítható: a következő magától indul. A várakozók a másolás ablakából törölhetők.
+- Az FTP / NAS oldal másolásai is ebben az ablakban, saját füllel látszanak.
+- Harang a felső sávban: a legutóbbi értesítések listája és a Ne zavarjanak mód, amely a Túrbóval együtt is kapcsolódhat. A lista kilépéskor törlődik.
+- A webkártya nyitott lapjai újraindítás után is megmaradnak, és csak kattintásra töltődnek be. A webkártya Beállítások gombjában kikapcsolható.
+- Kilépéskor a Kapocs szól, ha a fájlkezelőben vagy az FTP / NAS oldalon még fut másolás, és ilyenkor magától sem indul újra frissítéshez.
+- A webkártyák lapfülei egyforma, állítható szélességűek: jobb gomb egy fülön, vagy a webkártya Beállítások gombja → Fülek szélessége. Választható 120–240 képpont, egyéni érték, vagy a régi, címhez igazodó szélesség.
+
 ## 3.2.0
 - A Kezdőlapon a kártyák nem csúsznak egymásra: a később csatolt meghajtók és az új kártyák a legközelebbi szabad helyre kerülnek, a már elhelyezettek a helyükön maradnak.
 - A kártyák egyesével rögzíthetők: szerkesztéskor a Rögzítés gomb után a kártya a helyén és a méretében marad, a többi igazodik hozzá. A Rögzítve gomb oldja fel.

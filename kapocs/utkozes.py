@@ -91,18 +91,19 @@ def transfer(ops, parent, paths, dest, move, asker=None) -> bool:
     """Másolás / áthelyezés, ütközésnél kérdéssel. False: nem indult el."""
     paths = [os.path.normpath(p) for p in paths]
     policy = {}
-    if not ops.busy:
-        clash = conflicts(paths, dest, move)
-        for number, path in enumerate(clash):
-            if path in policy:
-                continue
-            choice, every = (asker or ask)(parent, path, dest, len(clash) - number - 1)
-            if choice is None:
-                return False
-            policy[path] = choice
-            if every:
-                policy.update({other: choice for other in clash[number + 1:]})
-                break
+    # Sorba állításkor is most kérdez. Ha a név csak később, egy előtte álló művelettől lesz foglalt,
+    # az elem számozott nevet kap: kérdés nélkül semmit nem ír felül.
+    clash = conflicts(paths, dest, move)
+    for number, path in enumerate(clash):
+        if path in policy:
+            continue
+        choice, every = (asker or ask)(parent, path, dest, len(clash) - number - 1)
+        if choice is None:
+            return False
+        policy[path] = choice
+        if every:
+            policy.update({other: choice for other in clash[number + 1:]})
+            break
     todo = [p for p in paths if policy.get(p) != "skip"]
     return bool(todo) and ops.run(todo, dest, move, policy)
 

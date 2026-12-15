@@ -318,6 +318,7 @@ class TransferCard(QFrame):
             self.detail.setText(names)
             self.open_btn.show()
             if self.chat:
+                self.ctrl.notify("Fájl megérkezett", names)
                 self.files_received.emit(self.results)
                 return
             self.ctrl.notify("Fájl megérkezett", names)
@@ -335,6 +336,8 @@ class TransferCard(QFrame):
         self.code_row.hide()
         self.hint.hide()
         self.status.setText("❌ " + message)
+        self.ctrl.notify("A fájlküldés nem sikerült" if self.mode == "send" else "A fájl fogadása nem sikerült",
+                         message)
         tech = "\n".join(list(self.lines)[-3:])
         self.detail.setText(f"Részletek:\n{tech}" if tech and not self.chat else "")
         self.close_btn.setText("Eltávolítás")
@@ -385,8 +388,8 @@ class RemotePage(QFrame):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 20, 24, 20)
         lay.setSpacing(12)
-        from .atvitel_stilus import section, accent, SEND_STYLE
-        self.setStyleSheet(SEND_STYLE)
+        from .atvitel_stilus import section, accent, send_style, themed
+        self.setStyleSheet(send_style())
         section(self, "Internet",
                     "Fájl vagy mappa bárhová, interneten keresztül is – titkosítva, "
                     "méretkorlát nélkül. A másik fél egy kódot kap, azt írja be a saját Kapocsában.",
@@ -395,7 +398,7 @@ class RemotePage(QFrame):
         self.warn = QLabel()
         self.warn.setWordWrap(True)
         self.warn.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.warn.setStyleSheet("color: #b45309;")
+        themed(self.warn, "color: #b45309;")
         lay.addWidget(self.warn)
 
         top = QHBoxLayout()
@@ -439,7 +442,7 @@ class RemotePage(QFrame):
         rv.addWidget(self.recv_btn)
         self.code_err = QLabel()
         self.code_err.setWordWrap(True)
-        self.code_err.setStyleSheet("color: #dc2626;")
+        themed(self.code_err, "color: #dc2626;")
         self.code_err.hide()
         rv.addWidget(self.code_err)
         tip = QLabel("Tipp: ha kimásolod a kódot a Messengerből, magától beíródik ide.")

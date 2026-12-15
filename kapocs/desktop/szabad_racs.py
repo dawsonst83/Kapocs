@@ -109,6 +109,47 @@ def even_gaps(rects, gap):
     return {cid: (xs[cid], ys[cid]) for cid in rects}
 
 
+def beside_rects(rects, limit, width, gap, min_size):
+    """{azonosító: QRect} → a módosult helyek, ha a limit képponttól jobbra egy programablak van.
+    A bal oldali kártyák arányosan keskenyednek, hogy elférjenek mellette; ami közben magasabb lesz vagy
+    összeérne, lejjebb csúszik. A jobb oldaliak maradnak (azokat az ablak takarja).
+    min_size(azonosító, szélesség) → (legkisebb szélesség, legkisebb magasság)."""
+    edge = max(limit, width // 2) + width * 0.03       # a középen álló kártya is balra igazodik
+    group = [cid for cid, r in rects.items() if r.x() + r.width() / 2 < edge]
+    reach = max((rects[cid].x() + rects[cid].width() for cid in group), default=0)
+    if limit < 200 or reach <= limit + 2:
+        return {}
+    scale = (limit + gap) / (reach + gap)
+    ends = {cid: rects[cid].x() + rects[cid].width() for cid in group}
+    # jobbról balra, oszloponként: ahol a legkisebb szélesség miatt több hely kell, a tőle balra lévő
+    # kártyák adják, így az oszlopok egymás mellett maradnak
+    columns, sides = [], {}
+    for start in sorted({rects[cid].x() for cid in group}, reverse=True):
+        column = [cid for cid in group if rects[cid].x() == start]
+        left = round(start * scale)
+        for cid in column:
+            right = round((ends[cid] + gap) * scale) - gap
+            right = min([limit, right] + [new - gap for old, new in columns if old >= ends[cid]])
+            sides[cid] = right
+            left = min(left, right - min_size(cid, right - left)[0])
+        left = max(0, left)
+        columns.append((start, left))
+        for cid in column:
+            sides[cid] = (left, sides[cid])
+    placed = {}
+    for cid in sorted(group, key=lambda c: (rects[c].y(), rects[c].x())):
+        old, (left, right) = rects[cid], sides[cid]
+        wide = min(limit, max(right - left, min_size(cid, max(1, right - left))[0]))
+        here = QRect(max(0, min(left, limit - wide)), old.y(), wide, max(old.height(), min_size(cid, wide)[1]))
+        while True:
+            hit = [r for r in placed.values() if here.intersects(r.adjusted(-gap + 1, -gap + 1, gap - 1, gap - 1))]
+            if not hit:
+                break
+            here.moveTop(max(r.y() + r.height() for r in hit) + gap)
+        placed[cid] = here
+    return placed
+
+
 class WebGridItem(QWidgetItem):
     """A rács csak helyet számol. A böngésző kizárólag a végleges méretet kapja."""
     def setGeometry(self, rect):
@@ -125,6 +166,16 @@ class DesktopCardGrid(QGridLayout):
             super().addWidget(widget, *args)
 
     def setGeometry(self, geometry):
+        dash = self.parentWidget()
+        dash.arranging = True                  # a magasság csak a végleges helyekből számolódjon
+        try:
+            self.arrange(geometry)
+            bottom = dash.fit_beside(geometry.width())
+        finally:
+            dash.arranging = False
+        dash.setMinimumHeight(max(dash.wanted_height, bottom))
+
+    def arrange(self, geometry):
         grid_geometry = QRect(geometry)
         grid_geometry.setHeight(min(geometry.height(), self.sizeHint().height()))
         super().setGeometry(grid_geometry)
@@ -362,6 +413,9 @@ class DesktopDashboard(DashWidget):
         self.moved = []
         self.default_span_scale = 1.0
         self.viewport_height = 0
+        self.beside = 0                      # ettől jobbra most egy programablak van; 0: nincs
+        self.arranging = False
+        self.wanted_height = 0
         super().__init__(*args, **kwargs)
         sip.delete(self.grid)
         self.grid = DesktopCardGrid(self)
@@ -372,6 +426,33 @@ class DesktopDashboard(DashWidget):
         self.scroll = None
         self.scroll_timer = QTimer(self, interval=35)
         self.scroll_timer.timeout.connect(self._scroll_step)
+
+    def setMinimumHeight(self, height):
+        self.wanted_height = height
+        if not self.arranging:
+            super().setMinimumHeight(height)
+
+    def set_beside(self, limit):
+        """limit: a jobb oldali programablak bal széle (a saját koordinátáinkban), vagy 0, ha nincs.
+        A mentett helyeket nem érinti: az ablak bezárásakor minden kártya visszaáll."""
+        if limit != self.beside:
+            self.beside = limit
+            self.grid.invalidate()
+            self.grid.activate()
+
+    def fit_beside(self, width) -> int:
+        if not self.beside or self.editing:
+            return 0
+
+        def least(cid, wide):
+            card = self.cards[cid][0]
+            return (max(card.minimumWidth(), card.minimumSizeHint().width()),
+                    min(card.maximumHeight(), self.minimum_card_height(cid, wide)))
+        rects = {cid: self.cards[cid][0].geometry() for cid in self.visible_ids() if cid != self.panel_id}
+        places = beside_rects(rects, self.beside, width, self.grid.spacing(), least)
+        for cid, rect in places.items():
+            self.cards[cid][0].setGeometry(rect)
+        return max((rect.y() + rect.height() for rect in places.values()), default=0)
 
     def _scroll_step(self):
         bar = self.scroll.verticalScrollBar()
@@ -406,6 +487,9 @@ class DesktopDashboard(DashWidget):
                 overlay = DesktopEditOverlay(card, cid, title, self)
                 overlay.show()
                 self.overlays[cid] = overlay
+        if self.beside:                      # szerkesztéskor a valódi, mentett elrendezés látszik
+            self.grid.invalidate()
+            self.grid.activate()
 
     def add_card(self, cid, widget, title, span, store=True):
         span = max(1, round(span * self.default_span_scale))

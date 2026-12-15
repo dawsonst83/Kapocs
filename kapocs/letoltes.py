@@ -14,7 +14,7 @@ from PyQt6.QtCore import QPointF, QRectF
 from PyQt6.QtGui import QLinearGradient
 from PyQt6.QtWidgets import QBoxLayout, QSizePolicy
 
-from .atvitel_stilus import BASE, accent, panel
+from .atvitel_stilus import _GLASS, accent, base_style, ink, panel, themed, translate
 from .letoltes_vezerlok import DownloadGrid, DownloadTools, category
 from .tarhely_nev import provider
 from .letoltes_statisztika import DownloadSpeedChart, DownloadStatistics, download_status
@@ -1121,7 +1121,7 @@ class DownloadProgress(QProgressBar):
         inset = p.fontMetrics().horizontalAdvance("100%") / 2 + 3
         r = QRectF(inset, 20, max(1, self.width() - 2 * inset), 6)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor("#dcefe1" if self.complete else "#fff0bb"))
+        p.setBrush(QColor(255, 255, 255, 60) if is_dark() else QColor("#dcefe1" if self.complete else "#fff0bb"))
         p.drawRoundedRect(r, 4, 4)
         percent = self.percentage()
         if percent is None:
@@ -1250,7 +1250,7 @@ class DownloadCard(QFrame):
         tone = "green" if done else "orange" if warning else "blue"
         if getattr(self, "_tone", None) != tone:
             self._tone = tone
-            panel(self, "#edf5ec" if done else "#ffeadc" if warning else "#f7e9ed")
+            panel(self, "#edf5ec" if done else "#ffeadc" if warning else "#f1f6fb")
             self.bar.colors = (("#299976", "#4bb28e") if done else
                                ("#f19a54", "#d57232") if warning else ("#536dcb", "#398ec3"))
             self.percent.setStyleSheet(f"background:{self.bar.colors[-1]}; color:white; padding:2px 6px; border-radius:4px;")
@@ -1294,7 +1294,7 @@ class DownloadCard(QFrame):
             "running": (f"{algo} ellenőrzése…", ""),
         }.get(d.verify, (f"{algo} ellenőrzés a letöltés végén", ""))
         self.check.setText(text)
-        self.check.setStyleSheet(f"color: {color};" if color else "color: palette(placeholder-text);")
+        self.check.setStyleSheet(f"color: {ink(color)};" if color else "color: palette(placeholder-text);")
         self.check.setToolTip(d.checksum.split(":", 1)[1])
         self.check.show()
 
@@ -1418,7 +1418,7 @@ class TorrentCard(DownloadCard):
         numbers = QHBoxLayout()
         numbers.setSpacing(14)
         for label in (self.peer_counts, self.amounts):
-            label.setStyleSheet("font-size:11px; font-weight:600; color:#33415c;")
+            themed(label, "font-size:11px; font-weight:600; color:#33415c;")
             numbers.addWidget(label)
         numbers.addStretch(1)
         self.layout().insertLayout(self.layout().indexOf(self.bar) + 1, numbers)
@@ -1680,10 +1680,12 @@ class DownloadsPage(QWidget):
         lay = QVBoxLayout(self)
         self.setObjectName("downloads")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setStyleSheet(BASE + """
-            QWidget#downloads {background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #e7ebfa,stop:0.6 #f9e4e6,stop:1 #efe0ed);}
-            QSpinBox {background:white;color:#243452;border:1px solid #cfbdca;border-radius:4px;padding:3px;}
-        """)
+        # üveg hatásnál az oldalnak nincs saját háttere: ugyanaz látszik mögötte, mint a Kezdőlap mögött
+        themed(self, lambda: base_style() + translate(
+            ("QWidget#downloads {background:transparent;}" if _GLASS["on"] else
+             "QWidget#downloads {background:qlineargradient(x1:0,y1:0,x2:1,y2:1,"
+             "stop:0 #e9eff8,stop:0.6 #e2edf5,stop:1 #e4eaf5);}")
+            + "QSpinBox {background:white;color:#243452;border:1px solid #bccbdc;border-radius:4px;padding:3px;}"))
         lay.setContentsMargins(12, 8, 12, 8)
         lay.setSpacing(7)
         header = QHBoxLayout()
@@ -1694,7 +1696,7 @@ class DownloadsPage(QWidget):
         self.input_panels = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         lay.addLayout(self.input_panels)
         link_panel = QFrame()
-        panel(link_panel, "#f9eef2")
+        panel(link_panel, "#f4f8fc")
         link_layout = QVBoxLayout(link_panel)
         link_layout.addWidget(QLabel("Letöltés linkből"))
         row = QHBoxLayout()
@@ -1715,7 +1717,7 @@ class DownloadsPage(QWidget):
 
         # külön sor a YouTube-videóknak: MP4 videó vagy MP3 hang, egy kattintással
         video_panel = QFrame()
-        panel(video_panel, "#fbe8eb")
+        panel(video_panel, "#f4f8fc")
         video_layout = QVBoxLayout(video_panel)
         video_layout.addWidget(QLabel("Letöltés YouTube-ról"))
         vrow = QHBoxLayout()
@@ -1742,13 +1744,13 @@ class DownloadsPage(QWidget):
         self.overview = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         lay.insertLayout(1, self.overview)
         graph_card = QFrame()
-        panel(graph_card, "qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #f3d9d9,stop:1 #edb8bc)")
+        panel(graph_card, "qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #f4f8fc,stop:1 #d5e4f2)")
         graph_layout = QVBoxLayout(graph_card)
         graph_layout.setContentsMargins(8, 6, 8, 4)
         graph_head = QHBoxLayout()
         graph_head.addWidget(QLabel("<b>Letöltési sebesség</b>"))
         self.summary = QLabel()
-        self.summary.setStyleSheet("background:#c66c78; color:white; border-radius:4px; padding:2px 6px;")
+        self.summary.setStyleSheet("background:#3f74ad; color:white; border-radius:4px; padding:2px 6px;")
         graph_head.addWidget(self.summary)
         graph_head.addStretch()
         self.peak = QLabel()
@@ -1761,7 +1763,7 @@ class DownloadsPage(QWidget):
         self.stats = DownloadStatistics(self._filter_downloads)
         self.overview.addWidget(self.stats, 1)
 
-        panel(self.stats, "#faeaed")
+        panel(self.stats, "#f4f8fc")
         self.clear_btn = QPushButton("✓ Kész letöltések levétele a listáról")
         self.clear_btn.clicked.connect(mgr.clear_finished)
         self.tools = DownloadTools(self)

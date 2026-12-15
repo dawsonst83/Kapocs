@@ -14,7 +14,7 @@ def page_header(title: str, subtitle: str, lay: QVBoxLayout):
 def card_frame(w: QFrame):
     w.setFrameShape(QFrame.Shape.StyledPanel)
     w.setObjectName("card")
-    w.setStyleSheet("QFrame#card { border: 1px solid palette(mid); border-radius: 8px; }")
+    w.setStyleSheet("QFrame#card { border: 1px solid rgba(190,205,212,115); border-radius: 10px; }")
 
 
 class DropArea(QFrame):

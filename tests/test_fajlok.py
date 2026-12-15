@@ -190,16 +190,18 @@ def test_atvitel_panel(app, monkeypatch):
     from kapocs import atvitel
     from kapocs.atvitel import TransferPanel, COPY_COLOR, MOVE_COLOR
     p = TransferPanel()
-    p.resize(900, 300)
     seen = []
     p.pause_requested.connect(seen.append)
     st = dict(verb="Áthelyezés", move=True, n=2, count=4, dest="/mnt/samsung", src="/a/film.rar",
               dst="/mnt/samsung/film.rar", done=521 * 2 ** 20, total=2560 * 2 ** 20,
               speed=36.7 * 2 ** 20, avg=37.5 * 2 ** 20, eta=57, file_done=10, file_total=20)
     p.update_stats(st)
-    assert p.active and not p.isHidden()
+    assert p.active and p.isHidden()          # rövid műveletnél nem villan fel
+    p._open_now()
+    assert not p.isHidden() and "Áthelyezés" in p.windowTitle()
     assert p.graph.color.name().lower() == MOVE_COLOR.lower()
-    assert "2 / 4 fájl" in p.sub.text() and "samsung" in p.sub.text()
+    assert "2 / 4 fájl" in p.amount.text() and "/mnt/samsung" in p.sub.text()
+    assert p.source.text() == "Honnan: /a"
     assert "van hátra" in p.eta.text() and "20%" in p.eta.text()
     for _ in range(600):                      # sok pont: összevonja, a teljes idő látszik
         p._sample()
@@ -213,7 +215,7 @@ def test_atvitel_panel(app, monkeypatch):
     assert p.graph.color.name().lower() == COPY_COLOR.lower()
     p._hider.setInterval(10)
     p.finish("✅ Másolás kész (4 elem).")
-    assert not p.active and p.pause_btn.isHidden()
+    assert not p.active and p.pause_btn.isHidden() and p.cancel_btn.text() == "Bezárás"
     import time as _t
     end = _t.time() + 2
     while not p.isHidden() and _t.time() < end:
@@ -269,27 +271,68 @@ def test_angol_uzenetek_de_utf8_fajlnevek():
     assert english_messages_env({"LANG": "C"})["LC_CTYPE"] == "C.UTF-8"     # ékezet miatt UTF-8
 
 
-def test_egyszerre_egy_fajlmuvelet(app, tmp):
-    """Futó művelet közben a második nem indul el (közös számlálók), hanem szól; utána már mehet."""
+def test_fajlmuveletek_sorba_allnak(app, tmp):
+    """Egyszerre egy művelet fut (közös számlálók); a többi sorban indul, a sor törölhető."""
     import threading
     import time as _t
     from kapocs.fajlkezelo import FileOps
     ops = FileOps()
-    gate, ran = threading.Event(), []
-    ops._work = lambda paths, dest, move, policy=None: (ran.append(dest), gate.wait(10))
-    busy = []
-    ops.sig_busy.connect(lambda: busy.append(1))
-    assert ops.run(["a"], "elso", False)
-    _t.sleep(0.05)
-    assert ops.busy and not ops.run(["b"], "masodik", False)
-    assert not ops.compress(["c"], os.path.join(tmp, "x.zip"), "zip") and busy == [1, 1]
+    gate, ran, counts, together, most = threading.Event(), [], [], [0], [0]
+
+    def work(paths, dest, move, policy=None):
+        together[0] += 1
+        most[0] = max(most[0], together[0])
+        ran.append(dest)
+        gate.wait(10)
+        together[0] -= 1
+    ops._work = work
+    ops.sig_queue.connect(counts.append)
+
+    def wait(done):
+        end = _t.time() + 5
+        while not done() and _t.time() < end:
+            app.processEvents()
+            _t.sleep(0.01)
+        assert done()
+    assert ops.run(["a"], "elso", False) and ops.run(["b"], "masodik", False) and ops.run(["c"], "harmadik", False)
+    wait(lambda: ran == ["elso"])
+    assert ops.busy and ops.queued == 2 and counts == [1, 2]
     gate.set()
-    end = _t.time() + 5
-    while ops.busy and _t.time() < end:
+    wait(lambda: not ops.busy and not ops.queued and len(ran) == 3)
+    assert ran == ["elso", "masodik", "harmadik"] and most == [1]
+    gate.clear()
+    ops.run(["d"], "negyedik", False)
+    ops.run(["e"], "otodik", False)
+    ops.clear_queue()
+    gate.set()
+    wait(lambda: not ops.busy)
+    app.processEvents()
+    assert ran[-1] == "negyedik" and counts[-1] == 0
+
+
+def test_sorban_allo_masolas_nem_ir_felul(app, tmp):
+    """Két azonos nevű fájl egymás után ugyanoda, és két azonos nevű archívum: mindegyik megmarad."""
+    import time as _t
+    from kapocs.fajlkezelo import FileOps
+    from kapocs.utkozes import transfer
+    dest = os.path.join(tmp, "cel")
+    os.makedirs(dest)
+    paths = []
+    for name in ("egy", "ketto"):
+        os.makedirs(os.path.join(tmp, name))
+        paths.append(os.path.join(tmp, name, "a.txt"))
+        with open(paths[-1], "w") as f:
+            f.write(name)
+    ops = FileOps()
+    for path in paths:
+        # ha az első másolás már kész, a Kapocs kérdez: a teszt az átnevezést választja
+        assert transfer(ops, None, [path], dest, False, asker=lambda *_: ("rename", False))
+    target = os.path.join(tmp, "x.zip")
+    assert ops.compress([paths[0]], target, "zip") and ops.compress([paths[1]], target, "zip")
+    end = _t.time() + 10
+    while (ops.busy or ops.queued) and _t.time() < end:
+        app.processEvents()
         _t.sleep(0.01)
-    assert not ops.busy and ran == ["elso"]
-    assert ops.run(["b"], "masodik", False)
-    end = _t.time() + 5
-    while ops.busy and _t.time() < end:
-        _t.sleep(0.01)
-    assert ran == ["elso", "masodik"]
+    found = sorted(open(os.path.join(dest, n)).read() for n in os.listdir(dest))
+    assert found == ["egy", "ketto"]
+    assert len([n for n in os.listdir(tmp) if n.endswith(".zip")]) == 2

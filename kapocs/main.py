@@ -19,6 +19,7 @@ from .web import *  # noqa: F401,F403
 from .telefon import *  # noqa: F401,F403
 from .letoltes import *  # noqa: F401,F403
 from .kepernyokep import ShotJob  # noqa: F401
+from .ertesitesek import NoticeCenter
 from .ablak import *  # noqa: F401,F403
 
 def dark_palette():
@@ -50,6 +51,7 @@ class Controller:
         self.last_notification = None
         self.notification_page = None
         self.settings = QSettings(APP_ID, APP_ID)
+        self.notices = NoticeCenter(self.settings)
         add_new_services(self.settings)             # pl. a Gmail egyszer bekapcsol a frissítés után
         self.services = [Service(**d) for d in enabled_services(self.settings)]
         self.ls_core = None
@@ -77,6 +79,7 @@ class Controller:
             prof.downloadRequested.connect(self.on_download)
             prof.setNotificationPresenter(lambda n, s=svc: self.on_notification(s, n))
             svc.profile = prof
+            self.allow_notifications(svc)
 
         self.app_icon = load_app_icon()
         self.remote_icon = mac_tile_icon("globe", "#12A38C", fallback=draw_remote_icon)
@@ -126,7 +129,8 @@ class Controller:
             a.triggered.connect(self.show_settings)
             menu.addAction(a)
             menu.addAction("Próbaértesítés",
-                           lambda: self._notify(APP_NAME, "A Kapocs értesítései működnek.", self.app_icon, 5000))
+                           lambda: self._notify(APP_NAME, "A Kapocs értesítései működnek.", self.app_icon, 5000,
+                                                force=True))
             a = QAction("Névjegy", menu)
             a.triggered.connect(self.show_about)
             menu.addAction(a)
@@ -196,10 +200,47 @@ class Controller:
         self.tray_lock.setVisible(self.lock_enabled() and not self.locked)
         self.tray_send.setVisible(self.opt("show_remote", True) or self.opt("show_nearby", True))
 
+    def allow_notifications(self, svc: Service):
+        """A bekapcsolt csevegő saját oldala indulástól küldhet értesítést. Az engedélyt a profil nem
+        jegyzi meg (AskEveryTime), az oldalak pedig maguktól nem mindig kérik újra."""
+        if (QWebEnginePermission is None or not hasattr(svc.profile, "queryPermission")
+                or not self.opt("notifications", True)):
+            return
+        url = QUrl(svc.url)
+        origin = QUrl(f"{url.scheme()}://{url.host()}")
+        svc.profile.queryPermission(origin, QWebEnginePermission.PermissionType.Notifications).grant()
+
     # --- olvasatlan számlálók
     def on_title(self, svc: Service, title: str):
         svc.count = parse_unread(title)
         self.refresh_counts()
+        if svc.key == "gmail":
+            # a számláló mappánként változik: csak a betöltött Beérkező levelek száma számít
+            if "@" not in title or svc.view is None or svc.view.url().fragment() not in ("", "inbox"):
+                return
+            if svc.announced is None:                  # induláskor a régi olvasatlanokról nem szól
+                svc.announced = svc.count
+        svc.unread = svc.count
+        if svc.unread > svc.announced:
+            QTimer.singleShot(3000, lambda: self._announce_unread(svc))
+        elif svc.unread < svc.announced:                # a cím villoghat: csak a tartós csökkenés számít
+            QTimer.singleShot(10000, lambda n=svc.unread: self._lower_announced(svc, n))
+
+    def _lower_announced(self, svc: Service, count: int):
+        if svc.unread == count and svc.announced is not None:
+            svc.announced = min(svc.announced, count)
+
+    def _announce_unread(self, svc: Service):
+        """Tartalék: ha nőtt az olvasatlanok száma, de az oldal maga nem küldött értesítést."""
+        if self.quitting or svc.announced is None or svc.unread <= svc.announced:
+            return
+        svc.announced = svc.unread
+        if (not self.opt("notifications", True)
+                or time.monotonic() - svc.last_web_note < 15):
+            return
+        what = "levél" if svc.key == "gmail" else "beszélgetés"
+        self._notify(svc.name, f"{svc.unread} olvasatlan {what}", svc.icon, 6000,
+                     page=self.services.index(svc))
 
     def refresh_counts(self):
         show = self.opt("badge", True)
@@ -230,6 +271,7 @@ class Controller:
 
     # --- értesítések
     def on_notification(self, svc: Service, notification):
+        svc.last_web_note = time.monotonic()
         if not self.opt("notifications", True):
             return
         if self.opt("notif_preview", True) and not self.locked:
@@ -240,7 +282,18 @@ class Controller:
         self._notify(title, body, svc.icon, 6000, notification=(svc, notification))
         notification.show()
 
-    def _notify(self, title, body, icon, ms, *, notification=None, page=None):
+    def _notify(self, title, body, icon, ms, *, notification=None, page=None, force=False):
+        """Minden értesítés ezen megy át: bekerül a harang listájába, és felugrik, ha nincs Ne zavarjanak."""
+        if notification is not None:
+            def action():
+                self._open_notice(notification, None)
+        elif page is not None:
+            def action():
+                self._open_notice(None, page)
+        else:
+            action = None
+        if not self.notices.add(title, body, icon, action) and not force:
+            return
         self.last_notification = notification
         self.notification_page = page
         if self.tray is not None and self.tray.supportsMessages():
@@ -252,13 +305,16 @@ class Controller:
                                                  "-h", f"string:desktop-entry:{APP_ID}", "--", title, body])
 
     def notify(self, title, body):
-        """Fájlküldési értesítés – csak ha az ablak nincs előtérben."""
-        if not (self.window.isVisible() and self.window.isActiveWindow()):
-            self._notify(title, body, self.app_icon, 6000)
+        """Fájlküldési és egyéb esemény: mindig eljut a rendszer értesítései közé, akkor is, ha a
+        Kapocs van előtérben (asztali módban szinte mindig az aktív)."""
+        self._notify(title, body, self.app_icon, 6000)
 
     def on_message_clicked(self):
         notification, self.last_notification = self.last_notification, None
         page, self.notification_page = self.notification_page, None
+        self._open_notice(notification, page)
+
+    def _open_notice(self, notification, page):
         if notification is None:
             self.show_window(page)
             return
@@ -770,7 +826,12 @@ class Controller:
 
     def _busy(self) -> bool:
         """Fut-e bármi, amit egy újraindítás megszakítana (átvitel vagy letöltés)."""
-        return bool(self._busy_cards() or self.downloads.active() or getattr(self.window, "vpn_process", None))
+        return bool(self._busy_cards() or self.downloads.active() or self._file_ops_busy()
+                    or getattr(self.window, "vpn_process", None))
+
+    def _file_ops_busy(self) -> bool:
+        """Fut vagy sorban áll-e másolás a fájlkezelőben vagy az FTP / NAS oldalon."""
+        return any(page.ops.busy or page.ops.queued for page in (self.window.files_page, self.window.ftp_page))
 
     # --- világos / sötét mód
     def system_is_dark(self) -> bool:
@@ -790,6 +851,7 @@ class Controller:
         dark = sys_dark if mode == "system" else (mode == "dark")
         set_dark(dark)
         set_glass_shade(self.settings.value(GLASS_SHADE_KEY, GLASS_SHADE_DEFAULT))
+        set_glass_clear(self.settings.value(GLASS_CLEAR_KEY, GLASS_CLEAR_DEFAULT))
         return dark
 
     def apply_look(self):
@@ -810,6 +872,7 @@ class Controller:
             self.app.setStyle("Fusion")
             self.app.setPalette(dark_palette() if dark else self.app.style().standardPalette())
         set_glass_shade(self.settings.value(GLASS_SHADE_KEY, GLASS_SHADE_DEFAULT))
+        set_glass_clear(self.settings.value(GLASS_CLEAR_KEY, GLASS_CLEAR_DEFAULT))
         self.app.setStyleSheet(button_qss(dark))         # türkiz gombok mindenhol
         if hasattr(self, "window"):
             self.window.apply_glass()
@@ -979,9 +1042,9 @@ class Controller:
         if getattr(self.window, "vpn_process", None) and not confirm(
                 self._dialog_parent(), "A VPN-ablak is bezárul, és az ott futó letöltések megszakadnak. Kilépsz?"):
             return
-        if self._busy_cards() and not confirm(
+        if (self._busy_cards() or self._file_ops_busy()) and not confirm(
                 self._dialog_parent(),
-                "Fájlátvitel van folyamatban. Kilépéskor megszakad.\nBiztosan kilépsz?"):
+                "Fájlátvitel vagy másolás van folyamatban. Kilépéskor megszakad.\nBiztosan kilépsz?"):
             return
         if (self.opt("update_on_exit", False) and self.window.home_page.app_version
                 and not self.updater.busy and not self.restart_pending and not self._busy()

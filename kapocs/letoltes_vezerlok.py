@@ -8,8 +8,8 @@ from PyQt6.QtWidgets import (QApplication, QBoxLayout, QButtonGroup, QCheckBox, 
                              QHBoxLayout, QLabel, QMessageBox, QPushButton, QScrollArea, QSizePolicy,
                              QVBoxLayout, QWidget)
 
-from .atvitel_stilus import glass_fill, panel
-from .common import APP_ID, APP_NAME, human_size, save_dir
+from .atvitel_stilus import glass_fill, panel, themed
+from .common import APP_ID, APP_NAME, human_size, is_dark, save_dir
 from .elemek import confirm
 from .torrent import is_magnet
 from .video import is_video_url
@@ -66,7 +66,7 @@ class DownloadTools(QFrame):
         self.pending = set()
         self.power_check = QTimer(self, singleShot=True, interval=500)
         self.power_check.timeout.connect(self._finish_batch)
-        panel(self, "#fff6f6")
+        panel(self, "#f7fafd")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(7, 5, 7, 5)
         layout.setSpacing(4)
@@ -123,9 +123,9 @@ class DownloadTools(QFrame):
     def _button(group, text, n):
         b = QPushButton(text)
         b.setCheckable(True)
-        b.setStyleSheet("QPushButton {padding:4px;}"
-                        f"QPushButton:checked {{background:{glass_fill((58, 104, 214), 190, 235)}; color:#0E2C66;"
-                        " border:1px solid rgba(40,84,190,200); font-weight:700;}")
+        themed(b, lambda: "QPushButton {padding:4px;}"
+               f"QPushButton:checked {{background:{glass_fill((58, 104, 214), 190, 235)}; color:{'#FFFFFF' if is_dark() else '#0E2C66'};"
+               " border:1px solid rgba(40,84,190,200); font-weight:700;}")
         group.addButton(b, n)
         return b
 

@@ -8,6 +8,7 @@ from .zar import *  # noqa: F401,F403
 from .kezdolap_gyors import QuickActionsCard
 from .elo_beszelgetes import READ_MINUTES_KEY, read_minutes
 from .naptar import HU_HOLIDAYS  # noqa: F401
+from .naptar_iras import CalendarLinkDialog, linked
 from .rendszer import board_fans, fan_choice, fmt_rpm  # noqa: F401
 from PyQt6.QtWidgets import QComboBox, QSlider  # noqa: E402
 from .common import *  # noqa: F401,F403
@@ -18,13 +19,14 @@ from .tavoli import *  # noqa: F401,F403
 from .kozeli import *  # noqa: F401,F403
 from .fajlkezelo import *  # noqa: F401,F403
 from PyQt6.QtWidgets import QGridLayout
+from .csevego_uveg import clear_enabled, clear_key, ensure_style
 from PyQt6.QtWidgets import QDoubleSpinBox  # noqa: E402
 from .torrent import (torrent_available, torrent_install_hint, seed_settings, SEED_MODE_TEXT,  # noqa: E402
                       SEED_MODE_KEY, SEED_RATIO_KEY, SEED_MINUTES_KEY, UP_LIMIT_KEY, DOWN_LIMIT_KEY)
 
 # ---------------------------------------------------------------- mentés / visszatöltés
 _SKIP_KEYS = ("vpn/", "geometry", "last", "lock/", "weather/last", "weather/geo/", "files/last/",
-              "app/last_version", "update/", "history")
+              "app/last_version", "update/", "history", "web/tabs/")
 
 
 def _skip(key: str) -> bool:
@@ -189,9 +191,39 @@ class SettingsDialog(QDialog):
         self.shade_row.setEnabled(self.glass.isChecked())
         self.glass.toggled.connect(self.shade_row.setEnabled)
         v.addWidget(self.shade_row)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Üveg átlátszósága:"))
+        self.glass_clear = QSlider(Qt.Orientation.Horizontal)
+        self.glass_clear.setRange(0, 100)
+        self.glass_clear.setPageStep(10)
+        self.glass_clear.setAccessibleName("Az üveg átlátszósága százalékban")
+        self.glass_clear.setToolTip("Húzás közben azonnal látszik. 100%-nál csak a keret és a tartalom marad.\n"
+                                    "A valódi háttérképed szabad asztali módban, a Kezdőlapon látszik át.")
+        self._saved_clear = glass_clear()
+        row.addWidget(self.glass_clear, 1)
+        self.clear_label = QLabel()
+        self.clear_label.setMinimumWidth(44)
+        self.glass_clear.valueChanged.connect(lambda n: self.clear_label.setText(f"{n}%"))
+        self.glass_clear.setValue(self._saved_clear)
+        self.clear_label.setText(f"{self._saved_clear}%")
+        row.addWidget(self.clear_label)
+        self.clear_btn = QPushButton("Teljesen átlátszó")
+        self.clear_btn.clicked.connect(lambda: self.glass_clear.setValue(100))
+        row.addWidget(self.clear_btn)
+        b = QPushButton("Alaphelyzet")
+        b.clicked.connect(lambda: self.glass_clear.setValue(GLASS_CLEAR_DEFAULT))
+        row.addWidget(b)
+        self.clear_row = QWidget()
+        row.setContentsMargins(0, 0, 0, 0)
+        self.clear_row.setLayout(row)
+        self.clear_row.setEnabled(self.glass.isChecked())
+        self.glass.toggled.connect(self.clear_row.setEnabled)
+        v.addWidget(self.clear_row)
         self._shade_timer = QTimer(self, singleShot=True, interval=60)
-        self._shade_timer.timeout.connect(lambda: self._preview_shade(self.glass_shade.value()))
+        self._shade_timer.timeout.connect(
+            lambda: self._preview_glass(self.glass_shade.value(), self.glass_clear.value()))
         self.glass_shade.valueChanged.connect(lambda _v: self._shade_timer.start())
+        self.glass_clear.valueChanged.connect(lambda _v: self._shade_timer.start())
         self.rejected.connect(self._restore_shade)
         self.intro = QCheckBox("Megnyitáskor szétcsúszva indul, és összeáll (kattintásra azonnal)")
         self.intro.setChecked(ctrl.opt("intro", True))
@@ -205,9 +237,11 @@ class SettingsDialog(QDialog):
         row.addWidget(QLabel("Színválasztó"))
         self.bg_combo = QComboBox()
         self.bg_combo.setIconSize(QSize(60, 24))
+        self.bg_combo.setToolTip("Ablakos módban ez látszik az oldalak mögött. Szabad asztali módban minden oldal\n"
+                                 "mögött az asztal valódi háttérképe van, ugyanúgy, mint a Kezdőlap mögött.")
         for name in BG_THEMES:
             self.bg_combo.addItem(QIcon(theme_preview(name, 60, 24)), name, ("theme", name))
-        self.bg_combo.addItem("Asztali háttérkép (elmosva)", ("wallpaper", ""))
+        self.bg_combo.addItem("Asztali háttérkép", ("wallpaper", ""))
         self.bg_combo.addItem("Saját kép…", ("image", ""))
         mode = str(ctrl.settings.value("glass/mode", "theme") or "theme")
         theme = str(ctrl.settings.value("glass/theme", DEFAULT_THEME) or DEFAULT_THEME)
@@ -228,6 +262,19 @@ class SettingsDialog(QDialog):
         self.img_row = QWidget()
         self.img_row.setLayout(row)
         v.addWidget(self.img_row)
+        self.bg_blur = QCheckBox("A háttérkép elmosása (kikapcsolva élesen látszik)")
+        self.bg_blur.setChecked(ctrl.settings.value("glass/blur", mode != "image", type=bool))
+        v.addWidget(self.bg_blur)
+
+        def sync_blur():
+            kind = self.bg_combo.currentData()[0]
+            self.bg_blur.setVisible(kind != "theme")
+            if not ctrl.settings.contains("glass/blur"):
+                self.bg_blur.setChecked(kind != "image")      # amíg nincs mentve: a saját kép éles
+        self.bg_combo.currentIndexChanged.connect(lambda _i: sync_blur())
+        self.glass.toggled.connect(self.bg_blur.setEnabled)
+        self.bg_blur.setEnabled(self.glass.isChecked())
+        sync_blur()
         self.bg_preview = QLabel()
         v.addWidget(self.bg_preview)
         self.bg_combo.currentIndexChanged.connect(self._bg_changed)
@@ -235,17 +282,17 @@ class SettingsDialog(QDialog):
         self._bg_changed()
         t.addWidget(box)
 
-        from .desktop.programablak import QUICK_SHORTCUTS, quick_width
+        from .desktop.programablak import QUICK_SHORTCUTS, quick_width, split_label
         from .kezdolap_web import PANEL_PCT_PRESETS
         box = QGroupBox("Megnyitott programok (a bal sáv gyorsműveletei, asztali módban)")
         v = QVBoxLayout(box)
         row = QHBoxLayout()
-        row.addWidget(QLabel("Szélességük:"))
+        row.addWidget(QLabel("Képernyő leosztása:"))
         self.quick_width = QComboBox()
         self.quick_width.addItem("Automatikus (mint a webkártya, különben a képernyő fele)", 0)
         width = quick_width(SimpleNamespace(ctrl=ctrl))
         for pct in sorted({*PANEL_PCT_PRESETS, width} - {0}):
-            self.quick_width.addItem(f"{pct}%", pct)
+            self.quick_width.addItem(split_label(pct), pct)
         self.quick_width.setCurrentIndex(max(0, self.quick_width.findData(width)))
         row.addWidget(self.quick_width, 1)
         v.addLayout(row)
@@ -351,7 +398,7 @@ class SettingsDialog(QDialog):
         v = QVBoxLayout(box)
         how = QLabel("A Google Naptárban: ⚙ Beállítások → bal oldalt a naptárad neve → „Naptár integrálása” → "
                      "<b>„Titkos cím iCal formátumban”</b> – másold ki, és illeszd be ide. Több naptár is "
-                     "lehet, soronként egy. A Kapocs csak olvassa a naptárat.<br>"
+                     "lehet, soronként egy. Ez a cím csak olvasásra jó.<br>"
                      "<span style='color:#C0571F'>A titkos címet kezeld jelszóként: aki ismeri, látja a "
                      "naptáradat.</span>")
         how.setWordWrap(True)
@@ -367,6 +414,16 @@ class SettingsDialog(QDialog):
         self.holidays = QCheckBox("Magyar ünnepnapok megjelenítése")
         self.holidays.setChecked(HU_HOLIDAYS in urls)
         v.addWidget(self.holidays)
+        row = QHBoxLayout()
+        self.cal_link = QPushButton("Írás a Google Naptárba…")
+        self.cal_link.setToolTip("Események felvétele, módosítása és törlése a Kapocsból")
+        self.cal_link.clicked.connect(self._link_calendar)
+        row.addWidget(self.cal_link)
+        self.cal_link_state = QLabel()
+        row.addWidget(self.cal_link_state)
+        row.addStretch(1)
+        v.addLayout(row)
+        self._show_cal_link()
         row = QHBoxLayout()
         row.addWidget(QLabel("Értesítés az esemény előtt:"))
         self.cal_notify = QSpinBox()
@@ -423,7 +480,8 @@ class SettingsDialog(QDialog):
         v.addWidget(self.alerts)
         t.addWidget(box)
         self.quick_actions = QuickActionsCard(ctrl.settings, ctrl.window.home_page.c_rgb,
-                                              on_changed=ctrl.window.rebuild_quick_actions)
+                                              on_changed=ctrl.window.rebuild_quick_actions,
+                                              window=ctrl.window, on_split=self._show_quick_width)
         t.addWidget(self.quick_actions)
         t.addStretch(1)
 
@@ -449,7 +507,13 @@ class SettingsDialog(QDialog):
         tip.setStyleSheet("color: palette(placeholder-text);")
         v.addWidget(tip)
         on = set(enabled_service_keys(ctrl.settings))
+        clear_tip = QLabel("Átlátszó: a beszélgetések mögött az asztal háttérképe látszik (szabad asztali módban). "
+                           "Stílus: saját CSS az oldalhoz, mentés után azonnal érvényes.")
+        clear_tip.setWordWrap(True)
+        clear_tip.setStyleSheet("color: palette(placeholder-text);")
+        v.addWidget(clear_tip)
         self.svc_checks = {}
+        self.svc_clear = {}
         grid = QGridLayout()
         grid.setHorizontalSpacing(18)
         grid.setVerticalSpacing(2)
@@ -465,6 +529,18 @@ class SettingsDialog(QDialog):
             desc.setStyleSheet("color: palette(placeholder-text);")
             grid.addWidget(cb, i, 0)
             grid.addWidget(desc, i, 1)
+            clear = QCheckBox("Átlátszó")
+            clear.setChecked(clear_enabled(ctrl.settings, d["key"]))
+            clear.setToolTip("Ha az oldal rosszul néz ki vele, kapcsold ki: visszaáll az eredeti.")
+            self.svc_clear[d["key"]] = clear
+            grid.addWidget(clear, i, 2)
+            style = QPushButton("Stílus…")
+            style.setToolTip(f"{d['name']}: a saját CSS megnyitása szerkesztésre")
+            style.clicked.connect(lambda _=False, k=d["key"], n=d["name"]: self._edit_style(k, n))
+            grid.addWidget(style, i, 3)
+            for extra in (clear, style):
+                extra.setEnabled(cb.isChecked())
+                cb.toggled.connect(extra.setEnabled)
         grid.setColumnStretch(1, 1)
         v.addLayout(grid)
         # Viber: csak asztali program van, ezért külön
@@ -768,6 +844,16 @@ class SettingsDialog(QDialog):
         avail = scr.availableGeometry().height() - 40 if scr is not None else need
         self.resize(max(self.minimumWidth(), self.sizeHint().width()), max(360, min(need, avail)))
 
+    def _show_cal_link(self):
+        self.cal_link_state.setText("✓ összekötve" if linked() else "nincs beállítva")
+
+    def _link_calendar(self):
+        CalendarLinkDialog(self).exec()
+        self._show_cal_link()
+        home = getattr(getattr(self.ctrl, "window", None), "home_page", None)
+        if home is not None:
+            home.calendar_source_changed()
+
     def accept(self):
         """Mentés: az ablak maga menti a beállításokat (a hívónak nem kell külön)."""
         try:
@@ -843,14 +929,37 @@ class SettingsDialog(QDialog):
         else:
             self.bg_preview.hide()
 
-    def _preview_shade(self, value):
-        set_glass_shade(value)
+    def _preview_glass(self, shade, clear):
+        set_glass_shade(shade)
+        set_glass_clear(clear)
         self.ctrl.window.apply_glass()
 
     def _restore_shade(self):
         self._shade_timer.stop()
-        if glass_shade() != self._saved_shade:
-            self._preview_shade(self._saved_shade)
+        if (glass_shade(), glass_clear()) != (self._saved_shade, self._saved_clear):
+            self._preview_glass(self._saved_shade, self._saved_clear)
+
+    def _show_quick_width(self, pct):
+        index = self.quick_width.findData(pct)
+        if index < 0:
+            from .desktop.programablak import split_label
+            self.quick_width.addItem(split_label(pct), pct)
+            index = self.quick_width.count() - 1
+        self.quick_width.setCurrentIndex(index)
+
+    def _edit_style(self, key, name):
+        try:
+            path = ensure_style(key, name)
+        except OSError as e:
+            QMessageBox.warning(self, APP_NAME, f"A stílusfájl nem hozható létre: {e}")
+            return
+        for svc in self.ctrl.services:
+            if svc.key == key and svc.glass is not None:
+                svc.glass.refresh()                       # mostantól a fájl mentését is figyeli
+        for editor in ("kate", "kwrite", "gnome-text-editor", "gedit", "xed"):
+            if shutil.which(editor) and QProcess.startDetached(editor, [path])[0]:
+                return
+        QDesktopServices.openUrl(QUrl.fromLocalFile(path))
 
     def _browse_image(self):
         f, _ = QFileDialog.getOpenFileName(self, "Háttérkép az üveg hatáshoz",
@@ -904,6 +1013,7 @@ class SettingsDialog(QDialog):
         st.setValue("files/letters", json.dumps(self.letters, ensure_ascii=False))
         st.setValue("opt/glass", self.glass.isChecked())
         st.setValue(GLASS_SHADE_KEY, self.glass_shade.value())
+        st.setValue(GLASS_CLEAR_KEY, self.glass_clear.value())
         st.setValue("opt/show_vacuum", self.show_vacuum.isChecked())
         for setting, edit in self.quick_keys.items():
             st.setValue(setting, edit.keySequence().toString(QKeySequence.SequenceFormat.PortableText))
@@ -925,6 +1035,8 @@ class SettingsDialog(QDialog):
         if m == "image" and not self.glass_image.text().strip():
             m, n = "theme", DEFAULT_THEME                 # kép nélkül marad a téma
         st.setValue("glass/mode", m)
+        if m != "theme":
+            st.setValue("glass/blur", self.bg_blur.isChecked())
         if m == "theme":
             st.setValue("glass/theme", n)
         st.setValue("glass/image", self.glass_image.text().strip())
@@ -960,6 +1072,8 @@ class SettingsDialog(QDialog):
         keys = [k for k, cb in self.svc_checks.items() if cb.isChecked()]
         svc_changed = keys != enabled_service_keys(st)
         st.setValue("services/enabled", ",".join(keys))
+        for key, box in self.svc_clear.items():
+            st.setValue(clear_key(key), box.isChecked())
         st.setValue("opt/viber", self.viber.isChecked())
         st.setValue("opt/show_remote", self.show_remote.isChecked())
         st.setValue("opt/show_nearby", self.show_nearby.isChecked())
@@ -990,7 +1104,7 @@ class SettingsDialog(QDialog):
             home.refresh_weather()
         home.check_updates()
         if cal_changed:
-            if not urls:
+            if not urls and not linked():
                 st.remove("cal/cache")
                 home.cal_events = []
             home.cal_err = ""

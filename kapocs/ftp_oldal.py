@@ -8,6 +8,7 @@ from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .fajlkezelo import FileOps, HuFileModel, ask_name, move_to_trash  # noqa: F401
 from .utkozes import FolderDrop, transfer
+from .atvitel import TransferPanel
 from .meghajtok import Drive, usable_drives, HOME_KEY
 from .ftp import *  # noqa: F401,F403
 from .halozati import reachable  # noqa: E402
@@ -592,9 +593,18 @@ class FtpPage(QWidget):
         self.ops.sig_progress.connect(self.status.setText)
         self.ops.sig_percent.connect(self._percent)
         self.ops.sig_done.connect(self._done)
-        self.ops.sig_cancellable.connect(self.stop_btn.setVisible)
-        self.ops.sig_busy.connect(lambda: self.status.setText(
-            "Még fut az előző másolás / áthelyezés – várd meg, vagy állítsd le (Mégse)."))
+        self._can_cancel = False
+        self.ops.sig_cancellable.connect(self._set_cancellable)
+        self.ops.sig_stats.connect(self._transfer_stats)
+        # ugyanaz a kis ablak, mint a fájlkezelőben
+        self.transfer_panel = TransferPanel(self, may_show=lambda: not getattr(ctrl, "locked", False),
+                                            use_strip=not getattr(ctrl, "desktop_area", None))
+        self.transfer_panel.bind(self.ops)
+        self.ops.sig_queue.connect(self._queue_changed)
+        if hasattr(ctrl, "notify"):
+            self.transfer_panel.finished_hidden.connect(lambda text: ctrl.notify("FTP / NAS", text))
+        self.transfer_panel.open_dest.connect(self._open_dest)
+        lay.insertWidget(lay.indexOf(self.log), self.transfer_panel.strip)
         self.stop_btn.clicked.connect(self.ops.cancel)
         for side in (self.local, self.remote):
             side.into_folder.connect(
@@ -1017,7 +1027,32 @@ class FtpPage(QWidget):
         self._log(f"← Másolás ({len(paths)} elem) ide: {self.local.current()}")
         transfer(self.ops, self.window(), paths, self.local.current(), False)
 
+    def _set_cancellable(self, on):
+        self._can_cancel = bool(on)
+        self.stop_btn.setVisible(self._can_cancel and not self.transfer_panel.active)
+
+    def _transfer_stats(self, st):
+        if not self.transfer_panel.active and st.get("done", 0) >= st.get("total", 0):
+            return
+        self.transfer_panel.update_stats(st)
+        self.bar.hide()
+        self.stop_btn.hide()
+
+    def _queue_changed(self, count):
+        if count and not self.transfer_panel.active:
+            self.status.setText(f"Sorba állítva: {count} művelet vár a most futó után.")
+
+    def _open_dest(self, folder):
+        """A Hova hivatkozás: abban a panelben nyitja meg, amelyikbe a másolás megy."""
+        if not folder or not os.path.isdir(folder):
+            return
+        root = self.remote.root
+        inside = bool(root) and (folder + os.sep).startswith(root.rstrip(os.sep) + os.sep)
+        (self.remote if inside else self.local).go(folder)
+
     def _percent(self, pct):
+        if self.transfer_panel.active:
+            return
         if pct < 0:
             self.bar.hide()
             return
@@ -1026,6 +1061,7 @@ class FtpPage(QWidget):
         self.bar.show()
 
     def _done(self, text):
+        self.transfer_panel.finish(text)
         self.status.setText(text)
         self.bar.hide()
         self._log(text)

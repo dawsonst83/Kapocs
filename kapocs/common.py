@@ -51,8 +51,9 @@ except ImportError:
 
 APP_ID = "kapocs"
 APP_NAME = "Kapocs"
-APP_VERSION = "3.2.0"
+APP_VERSION = "3.2.1"
 APP_AUTHORS = "Pezo"
+APP_PLATFORM = "CachyOS + KDE Plasma"          # erre a rendszerre készült (Kezdőlap fejléce, Névjegy)
 AUTOSTART_FILE = os.path.expanduser(f"~/.config/autostart/{APP_ID}.desktop")
 DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
                         APP_ID)
@@ -360,8 +361,36 @@ def glass_shade() -> int:
     return _SHADE["value"]
 
 
-def glass_color(r: int, g: int, b: int, a: int, dark: bool = None) -> QColor:
-    """Egy üvegszín a beállított árnyalattal. A skála úgy korlátos, hogy a szöveg olvasható maradjon."""
+# az üveg átlátszósága: 0 = a megszokott üveg, 100 = teljesen átlátszó, csak a keret marad
+GLASS_CLEAR_KEY = "glass/clear"
+GLASS_CLEAR_DEFAULT = 0
+_CLEAR = {"value": GLASS_CLEAR_DEFAULT}
+
+
+def set_glass_clear(value):
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        value = GLASS_CLEAR_DEFAULT
+    _CLEAR["value"] = max(0, min(100, value))
+
+
+def glass_clear() -> int:
+    return _CLEAR["value"]
+
+
+def glass_color(r: int, g: int, b: int, a: int, dark: bool = None, solid: bool = False, least: int = 0) -> QColor:
+    """Egy üvegszín a beállított árnyalattal és átlátszósággal. Az árnyalat skálája úgy korlátos, hogy a
+    szöveg olvasható maradjon. solid: más tartalom fölé nyíló felület, ezt az átlátszóság nem érinti.
+    least: ennyi fedés mindig marad (apró szövegű listák alatt)."""
+    color = _shaded(r, g, b, a, dark)
+    if not solid:
+        full = color.alpha()
+        color.setAlpha(max(min(least, full), round(full * (100 - glass_clear()) / 100)))
+    return color
+
+
+def _shaded(r: int, g: int, b: int, a: int, dark: bool = None) -> QColor:
     value = glass_shade()
     if dark is None:
         dark = is_dark()
@@ -377,8 +406,11 @@ def glass_color(r: int, g: int, b: int, a: int, dark: bool = None) -> QColor:
     return QColor(r, g, b, round(a + max(0, alpha - a) * amount))
 
 
-def glass_css(r: int, g: int, b: int, a: int, dark: bool = None) -> str:
-    c = glass_color(r, g, b, a, dark)
+LIST_COVER = 102            # 40%: ennyi fedés marad a listák alatt teljesen átlátszó üvegnél is
+
+
+def glass_css(r: int, g: int, b: int, a: int, dark: bool = None, least: int = 0) -> str:
+    c = glass_color(r, g, b, a, dark, least=least)
     return f"rgba({c.red()},{c.green()},{c.blue()},{c.alpha()})"
 
 

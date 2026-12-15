@@ -166,6 +166,9 @@ class LocalCard(QFrame):
         else:
             self.bar.setValue(0)
             self.status.setText("❌ " + msg)
+            if msg != "Megszakítva.":                # amit a felhasználó állított le, arról nem szól
+                self.ctrl.notify("A fájlküldés nem sikerült" if self.mode == "send"
+                                 else "A fájl fogadása nem sikerült", msg)
 
     def running(self) -> bool:
         return not self.ended
@@ -248,8 +251,8 @@ class NearbyPage(QFrame):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 20, 24, 20)
         lay.setSpacing(10)
-        from .atvitel_stilus import section, accent, SEND_STYLE
-        self.setStyleSheet(SEND_STYLE)
+        from .atvitel_stilus import section, accent, send_style
+        self.setStyleSheet(send_style())
         section(self, "Wi-Fi",
                     "Küldés és fogadás a közös wifin lévő telefonokkal és gépekkel, kód nélkül, "
                     "titkosítva. A másik eszközön a LocalSend app (vagy egy másik Kapocs) "
@@ -329,17 +332,18 @@ class NearbyPage(QFrame):
         return self.style().standardIcon(sp)
 
     def _highlight(self, *_):
+        from .atvitel_stilus import themed
         for i in range(self.list.count()):
             item = self.list.item(i)
             card = self.list.itemWidget(item)
             if card is not None:
                 color, bg = card.colors
                 edge = color if item.isSelected() else "#cad7e2"
-                card.setStyleSheet(f"QFrame#device {{background:{bg}; border:1px solid {edge};"
-                                   f"border-left:4px solid {color}; border-radius:7px;}}")
+                themed(card, f"QFrame#device {{background:{bg}; border:1px solid {edge};"
+                             f"border-left:4px solid {color}; border-radius:7px;}}")
 
     def add_device(self, dev):
-        from .atvitel_stilus import accent
+        from .atvitel_stilus import accent, themed
         from PyQt6.QtWidgets import QSizePolicy
         fp = dev.fingerprint
         item = next((self.list.item(i) for i in range(self.list.count())
@@ -373,7 +377,7 @@ class NearbyPage(QFrame):
                 label = QLabel()
                 label.setTextFormat(Qt.TextFormat.PlainText)
                 label.setText(text)
-                label.setStyleSheet(style)
+                themed(label, style)
                 label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
                 info.addWidget(label)
         row.addLayout(info, 1)

@@ -1,0 +1,171 @@
+"""Értesítési központ: a legutóbbi értesítések listája és a Ne zavarjanak mód.
+
+A lista csak a memóriában él: üzenetek részletei is lehetnek benne, ezért kilépéskor elvész,
+lemezre nem kerül. Ne zavarjanak módban semmi nem ugrik fel, de a listában minden megmarad.
+"""
+from collections import deque
+from datetime import datetime
+
+from PyQt6.QtCore import QObject, QPoint, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QIcon
+from PyQt6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu, QPushButton,
+                             QToolButton, QVBoxLayout, QWidget, QWidgetAction)
+
+from .common import badge_icon, lucide_icon
+from .turbo import is_turbo
+
+DND_KEY = "notices/dnd"
+WITH_TURBO_KEY = "notices/with_turbo"
+KEEP = 100
+WIDTH = 360
+
+
+class NoticeCenter(QObject):
+    changed = pyqtSignal()
+
+    def __init__(self, settings, parent=None):
+        super().__init__(parent)
+        self.settings = settings
+        self.items = deque(maxlen=KEEP)          # a legújabb elöl
+        self.unseen = 0
+        self.turbo_status = lambda: None         # a Túrbó gomb állapota; a főablak köti be
+
+    @property
+    def dnd(self) -> bool:
+        return self.settings.value(DND_KEY, False, type=bool)
+
+    @property
+    def with_turbo(self) -> bool:
+        return self.settings.value(WITH_TURBO_KEY, False, type=bool)
+
+    @property
+    def quiet(self) -> bool:
+        """Most hallgatni kell-e."""
+        return self.dnd or (self.with_turbo and is_turbo(self.turbo_status()))
+
+    def set_dnd(self, on):
+        self.settings.setValue(DND_KEY, bool(on))
+        self.changed.emit()
+
+    def set_with_turbo(self, on):
+        self.settings.setValue(WITH_TURBO_KEY, bool(on))
+        self.changed.emit()
+
+    def add(self, title, body, icon=None, action=None) -> bool:
+        """Felveszi a listába. Igaz: fel is ugorhat az értesítés."""
+        self.items.appendleft(dict(when=datetime.now(), title=str(title), body=str(body or ""),
+                                   icon=icon, action=action))
+        self.unseen += 1
+        self.changed.emit()
+        return not self.quiet
+
+    def seen(self):
+        if self.unseen:
+            self.unseen = 0
+            self.changed.emit()
+
+    def clear(self):
+        self.items.clear()
+        self.unseen = 0
+        self.changed.emit()
+
+
+class NoticeButton(QToolButton):
+    """Harang a fejlécben: kattintásra a lista és a Ne zavarjanak kapcsoló."""
+
+    def __init__(self, center, color, locked=lambda: False, parent=None):
+        super().__init__(parent)
+        self.center, self.color, self.locked = center, color, locked
+        self.setIconSize(QSize(18, 18))
+        self.setFixedSize(32, 32)
+        self.setCheckable(True)
+        self.setAccessibleName("Értesítések")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setStyleSheet("QToolButton { border: 0; border-radius: 8px; background: transparent; }"
+                           "QToolButton:hover, QToolButton:checked { background: qlineargradient("
+                           "x1:0, y1:0, x2:1, y2:1, stop:0 #C4B5FD, stop:1 #8B5CF6); }")
+        self.clicked.connect(self._open)
+        center.changed.connect(self.sync)
+        self.sync()
+
+    def set_color(self, color):
+        self.color = color
+        self.sync()
+
+    def sync(self):
+        quiet = self.center.quiet
+        self.setChecked(quiet)
+        icon = lucide_icon("bell-off" if quiet else "bell", "#FFFFFF" if quiet else self.color, 64)
+        self.setIcon(badge_icon(icon, self.center.unseen))
+        count = self.center.unseen
+        self.setToolTip(("Ne zavarjanak: az értesítések nem ugranak fel." if quiet else "Értesítések")
+                        + (f"\n{count} új" if count else ""))
+
+    def _open(self):
+        self.sync()                                  # a gomb a mód állapotát mutatja, nem a kattintást
+        if self.locked():
+            return
+        menu = self.build_menu()
+        corner = self.mapToGlobal(self.rect().bottomRight())     # jobbra igazítva, hogy ne lógjon ki
+        menu.popup(QPoint(corner.x() - menu.sizeHint().width(), corner.y() + 4))
+        self.center.seen()
+
+    def build_menu(self) -> QMenu:
+        menu = QMenu(self)
+        menu.aboutToHide.connect(lambda: QTimer.singleShot(0, menu.deleteLater))
+        box = QWidget()
+        box.setFixedWidth(WIDTH)
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(10, 8, 10, 8)
+        lay.setSpacing(6)
+        dnd = QCheckBox("Ne zavarjanak")
+        dnd.setToolTip("Semmi nem ugrik fel, de itt a listában minden megmarad")
+        dnd.setChecked(self.center.dnd)
+        dnd.toggled.connect(self.center.set_dnd)
+        turbo = QCheckBox("Túrbó közben is hallgasson")
+        turbo.setChecked(self.center.with_turbo)
+        turbo.toggled.connect(self.center.set_with_turbo)
+        lay.addWidget(dnd)
+        lay.addWidget(turbo)
+        view = QListWidget()
+        view.setWordWrap(True)
+        view.setIconSize(QSize(20, 20))
+        view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        today = datetime.now().date()
+        for entry in self.center.items:
+            when = entry["when"]
+            stamp = f"{when:%H:%M}" if when.date() == today else f"{when:%m.%d. %H:%M}"
+            body = " ".join(entry["body"].split())
+            if len(body) > 160:
+                body = body[:157] + "…"
+            item = QListWidgetItem(f"{stamp}  {entry['title']}" + (f"\n{body}" if body else ""))
+            if isinstance(entry["icon"], QIcon):
+                item.setIcon(entry["icon"])
+            item.setData(Qt.ItemDataRole.UserRole, entry["action"])
+            view.addItem(item)
+
+        def chosen(item):
+            action = item.data(Qt.ItemDataRole.UserRole)
+            menu.close()
+            if callable(action):
+                QTimer.singleShot(0, action)
+        view.itemClicked.connect(chosen)
+        view.setFixedHeight(min(340, 12 + 40 * max(1, len(self.center.items))))
+        lay.addWidget(view)
+        empty = QLabel("Még nem volt értesítés.")
+        empty.setVisible(not self.center.items)
+        view.setVisible(bool(self.center.items))
+        lay.addWidget(empty)
+        row = QHBoxLayout()
+        hint = QLabel("A lista kilépéskor törlődik.")
+        hint.setStyleSheet("color: palette(placeholder-text); font-size: 11px;")
+        row.addWidget(hint, 1)
+        clear = QPushButton("Törlés")
+        clear.setEnabled(bool(self.center.items))
+        clear.clicked.connect(lambda: (self.center.clear(), menu.close()))
+        row.addWidget(clear)
+        lay.addLayout(row)
+        holder = QWidgetAction(menu)
+        holder.setDefaultWidget(box)
+        menu.addAction(holder)
+        return menu

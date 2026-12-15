@@ -16,8 +16,12 @@ class Service:
                      mac_tile_icon(glyph or "message-circle", color,
                                    fallback=lambda: draw_service_icon(color)))
         self.count = 0
+        self.announced = None if key == "gmail" else 0    # ennyi olvasatlanról szólt már a Kapocs
+        self.unread = 0                        # az értesítéshez számító olvasatlanok (Gmailnél csak a beérkezők)
+        self.last_web_note = 0.0               # az oldal saját értesítésének ideje (monotonic)
         self.profile = None
         self.view = None
+        self.glass = None                      # átlátszó háttér és saját stílus (csevego_uveg.py)
         self.button = None
 
     def allowed(self, url: QUrl) -> bool:
@@ -112,6 +116,8 @@ class Page(QWebEnginePage):
     def _approve_permission(self, origin, permission_name):
         if not self.svc.allowed(origin) or origin.scheme() != "https":
             return False
+        if permission_name == "Notifications":       # erről a Beállítások → Üzenetküldés kapcsolója dönt
+            return self.ctrl.opt("notifications", True)
         return QMessageBox.question(
             QApplication.activeWindow(), "Webhelyengedély",
             f"Engedélyezed a következő hozzáférést?\n{origin.toDisplayString()}\n{permission_name}",

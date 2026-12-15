@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - main
+      - napi        # kiadás előtt itt derül ki, ha valami hibás (docs/kiadas.sh)
   pull_request:
 
 jobs:

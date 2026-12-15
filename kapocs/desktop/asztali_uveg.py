@@ -16,8 +16,8 @@ class DesktopSidebar(ablak.GlassSidebar):
             return
         tint = QLinearGradient(rect.topLeft(), rect.bottomRight())
         dark = ablak.is_dark()
-        tint.setColorAt(0, ablak.glass_color(53, 56, 76, 195) if dark else ablak.glass_color(255, 250, 246, 184))
-        tint.setColorAt(1, ablak.glass_color(14, 17, 26, 169) if dark else ablak.glass_color(255, 240, 240, 144))
+        tint.setColorAt(0, ablak.glass_color(53, 56, 76, 195, solid=True) if dark else ablak.glass_color(255, 250, 246, 184, solid=True))
+        tint.setColorAt(1, ablak.glass_color(14, 17, 26, 169, solid=True) if dark else ablak.glass_color(255, 240, 240, 144, solid=True))
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setBrush(tint)
@@ -45,8 +45,6 @@ class TransparentDesktopCentral(ablak.GlassCentral):
         if self.page_boundary is not None:
             painter.setClipRect(0, 0, self.page_boundary, self.height())
         if self.enabled:
-            if self.cache is None or self.cache.size() != self.size():
-                self.cache = self._render()
-            painter.drawPixmap(0, 0, self.cache)
+            painter.drawPixmap(0, 0, self.background())
         else:
             painter.fillRect(event.rect(), self.palette().window())

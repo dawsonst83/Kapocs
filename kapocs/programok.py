@@ -1,108 +1,95 @@
 """Programok: válogatott programok kategóriákba rendezve, egy kattintásos telepítéssel és eltávolítással.
 
-Csak a rendszer hivatalos tárolójából telepít (CachyOS/Arch: pacman, Ubuntu/Debian: apt), a szokásos
-grafikus jelszókéréssel (pkexec). Fent választható, melyik rendszer kínálatát mutassa (CachyOS vagy
-Ubuntu), de telepíteni és eltávolítani csak a gépen épp futó rendszerre lehet. A kártyán látszik,
-ha egy program már fel van telepítve.
+Csak a CachyOS/Arch hivatalos tárolójából telepít (pacman), a szokásos grafikus jelszókéréssel
+(pkexec). Más rendszeren a kínálat csak megnézhető. A kártyán látszik, ha egy program már fel van
+telepítve.
 """
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
+from .atvitel_stilus import ink
 
 from PyQt6.QtWidgets import QGridLayout  # noqa: E402
 
-FAMILIES = ("arch", "ubuntu")
-FAMILY_LABEL = {"arch": "CachyOS", "ubuntu": "Ubuntu"}
-FAMILY_PILL = {"arch": ("#D5F2EC", "#0F6E56"), "ubuntu": ("#FAE3D9", "#993C1D")}
-VIEW_KEY = "programs/view"
-
 
 class App:
-    """Egy program a listán. pkg: {"arch": csomagnév, "ubuntu": csomagnév} – ami hiányzik, az
-    abban a rendszerben nincs a hivatalos tárolóban."""
+    """Egy program a listán. pkg: a csomag neve a hivatalos tárolóban, vagy "", ha ott nincs meg."""
 
     def __init__(self, key, name, desc, icon, pkg, binary=None, aur=""):
         self.key, self.name, self.desc, self.icon, self.pkg = key, name, desc, icon, pkg
         self.binary = binary or key
         self.aur = aur                  # csak a közösségi AUR-ban van: a csomagtelepítő intézi
 
-    def package(self, family: str) -> str:
-        return self.pkg.get(family, "")
-
 
 STORE_COMMAND = "cachyos-pi"
 STORE_DESKTOP = "/usr/share/applications/cachyos-pi.desktop"
-STORE_APP = App("cachyos-pi", "CachyOS csomagtelepítő", "", "cachyos-pi", {"arch": "cachyos-packageinstaller"})
-
-
-def _both(name):
-    return {"arch": name, "ubuntu": name}
+STORE_APP = App("cachyos-pi", "CachyOS csomagtelepítő", "", "cachyos-pi", "cachyos-packageinstaller")
 
 
 CATALOG = [
     ("Média", "headphones", [
-        App("mpv", "MPV", "Gyors, egyszerű videólejátszó", "mpv", _both("mpv")),
-        App("vlc", "VLC", "Szinte mindent lejátszik, DVD-t is", "vlc", _both("vlc")),
-        App("kdenlive", "Kdenlive", "Videóvágó", "kdenlive", _both("kdenlive")),
+        App("mpv", "MPV", "Gyors, egyszerű videólejátszó", "mpv", "mpv"),
+        App("vlc", "VLC", "Szinte mindent lejátszik, DVD-t is", "vlc", "vlc"),
+        App("kdenlive", "Kdenlive", "Videóvágó", "kdenlive", "kdenlive"),
         App("obs", "OBS Studio", "Képernyőfelvétel és élő közvetítés", "com.obsproject.Studio",
-            _both("obs-studio"), binary="obs"),
-        App("audacity", "Audacity", "Hangszerkesztő, hangfelvétel", "audacity", _both("audacity")),
+            "obs-studio", binary="obs"),
+        App("audacity", "Audacity", "Hangszerkesztő, hangfelvétel", "audacity", "audacity"),
         App("handbrake", "HandBrake", "Videók átalakítása, tömörítése", "fr.handbrake.ghb",
-            _both("handbrake"), binary="ghb"),
+            "handbrake", binary="ghb"),
     ]),
     ("Internet", "globe", [
-        App("firefox", "Firefox", "Böngésző", "firefox", _both("firefox")),
+        App("firefox", "Firefox", "Böngésző", "firefox", "firefox"),
         App("chromium", "Chromium", "Böngésző (a Chrome nyílt forrású alapja)", "chromium",
-            {"arch": "chromium", "ubuntu": "chromium-browser"}),
-        App("thunderbird", "Thunderbird", "Levelezőprogram", "thunderbird", _both("thunderbird")),
+            "chromium"),
+        App("thunderbird", "Thunderbird", "Levelezőprogram", "thunderbird", "thunderbird"),
         App("telegram", "Telegram", "Csevegő asztali program", "org.telegram.desktop",
-            _both("telegram-desktop"), binary="telegram-desktop"),
-        App("discord", "Discord", "Csevegés, hanghívás közösségeknek", "discord", {"arch": "discord"}),
-        App("qbittorrent", "qBittorrent", "Torrent kliens", "qbittorrent", _both("qbittorrent")),
-        App("filezilla", "FileZilla", "FTP / SFTP fájlátvitel", "filezilla", _both("filezilla")),
+            "telegram-desktop", binary="telegram-desktop"),
+        App("discord", "Discord", "Csevegés, hanghívás közösségeknek", "discord", "discord"),
+        App("qbittorrent", "qBittorrent", "Torrent kliens", "qbittorrent", "qbittorrent"),
+        App("filezilla", "FileZilla", "FTP / SFTP fájlátvitel", "filezilla", "filezilla"),
     ]),
     ("Iroda", "list", [
         App("libreoffice", "LibreOffice", "Szövegszerkesztő, táblázatkezelő, bemutató", "libreoffice-startcenter",
-            {"arch": "libreoffice-fresh", "ubuntu": "libreoffice"}, binary="libreoffice"),
-        App("openoffice", "Apache OpenOffice", "Irodai programcsomag (a LibreOffice elődje)", "openoffice4-base", {},
+            "libreoffice-fresh", binary="libreoffice"),
+        App("openoffice", "Apache OpenOffice", "Irodai programcsomag (a LibreOffice elődje)", "openoffice4-base", "",
             binary="/opt/openoffice4/program/soffice", aur="openoffice-bin"),
-        App("kate", "Kate", "Szövegszerkesztő programozáshoz is", "kate", _both("kate")),
-        App("okular", "Okular", "PDF- és dokumentumnéző", "okular", _both("okular")),
-        App("keepassxc", "KeePassXC", "Jelszókezelő", "keepassxc", _both("keepassxc")),
+        App("kate", "Kate", "Szövegszerkesztő programozáshoz is", "kate", "kate"),
+        App("okular", "Okular", "PDF- és dokumentumnéző", "okular", "okular"),
+        App("keepassxc", "KeePassXC", "Jelszókezelő", "keepassxc", "keepassxc"),
     ]),
     ("Grafika", "eye", [
-        App("gimp", "GIMP", "Képszerkesztő", "gimp", _both("gimp")),
-        App("krita", "Krita", "Digitális festés, rajzolás", "krita", _both("krita")),
+        App("gimp", "GIMP", "Képszerkesztő", "gimp", "gimp"),
+        App("krita", "Krita", "Digitális festés, rajzolás", "krita", "krita"),
         App("inkscape", "Inkscape", "Vektorgrafika (logók, plakátok)", "org.inkscape.Inkscape",
-            _both("inkscape"), binary="inkscape"),
-        App("darktable", "darktable", "RAW fotók előhívása", "darktable", _both("darktable")),
-        App("blender", "Blender", "3D modellezés és animáció", "blender", _both("blender")),
+            "inkscape", binary="inkscape"),
+        App("darktable", "darktable", "RAW fotók előhívása", "darktable", "darktable"),
+        App("blender", "Blender", "3D modellezés és animáció", "blender", "blender"),
     ]),
     ("Rendszer és fejlesztés", "settings", [
         App("code", "Code – OSS", "Programkód-szerkesztő (VS Code nyílt változata)", "com.visualstudio.code.oss",
-            {"arch": "code"}),
+            "code"),
         App("doublecmd", "Double Commander", "Kétpaneles fájlkezelő (Total Commander-szerű)", "doublecmd",
-            {"arch": "doublecmd-qt6", "ubuntu": "doublecmd-qt"}),
-        App("gparted", "GParted", "Partíciók kezelése", "gparted", _both("gparted")),
+            "doublecmd-qt6"),
+        App("gparted", "GParted", "Partíciók kezelése", "gparted", "gparted"),
         App("partitionmanager", "KDE Partíciókezelő", "Lemezek és partíciók kezelése (KDE)", "partitionmanager",
-            _both("partitionmanager")),
+            "partitionmanager"),
         App("missioncenter", "Küldetésközpont", "Processzor, memória, lemez, hálózat és GPU figyelése",
-            "io.missioncenter.MissionCenter", {"arch": "mission-center"}, binary="missioncenter"),
+            "io.missioncenter.MissionCenter", "mission-center", binary="missioncenter"),
         App("coolercontrol", "CoolerControl", "Ventilátorok és hűtés figyelése, vezérlése",
-            "org.coolercontrol.CoolerControl", {"arch": "coolercontrol"}),
+            "org.coolercontrol.CoolerControl", "coolercontrol"),
         App("openrgb", "OpenRGB", "RGB-világítás vezérlése gyártói program nélkül", "org.openrgb.OpenRGB",
-            {"arch": "openrgb"}),
-        App("solaar", "Solaar", "Logitech billentyűzetek és egerek beállítása, töltöttsége", "solaar", _both("solaar")),
+            "openrgb"),
+        App("solaar", "Solaar", "Logitech billentyűzetek és egerek beállítása, töltöttsége", "solaar", "solaar"),
         App("hardinfo2", "Hardinfo2", "Rendszerinformáció és teljesítményteszt, összevetés más gépekkel",
-            "hardinfo2", _both("hardinfo2")),
+            "hardinfo2", "hardinfo2"),
         App("cpu-x", "CPU-X", "Processzor, alaplap, memória és videokártya adatai (CPU-Z-szerű)",
-            "io.github.thetumultuousunicornofdarkness.cpu-x", _both("cpu-x")),
-        App("s-tui", "s-tui", "Terhelésteszt és hőmérséklet-figyelés a terminálban", "s-tui", _both("s-tui")),
-        App("htop", "htop", "Folyamatok figyelése a terminálban", "htop", _both("htop")),
-        App("neovim", "Neovim", "Szövegszerkesztő a terminálban", "nvim", _both("neovim"), binary="nvim"),
+            "io.github.thetumultuousunicornofdarkness.cpu-x", "cpu-x"),
+        App("s-tui", "s-tui", "Terhelésteszt és hőmérséklet-figyelés a terminálban", "s-tui", "s-tui"),
+        App("htop", "htop", "Folyamatok figyelése a terminálban", "htop", "htop"),
+        App("neovim", "Neovim", "Szövegszerkesztő a terminálban", "nvim", "neovim", binary="nvim"),
     ]),
     ("Játék", "gamepad-2", [
-        App("supertuxkart", "SuperTuxKart", "Gokartverseny", "supertuxkart", _both("supertuxkart")),
-        App("0ad", "0 A.D.", "Stratégiai játék", "0ad", _both("0ad")),
+        App("supertuxkart", "SuperTuxKart", "Gokartverseny", "supertuxkart", "supertuxkart"),
+        App("0ad", "0 A.D.", "Stratégiai játék", "0ad", "0ad"),
     ]),
 ]
 
@@ -122,29 +109,22 @@ def read_os_release(path: str = "/etc/os-release") -> dict:
 
 
 def system_family(osr: dict) -> str:
-    """'arch' (CachyOS, Arch, Manjaro, EndeavourOS), 'ubuntu' (Ubuntu, Mint, Debian, Pop!_OS), vagy ''."""
+    """'arch' (CachyOS, Arch, Manjaro, EndeavourOS), vagy '' (minden más rendszer)."""
     ids = (osr.get("ID", "") + " " + osr.get("ID_LIKE", "")).lower().split()
     if "arch" in ids or "cachyos" in ids or "manjaro" in ids:
         return "arch"
-    if "ubuntu" in ids or "debian" in ids:
-        return "ubuntu"
     return ""
 
 
-def family_label(family: str, osr: dict = None) -> str:
-    """A választó felirata; a gépen futó Arch-alapú rendszernél a valódi neve (pl. CachyOS)."""
-    if osr and system_family(osr) == family and family == "arch":
-        name = osr.get("NAME", "")
-        if name and "cachy" not in name.lower():
-            return name.replace(" Linux", "")
-    return FAMILY_LABEL.get(family, family)
+def system_label(osr: dict) -> str:
+    """A gépen futó Arch-alapú rendszer neve (pl. CachyOS, Arch)."""
+    name = osr.get("NAME", "")
+    return name.replace(" Linux", "") if name and "cachy" not in name.lower() else "CachyOS"
 
 
 def installed_query(family: str, pkgs: list) -> list:
     if family == "arch":
         return ["pacman", "-Q", *pkgs]
-    if family == "ubuntu":
-        return ["dpkg-query", "-W", "-f=${Package}\t${db:Status-Abbrev}\n", *pkgs]
     return []
 
 
@@ -155,8 +135,6 @@ def parse_installed(family: str, stdout: str) -> set:
         parts = line.split()
         if family == "arch" and len(parts) >= 2:
             out.add(parts[0])
-        elif family == "ubuntu" and len(parts) >= 2 and parts[1].startswith("ii"):
-            out.add(parts[0].split(":")[0])
     return out
 
 
@@ -178,9 +156,6 @@ def package_command(family: str, action: str, pkg: str) -> list:
     if family == "arch":
         args = ["pacman", "-S", "--noconfirm", "--needed", pkg] if action == "install" \
             else ["pacman", "-Rs", "--noconfirm", pkg]
-    elif family == "ubuntu":
-        args = ["env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "-y",
-                "install" if action == "install" else "remove", pkg]
     else:
         return []
     return ["pkexec", *args]
@@ -231,7 +206,7 @@ class FoundApp(App):
     """A tárolóban talált csomag. Eltávolítani innen nem lehet: a keresés rendszercsomagot is megtalál."""
 
     def __init__(self, name, desc):
-        super().__init__("tarolo:" + name, name, desc, name, {"arch": name}, binary=name)
+        super().__init__("tarolo:" + name, name, desc, name, name, binary=name)
 
     @property
     def launchable(self):
@@ -317,10 +292,9 @@ def launch_app(app: App) -> bool:
 
 
 # ---------------------------------------------------------------- felület
-def pill(text: str, family: str) -> QLabel:
-    bg, fg = FAMILY_PILL.get(family, ("#E8E8E8", "#333333"))
+def pill(text: str) -> QLabel:
     lab = QLabel(text)
-    lab.setStyleSheet(f"background: {bg}; color: {fg}; border-radius: 9px; padding: 1px 9px; font-size: 11px;")
+    lab.setStyleSheet("background: #D5F2EC; color: #0F6E56; border-radius: 9px; padding: 1px 9px; font-size: 11px;")
     return lab
 
 
@@ -339,13 +313,6 @@ class AppCard(QFrame):
         self.name.setTextFormat(Qt.TextFormat.RichText)
         self.name.linkActivated.connect(lambda _l: self.open_app())
         head.addWidget(self.name, 1)
-        self.pills = {}
-        for fam in FAMILIES:
-            if app.package(fam):
-                p = pill(FAMILY_LABEL[fam], fam)
-                p.setToolTip(f"{FAMILY_LABEL[fam]}: {app.package(fam)} csomag")
-                self.pills[fam] = p
-                head.addWidget(p)
         lay.addLayout(head)
         desc = QLabel(app.desc)
         desc.setTextFormat(Qt.TextFormat.PlainText)
@@ -375,10 +342,9 @@ class AppCard(QFrame):
 
     def refresh(self):
         pg, app = self.page, self.app
-        fam = pg.view
-        pkg = app.package(fam)
-        running = fam == pg.family
-        from_aur = bool(app.aur) and running and fam == "arch"
+        pkg = app.pkg
+        running = bool(pg.family)
+        from_aur = bool(app.aur) and running
         installed = running and (pkg or (app.aur if from_aur else "")) in pg.installed
         busy = pg.busy_key == app.key
         self.busy.setVisible(busy)
@@ -389,11 +355,11 @@ class AppCard(QFrame):
             self.status.setText("Csak az AUR-ban van (közösségi csomag)")
             self.status.setStyleSheet("color: palette(placeholder-text);")
         elif not pkg and not installed:
-            self.status.setText(f"{FAMILY_LABEL.get(fam, fam)} alatt nincs a hivatalos tárolóban")
+            self.status.setText("Nincs a hivatalos tárolóban")
             self.status.setStyleSheet("color: palette(placeholder-text);")
         elif installed:
             self.status.setText("✓ Telepítve")
-            self.status.setStyleSheet("color: #1E8449; font-weight: 600;")
+            self.status.setStyleSheet(f"color: {ink('#1E8449')}; font-weight: 600;")
         else:
             self.status.setText("" if running else f"csomag: {pkg}")
             self.status.setStyleSheet("color: palette(placeholder-text);")
@@ -414,8 +380,7 @@ class AppCard(QFrame):
         allowed = running and pg.busy_key is None
         self.btn.setEnabled(allowed)
         if not running:
-            self.btn.setToolTip(f"Csak a gépen futó rendszerre telepíthetsz "
-                                f"({family_label(pg.family, pg.osr) if pg.family else 'ismeretlen rendszer'}).")
+            self.btn.setToolTip("Telepíteni csak CachyOS/Arch rendszeren lehet.")
         elif pg.busy_key is not None:
             self.btn.setToolTip("Előbb a folyamatban lévő telepítés fejeződjön be.")
         else:
@@ -424,7 +389,7 @@ class AppCard(QFrame):
             self.btn.setText("Csomagtelepítő")
             self.btn.setToolTip(f"Megnyitja a CachyOS csomagtelepítőjét, és vágólapra teszi: {app.aur}. "
                                 "Az AUR csomagjait a felhasználók készítik, telepítés előtt nézd át.")
-        self.btn.setStyleSheet("QPushButton { background: transparent; color: #DC2626; "
+        self.btn.setStyleSheet(f"QPushButton {{ background: transparent; color: {ink('#DC2626')}; "
                                "border: 1px solid #F09595; }" if installed else "")
 
     def open_app(self):
@@ -436,7 +401,7 @@ class AppCard(QFrame):
         t = text.strip().lower()
         if t and t not in (self.app.name + " " + self.app.desc + " " + self.app.key).lower():
             return False
-        if only_installed and self.app.package(self.page.view) not in self.page.installed:
+        if only_installed and self.app.pkg not in self.page.installed:
             return False
         return True
 
@@ -450,9 +415,6 @@ class ProgramsPage(QWidget):
         self.ctrl = ctrl
         self.osr = osr if osr is not None else read_os_release()
         self.family = system_family(self.osr)
-        st = QSettings(APP_ID, APP_ID)
-        saved = str(st.value(VIEW_KEY, "") or "")
-        self.view = saved if saved in FAMILIES else (self.family or "arch")
         self.installed = set()
         self.busy_key, self.busy_text, self.proc = None, "", None
         self.cards, self.sections = [], []
@@ -482,22 +444,14 @@ class ProgramsPage(QWidget):
         mine = QLabel("A géped:")
         mine.setStyleSheet("color: palette(placeholder-text);")
         top.addWidget(mine)
-        top.addWidget(pill(family_label(self.family, self.osr), self.family) if self.family
-                      else QLabel("ismeretlen rendszer"))
-        top.addSpacing(16)
-        top.addWidget(QLabel("Kínálat:"))
-        self.view_btns = {}
-        for fam in FAMILIES:
-            b = QPushButton(FAMILY_LABEL[fam])
-            b.setCheckable(True)
-            b.setToolTip(f"A {FAMILY_LABEL[fam]} hivatalos tárolójában lévő programok"
-                         + ("" if fam == self.family else " (itt csak megnézheted, telepíteni nem lehet)"))
-            b.clicked.connect(lambda _=False, fam=fam: self.set_view(fam))
-            self.view_btns[fam] = b
-            top.addWidget(b)
+        top.addWidget(pill(system_label(self.osr)) if self.family
+                      else QLabel(self.osr.get("NAME") or "ismeretlen rendszer"))
         self.lay.addLayout(top)
 
-        self.note = QLabel()
+        self.note = QLabel("A programok a rendszer hivatalos tárolójából települnek; "
+                           "telepítéskor és eltávolításkor a rendszer jelszót kér." if self.family else
+                           "Ezen a rendszeren a Kapocs nem tud programot telepíteni "
+                           "(csak CachyOS/Arch alatt); a kínálatot megnézheted.")
         self.note.setWordWrap(True)
         self.note.setStyleSheet("color: palette(placeholder-text);")
         self.lay.addWidget(self.note)
@@ -581,7 +535,7 @@ class ProgramsPage(QWidget):
         self.search_timer = QTimer(self, singleShot=True, interval=350)
         self.search_timer.timeout.connect(self._search_repo)
         self.lay.addStretch(1)
-        self.set_view(self.view, save=False)
+        self._filter()
         QTimer.singleShot(0, self.check_installed)
 
     # --- a CachyOS csomagtelepítője
@@ -642,14 +596,14 @@ class ProgramsPage(QWidget):
             return                                   # közben mást írt be
         self._clear_found()
         self.found_for = text
-        known = {a.package("arch") for _c, _i, apps in CATALOG for a in apps}
+        known = {a.pkg for _c, _i, apps in CATALOG for a in apps}
         self.installed |= {name for name, _d, here in results if here}
         self.found_cards = [AppCard(self, FoundApp(name, desc)) for name, desc, _h in results if name not in known]
         self._sync_found()
 
     def _sync_found(self):
         text = self._search_text()
-        on = self.family == "arch" and self.view == "arch" and len(text) >= 2
+        on = self.family == "arch" and len(text) >= 2
         self.found_box.setVisible(on)
         if not on:
             return
@@ -672,24 +626,6 @@ class ProgramsPage(QWidget):
         self.open_store()
 
     # --- nézet
-    def set_view(self, fam: str, save=True):
-        self.view = fam
-        for f, b in self.view_btns.items():
-            b.setChecked(f == fam)
-        if save:
-            QSettings(APP_ID, APP_ID).setValue(VIEW_KEY, fam)
-        if not self.family:
-            self.note.setText("Ezen a rendszeren a Kapocs nem tud programot telepíteni "
-                              "(csak CachyOS/Arch és Ubuntu/Debian alatt); a kínálatot megnézheted.")
-        elif fam != self.family:
-            self.note.setText(f"A {FAMILY_LABEL[fam]} kínálatát nézed. A gépeden "
-                              f"{family_label(self.family, self.osr)} fut, ezért innen nem lehet telepíteni.")
-        else:
-            self.note.setText("A programok a rendszer hivatalos tárolójából települnek; "
-                              "telepítéskor és eltávolításkor a rendszer jelszót kér.")
-        self._refresh_cards()
-        self._filter()
-
     def _refresh_cards(self):
         for c in self.cards + self.found_cards:
             c.refresh()
@@ -727,8 +663,8 @@ class ProgramsPage(QWidget):
     def check_installed(self):
         if not self.family:
             return
-        pkgs = sorted(({a.package(self.family) for _c, _i, apps in CATALOG for a in apps}
-                       | {a.aur for _c, _i, apps in CATALOG for a in apps if self.family == "arch"}
+        pkgs = sorted(({a.pkg for _c, _i, apps in CATALOG for a in apps}
+                       | {a.aur for _c, _i, apps in CATALOG for a in apps}
                        | {c.app.name for c in self.found_cards}) - {""})
         fam = self.family
 
@@ -748,9 +684,9 @@ class ProgramsPage(QWidget):
 
     # --- telepítés / eltávolítás
     def toggle(self, app: App):
-        if self.busy_key is not None or self.view != self.family:
+        if self.busy_key is not None or not self.family:
             return
-        pkg = app.package(self.family)
+        pkg = app.pkg
         remove = pkg in self.installed
         if remove and isinstance(app, FoundApp):
             return

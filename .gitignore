@@ -2,3 +2,7 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .amo-upload-uuid
+
+# az aláíró (privát) kulcsok soha nem kerülhetnek fel a GitHubra
+Kapocs kulcsok/
+*.key

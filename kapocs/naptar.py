@@ -1,6 +1,7 @@
 """Naptár a Kezdőlaphoz: a Google Naptár (vagy bármely naptár) titkos iCal-címének olvasása,
-saját emlékeztetők, és értesítés az események előtt. Csak olvassa a Google Naptárt."""
+saját emlékeztetők, és értesítés az események előtt. Írni a naptar_iras.py szkriptjén át tud."""
 from .idojaras import *  # noqa: F401,F403
+from .naptar_iras import linked, load_link, list_events, same_event, event_end, CalendarWriter  # noqa: F401
 
 import urllib.request as _ureq
 from datetime import date as _date, timedelta as _td
@@ -218,20 +219,50 @@ class CalendarFetcher(QObject):
     def __init__(self, settings, parent=None):
         super().__init__(parent)
         self.settings, self.busy = settings, False
+        self.again = False                    # letöltés közben változott valami: utána újra kell kérni
+        self.script_err = ""                  # a Google-szkript hibája (az iCal-címektől külön)
 
     def urls(self):
         text = str(self.settings.value("cal/ics", "") or "")
         return [u.strip() for u in text.splitlines() if u.strip().startswith(("http://", "https://", "webcal://"))]
 
     def fetch(self):
-        urls = self.urls()
-        if self.busy or not urls:
+        urls, link = self.urls(), load_link()
+        if not (link.get("url") and link.get("key")):
+            link = {}
+        if self.busy:
+            self.again = True
+            return
+        if not urls and not link:
             return
         self.busy = True
-        threading.Thread(target=self._work, args=(urls,), daemon=True).start()
+        threading.Thread(target=self._work, args=(urls, link), daemon=True).start()
 
-    def _work(self, urls):
+    def store(self, events):
+        self.settings.setValue("cal/cache", json.dumps([event_to_json(e) for e in events], ensure_ascii=False))
+
+    def _from_script(self, link):
+        """A szkripten át olvasott naptár; hibánál a legutóbb látott események maradnak."""
+        today = _date.today()
+        try:
+            events = list_events(link, today - _td(days=WINDOW_BACK), today + _td(days=WINDOW_FWD))[1]
+            self.script_err = ""
+        except ValueError as e:
+            events = [x for x in self.cached() if x.get("script")]
+            self.script_err = str(e)
+        return events
+
+    def _work(self, urls, link=None):
         events, errors = [], []
+        self.script_err = ""
+        if link:
+            events = self._from_script(link)
+            if self.script_err:
+                errors.append(self.script_err)
+            # ugyanaz a naptár iCal-címen is be lehet állítva: az órákat késhet, és mindent megdupláz
+            own = str(link.get("calendar") or "").lower()
+            if own:
+                urls = [u for u in urls if own not in _ureq.unquote(u).lower()]
         for u in urls:
             try:
                 u = "https://" + u[len("webcal://"):] if u.startswith("webcal://") else u
@@ -245,8 +276,8 @@ class CalendarFetcher(QObject):
                 errors.append(str(e) if isinstance(e, ValueError) else "nem érhető el (nincs internet?)")
         try:
             if not errors or events:
-                self.settings.setValue("cal/cache", json.dumps([event_to_json(e) for e in events],
-                                                               ensure_ascii=False))
+                self.store(events)
+            self.busy = False
             self.done.emit(events if (events or not errors) else None, "; ".join(errors))
         except RuntimeError:
             pass

@@ -288,6 +288,8 @@ def test_rossz_mappa_helyett_mentesi_mappa(app, tmp):
     assert d.folder == save_dir()
     m.remove(d)
     assert d.name == "" or not d.name.startswith(".")
+    from PyQt6.QtTest import QTest
+    QTest.qWait(100)                     # a kérés még a kezelő élete alatt záruljon le (különben összeomlik a Qt)
 
 
 def test_rejtett_fajlnev_nem_lesz_rejtett():
@@ -409,8 +411,7 @@ def test_download_statistics_filters_and_handles_unknown_size(app, tmp_path):
                                       state=state, done=done, total=total))
     page = DownloadsPage(None, manager)
     try:
-        assert page.stats.https_ring.count == 3 and page.stats.torrent_ring.count == 0
-        assert page.stats.https_ring.fraction is None          # van ismeretlen méretű
+        assert "3 db" in page.stats.legend.text() and "0 db" in page.stats.legend.text()
         assert [b.text() for b in page.stats.buttons] == ["Folyamatban", "Kész", "Összesen"]
         assert page.stats.values[2][0].text() == "3 db"        # a sorban álló is beleszámít
         assert page.stats.values[0][1].text() == "1,00 GB"

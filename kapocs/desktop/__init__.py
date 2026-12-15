@@ -234,7 +234,7 @@ def configure_desktop_presentation(window, handle, area):
                    and is_ultrawide(screen) and central.width() > half)
         # a beállított háttér a teljes képernyőt kitölti; a jobb fele ettől még átkattintható az asztalra
         boundary = half if limited and not central.enabled else None
-        transparent = area == "szabad" and on_home and not window.ctrl.locked
+        transparent = area == "szabad" and not window.ctrl.locked and (on_home or central.enabled)
         header.setVisible(not window.ctrl.locked)
         framed = not on_home and not window.ctrl.locked
         frame.setVisible(not window.ctrl.locked)
@@ -267,7 +267,7 @@ def configure_desktop_presentation(window, handle, area):
             mask = QRegion(QRect(central.mapTo(window, QPoint()), central.size()))
             mask = mask.intersected(QRegion(0, 0, half, window.height()))
             mask = mask.united(QRegion(widget_region(header)))
-        elif transparent and not page.dash.editing:
+        elif transparent and on_home and not page.dash.editing:
             header_rect = widget_region(header)
             mask = QRegion(header_rect).united(QRegion(widget_region(window.side)))
             viewport = widget_region(page.home_scroll.viewport())

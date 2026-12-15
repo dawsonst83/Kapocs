@@ -10,7 +10,7 @@ import re
 import shlex
 import shutil
 
-from PyQt6.QtCore import QProcess, QProcessEnvironment, QSize, Qt, QTimer
+from PyQt6.QtCore import QProcess, QProcessEnvironment, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QAction, QActionGroup
 from PyQt6.QtWidgets import QMenu, QMessageBox, QToolButton
 
@@ -60,6 +60,7 @@ def restore_command(status) -> list:
 
 class TurboButton(QToolButton):
     """A gomb mindig a valóban futó ütemezőt mutatja, kattintás után csak a sikeres váltás látszik."""
+    status_changed = pyqtSignal()
 
     def __init__(self, settings, color, command=None, parent=None):
         super().__init__(parent)
@@ -160,6 +161,7 @@ class TurboButton(QToolButton):
             if code == 0:
                 self.status = parse_status(out)
             self._show()
+            self.status_changed.emit()
         self._run(["get"], got)
 
     def _clicked(self):

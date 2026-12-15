@@ -1,7 +1,9 @@
 """A webkártya lapfülei: laponként más szín, jobb gombos menü, és a Google-bejelentkezés figyelése."""
+import weakref
+
 from PyQt6.QtCore import QObject, QRectF, pyqtSignal
 from PyQt6.QtGui import QColor, QPainter, QPen
-from PyQt6.QtWidgets import QStyle, QStyleOptionTab, QStylePainter, QTabBar
+from PyQt6.QtWidgets import QInputDialog, QStyle, QStyleOptionTab, QStylePainter, QTabBar
 
 from .common import is_dark
 
@@ -11,12 +13,74 @@ TAB_COLORS = (("#CFE3FF", "#234A78"), ("#FFDDB8", "#74481A"), ("#CDEFD3", "#2458
               ("#DCE8B4", "#475A1B"), ("#D9DDE4", "#454D5A"))
 
 
-class ColorTabBar(QTabBar):
-    """Minden fül a lap saját színét kapja (a lap widgetjének tab_color tulajdonsága)."""
+TAB_WIDTH_KEY = "web/tab_width"          # a fülek szélessége képpontban; 0 = a címhez igazodik
+TAB_WIDTH_DEFAULT = 160
+TAB_WIDTHS = (120, 160, 200, 240)
+TAB_WIDTH_RANGE = (80, 400)
+_bars = weakref.WeakSet()
 
-    def __init__(self, tabs):
+
+def tab_width(settings) -> int:
+    try:
+        width = int(settings.value(TAB_WIDTH_KEY, TAB_WIDTH_DEFAULT))
+    except (TypeError, ValueError):
+        return TAB_WIDTH_DEFAULT
+    return max(TAB_WIDTH_RANGE[0], min(TAB_WIDTH_RANGE[1], width)) if width > 0 else 0
+
+
+def set_tab_width(settings, width):
+    """Minden webkártyára érvényes, és azonnal látszik."""
+    settings.setValue(TAB_WIDTH_KEY, int(width))
+    for bar in list(_bars):
+        bar.apply_width()
+
+
+def fill_tab_width_menu(menu, settings, parent):
+    current = tab_width(settings)
+    for width, label in [(w, f"{w} képpont") for w in TAB_WIDTHS] + [(0, "Automatikus (a cím hosszához)")]:
+        action = menu.addAction(label)
+        action.setCheckable(True)
+        action.setChecked(width == current)
+        action.triggered.connect(lambda _=False, w=width: set_tab_width(settings, w))
+    menu.addSeparator()
+
+    def ask():
+        width, ok = QInputDialog.getInt(parent, "Fülek szélessége", "Egy fül szélessége képpontban:",
+                                        current or TAB_WIDTH_DEFAULT, *TAB_WIDTH_RANGE, 10)
+        if ok:
+            set_tab_width(settings, width)
+
+    own = current and current not in TAB_WIDTHS
+    menu.addAction(f"Egyéni ({current} képpont)…" if own else "Egyéni…", ask)
+
+
+class ColorTabBar(QTabBar):
+    """Minden fül a lap saját színét kapja (a lap widgetjének tab_color tulajdonsága), és a beállított,
+    egyforma szélességet. Ha nem férnek ki, a sor görgethető."""
+
+    def __init__(self, tabs, settings):
         super().__init__(tabs)
         self.tabs = tabs
+        self.settings = settings
+        self.fixed = tab_width(settings)
+        _bars.add(self)
+
+    def apply_width(self):
+        self.fixed = tab_width(self.settings)
+        self.setElideMode(self.elideMode())          # ettől számolja újra a fülek helyét
+        self.updateGeometry()
+
+    def tabSizeHint(self, index):
+        size = super().tabSizeHint(index)
+        if self.fixed:
+            size.setWidth(self.fixed)
+        return size
+
+    def minimumTabSizeHint(self, index):
+        size = super().minimumTabSizeHint(index)
+        if self.fixed:
+            size.setWidth(self.fixed)
+        return size
 
     def next_color(self) -> int:
         counts = [0] * len(TAB_COLORS)
