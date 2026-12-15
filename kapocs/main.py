@@ -203,12 +203,15 @@ class Controller:
     def allow_notifications(self, svc: Service):
         """A bekapcsolt csevegő saját oldala indulástól küldhet értesítést. Az engedélyt a profil nem
         jegyzi meg (AskEveryTime), az oldalak pedig maguktól nem mindig kérik újra."""
-        if (QWebEnginePermission is None or not hasattr(svc.profile, "queryPermission")
-                or not self.opt("notifications", True)):
+        if QWebEnginePermission is None or not hasattr(svc.profile, "queryPermission"):
             return
         url = QUrl(svc.url)
-        origin = QUrl(f"{url.scheme()}://{url.host()}")
-        svc.profile.queryPermission(origin, QWebEnginePermission.PermissionType.Notifications).grant()
+        origin = QUrl(f"{url.scheme()}://{url.authority()}")
+        permission = svc.profile.queryPermission(origin, QWebEnginePermission.PermissionType.Notifications)
+        if self.opt("notifications", True):
+            permission.grant()
+        else:
+            permission.reset()                   # a Beállításokban kikapcsolva a korábbi sem marad
 
     # --- olvasatlan számlálók
     def on_title(self, svc: Service, title: str):

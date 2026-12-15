@@ -14,6 +14,7 @@ Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mu
 - A Kapocshoz CachyOS és KDE Plasma 6 kell, Wayland munkamenettel. Ez a Kezdőlap fejlécében és a Névjegyben is olvasható.
 - A Programok oldalról kikerült az Ubuntu kínálata: csak a CachyOS/Arch tárolóiból telepít.
 - Az „Átvitelek és letöltések” kártya csatlakozott telefon mellett is látszik a Kezdőlapon. A telefon saját, külön mozgatható és elrejthető kártyát kapott, amely csak csatlakozott telefonnál jelenik meg.
+- A csevegők értesítési engedélye bejelentkezés után is megmarad. Eddig elveszett, ha az oldal közben más címre lépett (például a Gmail belépésekor).
 - A Messenger, a Gmail és a többi csevegő új üzeneteiről asztali értesítés jön, ha a Beállítások → Üzenetküldés fülön be van kapcsolva. Az engedélyt a Kapocs minden induláskor megadja; ha az oldal maga nem szól, az olvasatlanok számának növekedésekor értesít. A kamerához, a mikrofonhoz és a képernyőmegosztáshoz továbbra is külön engedélyt kér.
 - A fájlküldés, az élő beszélgetés és a többi esemény értesítése akkor is megjelenik, ha a Kapocs van előtérben. A sikertelen küldésről és fogadásról is jön értesítés.
 - A Letöltések oldal rózsaszín háttere helyett világos kékesszürke lett. A statisztikában egy közös gyűrű mutatja, hogy a letöltött mennyiség hány százaléka HTTPS és hány torrent.

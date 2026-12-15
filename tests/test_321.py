@@ -29,16 +29,72 @@ def test_letoltesek_kartya_csatlakozott_telefon_mellett_is_latszik(ctrl_home, mo
     assert home.c_hist.isVisible() and not home.c_phone.isVisible()
 
 
-def test_csevego_ertesitesi_engedelye_indulaskor_megvan(shared_ctrl):
+def test_csevego_ertesitesi_engedelye_megvan(shared_ctrl, app):
+    """Helyi lapokkal, internet nélkül: más címre lépés és visszatérés (bejelentkezés) után is."""
+    import http.server
+    import threading
+    import time
+    from types import SimpleNamespace
     from PyQt6.QtCore import QUrl
-    from PyQt6.QtWebEngineCore import QWebEnginePermission as P
-    svc = next(s for s in shared_ctrl.services if s.key == "messenger")
-    if not hasattr(svc.profile, "queryPermission"):
+    from PyQt6.QtWebEngineCore import QWebEnginePermission as P, QWebEngineProfile
+    from kapocs.main import Controller
+    from kapocs.messenger import Page
+
+    if not hasattr(QWebEngineProfile, "queryPermission"):
         return
-    origin = QUrl("https://www.facebook.com")
-    state = lambda kind: svc.profile.queryPermission(origin, kind).state()
-    assert state(P.PermissionType.Notifications) == P.State.Granted
-    assert state(P.PermissionType.MediaVideoCapture) != P.State.Granted      # a kamera továbbra is kérdez
+
+    class Lap(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(b"<title>lap</title>")
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Lap)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    own, login = (f"http://{host}:{server.server_port}/" for host in ("localhost", "127.0.0.1"))
+    allowed = {"on": True}
+    ctrl = SimpleNamespace(pages=set(), opt=lambda key, default: allowed["on"])
+    ctrl.allow_notifications = lambda svc: Controller.allow_notifications(ctrl, svc)
+    svc = SimpleNamespace(url=own, is_landing=lambda u: False, is_external=lambda u: False)
+    svc.profile = QWebEngineProfile("proba-ertesites")
+    svc.profile.setPersistentPermissionsPolicy(QWebEngineProfile.PersistentPermissionsPolicy.AskEveryTime)
+    page = Page(svc, ctrl)
+
+    def wait(got):
+        end = time.time() + 20
+        while not got and time.time() < end:
+            app.processEvents()
+            time.sleep(0.01)
+        assert got
+        return got[0]
+
+    def visit(url):
+        loaded, value = [], []
+        page.loadFinished.connect(loaded.append)
+        page.load(QUrl(url))
+        assert wait(loaded)
+        page.loadFinished.disconnect(loaded.append)
+        page.runJavaScript("Notification.permission", value.append)
+        return wait(value)
+
+    try:
+        assert visit(own) == "granted"
+        assert visit(login) != "granted"                     # idegen cím nem kap engedélyt
+        assert visit(own) == "granted" and visit(own + "masik") == "granted"
+        camera = svc.profile.queryPermission(QUrl(own), P.PermissionType.MediaVideoCapture)
+        assert camera.state() != P.State.Granted             # a kamera továbbra is kérdez
+        allowed["on"] = False                                # a Beállításokban kikapcsolva nem adja ki újra
+        visit(login)
+        assert visit(own) != "granted"
+    finally:
+        server.shutdown()
+        server.server_close()
+        page.deleteLater()
+        app.processEvents()
 
 
 def test_olvasatlan_novekedeserol_egyszer_szol(shared_ctrl, monkeypatch):

@@ -100,6 +100,9 @@ class Page(QWebEnginePage):
             self.featurePermissionRequested.connect(self._on_feature)
 
     def acceptNavigationRequest(self, url, nav_type, is_main_frame):
+        if is_main_frame and hasattr(self.ctrl, "allow_notifications"):
+            # más címre lépve (pl. bejelentkezéskor) a Qt elfelejti az engedélyt: minden betöltés előtt újra kell
+            self.ctrl.allow_notifications(self.svc)
         if is_main_frame and self.svc.is_landing(url):
             login = QUrl(self.svc.login_url)
             QTimer.singleShot(0, lambda: self.setUrl(login))     # a reklámoldal helyett a belépés
