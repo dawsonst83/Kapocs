@@ -107,6 +107,9 @@ def move_card(order: list, cid: str, target: str, after: bool) -> list:
     return o
 
 
+from .common import GAP  # noqa: E402
+
+
 class EditOverlay(QWidget):
     """Szerkesztés módban a kártya fölötti réteg: keret, név, méret- és elrejtés-gomb, húzás."""
 
@@ -339,7 +342,7 @@ class DashWidget(QWidget):
         self.panel_id = None
         self.grid = QGridLayout(self)
         self.grid.setContentsMargins(0, 0, 0, 0)
-        self.grid.setSpacing(14)
+        self.grid.setSpacing(GAP)
         for c in range(COLS):
             self.grid.setColumnStretch(c, 1)
         self.layout_data = load_layout(settings, defaults)

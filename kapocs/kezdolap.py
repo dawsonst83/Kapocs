@@ -208,12 +208,12 @@ class HomePage(QWidget):
                                     "border: 1px solid rgba(37,99,235,0.45); border-radius: 10px; }")
         eb = self.edit_layout = QHBoxLayout(self.edit_bar)
         eb.setContentsMargins(12, 6, 8, 6)
-        tip = QLabel("✥ Húzd a kártyát bárhová. A Shift nyomva tartásával kikapcsolhatod az igazítást. Méretezéshez húzd a jobb vagy az alsó szélét.")
+        tip = QLabel("✥ Húzd a kártyát bárhová. A Shift nyomva tartásával kikapcsolhatod az igazítást. Méretezéshez húzd a jobb vagy az alsó szélét. A Rögzítés gombbal a kártya a helyén marad.")
         tip.setWordWrap(True)
         eb.addWidget(tip, 1)
-        self.hidden_btn = QToolButton()
-        self.hidden_btn.setText("Rejtett kártyák")
-        self.hidden_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        # QPushButton, saját nyíllal: a QToolButton a menünyílnak nem hagyott helyet, és levágta a szöveget
+        self.hidden_btn = QPushButton("Rejtett kártyák  ▾")
+        self.hidden_btn.setStyleSheet("QPushButton::menu-indicator { image: none; width: 0px; }")
         self.hidden_btn.setMenu(QMenu(self.hidden_btn))
         self.hidden_btn.menu().aboutToShow.connect(self._fill_hidden)
         eb.addWidget(self.hidden_btn)
@@ -221,6 +221,20 @@ class HomePage(QWidget):
         add_web.setToolTip("Egy weboldal (pl. portfolio.hu, hvg.hu) a Kezdőlapon – akár több is")
         add_web.clicked.connect(self.new_webcard)
         eb.addWidget(add_web)
+        if getattr(ctrl, "desktop_area", None) in ("szabad", "teljes"):
+            # a bal sáv gyorsműveleteiből jobb oldalt megnyíló programablakok
+            self.quick_width_btn = QPushButton("Programok szélessége  ▾")
+            self.quick_width_btn.setStyleSheet("QPushButton::menu-indicator { image: none; width: 0px; }")
+            self.quick_width_btn.setToolTip("Milyen szélesen nyíljanak meg a bal sávba felvett programok")
+            width_menu = QMenu(self.quick_width_btn)
+            self.quick_width_btn.setMenu(width_menu)
+
+            def fill_widths():
+                from .desktop.programablak import fill_width_menu
+                fill_width_menu(width_menu, ctrl.window)
+
+            width_menu.aboutToShow.connect(fill_widths)
+            eb.addWidget(self.quick_width_btn)
         reset = QPushButton("Alaphelyzet")
         reset.setToolTip("Az eredeti elrendezés visszaállítása")
         reset.clicked.connect(self._dash_reset)

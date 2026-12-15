@@ -154,6 +154,7 @@ def configure_desktop_presentation(window, handle, area):
     from PyQt6.QtCore import QPoint, QRect, QTimer
     from PyQt6.QtGui import QRegion
     from ..common import FRAME, GAP
+    from .programablak import quick_width
 
     page = window.home_page
     central = window.central
@@ -167,7 +168,12 @@ def configure_desktop_presentation(window, handle, area):
     column.setSpacing(GAP)
     outer.addLayout(column, 1)
     header = page.header_glass
+    # a bal sáv üvege 4 képponttal a sáv széle előtt ér véget: a rés mellette is GAP legyen, mint fent
     margins = page.home_body_layout.contentsMargins()
+    margins.setLeft(max(0, GAP - 4))
+    margins.setRight(GAP)
+    page.home_body_layout.setContentsMargins(margins)
+    page.home_body_layout.setSpacing(GAP)
     page.home_body_layout.removeWidget(header)
     page.home_scroll.setViewportMargins(0, 0, 0, GAP)
     header_row = QHBoxLayout()
@@ -221,11 +227,13 @@ def configure_desktop_presentation(window, handle, area):
         nonlocal current_mask, current_frame_style
         on_home = window.stack.currentWidget() is page
         screen = handle.screen().geometry()
-        half = screen.width() // 2
+        # az oldal a megnyitott programok mellett lévő részt kapja (alapból a képernyő felét)
+        half = screen.width() - round(screen.width() * (quick_width(window) or 50) / 100)
         has_web = web_panel is not None and not web_panel.isHidden()
         limited = (not has_web and not on_home and not window.ctrl.locked and area in ("teljes", "szabad", "alul")
                    and is_ultrawide(screen) and central.width() > half)
-        boundary = half if limited else None
+        # a beállított háttér a teljes képernyőt kitölti; a jobb fele ettől még átkattintható az asztalra
+        boundary = half if limited and not central.enabled else None
         transparent = area == "szabad" and on_home and not window.ctrl.locked
         header.setVisible(not window.ctrl.locked)
         framed = not on_home and not window.ctrl.locked
@@ -238,7 +246,8 @@ def configure_desktop_presentation(window, handle, area):
             inset = FRAME if glass else 0
             frame_layout.setContentsMargins(inset, inset, inset, inset)
         left = 0 if on_home else margins.left()
-        right = 0 if on_home else margins.right()
+        # fél képernyőnél a hézagot a jobb oldali programablak adja, különben kétszer lenne meg
+        right = 0 if on_home or limited else margins.right()
         bottom = 0 if on_home else GAP
         if content_row.contentsMargins().left() != left or content_row.contentsMargins().bottom() != bottom:
             content_row.setContentsMargins(left, 0, right, bottom)
@@ -287,6 +296,13 @@ def configure_desktop_presentation(window, handle, area):
     for scrollbar in (page.home_scroll.verticalScrollBar(), page.home_scroll.horizontalScrollBar()):
         scrollbar.valueChanged.connect(scrolled)
     window.stack.currentChanged.connect(update_input)
+    if hasattr(page, "dash"):
+        def even_out(*_):
+            if window.stack.currentWidget() is page:
+                QTimer.singleShot(1500, page.dash.even_out)
+
+        window.stack.currentChanged.connect(even_out)
+        even_out()
     timer = QTimer(window, interval=250)
     timer.timeout.connect(update_input)
     timer.start()
@@ -322,8 +338,9 @@ def configure_desktop(controller, runtime, attach, area):
     if area in ("szabad", "teljes"):
         from PyQt6.QtCore import QTimer
         from ..kezdolap_gyors import QUICK_ACTIONS_KEY
-        from .programablak import discover_quick_windows
+        from .programablak import _manager, discover_quick_windows
 
+        _manager(window)                       # a webkártyák gombjai indított program nélkül is látszanak
         QTimer.singleShot(0, lambda: discover_quick_windows(
             window, controller.settings.value(QUICK_ACTIONS_KEY, [], type=list)))
     from .ebredes import DesktopResumeWatcher

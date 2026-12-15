@@ -5,9 +5,10 @@ import json
 from PyQt6 import sip
 from PyQt6.QtCore import QPoint, QRect, QRectF, Qt, QTimer
 from PyQt6.QtGui import QColor, QPainter, QPen
-from PyQt6.QtWidgets import QGridLayout, QWidgetItem
+from PyQt6.QtWidgets import QGridLayout, QToolButton, QWidgetItem
 
 from kapocs import kezdolap_racs
+from kapocs.common import GAP, lucide_icon
 from kapocs.kezdolap_racs import MIME, DashWidget, EditOverlay
 
 
@@ -85,6 +86,29 @@ def free_card_position(target, neighbors, bounds, gap):
     return QPoint(target.x(), max(rect.bottom() + 1 for rect in blocked))
 
 
+def even_gaps(rects, gap):
+    """{azonosító: QRect} → {azonosító: (x, y)}: a szomszédos kártyák közti kis eltérések (0–24 képpont
+    hézag vagy enyhe átfedés) egységesen gap szélesek lesznek. A szándékos nagy üres helyek maradnak."""
+    def along(start, size, cross, cross_size):
+        result = {}
+        for cid in sorted(rects, key=lambda c: start(rects[c])):
+            here = rects[cid]
+            edge = 0 if start(here) <= 24 else None
+            for other, value in result.items():
+                before = rects[other]
+                beside = (cross(before) < cross(here) + cross_size(here)
+                          and cross(here) < cross(before) + cross_size(before))
+                space = start(here) - start(before) - size(before)
+                if beside and start(before) < start(here) and -20 <= space <= 24:
+                    edge = max(edge or 0, value + size(before) + gap)
+            result[cid] = start(here) if edge is None else edge
+        return result
+
+    xs = along(QRect.x, QRect.width, QRect.y, QRect.height)
+    ys = along(QRect.y, QRect.height, QRect.x, QRect.width)
+    return {cid: (xs[cid], ys[cid]) for cid in rects}
+
+
 class WebGridItem(QWidgetItem):
     """A rács csak helyet számol. A böngésző kizárólag a végleges méretet kapja."""
     def setGeometry(self, rect):
@@ -108,7 +132,7 @@ class DesktopCardGrid(QGridLayout):
         active = [cid for cid in dash.visible_ids() if cid != dash.panel_id]
         # A kézzel mozgatott kártyák elsőbbséget élveznek, a legutóbbi kerül előre.
         # A többi kártya ütközéskor a legközelebbi szabad helyre kerül.
-        if dash.moved:
+        if dash.moved or dash.pinned or self.needs_room(dash, active):
             self.place_free(dash, active, geometry, grid_geometry)
             return
         for cid, (x, y) in dash.positions.items():
@@ -158,14 +182,31 @@ class DesktopCardGrid(QGridLayout):
             required_height = max(required_height, card.y() + card.height())
         dash.setMinimumHeight(required_height if required_height > base_height else dash.viewport_height)
 
+    @staticmethod
+    def needs_room(dash, active):
+        """Igaz, ha a mentett (vagy kezdő) helyek mellett egy kártya a másikra kerülne: van, aminek
+        nincs saját helye (pl. később csatolt meghajtó), vagy két hely fedi egymást."""
+        cards = [cid for cid in active if cid not in dash.web_widths and not cid.startswith("web-")]
+        fixed = [cid for cid in cards if cid in dash.positions]
+        if not fixed:
+            return False
+        if len(fixed) < len(cards):
+            return True
+        rects = [QRect(dash.limit_position(dash.cards[cid][0], QPoint(*dash.positions[cid])),
+                       dash.cards[cid][0].size()) for cid in fixed]
+        return any(one.intersects(two) for i, one in enumerate(rects) for two in rects[i + 1:])
 
     def place_free(self, dash, active, geometry, grid_geometry):
         gap = self.spacing()
         bounds = QRect(0, 0, geometry.width(), max(dash.viewport_height, grid_geometry.height()))
         occupied = []
-        priority = [cid for cid in reversed(dash.moved) if cid in active]
+        # a rögzített kártyák az elsők: azok nem mozdulnak, a többi igazodik hozzájuk
+        pinned = [cid for cid in dash.pinned if cid in active and cid in dash.positions]
+        priority = pinned + [cid for cid in reversed(dash.moved) if cid in active and cid not in pinned]
         ordered = priority + [cid for cid in active if cid in dash.positions and cid not in priority]
-        ordered.extend(cid for cid in active if cid not in dash.positions)
+        # a hely nélküliek közül a kisebb kártyák előbb, hogy a nagy webkártya ne szorítsa őket a lap aljára
+        ordered.extend(sorted((cid for cid in active if cid not in dash.positions),
+                              key=lambda cid: cid.startswith("web-")))
         for cid in ordered:
             card = dash.cards[cid][0]
             target = card.geometry()
@@ -179,7 +220,8 @@ class DesktopCardGrid(QGridLayout):
                 x, y = dash.positions[cid]
                 target.moveTo(max(0, min(x, bounds.width() - target.width())), max(0, y))
             bounds.setHeight(max(bounds.height(), target.bottom() + 1))
-            target.moveTopLeft(free_card_position(target, occupied, bounds, gap))
+            if cid not in pinned or any(target.intersects(rect) for rect in occupied):
+                target.moveTopLeft(free_card_position(target, occupied, bounds, gap))
             if card.geometry() != target:
                 card.setGeometry(target)
             occupied.append(card.geometry())
@@ -188,6 +230,52 @@ class DesktopCardGrid(QGridLayout):
 
 
 class DesktopEditOverlay(EditOverlay):
+    """Szerkesztőréteg rögzítés gombbal: a rögzített kártya nem mozdul, amíg fel nem oldják."""
+
+    def __init__(self, card, cid, title, dash):
+        super().__init__(card, cid, title, dash)
+        self.pin_btn = None
+        if not hasattr(dash, "set_pinned"):
+            return
+        on = self.pinned
+        self.pin_btn = QToolButton(self)
+        self.pin_btn.setIcon(lucide_icon("pin", "#FFFFFF"))
+        self.pin_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.pin_btn.setText("Rögzítve" if on else "Rögzítés")
+        self.pin_btn.setToolTip("A kártya a helyén marad. Kattints a feloldáshoz." if on else
+                                "A kártya a helyén marad, a többi sem tolhatja el")
+        self.pin_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        style = self.hide_btn.styleSheet()
+        if on:
+            style = style.replace("rgba(37,99,235,0.92)", "rgba(4,120,87,0.95)").replace(
+                "rgba(29,78,216,1)", "rgba(6,95,70,1)")
+        self.pin_btn.setStyleSheet(style)
+        self.pin_btn.clicked.connect(lambda: dash.set_pinned(self.cid, not self.pinned))
+        self.layout().insertWidget(1, self.pin_btn, 0, Qt.AlignmentFlag.AlignTop)
+        if on:
+            self.size_btn.hide()
+            self.setCursor(Qt.CursorShape.ArrowCursor)
+            self.setToolTip("Rögzített kártya. Mozgatáshoz vagy méretezéshez előbb oldd fel a „Rögzítve” gombbal.")
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if getattr(self, "pin_btn", None) is not None:      # keskeny kártyán csak a jel, hogy a cím látszódjon
+            narrow = self.width() < 480
+            self.pin_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly if narrow
+                                            else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+
+    @property
+    def pinned(self):
+        return self.cid in getattr(self.dash, "pinned", ())
+
+    def mousePressEvent(self, event):
+        if not self.pinned:
+            super().mousePressEvent(event)
+
+    def _hover_cursor(self, pos):
+        if not self.pinned:
+            super()._hover_cursor(pos)
+
     def paintEvent(self, event):
         if self.cid != "clean":
             super().paintEvent(event)
@@ -265,8 +353,10 @@ class DesktopEditOverlay(EditOverlay):
 
 class DesktopDashboard(DashWidget):
     positions_key = POSITIONS_KEY
+    keep_all = True                  # rendezés után minden kártya helyét megjegyzi, nem csak a húzottét
 
     def __init__(self, *args, **kwargs):
+        self.pinned = []
         self.positions = {}
         self.web_widths = {}
         self.moved = []
@@ -276,7 +366,7 @@ class DesktopDashboard(DashWidget):
         sip.delete(self.grid)
         self.grid = DesktopCardGrid(self)
         self.grid.setContentsMargins(0, 0, 0, 0)
-        self.grid.setSpacing(14)
+        self.grid.setSpacing(GAP)
         for column in range(kezdolap_racs.COLS):
             self.grid.setColumnStretch(column, 1)
         self.scroll = None
@@ -339,8 +429,52 @@ class DesktopDashboard(DashWidget):
 
         self.moved = [cid for cid in self.settings.value(self.positions_key + "_moved", [], type=list)
                       if cid in self.positions]
+        self.pinned = [cid for cid in self.settings.value(self.positions_key + "_pinned", [], type=list)
+                       if cid in self.positions]
+
+    def remember_places(self):
+        """A látható kártyák mostani helye lesz a saját helyük, így később nem vándorolnak el."""
+        for cid in self.visible_ids():
+            if cid != self.panel_id:
+                card = self.cards[cid][0]
+                self.positions[cid] = (card.x(), card.y())
+
+    def even_out(self):
+        """A régebbi, 14 képpontos hézaggal mentett elrendezést egyszer az egységes hézaghoz igazítja."""
+        key = self.positions_key + "_gap"
+        if not (self.keep_all and self.isVisible() and self.positions):
+            return
+        if self.settings.value(key, 0, type=int) == self.grid.spacing():
+            return
+        self.settings.setValue(key, self.grid.spacing())
+        self.grid.activate()
+        # a mentett helyekből számol, nem a képernyőn lévőkből: ott az ütközők már arrébb ugorhattak
+        rects = {cid: QRect(QPoint(*self.positions[cid]), self.cards[cid][0].size())
+                 for cid in self.visible_ids() if cid != self.panel_id and cid in self.positions}
+        self.positions.update(even_gaps(rects, self.grid.spacing()))
+        self.save_positions()
+        self.grid.invalidate()
+        self.grid.activate()
+
+    def set_pinned(self, cid, on=True):
+        """Egy kártya rögzítése a mostani helyén és méretében, vagy a feloldása."""
+        if cid not in self.cards or on == (cid in self.pinned):
+            return
+        if on:
+            card = self.cards[cid][0]
+            if self.keep_all:
+                self.remember_places()
+            self.positions[cid] = (card.x(), card.y())
+            self.pinned.append(cid)
+            if not self.height_of(cid) and not hasattr(card, "home_height"):
+                self.layout_data.setdefault("height", {})[cid] = card.height()
+        else:
+            self.pinned.remove(cid)
+        self.save_positions()
+        self._store()
 
     def save_positions(self):
+        self.settings.setValue(self.positions_key + "_pinned", self.pinned)
         self.settings.setValue(self.positions_key + "_moved", self.moved)
         values = {cid: [*point, self.web_widths[cid]] if cid in self.web_widths else point
                   for cid, point in self.positions.items()}
@@ -358,15 +492,42 @@ class DesktopDashboard(DashWidget):
                             and target.bottom() >= rect.top() - gap)
         return max(minimum, min(target.width(), min(right_limits) - target.left()))
 
+    def fit_to_pinned(self, cid, span, height):
+        """A kért méret legfeljebb a rögzített szomszédig: különben a kártya elugrana mellőle."""
+        here, gap = self.cards[cid][0].geometry(), self.grid.spacing()
+        visible = self.visible_ids()
+        rects = [self.cards[c][0].geometry() for c in self.pinned if c in visible and c != self.panel_id]
+        if span is not None:
+            room = [rect.left() - gap - here.left() for rect in rects if rect.left() > here.right()
+                    and rect.top() <= here.bottom() and rect.bottom() >= here.top()]
+            if room:
+                span = max(1, min(span, int((min(room) + gap) * kezdolap_racs.COLS / (self.width() + gap))))
+        if height:
+            width = here.width() if span is None else round(self.width() * span / kezdolap_racs.COLS)
+            room = [rect.top() - gap - here.top() for rect in rects if rect.top() > here.bottom()
+                    and rect.left() < here.left() + width and rect.right() >= here.left()]
+            if room:
+                height = max(1, min(height, min(room)))
+        return span, height
+
     def resize_card(self, cid, span=None, height=None):
         if span is not None and cid in self.web_widths:
             self.web_widths.pop(cid)
             self.save_positions()
+        if self.keep_all and self.positions and cid in self.visible_ids() and cid not in self.pinned:
+            card = self.cards[cid][0]                # a méretezett kártya marad, a szomszédai igazodnak
+            span, height = self.fit_to_pinned(cid, span, height)
+            self.positions.setdefault(cid, (card.x(), card.y()))
+            if cid in self.moved:
+                self.moved.remove(cid)
+            self.moved.append(cid)
+            self.save_positions()
         super().resize_card(cid, span, height)
 
     def remove_card(self, cid):
-        if cid in self.moved:
-            self.moved.remove(cid)
+        for group in (self.moved, self.pinned):
+            if cid in group:
+                group.remove(cid)
         if cid in self.positions:
             self.positions.pop(cid)
             self.web_widths.pop(cid, None)
@@ -408,7 +569,7 @@ class DesktopDashboard(DashWidget):
             cid = bytes(event.mimeData().data(MIME)).decode()
         except UnicodeDecodeError:
             return
-        if cid not in self.visible_ids() or cid == self.panel_id:
+        if cid not in self.visible_ids() or cid == self.panel_id or cid in self.pinned:
             return
 
         card, _ = self.cards[cid]
@@ -429,6 +590,9 @@ class DesktopDashboard(DashWidget):
         self.save_positions()
         self.grid.invalidate()
         self.grid.activate()
+        if self.keep_all:
+            self.remember_places()
+            self.save_positions()
         event.acceptProposedAction()
 
     def reset(self):
@@ -437,9 +601,12 @@ class DesktopDashboard(DashWidget):
         self.settings.remove(self.positions_key)
         self.moved.clear()
         self.settings.remove(self.positions_key + "_moved")
+        self.pinned.clear()
+        self.settings.remove(self.positions_key + "_pinned")
         super().reset()
 
 
 class WindowDashboard(DesktopDashboard):
     """Az ablakos elrendezést az asztali koordinátáktól külön tároljuk."""
     positions_key = "home/window_card_positions"
+    keep_all = False                 # az ablak átméretezésekor a nem húzott kártyák a rácsot követik

@@ -1,4 +1,8 @@
 """Beállítások ablak (fülekkel)."""
+from types import SimpleNamespace
+
+from PyQt6.QtWidgets import QKeySequenceEdit
+
 from .frissites import *  # noqa: F401,F403
 from .zar import *  # noqa: F401,F403
 from .kezdolap_gyors import QuickActionsCard
@@ -229,6 +233,41 @@ class SettingsDialog(QDialog):
         self.bg_combo.currentIndexChanged.connect(self._bg_changed)
         self.glass.toggled.connect(lambda on: (self.bg_combo.setEnabled(on), self.img_row.setEnabled(on)))
         self._bg_changed()
+        t.addWidget(box)
+
+        from .desktop.programablak import QUICK_SHORTCUTS, quick_width
+        from .kezdolap_web import PANEL_PCT_PRESETS
+        box = QGroupBox("Megnyitott programok (a bal sáv gyorsműveletei, asztali módban)")
+        v = QVBoxLayout(box)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Szélességük:"))
+        self.quick_width = QComboBox()
+        self.quick_width.addItem("Automatikus (mint a webkártya, különben a képernyő fele)", 0)
+        width = quick_width(SimpleNamespace(ctrl=ctrl))
+        for pct in sorted({*PANEL_PCT_PRESETS, width} - {0}):
+            self.quick_width.addItem(f"{pct}%", pct)
+        self.quick_width.setCurrentIndex(max(0, self.quick_width.findData(width)))
+        row.addWidget(self.quick_width, 1)
+        v.addLayout(row)
+        self.quick_keys = {}
+        for (setting, default, *_), label in zip(QUICK_SHORTCUTS, ("Váltás a következőre:", "Váltás az előzőre:")):
+            row = QHBoxLayout()
+            row.addWidget(QLabel(label))
+            edit = QKeySequenceEdit(QKeySequence(str(ctrl.settings.value(setting, default) or "")))
+            edit.setMaximumSequenceLength(1)
+            edit.setClearButtonEnabled(True)
+            edit.setAccessibleName(label)
+            row.addWidget(edit, 1)
+            back = QPushButton("Alaphelyzet")
+            back.clicked.connect(lambda _=False, e=edit, d=default: e.setKeySequence(QKeySequence(d)))
+            row.addWidget(back)
+            v.addLayout(row)
+            self.quick_keys[setting] = edit
+        hint = QLabel("Kattints a mezőbe, és nyomd le a kívánt billentyűket; üresen kikapcsol. Bármelyik ablakból "
+                      "működik. Ha nem vált, azt a kombinációt már más program használja: válassz másikat.")
+        hint.setWordWrap(True)
+        hint.setStyleSheet("color: palette(placeholder-text);")
+        v.addWidget(hint)
         t.addWidget(box)
 
         box = QGroupBox(f"Frissítés – jelenlegi verzió: {APP_VERSION}")
@@ -866,6 +905,16 @@ class SettingsDialog(QDialog):
         st.setValue("opt/glass", self.glass.isChecked())
         st.setValue(GLASS_SHADE_KEY, self.glass_shade.value())
         st.setValue("opt/show_vacuum", self.show_vacuum.isChecked())
+        for setting, edit in self.quick_keys.items():
+            st.setValue(setting, edit.keySequence().toString(QKeySequence.SequenceFormat.PortableText))
+        window = getattr(self.ctrl, "window", None)
+        if window is not None:
+            from .desktop.programablak import quick_width, set_quick_width
+            if self.quick_width.currentData() != quick_width(window):
+                set_quick_width(window, self.quick_width.currentData())
+            manager = getattr(window, "_quick_windows", None)
+            if manager is not None:
+                manager.bind_shortcuts()
         st.setValue("opt/intro", self.intro.isChecked())
         st.setValue("opt/intro_sound", self.intro_sound.isChecked())
         st.setValue("look/mode", self.look.currentData())
