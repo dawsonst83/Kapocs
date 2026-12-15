@@ -153,6 +153,7 @@ def configure_desktop_presentation(window, handle, area):
     from ..kezdolap_elemek import home_style
     from PyQt6.QtCore import QPoint, QRect, QTimer
     from PyQt6.QtGui import QRegion
+    from ..common import FRAME, GAP
 
     page = window.home_page
     central = window.central
@@ -163,14 +164,14 @@ def configure_desktop_presentation(window, handle, area):
         outer.removeWidget(web_panel)
     column = QVBoxLayout()
     column.setContentsMargins(0, 0, 0, 0)
-    column.setSpacing(16)
+    column.setSpacing(GAP)
     outer.addLayout(column, 1)
     header = page.header_glass
     margins = page.home_body_layout.contentsMargins()
     page.home_body_layout.removeWidget(header)
-    page.home_scroll.setViewportMargins(0, 0, 0, 0)
+    page.home_scroll.setViewportMargins(0, 0, 0, GAP)
     header_row = QHBoxLayout()
-    header_row.setContentsMargins(margins.left(), 8, margins.right(), 0)
+    header_row.setContentsMargins(margins.left(), GAP, margins.right(), 0)
     header_row.addWidget(header)
     column.addLayout(header_row)
 
@@ -189,6 +190,8 @@ def configure_desktop_presentation(window, handle, area):
     content_row.addWidget(right_space)
     window.desktop_content_row = content_row
     window.desktop_page_frame = frame
+    if web_panel is not None:
+        web_panel.apply_style(window.ctrl.opt("glass", True))
     column.addLayout(content_row, 1)
     window.side.raise_()
     current_mask = None
@@ -232,12 +235,13 @@ def configure_desktop_presentation(window, handle, area):
         if current_frame_style != frame_style:
             current_frame_style = frame_style
             frame.setStyleSheet(frame_style)
-            inset = 14 if glass else 0
+            inset = FRAME if glass else 0
             frame_layout.setContentsMargins(inset, inset, inset, inset)
         left = 0 if on_home else margins.left()
         right = 0 if on_home else margins.right()
-        if content_row.contentsMargins().left() != left:
-            content_row.setContentsMargins(left, 0, right, 0)
+        bottom = 0 if on_home else GAP
+        if content_row.contentsMargins().left() != left or content_row.contentsMargins().bottom() != bottom:
+            content_row.setContentsMargins(left, 0, right, bottom)
         right_width = central.width() - half if limited else 0
         if right_space.width() != right_width:
             right_space.setFixedWidth(right_width)
@@ -270,6 +274,18 @@ def configure_desktop_presentation(window, handle, area):
             current_mask = mask
             handle.setMask(mask)
 
+    # Görgetéskor a kattintható terület azonnal kövesse a kártyákat, és a mozgás végén
+    # egy teljes újrafestés is fusson, ne csak a következő adatfrissítés.
+    settle = QTimer(window, singleShot=True, interval=60)
+    settle.timeout.connect(window.update)
+
+    def scrolled(*_):
+        update_input()
+        central.update()
+        settle.start()
+
+    for scrollbar in (page.home_scroll.verticalScrollBar(), page.home_scroll.horizontalScrollBar()):
+        scrollbar.valueChanged.connect(scrolled)
     window.stack.currentChanged.connect(update_input)
     timer = QTimer(window, interval=250)
     timer.timeout.connect(update_input)

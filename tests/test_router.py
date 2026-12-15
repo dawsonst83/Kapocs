@@ -126,14 +126,10 @@ def test_router_oldal_a_bal_savban(shared_ctrl, app):
     w.select(w.home_index)
 
 
-def test_router_gomb_a_beallitasok_folott(shared_ctrl, app):
+def test_router_gomb_nincs_a_savban(shared_ctrl, app):
     w = shared_ctrl.window
-    w.show()
-    app.processEvents()
-    r, g = w.router_btn, w.gear_btn
-    assert r.y() < g.y()
-    others = [b for b in w.group.buttons() if b is not r and b.isVisible()]
-    assert all(b.y() < r.y() for b in others)                         # alatta már csak a Beállítások
+    assert w.group.button(w.router_index) is None
+    assert w.stack.widget(w.router_index) is w.router_page          # a mentett oldalszámok miatt megmarad
 
 
 def test_download_master(shared_ctrl, app):

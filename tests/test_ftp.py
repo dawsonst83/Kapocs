@@ -115,8 +115,9 @@ def test_ketpaneles_oldal_masolas_ket_mappa_kozott(app, tmp, monkeypatch):
     assert page.up_btn.isEnabled()
     page.upload([os.path.join(left, "film.txt")])
     assert _wait(app, lambda: os.path.exists(os.path.join(right, "film.txt")))
+    monkeypatch.setattr("kapocs.utkozes.ask", lambda *args: ("rename", False))
     page.download([os.path.join(right, "film.txt")])                  # vissza: ütközésnél új név
-    assert _wait(app, lambda: len(os.listdir(left)) == 2)
+    assert _wait(app, lambda: sorted(os.listdir(left)) == ["film.txt", "filma.txt"])
     assert page.log.count() >= 2
     # „csatlakoztatott” szerver: megjelenik a helyek között, és a jobb oldalra kerül
     mp = mount_point(s, root)

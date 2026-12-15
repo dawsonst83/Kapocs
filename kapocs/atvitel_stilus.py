@@ -1,33 +1,41 @@
 """A fájlküldés és letöltés felületének közös színei."""
 from PyQt6.QtWidgets import QFrame, QLabel, QVBoxLayout
 
+from .elemek import button_qss
+
+# (az üveg árnyalata, a felirat színe)
 COLORS = {
-    "blue": ("#3285dc", "#3064d8"), "purple": ("#9855d6", "#7042ce"),
-    "teal": ("#1faabe", "#098aa8"), "orange": ("#f6ae45", "#e68036"),
-    "red": ("#ed7276", "#da4c54"), "green": ("#42b58f", "#248e74"),
-    "navy": ("#524675", "#392c5b"), "aqua": ("#11b4c3", "#3566eb"),
+    "blue": ((74, 139, 226), "#143C77"), "purple": ((150, 104, 220), "#43217E"),
+    "teal": ((60, 178, 190), "#0E4A54"), "orange": ((240, 160, 72), "#6B3C08"),
+    "red": ((236, 108, 118), "#7C1F2C"), "green": ((66, 178, 136), "#10503A"),
+    "navy": ((104, 92, 158), "#2E2257"), "aqua": ((48, 160, 214), "#0D4564"),
 }
+# Ezek az oldalak mindig világosak, ezért sötét témában is a világos üveggombok illenek rájuk.
 BASE = """
 QLabel {color:#212c3e; background:transparent;}
 QLineEdit, QPlainTextEdit {background:rgba(255,255,255,185); color:#192336;
  border:1px solid #cbd4e1; border-radius:5px; padding:4px; selection-background-color:#3769cc;}
-QPushButton {color:#23354a; background:#f6f9fc; border:1px solid #ced7e1;
- border-radius:5px; padding:4px 8px; font-size:12px;}
-QPushButton:hover {border-color:#548be0; background:#e2eeff;}
-QPushButton:focus {border:1px solid #1e59ae;}
-QPushButton:disabled {background:#e8ecf1; color:#737e90;}
 QCheckBox {color:#273344; spacing:4px;}
-"""
+""" + button_qss(False) + "QPushButton {padding:4px 8px; min-height:0; font-size:12px;}"
+
+
+def glass_fill(rgb, top=235, bottom=150):
+    r, g, b = rgb
+    light = ",".join(str(round(255 - (255 - c) * 0.16)) for c in rgb)
+    return (f"qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba({light},{top}),"
+            f"stop:1 rgba({r},{g},{b},{bottom}))")
 
 
 def accent(button, color):
-    first, last = COLORS[color]
+    """Színezett üveggomb, ugyanazzal a fényes peremmel, mint a többi oldalon."""
+    rgb, ink = COLORS[color]
+    edge = "rgba({},{},{},150)".format(*rgb)
     button.setStyleSheet(f"""
-        QPushButton:enabled {{color:white; border:1px solid {last}; border-radius:5px; padding:4px 8px;
-        background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 {first},stop:1 {last});}}
-        QPushButton:hover {{background:{last}; border-color:#284667;}}
-        QPushButton:pressed {{background:#233e67;}}
-        QPushButton:focus {{border:1px solid #142b54;}}
+        QPushButton:enabled {{color:{ink}; border:1px solid {edge}; border-top-color:rgba(255,255,255,230);
+        border-radius:7px; padding:4px 8px; background:{glass_fill(rgb)};}}
+        QPushButton:enabled:hover {{background:{glass_fill(rgb, 245, 215)};}}
+        QPushButton:enabled:pressed {{background:{glass_fill(rgb, 170, 245)};}}
+        QPushButton:enabled:focus {{border:1px solid {ink};}}
     """)
 
 

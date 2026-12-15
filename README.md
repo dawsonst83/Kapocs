@@ -1,6 +1,8 @@
-# Kapocs 3.1.8
+# Kapocs 3.1.9
 
-A Letöltések oldalon 1 és 10 között választhatsz párhuzamos letöltési helyet. A Visszaosztás mezőben külön állíthatod a kész torrentek korlátját. A 0 szünetelteti a visszaosztást. A torrentkártyákon a csatlakozott partnerek száma látható.
+[Részletes, képes leírás kitalált adatokkal](docs/Kapocs-3.1.9-leiras.html) – letöltés után böngészőben nyisd meg.
+
+A Letöltések oldalon 1 és 10 között választhatsz párhuzamos letöltési helyet. Egyszerre legfeljebb 30 kész torrent oszt vissza. A torrentkártyákon a csatlakozott és az ismert partnerek száma, valamint a le- és feltöltött mennyiség látható. A két gyűrű külön mutatja a HTTPS- és a torrentletöltéseket.
 
 A külső meghajtók felismeréséhez az lsblk, csatolásukhoz és leválasztásukhoz az udisksctl szükséges. A fájlkezelő helyi menüjében a Konsole a kijelölt mappában vagy az aktuális könyvtárban indul. A Shift+Delete megerősítésekor az Enter végleg töröl, az Esc megszakítja a műveletet.
 
@@ -27,11 +29,12 @@ A Kapocs egy kis asztali program KDE-re (és más Linux-asztalokra): egy helyen 
   - **Internet** – fájl vagy mappa bárhová egy rövid kóddal, titkosítva és méretkorlát nélkül. [Magic Wormhole](https://magic-wormhole.readthedocs.io/)
 - **🟦 Fájlkezelő** – minden meghajtó saját betűs ikont kap (pendrive is); ikon- és listanézet, küldés jobb klikkel, vágólap közösen a Dolphinnal.
 - **📅 Naptár** – a Kezdőlapon a hónap a hetek számával és a közelgő emlékeztetők; a Google Naptár olvasható a titkos iCal-címével, saját emlékeztetők és értesítések.
-- **🧹 Tisztítás** – megmutatja, mennyi hely szabadítható fel (gyorsítótár, Kuka, régi csomagverziók, árva csomagok, régi naplók), és egy kattintással takarít. A rendszerhez egyszer kér jelszót. Az oldal alján a Xiaomi robotporszívó vezérlése található.
+- **🧹 Tisztítás** – megmutatja, mennyi hely szabadítható fel (gyorsítótár, Kuka, régi csomagverziók, árva csomagok, régi naplók), és egy kattintással takarít. A rendszerhez egyszer kér jelszót.
 - **🌙 Sötét mód** – követi a KDE témáját, vagy állandóan világos/sötét.
+- **⚡ Túrbó** – a felső sáv villám gombja játékhoz az scx_bpfland vagy az scx_lavd processzorütemezőre vált (`scx-scheds` és `scx-tools` csomag, sched-ext támogatású kernel szükséges).
 - **📋 Vágólap megosztása** – egy kattintással a telefonra; a saját eszközödről érkező szöveg egyenesen a vágólapra kerül.
 - **🐬 Dolphin** – jobb klikk → „Küldés Kapoccsal”.
-- **📱 Telefon és tablet** – KDE Connect (akku, értesítések, csörgetés), és a Kapocs a telefon böngészőjében is: Kezdőlap, a gép fájljai (le- és feltöltés), távirányító – QR-kóddal és PIN-nel párosítva, csak a házi wifin.
+- **📱 Telefon és tablet** – KDE Connect (akku, értesítések, csörgetés), és a Kapocs a telefon böngészőjében is: Kezdőlap, a gép fájljai (le- és feltöltés), távirányító – QR-kóddal és PIN-nel párosítva, csak a házi wifin. Az oldal alján a Xiaomi robotporszívó vezérlése található.
 - **⬇ Letöltések** – a Firefox letöltései a Kapocs letöltő bővítménnyel a Kapocsba kerülnek: szünet, folytatás, és megszakadás (vagy újraindítás) után ott folytatja, ahol abbamaradt. A letöltési sebesség diagramon követhető, az állapotok szerint szűrhető statisztika pedig darabszámot és fájlméreteket mutat.
 - **🔗 Fájltárhelyek** – Rapidgator, Nitroflare, 1fichier és társai: a link a Kapocs saját kis ablakában nyílik meg, ott megoldod a captchát, és a letöltés a Kapocsban fut tovább; a hirdetéseket és a felugró ablakokat kiszűri.
 - **🧲 Torrent** – magnet link és .torrent fájl a Letöltések között ([libtorrent](https://libtorrent.org/)): előbb megkérdezi, hova töltse le, több fájlnál kiválaszthatod, mi kell; seedek, peerek, le- és feltöltési sebesség, és beállítható, meddig töltsön fel.

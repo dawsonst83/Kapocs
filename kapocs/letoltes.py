@@ -16,12 +16,14 @@ from PyQt6.QtWidgets import QBoxLayout, QSizePolicy
 
 from .atvitel_stilus import BASE, accent, panel
 from .letoltes_vezerlok import DownloadGrid, DownloadTools, category
+from .tarhely_nev import provider
 from .letoltes_statisztika import DownloadSpeedChart, DownloadStatistics, download_status
 from PyQt6.QtNetwork import (QNetworkAccessManager, QNetworkRequest, QNetworkReply,  # noqa: E402
                              QNetworkCookie, QNetworkCookieJar)
 
 DL_STORE = os.path.join(DATA_DIR, "letoltesek.json")
 MAX_PARALLEL = 3                       # alapból ennyi letöltés fut egyszerre, a többi sorban áll
+MAX_SEEDS = 30                # egyszerre legfeljebb ennyi kész torrentet oszt vissza
 PARALLEL_RANGE = (1, 10)               # a Letöltések oldalon ennyi között állítható
 PARALLEL_KEY = "downloads/parallel"    # a beállítás kulcsa
 SPENT_LINK_HTTP = (403, 404, 410)       # Firefoxból átvett linknél: valószínűleg elhasználódott
@@ -661,7 +663,7 @@ class DownloadManager(QObject):
         self.reserved = set()
         self.closing = False
         self.max_parallel = self._clamp_parallel(QSettings(APP_ID, APP_ID).value(PARALLEL_KEY, MAX_PARALLEL))
-        self.max_seeds = max(0, min(999, QSettings(APP_ID, APP_ID).value("downloads/max_seeds", 10, type=int)))
+        self.max_seeds = MAX_SEEDS
         self._save_timer = QTimer(self, singleShot=True, interval=1500)
         self._save_timer.timeout.connect(self.save)
         self._tick = QTimer(self, interval=5000)        # futás közben 5 mp-enként menti a helyzetet
@@ -895,11 +897,6 @@ class DownloadManager(QObject):
         a már futók befejeződnek, csak újak nem indulnak, amíg a szám a korlát fölött van."""
         self.max_parallel = self._clamp_parallel(value)
         QSettings(APP_ID, APP_ID).setValue(PARALLEL_KEY, self.max_parallel)
-        self.schedule()
-
-    def set_max_seeds(self, value):
-        self.max_seeds = max(0, min(999, int(value)))
-        QSettings(APP_ID, APP_ID).setValue("downloads/max_seeds", self.max_seeds)
         self.schedule()
 
     def schedule(self):
@@ -1210,7 +1207,7 @@ class DownloadCard(QFrame):
             self.bar.setValue(1000 if d.state == "done" else 0)
         self._progress_style(d.state == "done")
         size = human_size(d.done) + (f" / {human_size(d.total)}" if d.total else "")
-        parts = []
+        parts = [provider(d)] if d.state != "done" else []
         if d.state == "running":
             parts.append(f"Hátra {human_size(max(0, d.total - d.done))} / {human_size(d.total)}"
                          if d.total else f"Letöltve {human_size(d.done)}")
@@ -1257,8 +1254,8 @@ class DownloadCard(QFrame):
             self.bar.colors = (("#299976", "#4bb28e") if done else
                                ("#f19a54", "#d57232") if warning else ("#536dcb", "#398ec3"))
             self.percent.setStyleSheet(f"background:{self.bar.colors[-1]}; color:white; padding:2px 6px; border-radius:4px;")
-            self.folder_btn.setStyleSheet("background:#ffe0bf; color:#644024; border:1px solid #e8c19b;")
-            self.close_btn.setStyleSheet("background:#ffc7c8; color:#832b38; border:1px solid #e6a1a7;")
+            accent(self.folder_btn, "orange")
+            accent(self.close_btn, "red")
             accent(self.pause_btn, "green" if done else "blue")
         value = self.bar.percentage()
         self.percent.setText("…" if value is None else f"{value}%")
@@ -1414,8 +1411,17 @@ class TorrentCard(DownloadCard):
         self._ready = False
         super().__init__(page, item)
         self.peer_counts = QLabel()
-        self.peer_counts.setToolTip("Csatlakozott teljes és még letöltő partnerek")
-        self.layout().itemAt(0).layout().insertWidget(1, self.peer_counts)
+        self.peer_counts.setToolTip("Csatlakozott / a hálózaton ismert partnerek. Feltöltő: a teljes torrent megvan neki. "
+                                    "Letöltő: még tölti.")
+        self.amounts = QLabel()
+        self.amounts.setToolTip("Ennyit töltöttél le és fel ennél a torrentnél")
+        numbers = QHBoxLayout()
+        numbers.setSpacing(14)
+        for label in (self.peer_counts, self.amounts):
+            label.setStyleSheet("font-size:11px; font-weight:600; color:#33415c;")
+            numbers.addWidget(label)
+        numbers.addStretch(1)
+        self.layout().insertLayout(self.layout().indexOf(self.bar) + 1, numbers)
         self.badge = _pill("torrent", "#FDEFD3", "#8A5300")
         self.layout().itemAt(0).layout().insertWidget(1, self.badge)
         self._ready = True
@@ -1487,7 +1493,10 @@ class TorrentCard(DownloadCard):
         self.detail.setText("  ·  ".join(p for p in parts if p))
         self.detail.setToolTip(self.detail.text())
         self.pause_btn.setEnabled(d.state != "cancelled")
-        self.peer_counts.setText(f"Feltöltők: {d.seeds}   ·   Letöltők: {d.peers}")
+        known = [f"{now}" + (f" / {swarm}" if swarm > now else "")
+                 for now, swarm in ((d.seeds, d.swarm_seeds), (d.peers, d.swarm_peers))]
+        self.peer_counts.setText(f"Feltöltők: {known[0]}   ·   Letöltők: {known[1]}")
+        self.amounts.setText(f"↓ Letöltve: {human_size(d.done)}   ·   ↑ Feltöltve: {human_size(d.uploaded)}")
         self.pause_btn.setText({"queued": "Szünet", "seed_wait": "Leállítás", "running": "Szünet", "seeding": "Leállítás", "done": "Megnyitás",
                                 "error": "Újra"}.get(d.state, "Folytatás"))
         self.pause_btn.setToolTip("Feltöltés leállítása" if d.state == "seeding" else "")

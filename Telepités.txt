@@ -1,4 +1,4 @@
-KAPOCS 3.1.8 – ASZTALI MÓD (KDE PLASMA WAYLAND)
+KAPOCS 3.1.9 – ASZTALI MÓD (KDE PLASMA WAYLAND)
 
 Asztali telepítés: bash install.sh --desktop
 Automatikus indítással: bash install.sh --desktop --autostart
@@ -307,7 +307,7 @@ WEBLAP A KEZDŐLAPON (ÚJ A 2.0.6-BAN)
  - Kezdőlap → jobb felül a rács-ikon → „＋ Weblap kártya”: írd be a címet (pl. hvg.hu,
    portfolio.hu) és ha akarod, egy nevet. Akárhányat felvehetsz.
  - Szerkesztés módban a „Méret” gombbal szélesebb vagy keskenyebb, és áthúzható.
- - A kártya ⋯ menüje: magasság, nagyítás, automatikus frissítés, cím módosítása, törlés.
+ - A kártya Beállítások gombja: magasság, nagyítás, automatikus frissítés, cím módosítása, törlés.
  - Az új ablakban nyíló linkek a rendes böngészőben nyílnak meg.
 
 YOUTUBE-VIDEÓ (ÚJ A 2.0.6-BAN)

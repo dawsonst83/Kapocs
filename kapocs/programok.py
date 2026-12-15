@@ -28,6 +28,11 @@ class App:
         return self.pkg.get(family, "")
 
 
+STORE_COMMAND = "cachyos-pi"
+STORE_DESKTOP = "/usr/share/applications/cachyos-pi.desktop"
+STORE_APP = App("cachyos-pi", "CachyOS csomagtelepítő", "", "cachyos-pi", {"arch": "cachyos-packageinstaller"})
+
+
 def _both(name):
     return {"arch": name, "ubuntu": name}
 
@@ -427,6 +432,24 @@ class ProgramsPage(QWidget):
         self.note.setStyleSheet("color: palette(placeholder-text);")
         self.lay.addWidget(self.note)
 
+        # a CachyOS saját csomagtelepítője: teljes kínálat, ajánlások, frissítések, AUR
+        self.store_panel = QFrame()
+        card_frame(self.store_panel)
+        store = QHBoxLayout(self.store_panel)
+        store.setContentsMargins(14, 10, 14, 10)
+        store_icon = QLabel()
+        store_icon.setPixmap(mac_tile_icon("package", "#0F8F7C").pixmap(36, 36))
+        store.addWidget(store_icon)
+        self.store_text = QLabel()
+        self.store_text.setWordWrap(True)
+        store.addWidget(self.store_text, 1)
+        self.store_btn = QPushButton()
+        self.store_btn.clicked.connect(self.open_store)
+        store.addWidget(self.store_btn)
+        self.store_panel.setVisible(self.family == "arch")
+        self.lay.addWidget(self.store_panel)
+        self._sync_store()
+
         tools = QHBoxLayout()
         self.search = QLineEdit()
         self.search.setPlaceholderText("Keresés a programok között")
@@ -461,6 +484,29 @@ class ProgramsPage(QWidget):
         self.lay.addStretch(1)
         self.set_view(self.view, save=False)
         QTimer.singleShot(0, self.check_installed)
+
+    # --- a CachyOS csomagtelepítője
+    def _sync_store(self):
+        here = bool(shutil.which(STORE_COMMAND))
+        self.store_text.setText(
+            "<b>CachyOS csomagtelepítő</b><br>A teljes kínálat a CachyOS ajánlásaival, frissítésekkel és AUR-ral. "
+            + ("Külön ablakban nyílik. A program nyelvei között még nincs magyar."
+               if here else "Még nincs telepítve. A telepítés jelszót kér."))
+        self.store_btn.setText("Megnyitás" if here else "Telepítés")
+
+    def open_store(self):
+        if not shutil.which(STORE_COMMAND):
+            self.toggle(STORE_APP)
+            return
+        window = getattr(self.ctrl, "window", None)
+        entry = STORE_DESKTOP
+        if os.path.isfile(entry) and window is not None:
+            from .kezdolap_gyors import launch_quick_action
+            launch_quick_action(dict(kind="app", label="CachyOS csomagtelepítő", target=entry), None, window,
+                                lambda text: QMessageBox.warning(self, APP_NAME, text),
+                                place_window=self.ctrl.desktop_area in ("szabad", "teljes"))
+        elif not QProcess.startDetached(STORE_COMMAND, [])[0]:
+            QMessageBox.warning(self, APP_NAME, "A csomagtelepítő indítása sikertelen.")
 
     # --- nézet
     def set_view(self, fam: str, save=True):
@@ -582,6 +628,7 @@ class ProgramsPage(QWidget):
             self.ctrl.notify("Program eltávolítva" if remove else "Program telepítve", app.name)
         self.check_installed()
         self._refresh_cards()
+        self._sync_store()
 
 
 __all__ = [n for n in list(globals()) if not n.startswith("__")]

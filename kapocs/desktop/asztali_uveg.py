@@ -1,6 +1,6 @@
 """A Kapocs asztali üvegfelületei."""
 
-from PyQt6.QtCore import QRectF
+from PyQt6.QtCore import QRectF, Qt
 from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPen
 
 from kapocs import ablak
@@ -16,8 +16,8 @@ class DesktopSidebar(ablak.GlassSidebar):
             return
         tint = QLinearGradient(rect.topLeft(), rect.bottomRight())
         dark = ablak.is_dark()
-        tint.setColorAt(0, QColor(53, 56, 76, 195) if dark else QColor(255, 250, 246, 184))
-        tint.setColorAt(1, QColor(14, 17, 26, 169) if dark else QColor(255, 240, 240, 144))
+        tint.setColorAt(0, ablak.glass_color(53, 56, 76, 195) if dark else ablak.glass_color(255, 250, 246, 184))
+        tint.setColorAt(1, ablak.glass_color(14, 17, 26, 169) if dark else ablak.glass_color(255, 240, 240, 144))
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setBrush(tint)
@@ -31,6 +31,12 @@ class TransparentDesktopCentral(ablak.GlassCentral):
 
     def paintEvent(self, event):
         if self.transparent_home:
+            # Az áttetsző kártyák alól magunk töröljük az előző képet. Ha ezt a rendszerre bízzuk,
+            # görgetéskor a régi tartalom szellemképként ott maradhat a következő frissítésig.
+            painter = QPainter(self)
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+            painter.fillRect(event.rect(), Qt.GlobalColor.transparent)     # a rajzoló az érintett részre van vágva
+            painter.end()
             return
         if self.enabled and self.page_boundary is None:
             super().paintEvent(event)

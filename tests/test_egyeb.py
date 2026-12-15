@@ -88,6 +88,7 @@ def test_beallitasok_mentese_es_visszatoltese(app, tmp):
     st.setValue("weather/city", "Szeged")
     import_settings(st, path)
     assert st.value("weather/city") == "Budapest" and st.value("lock/hash") == "scrypt$aa$bb"
+    st.remove("lock/hash")                                # különben a közös főablak tétlenség után zárolna
 
 
 def test_atviteli_elozmenyek_eltavolitas_es_torles(app):

@@ -1,6 +1,7 @@
 """A Kezdőlap aktív webkártyája az oldalsávból megnyitott nézet mellett."""
 from PyQt6.QtWidgets import QComboBox, QSizePolicy, QVBoxLayout, QFrame
 
+from .common import GAP
 from .kezdolap_web import PANEL_PCT_DEFAULT, clamp_panel_pct
 
 
@@ -30,8 +31,10 @@ class WebPanel(QFrame):
     def apply_style(self, glass):
         from .kezdolap_elemek import home_style
         frame = home_style(glass).replace("#hcard", "#webPanelFrame")
+        # Asztali módban a fejléc és az alsó hézag az elrendezésből jön, ablakban a kerettől.
+        margin = f"margin-left: {GAP}px;" if hasattr(self.owner, "desktop_page_frame") else f"margin: {GAP}px;"
         self.setStyleSheet(frame + """
-            QFrame#webPanelFrame { margin-left: 16px; }
+            QFrame#webPanelFrame { """ + margin + """ }
             QFrame#webPanelFrame > QFrame#hcard { background: transparent; border: 0; }
         """)
 

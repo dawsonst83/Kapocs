@@ -343,15 +343,21 @@ def test_porszivo_oldal(app, tmp):
     assert _wait(app, lambda: page2.stack.currentIndex() == 2 and page2.ids)     # újraindítás után is
 
 
-def test_porszivo_a_tisztitas_aljan(shared_ctrl, app):
+def test_porszivo_a_telefon_oldal_aljan(shared_ctrl, app):
     w = shared_ctrl.window
     w.show()
     try:
         w.select(w.vacuum_index)
         app.processEvents()
-        assert w.stack.currentWidget() is w.clean_page
-        assert w.clean_page.lay.indexOf(w.vacuum_page) > w.clean_page.lay.indexOf(w.clean_page.dup)
-        assert w.clean_btn.isChecked()
+        assert w.stack.currentWidget() is w.phone_page
+        assert w.phone_page.lay.indexOf(w.vacuum_page) > w.phone_page.lay.indexOf(w.phone_page.web_card)
+        shared_ctrl.settings.setValue("opt/show_vacuum", False)
+        w.update_sidebar()
+        assert w.vacuum_page.isHidden()
+        shared_ctrl.settings.setValue("opt/show_vacuum", True)
+        w.update_sidebar()
+        assert not w.vacuum_page.isHidden()
+        assert w.phone_btn.isChecked()
         assert w.group.button(w.vacuum_index) is None
     finally:
         w.select(w.home_index)

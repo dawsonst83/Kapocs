@@ -5,7 +5,7 @@ from .kezdolap_gyors import QuickActionsCard
 from .elo_beszelgetes import READ_MINUTES_KEY, read_minutes
 from .naptar import HU_HOLIDAYS  # noqa: F401
 from .rendszer import board_fans, fan_choice, fmt_rpm  # noqa: F401
-from PyQt6.QtWidgets import QComboBox  # noqa: E402
+from PyQt6.QtWidgets import QComboBox, QSlider  # noqa: E402
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .messenger import *  # noqa: F401,F403
@@ -164,6 +164,31 @@ class SettingsDialog(QDialog):
         self.glass = QCheckBox("Üveg hatás: színes háttér az oldalak mögött, áttetsző kártyákkal")
         self.glass.setChecked(ctrl.opt("glass", True))
         v.addWidget(self.glass)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Üveg árnyalata:"))
+        row.addWidget(QLabel("világos"))
+        self.glass_shade = QSlider(Qt.Orientation.Horizontal)
+        self.glass_shade.setRange(0, 100)
+        self.glass_shade.setPageStep(10)
+        self.glass_shade.setAccessibleName("Az üveg árnyalata világostól sötétig")
+        self.glass_shade.setToolTip("Húzás közben azonnal látszik. Középen az eredeti árnyalat van.")
+        self._saved_shade = glass_shade()
+        self.glass_shade.setValue(self._saved_shade)
+        row.addWidget(self.glass_shade, 1)
+        row.addWidget(QLabel("sötét"))
+        middle = QPushButton("Alaphelyzet")
+        middle.clicked.connect(lambda: self.glass_shade.setValue(GLASS_SHADE_DEFAULT))
+        row.addWidget(middle)
+        self.shade_row = QWidget()
+        row.setContentsMargins(0, 0, 0, 0)
+        self.shade_row.setLayout(row)
+        self.shade_row.setEnabled(self.glass.isChecked())
+        self.glass.toggled.connect(self.shade_row.setEnabled)
+        v.addWidget(self.shade_row)
+        self._shade_timer = QTimer(self, singleShot=True, interval=60)
+        self._shade_timer.timeout.connect(lambda: self._preview_shade(self.glass_shade.value()))
+        self.glass_shade.valueChanged.connect(lambda _v: self._shade_timer.start())
+        self.rejected.connect(self._restore_shade)
         self.intro = QCheckBox("Megnyitáskor szétcsúszva indul, és összeáll (kattintásra azonnal)")
         self.intro.setChecked(ctrl.opt("intro", True))
         v.addWidget(self.intro)
@@ -275,6 +300,9 @@ class SettingsDialog(QDialog):
         form.addRow(self.fancy_charts)
         self.home_name = QLineEdit(str(ctrl.settings.value("home/name", "") or ""))
         self.home_name.setPlaceholderText("üresen: a rendszerben megadott neved")
+        self.show_vacuum = QCheckBox("Robotporszívó a Telefon oldal alján")
+        self.show_vacuum.setChecked(ctrl.opt("show_vacuum", True))
+        form.addRow(self.show_vacuum)
         form.addRow("Megszólítás:", self.home_name)
         self.city = QLineEdit(str(ctrl.settings.value("weather/city", "") or ""))
         self.city.setPlaceholderText("pl. Budapest")
@@ -776,6 +804,15 @@ class SettingsDialog(QDialog):
         else:
             self.bg_preview.hide()
 
+    def _preview_shade(self, value):
+        set_glass_shade(value)
+        self.ctrl.window.apply_glass()
+
+    def _restore_shade(self):
+        self._shade_timer.stop()
+        if glass_shade() != self._saved_shade:
+            self._preview_shade(self._saved_shade)
+
     def _browse_image(self):
         f, _ = QFileDialog.getOpenFileName(self, "Háttérkép az üveg hatáshoz",
                                            os.path.expanduser("~/Képek") if os.path.isdir(
@@ -827,6 +864,8 @@ class SettingsDialog(QDialog):
         gdrive_reset()
         st.setValue("files/letters", json.dumps(self.letters, ensure_ascii=False))
         st.setValue("opt/glass", self.glass.isChecked())
+        st.setValue(GLASS_SHADE_KEY, self.glass_shade.value())
+        st.setValue("opt/show_vacuum", self.show_vacuum.isChecked())
         st.setValue("opt/intro", self.intro.isChecked())
         st.setValue("opt/intro_sound", self.intro_sound.isChecked())
         st.setValue("look/mode", self.look.currentData())

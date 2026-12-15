@@ -16,6 +16,7 @@ from .tulajdonsagok import PropertiesDialog, _desktop_dirs, _default_desktop_id 
 from .archivum import *  # noqa: F401,F403
 from .elokep import ThumbLoader, kind_of, video_tool_missing  # noqa: F401
 from .atvitel import TransferPanel  # noqa: E402
+from .utkozes import FolderDrop, lettered_path, same_item, transfer  # noqa: E402
 from .kepkicsi import can_shrink, shrink_image  # noqa: E402
 from .atnevezes import BulkRenameDialog  # noqa: E402
 
@@ -159,8 +160,9 @@ class FileOps(QObject):
         threading.Thread(target=wrapped, daemon=True).start()
         return True
 
-    def run(self, paths, dest, move) -> bool:
-        return self._start(self._work, list(paths), dest, move)
+    def run(self, paths, dest, move, policy=None) -> bool:
+        """policy: {forrás: "rename" | "overwrite"} a már foglalt nevekhez (utkozes.transfer kérdezi meg)."""
+        return self._start(self._work, list(paths), dest, move, policy or {})
 
     def cancel(self):
         self._cancel.set()
@@ -338,7 +340,36 @@ class FileOps(QObject):
         except OSError:
             pass
 
-    def _work(self, paths, dest, move):
+    def _replace_file(self, src, dst, verb, rename):
+        """Egy fájl felülírása: a régi csak akkor tűnik el, amikor az új már teljesen megvan."""
+        if os.path.isdir(dst) and not os.path.islink(dst):
+            raise IsADirectoryError(dst)
+        if rename:
+            os.replace(src, dst)
+            return
+        temporary = os.path.join(os.path.dirname(dst), ".kapocs-" + uuid.uuid4().hex)
+        self._copy_file(src, temporary, verb)
+        os.replace(temporary, dst)
+
+    def _merge(self, src, dst, verb, rename):
+        """Felülírás: a mappák összeolvadnak, az azonos nevű fájlok cserélődnek."""
+        if os.path.islink(src) or not os.path.isdir(src):
+            self._replace_file(src, dst, verb, rename)
+            return
+        if not os.path.lexists(dst):
+            os.rename(src, dst) if rename else self._copy_tree(src, dst, verb)
+            return
+        if os.path.islink(dst) or not os.path.isdir(dst):
+            raise FileExistsError(dst)
+        for entry in list(os.scandir(src)):
+            if self._cancel.is_set():
+                raise InterruptedError
+            self._merge(entry.path, os.path.join(dst, entry.name), verb, rename)
+        if rename:
+            os.rmdir(src)
+
+    def _work(self, paths, dest, move, policy=None):
+        policy = policy or {}
         verb = "Áthelyezés" if move else "Másolás"
         errors, cancelled = 0, False
         dest_n = os.path.normpath(dest)
@@ -368,9 +399,26 @@ class FileOps(QObject):
                 self._job["n"] = n
             if not self._total:
                 self._emit(self.sig_progress, f"{verb}… ({n}/{len(jobs)}) {name}")
-            target = unique_path(dest, name)
+            target = os.path.join(dest, name)
+            choice = policy.get(src_n) if os.path.lexists(target) else None
+            overwrite = choice == "overwrite"
+            if choice == "rename":
+                target = lettered_path(dest, name, os.path.isdir(src_n) and not os.path.islink(src_n))
+            elif not overwrite:
+                target = unique_path(dest, name)
             try:
-                if rename:
+                if overwrite:
+                    if same_item(src_n, target):
+                        continue                          # önmagát nem írja felül
+                    if src_n.startswith(target + os.sep):
+                        raise OSError("a cél tartalmazza a forrást")
+                    self._merge(src_n, target, verb, rename)
+                    if move and not rename:
+                        if os.path.isdir(src_n) and not os.path.islink(src_n):
+                            shutil.rmtree(src_n)
+                        else:
+                            os.remove(src_n)
+                elif rename:
                     os.rename(src_n, target)
                 elif os.path.isdir(src_n) and not os.path.islink(src_n):
                     try:
@@ -952,6 +1000,7 @@ class FilesPage(QWidget):
             v.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             v.customContextMenuRequested.connect(self._menu)
             v.activated.connect(self._activated)
+            v.folder_drop = FolderDrop(v, self.model, self._transfer_to)
             v.selectionModel().selectionChanged.connect(lambda *_: self._update_status())
         self.model.directoryLoaded.connect(lambda _p: self._update_status())
         self.views = QStackedWidget()
@@ -1571,8 +1620,8 @@ class FilesPage(QWidget):
         if not paths:
             return
         cut = bytes(md.data("application/x-kde-cutselection")) == b"1"
-        self.ops.run(paths, self.current(), cut)
-        if cut:
+        started = transfer(self.ops, self.window(), paths, self.current(), cut)
+        if cut and started:
             QApplication.clipboard().clear()
 
     def _ask_archive_password(self, archive, folder, own, wrong):
@@ -1714,7 +1763,7 @@ class FilesPage(QWidget):
         return roots
 
     def _transfer_to(self, sel: list, dest: str, move: bool):
-        self.ops.run(list(sel), dest, move)
+        transfer(self.ops, self.window(), list(sel), dest, move)
 
     def _bind_transfer_root_menu(self, menu: QMenu, sel: list, move: bool):
         menu.addAction("…").setEnabled(False)
@@ -1747,7 +1796,7 @@ class FilesPage(QWidget):
                 "Ide (ebbe a mappába)",
                 lambda d=norm_folder: self._transfer_to(sel, d, move),
             )
-            here.setEnabled(not same_parent and not into_self)
+            here.setEnabled(not (same_parent and move) and not into_self)
             menu.addSeparator()
 
             show_hidden = self.b_hidden.isChecked() if hasattr(self, "b_hidden") else False

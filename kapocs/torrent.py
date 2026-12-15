@@ -232,6 +232,7 @@ class TorrentItem(QObject):
         self.handle = None
         self.speed = self.up_speed = 0.0
         self.seeds = self.peers = 0
+        self.swarm_seeds = self.swarm_peers = 0     # a trackertől / DHT-ből ismert összes partner
         self.ratio = 0.0
         self.phase = ""                # metadata | checking | downloading | seeding
         self.has_meta = bool(self.priorities) or bool(self.torrent_file)
@@ -630,6 +631,9 @@ class TorrentEngine(QObject):
         item.up_speed = 0.0 if paused else float(s.upload_payload_rate)
         item.seeds = 0 if paused else max(0, int(s.num_seeds))
         item.peers = 0 if paused else max(0, int(s.num_peers) - item.seeds)
+        # num_complete / num_incomplete: -1, amíg a tracker nem válaszolt
+        item.swarm_seeds = max(item.seeds, int(s.num_complete), int(s.list_seeds))
+        item.swarm_peers = max(item.peers, int(s.num_incomplete), int(s.list_peers) - int(s.list_seeds))
         item.uploaded = max(item.uploaded, int(s.all_time_upload))
         item.ratio = item.uploaded / item.total if item.total else 0.0
 

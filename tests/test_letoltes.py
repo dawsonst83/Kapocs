@@ -409,14 +409,17 @@ def test_download_statistics_filters_and_handles_unknown_size(app, tmp_path):
                                       state=state, done=done, total=total))
     page = DownloadsPage(None, manager)
     try:
-        assert page.stats.rings.counts == (1, 1, 1)
+        assert page.stats.https_ring.count == 3 and page.stats.torrent_ring.count == 0
+        assert page.stats.https_ring.fraction is None          # van ismeretlen méretű
+        assert [b.text() for b in page.stats.buttons] == ["Folyamatban", "Kész", "Összesen"]
+        assert page.stats.values[2][0].text() == "3 db"        # a sorban álló is beleszámít
         assert page.stats.values[0][1].text() == "1,00 GB"
         assert page.stats.values[0][2].text() == "0,00 GB + ?"
         assert page.cards_by_id["running"].bar.percentage() is None
-        page.stats.buttons[2].click()
+        page.stats.buttons[1].click()
         assert not page.cards_by_id["done"].isHidden()
         assert page.cards_by_id["running"].isHidden()
-        page.stats.buttons[3].click()
+        page.stats.buttons[2].click()
         assert not page.cards_by_id["running"].isHidden()
     finally:
         page.close()
