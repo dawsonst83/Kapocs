@@ -1,4 +1,4 @@
-"""Porszívó oldal a bal sávban (a Router fölött): Xiaomi-bejelentkezés, a porszívó kiválasztása,
+"""Porszívó rész a Telefon oldal alján: Xiaomi-bejelentkezés, a porszívó kiválasztása,
 állapot (akku, mit csinál, hiba) és gombok: takarítás, szünet, leállítás, dokkoló, keress meg.
 
 A hálózati munka (Xiaomi felhő) mind háttérszálon fut, a felület nem akad meg tőle.

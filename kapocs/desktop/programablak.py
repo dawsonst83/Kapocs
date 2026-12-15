@@ -4,15 +4,24 @@ import configparser
 import json
 import os
 from pathlib import Path
+import shlex
 import tempfile
 import uuid
 
 from PyQt6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer, pyqtClassInfo, pyqtSlot
 from PyQt6.QtDBus import QDBusConnection, QDBusMessage
-from PyQt6.QtWidgets import QApplication, QHBoxLayout, QToolButton, QWidget
+from PyQt6.QtWidgets import QApplication, QFrame, QHBoxLayout, QToolButton, QWidget
+
+from ..common import FRAME, GAP
+from ..kezdolap_web import clamp_panel_pct
 
 
 QUICK_WINDOWS_INTERFACE = "org.kapocs.QuickWindows"
+# Ezek csak elindítanak egy másik programot: a nevükből nem derül ki, melyik ablak a keresett.
+WRAPPERS = {"env", "gamemoderun", "prime-run"}
+LAUNCHERS = {"flatpak", "snap", "sh", "bash", "python", "python3", "java", "wine", "steam", "gtk-launch",
+             "xdg-open", "sudo", "pkexec", "electron", "bwrap"}
+GENERIC = {"desktop", "app", "application", "client", "launcher", "browser", "main"}
 
 
 def right_pane(available, header_bottom, *, split_x=None, gap=10):
@@ -32,8 +41,24 @@ def _app_ids(desktop_file):
         wm_class = parser.get("Desktop Entry", "StartupWMClass", fallback="").strip().casefold()
         if wm_class:
             ids.add(wm_class)
-    except (OSError, UnicodeError, configparser.Error):
+        flatpak = parser.get("Desktop Entry", "X-Flatpak", fallback="").strip().casefold()
+        if flatpak:
+            ids.add(flatpak)
+        for word in shlex.split(parser.get("Desktop Entry", "Exec", fallback="")):
+            name = Path(word).name.casefold()
+            if not name or name.startswith(("-", "%")) or "=" in name:
+                continue
+            if name in WRAPPERS:
+                continue
+            if name not in LAUNCHERS:
+                ids.add(name.removesuffix(".appimage"))
+            break
+    except (OSError, UnicodeError, ValueError, configparser.Error):
         pass
+    for name in list(ids):                         # org.kde.dolphin → dolphin
+        last = name.rsplit(".", 1)[-1]
+        if name.count(".") >= 2 and len(last) > 2 and last not in GENERIC:
+            ids.add(last)
     return sorted(ids)
 
 
@@ -52,7 +77,8 @@ const existing = Array.from(stacked).reverse().find(window => {
 });
 if (existing) track(existing);
 else report("missing", "");
-""" if discover else "workspace.windowAdded.connect(place);"
+""" if discover else """workspace.windowAdded.connect(place);
+workspace.windowActivated.connect(reused);"""
     return f"""
 const names = {names};
 const pane = {geometry};
@@ -76,14 +102,31 @@ function track(window) {{
         workspace.windowRemoved.disconnect(removed);
         report("closed", id);
     }}
+    let framed = null;
+    function shape() {{
+        // Az üvegkeret csak addig látszik, amíg az ablak a kijelölt helyén van.
+        const f = window.frameGeometry;
+        const now = !window.minimized && !window.fullScreen &&
+            Math.abs(f.x - pane.x) < 4 && Math.abs(f.y - pane.y) < 4 &&
+            Math.abs(f.width - pane.width) < 4 && Math.abs(f.height - pane.height) < 4;
+        if (now !== framed) {{
+            framed = now;
+            report(now ? "framed" : "unframed", id);
+        }}
+    }}
     workspace.windowActivated.connect(activated);
     workspace.windowRemoved.connect(removed);
+    if (window.frameGeometryChanged) window.frameGeometryChanged.connect(shape);
+    if (window.minimizedChanged) window.minimizedChanged.connect(shape);
+    if (window.fullScreenChanged) window.fullScreenChanged.connect(shape);
     report("open", id);
     activated(workspace.activeWindow);
+    shape();
 }}
 function place(window) {{
     if (!matches(window)) return;
     workspace.windowAdded.disconnect(place);
+    workspace.windowActivated.disconnect(reused);
     if ({json.dumps(service)}) track(window);
     if (!window.moveable) return;
     window.setMaximize(false, false);
@@ -94,6 +137,10 @@ function place(window) {{
         width: window.resizeable ? pane.width : previous.width,
         height: window.resizeable ? pane.height : previous.height
     }};
+}}
+// Az egypéldányos program új ablak helyett a már futót hozza előre.
+function reused(window) {{
+    if (window) place(window);
 }}
 {start}
 """
@@ -145,6 +192,8 @@ class QuickWindows(QObject):
         head = window.home_page.header_layout
         head.insertWidget(head.count() - 1, self.panel)
         self.panel.hide()
+        self.frame = None
+        self.frame_pane = None
         app = QApplication.instance()
         app.installEventFilter(self)
         app.aboutToQuit.connect(self.close)
@@ -155,6 +204,12 @@ class QuickWindows(QObject):
             return False
         if not isinstance(receiver, QWidget) or receiver.window() is not self.window:
             return False
+        from ..kezdolap_web import WebCard
+        owner = receiver
+        while owner is not None and not isinstance(owner, WebCard):
+            owner = owner.parentWidget()
+        if owner is not None and owner.tabs.count() > 1:
+            return False                         # a webkártya saját lapjai között vált
         if self.window.ctrl.locked or self.row.count() < 2:
             return False
         modifiers = event.modifiers()
@@ -175,6 +230,8 @@ class QuickWindows(QObject):
     def arm(self, item, pane, *, discover=False):
         if discover and not self.registered:
             return
+        self.frame_pane = QRect(pane)
+        pane = pane.adjusted(FRAME, FRAME, -FRAME, -FRAME)      # köré kerül az üvegkeret
         token = "kapocs-quick-launch-" + uuid.uuid4().hex
         self.entries[token] = {"item": item, "id": None, "button": None}
         service = self.bus.baseService() if self.registered else ""
@@ -182,7 +239,7 @@ class QuickWindows(QObject):
         if not _run_script(token, source):
             self.entries.pop(token)
             return
-        QTimer.singleShot(15000, lambda: self.expire(token))
+        QTimer.singleShot(60000, lambda: self.expire(token))
 
     def expire(self, token):
         if token in self.entries and self.entries[token]["id"] is None:
@@ -246,6 +303,8 @@ class QuickWindows(QObject):
             return
         elif event == "active":
             self.active = token
+        elif event in ("framed", "unframed"):
+            entry["framed"] = event == "framed"
         self.refresh()
 
     def refresh(self):
@@ -256,6 +315,29 @@ class QuickWindows(QObject):
                 button.setChecked(token == self.active)
                 opened += 1
         self.panel.setVisible(opened > 0)
+        self.show_frame()
+
+    def show_frame(self):
+        """Vékony üvegkeret a program ablaka mögött, ugyanakkora, mint a webkártyáé."""
+        wanted = (self.frame_pane is not None and not self.window.ctrl.locked
+                  and any(entry.get("framed") for entry in self.entries.values()))
+        if not wanted:
+            if self.frame is not None:
+                self.frame.hide()
+            return
+        from ..kezdolap_elemek import home_style
+
+        central = self.window.central
+        if self.frame is None:
+            self.frame = QFrame(central)
+            self.frame.setObjectName("quickWindowFrame")
+            self.frame.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        glass = self.window.ctrl.opt("glass", True)
+        self.frame.setStyleSheet(home_style(glass).replace("#hcard", "#quickWindowFrame"))
+        self.frame.setGeometry(QRect(central.mapFromGlobal(self.frame_pane.topLeft()), self.frame_pane.size()))
+        self.frame.show()
+        self.frame.raise_()
+        self.window.side.raise_()
 
     def cycle(self, direction):
         opened = [token for token, entry in self.entries.items() if entry["button"] is not None]
@@ -284,18 +366,43 @@ if (window) {{
             QTimer.singleShot(1000, lambda: _unload(name))
 
 
+def webcard_column(window):
+    """A webkártya (bal széle, szélessége) a képernyőn, akkor is, ha épp nincs a jobb panelen."""
+    home, panel = window.home_page, window.web_panel
+    card = home.current_webcard()
+    if card is None:
+        return None
+    if panel.isVisible() and panel.card is not None:
+        return panel.mapToGlobal(QPoint(GAP, 0)).x(), panel.width() - GAP
+    if window.stack.currentWidget() is home and card.isVisible():
+        return card.mapToGlobal(QPoint()).x(), card.width()
+    row = window.desktop_content_row.geometry()
+    margins = home.home_body_layout.contentsMargins()
+    total = row.width() - margins.left() - margins.right()
+    width = round(total * clamp_panel_pct(card.data.get("panel_pct")) / 100)
+    left = row.x() + margins.left() + total - width + GAP
+    return window.central.mapToGlobal(QPoint(left, 0)).x(), width - GAP
+
+
 def _quick_pane(window):
     handle = window.windowHandle()
     if handle is None or handle.screen() is None:
         return
     screen = handle.screen()
     full = screen.geometry()
-    if full.width() < 2 * full.height():
-        return
     header = window.home_page.header_glass
     header_bottom = header.mapToGlobal(QPoint(0, header.height())).y()
+    column = webcard_column(window)
+    if column is not None:
+        # pontosan olyan széles, mint a webkártya
+        available = screen.availableGeometry()
+        top = max(available.y(), header_bottom) + GAP
+        pane = QRect(column[0], top, column[1], max(0, available.bottom() + 1 - GAP - top))
+        return None if pane.isEmpty() else pane
+    if full.width() < 2 * full.height():
+        return
     split_x = full.x() + full.width() // 2
-    pane = right_pane(screen.availableGeometry(), header_bottom, split_x=split_x)
+    pane = right_pane(screen.availableGeometry(), header_bottom, split_x=split_x, gap=GAP)
     return None if pane.isEmpty() else pane
 
 

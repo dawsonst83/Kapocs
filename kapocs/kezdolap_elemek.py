@@ -40,24 +40,31 @@ def home_style(glass: bool, dark: bool = None, theme="") -> str:
     if dark is None:
         dark = is_dark()
     if dark:
-        bg = "rgba(28,33,40,175)" if glass else "palette(base)"
+        bg = glass_css(28, 33, 40, 175, True) if glass else "palette(base)"
         border = "rgba(255,255,255,40)"
         muted, blue, green, pink, warn = "#AEB6C0", "#6CB8F0", "#5FD38D", "#F27BB8", "#F0A060"
         amber, red = "#F0C05A", "#F07070"
+        if glass and glass_shade() < 50:                  # világosabb üvegen erősebb feliratok
+            muted, blue, green, pink, warn = "#D3DAE2", "#A5D8FB", "#98EDB8", "#FBB2DA", "#FFC594"
+            amber, red = "#FFDD8F", "#FFB0B0"
     else:
-        bg = "rgba(255,255,255,150)" if glass else "palette(base)"
+        bg = glass_css(255, 255, 255, 150, False) if glass else "palette(base)"
         border = "rgba(255,255,255,200)" if glass else "rgba(0,0,0,30)"
         muted, blue, green, pink, warn = "#50565E", "#1D6FA5", "#1E8449", "#B03A7A", "#C0571F"
         amber, red = "#B7791F", "#C0392B"
+        if glass and glass_shade() > 50:                  # sötétebb üvegen erősebb feliratok
+            muted, blue, green, pink, warn = "#343A42", "#12496F", "#14592F", "#7D2353", "#7F3711"
+            amber, red = "#74490B", "#8C231A"
     accents = GLASS_ACCENTS.get(theme) if glass else None
     if accents:
         ink, lit = accents
         if dark:
-            bg = "rgba(25,27,42,188)"
+            bg = glass_css(25, 27, 42, 188, True)
             border = "rgba(255,255,255,76)"
             blue = lit
         else:
-            bg = "qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,205), stop:1 rgba(255,255,255,113))"
+            bg = ("qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 " + glass_css(255, 255, 255, 205, False)
+                  + ", stop:1 " + glass_css(255, 255, 255, 113, False) + ")")
             border = "rgba(255,255,255,220)"
             blue = ink
     return (f"QFrame#hcard {{ background: {bg}; border: 1px solid {border}; border-radius: 14px; }}"

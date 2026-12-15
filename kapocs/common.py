@@ -51,7 +51,7 @@ except ImportError:
 
 APP_ID = "kapocs"
 APP_NAME = "Kapocs"
-APP_VERSION = "3.1.8"
+APP_VERSION = "3.1.9"
 APP_AUTHORS = "Pezo"
 AUTOSTART_FILE = os.path.expanduser(f"~/.config/autostart/{APP_ID}.desktop")
 DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
@@ -185,10 +185,9 @@ def redirect_target(url: QUrl):
     return QUrl(target[0]) if target else None
 
 
-def open_external(url: QUrl):
+def open_external(url: QUrl) -> bool:
     real = redirect_target(url) or url
-    if real.scheme() in ("http", "https", "mailto"):
-        QDesktopServices.openUrl(real)
+    return real.scheme() in ("http", "https", "mailto") and QDesktopServices.openUrl(real)
 
 
 def parse_unread(title: str) -> int:
@@ -336,6 +335,51 @@ def is_dark() -> bool:
 
 def set_dark(flag: bool):
     _LOOK["dark"] = bool(flag)
+
+
+GAP = 8                     # hézag két üvegfelület között, valamint fent és lent
+FRAME = 7                   # az üvegkeret szélessége a benne lévő oldal körül
+
+
+# ---------------------------------------------------------------- az üveg árnyalata
+GLASS_SHADE_KEY = "glass/shade"
+GLASS_SHADE_DEFAULT = 50
+_SHADE = {"value": GLASS_SHADE_DEFAULT}
+
+
+def set_glass_shade(value):
+    """0: világos, 50: eredeti, 100: sötét üveg."""
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        value = GLASS_SHADE_DEFAULT
+    _SHADE["value"] = max(0, min(100, value))
+
+
+def glass_shade() -> int:
+    return _SHADE["value"]
+
+
+def glass_color(r: int, g: int, b: int, a: int, dark: bool = None) -> QColor:
+    """Egy üvegszín a beállított árnyalattal. A skála úgy korlátos, hogy a szöveg olvasható maradjon."""
+    value = glass_shade()
+    if dark is None:
+        dark = is_dark()
+    amount = abs(value - 50) / 50
+    if value == 50:
+        return QColor(r, g, b, a)
+    if dark:
+        target, limit, alpha = ((104, 114, 132), 0.60, 225) if value < 50 else ((3, 5, 9), 0.85, 240)
+    else:
+        target, limit, alpha = ((255, 255, 255), 1.0, 245) if value < 50 else ((86, 94, 110), 0.42, 225)
+    t = amount * limit
+    r, g, b = (round(c + (goal - c) * t) for c, goal in zip((r, g, b), target))
+    return QColor(r, g, b, round(a + max(0, alpha - a) * amount))
+
+
+def glass_css(r: int, g: int, b: int, a: int, dark: bool = None) -> str:
+    c = glass_color(r, g, b, a, dark)
+    return f"rgba({c.red()},{c.green()},{c.blue()},{c.alpha()})"
 
 
 # ---------------------------------------------------------------- átviteli előzmények

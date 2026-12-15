@@ -6,9 +6,9 @@ from urllib.parse import urlsplit
 from PyQt6.QtCore import Qt, QSettings, QTimer
 from PyQt6.QtWidgets import (QApplication, QBoxLayout, QButtonGroup, QCheckBox, QFileDialog, QFrame, QGridLayout,
                              QHBoxLayout, QLabel, QMessageBox, QPushButton, QScrollArea, QSizePolicy,
-                             QSpinBox, QVBoxLayout, QWidget)
+                             QVBoxLayout, QWidget)
 
-from .atvitel_stilus import panel
+from .atvitel_stilus import glass_fill, panel
 from .common import APP_ID, APP_NAME, human_size, save_dir
 from .elemek import confirm
 from .torrent import is_magnet
@@ -84,16 +84,6 @@ class DownloadTools(QFrame):
             button.setChecked(n == page.mgr.max_parallel)
             top.addWidget(button)
         self.numbers.idClicked.connect(page.mgr.set_max_parallel)
-        top.addSpacing(6)
-        self.seeds = QSpinBox()
-        self.seeds.setRange(0, 999)
-        self.seeds.setValue(page.mgr.max_seeds)
-        self.seeds.setToolTip("Egyszerre visszaosztott torrentek maximuma. A 0 szünetelteti a visszaosztást.")
-        self.seeds.setAccessibleName("Visszaosztási korlát")
-        self.seeds.valueChanged.connect(page.mgr.set_max_seeds)
-        self.seed_label = QLabel("Visszaosztás")
-        top.addWidget(self.seed_label)
-        top.addWidget(self.seeds)
         self.folder = QPushButton()
         self.folder.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.folder.clicked.connect(self._choose_folder)
@@ -133,9 +123,9 @@ class DownloadTools(QFrame):
     def _button(group, text, n):
         b = QPushButton(text)
         b.setCheckable(True)
-        b.setStyleSheet("QPushButton {padding:4px; background:#f6edef; border:1px solid #e8dadf;}"
-                        "QPushButton:checked {background:#476dd4; color:white; border-color:#476dd4;}"
-                        "QPushButton:hover {border-color:#476dd4;}")
+        b.setStyleSheet("QPushButton {padding:4px;}"
+                        f"QPushButton:checked {{background:{glass_fill((58, 104, 214), 190, 235)}; color:#0E2C66;"
+                        " border:1px solid rgba(40,84,190,200); font-weight:700;}")
         group.addButton(b, n)
         return b
 
@@ -209,8 +199,6 @@ class DownloadTools(QFrame):
 
     def refresh(self):
         mgr = self.page.mgr
-        count = sum(d.state == "seeding" for d in mgr.items)
-        self.seed_label.setText(f"Visszaosztás: {count} /")
         self.power.setEnabled(bool(mgr.active()) or self.power.isChecked())
         if self.power.isChecked():
             self.pending.update(d.id for d in mgr.active())

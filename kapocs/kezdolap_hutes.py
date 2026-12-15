@@ -574,14 +574,14 @@ class _CoolerControlController(QObject):
         dark = is_dark()
         glass = self.ctrl.opt("glass", True)
         if dark:
-            bg = "rgba(28,33,40,175)" if glass else "palette(base)"
+            bg = glass_css(28, 33, 40, 175, True) if glass else "palette(base)"
             border = "rgba(255,255,255,40)"
             muted = "#AEB6C0"
             idle_bg = "rgba(255,255,255,22)"
             idle_fg = "#D8E0E8"
             hover_bg = "rgba(255,255,255,38)"
         else:
-            bg = "rgba(255,255,255,150)" if glass else "palette(base)"
+            bg = glass_css(255, 255, 255, 150, False) if glass else "palette(base)"
             border = "rgba(255,255,255,200)" if glass else "rgba(0,0,0,30)"
             muted = "#50565E"
             idle_bg = "rgba(0,0,0,16)"

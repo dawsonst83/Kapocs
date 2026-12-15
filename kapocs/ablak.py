@@ -13,6 +13,8 @@ from .kezdolap import *  # noqa: F401,F403
 from .kezdolap_elemek import home_style
 from .atvitel_stilus import SEND_STYLE
 from .kulso_meghajtok import ExternalVolumes, sidebar_drives
+from .kezdolap_web import WebCard
+from .utkozes import transfer
 from .kezdolap_gyors import QUICK_ACTIONS_KEY, launch_quick_action, quick_action_icon
 from .zar import *  # noqa: F401,F403
 from .telefon import *  # noqa: F401,F403
@@ -185,12 +187,12 @@ class GlassSidebar(QWidget):
         dark = is_dark()
         wide = self.width() > SIDE_NARROW
         if dark:
-            gradient.setColorAt(0, QColor(53, 56, 76, 248 if wide else 174))
-            gradient.setColorAt(1, QColor(14, 17, 26, 247 if wide else 137))
+            gradient.setColorAt(0, glass_color(53, 56, 76, 248 if wide else 174))
+            gradient.setColorAt(1, glass_color(14, 17, 26, 247 if wide else 137))
             border = QColor(230, 229, 255, 104)
         else:
-            gradient.setColorAt(0, QColor(255, 250, 246, 250 if wide else 166))
-            gradient.setColorAt(1, QColor(255, 240, 240, 246 if wide else 108))
+            gradient.setColorAt(0, glass_color(255, 250, 246, 250 if wide else 166))
+            gradient.setColorAt(1, glass_color(255, 240, 240, 246 if wide else 108))
             border = QColor(255, 255, 255, 216)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -215,11 +217,11 @@ def glass_qss(dark: bool) -> str:
              " { background: transparent; }" % handle)
     if dark:
         return (scrollbars +
-                "QListWidget, QTreeView, QListView { background: rgba(24,28,34,190); border-radius: 8px; }"
-                "QFrame#card { background: rgba(24,28,34,150); }")
+                "QListWidget, QTreeView, QListView { background: " + glass_css(24, 28, 34, 190, True) + "; border-radius: 8px; }"
+                "QFrame#card { background: " + glass_css(24, 28, 34, 150, True) + "; }")
     return (scrollbars +
-            "QListWidget, QTreeView, QListView { background: rgba(255,255,255,170); border-radius: 8px; }"
-            "QFrame#card { background: rgba(255,255,255,120); }")
+            "QListWidget, QTreeView, QListView { background: " + glass_css(255, 255, 255, 170, False) + "; border-radius: 8px; }"
+            "QFrame#card { background: " + glass_css(255, 255, 255, 120, False) + "; }")
 
 
 # ================================================================ főablak
@@ -405,11 +407,16 @@ class MainWindow(QMainWindow):
         self.clean_page = CleanPage(ctrl, self.cleaner)
         self.clean_index = self.stack.addWidget(self.clean_page)
         self.vacuum_page = VacuumPage(ctrl)
-        self.clean_page.lay.insertWidget(self.clean_page.lay.count() - 1, self.vacuum_page)
+        self.phone_page.lay.insertWidget(self.phone_page.lay.count() - 1, self.vacuum_page)
         self.clean_btn = SideButton(mac_tile_icon("trash-2", "#14B8A6"),
-                                    "Tisztítás – gyorsítótár, Kuka, régi csomagok és robotporszívó", parent=side)
+                                    "Tisztítás – gyorsítótár, Kuka és régi csomagok", parent=side)
         self.group.addButton(self.clean_btn, self.clean_index)
         col.addWidget(self.clean_btn)
+        self.sep3 = QFrame(side)                # a felvett programok, mappák külön csoportban
+        self.sep3.setFrameShape(QFrame.Shape.HLine)
+        self.sep3.setFrameShadow(QFrame.Shadow.Sunken)
+        col.addWidget(self.sep3)
+        self.quick_targets = None
         self.quick_actions_col = QVBoxLayout()
         self.quick_actions_col.setSpacing(col.spacing())
         col.addLayout(self.quick_actions_col)
@@ -428,16 +435,12 @@ class MainWindow(QMainWindow):
         self.clean_timer.start(3 * 3600 * 1000)                  # és 3 óránként újra
         self.group.addButton(self.home_btn, self.home_index)
 
-        # A régi Porszívó-oldalszám most a Tisztítás megfelelő szakaszára mutat.
+        # A régi Porszívó-oldalszám most a Telefon oldal megfelelő szakaszára mutat.
         self.vacuum_index = self.stack.addWidget(QWidget())
 
-        # router: lent, közvetlenül a Beállítások fölött
-        self.router_btn = SideButton(mac_tile_icon("wifi", ROUTER_COLOR),
-                                     "Router – a router beállítófelülete (a címét a Kapocs kitalálja)", parent=side)
-        col.addWidget(self.router_btn)
+        # A routernek nincs gombja a sávban; az oldal száma a mentett helyek miatt megmarad.
         self.router_page = RouterPage(ctrl)
         self.router_index = self.stack.addWidget(self.router_page)
-        self.group.addButton(self.router_btn, self.router_index)
 
         self.gear_btn = SideButton(ctrl.gear_icon, "Beállítások  (Ctrl+,)", parent=side)
         self.settings_page = QWidget()
@@ -623,6 +626,12 @@ class MainWindow(QMainWindow):
             self._nav_restoring = False
         return True
 
+    def _mouse_target(self, obj, event):
+        """A valódi egéresemény előbb az ablakhoz (QWindow) érkezik: megkeresi alatta a felületelemet."""
+        if isinstance(obj, QWidget) or obj is not self.windowHandle():
+            return obj
+        return self.childAt(event.position().toPoint()) or self
+
     def _handle_mouse_nav(self, obj, button) -> bool:
         forward = button == Qt.MouseButton.ForwardButton
         win = obj.window() if isinstance(obj, QWidget) else QApplication.activeWindow()
@@ -637,12 +646,15 @@ class MainWindow(QMainWindow):
             return False
         if win is not self or self.ctrl.locked:
             return False
-        if isinstance(obj, QWidget) and self.web_panel.isAncestorOf(obj) and self.web_panel.card:
-            view = self.web_panel.card.view
-            if forward:
-                view.forward()
-            else:
-                view.back()
+        card = obj if isinstance(obj, QWidget) else None
+        while card is not None and not isinstance(card, WebCard):
+            card = card.parentWidget()
+        if card is not None:                        # a webkártyán csak a saját előzményeiben lép
+            view = card.view
+            if view is not None:
+                view.forward() if forward else view.back()
+            return True
+        if isinstance(obj, QWidget) and self.web_panel.isAncestorOf(obj):
             return True
         cur = self.stack.currentWidget()
         if cur is self.files_page:
@@ -702,6 +714,7 @@ class MainWindow(QMainWindow):
         self.send_btn.setAcceptDrops(want_remote)
         self.downloads_btn.setVisible(want_dl)
         self.viber_btn.setVisible(self.ctrl.opt("viber", False))
+        self.vacuum_page.setVisible(self.ctrl.opt("show_vacuum", True))
         # A sáv mindig látszik: alul ott a fogaskerék (beállítások).
         self.sep.setVisible(want_remote or want_nearby or want_dl)
         self.rebuild_drives(force=True)
@@ -742,8 +755,11 @@ class MainWindow(QMainWindow):
         self.setStyleSheet(glass_qss(is_dark()) if on else "")
         self.side.set_glass(on)
         self.lock_screen.apply_look()
+        self.side.update()
         self.home_page.apply_style(on)
         self.web_panel.apply_style(on)
+        if getattr(self, "_quick_windows", None) is not None:
+            self._quick_windows.show_frame()
         self.phone_page.apply_style(on)
         self.clean_page.apply_style(on)
         transfer_style = home_style(on, theme=str(st.value("glass/theme", DEFAULT_THEME) or DEFAULT_THEME))
@@ -833,7 +849,17 @@ class MainWindow(QMainWindow):
             button = col.takeAt(0).widget()
             button.hide()
             button.deleteLater()
-        for item in self.settings.value(QUICK_ACTIONS_KEY, [], type=list):
+        entries = self.settings.value(QUICK_ACTIONS_KEY, [], type=list)
+        self.sep3.setVisible(bool(entries))
+        targets = {item["target"] for item in entries}
+        if self.quick_targets is not None and self.ctrl.desktop_area in ("szabad", "teljes"):
+            # a most felvett, már futó program is kapjon fület a felső sávban
+            fresh = [item for item in entries if item["target"] not in self.quick_targets]
+            if fresh and hasattr(self, "desktop_content_row"):
+                from .desktop.programablak import discover_quick_windows
+                discover_quick_windows(self, fresh)
+        self.quick_targets = targets
+        for item in entries:
             button = SideButton(quick_action_icon(item), item["target"], label=item["label"], parent=self.side)
             button.setAccessibleName(item["label"])
             button.setCheckable(False)
@@ -931,7 +957,7 @@ class MainWindow(QMainWindow):
         if not confirm(self, f"Átmásolod ide: {drive.label} ({drive.path})?\n"
                              + "\n".join("• " + os.path.basename(p) for p in paths[:8])):
             return
-        self.files_page.ops.run(paths, drive.path, False)
+        transfer(self.files_page.ops, self, paths, drive.path, False)
 
     def current_service(self):
         i = self.stack.currentIndex()
@@ -947,7 +973,7 @@ class MainWindow(QMainWindow):
             btn = event.button()
             if btn in (Qt.MouseButton.BackButton, Qt.MouseButton.ForwardButton):
                 if t == QEvent.Type.MouseButtonPress:
-                    if self._handle_mouse_nav(obj, btn):
+                    if self._handle_mouse_nav(self._mouse_target(obj, event), btn):
                         return True
                 else:
                     win = obj.window() if isinstance(obj, QWidget) else QApplication.activeWindow()
@@ -992,6 +1018,8 @@ class MainWindow(QMainWindow):
             w.setVisible(not locked)
         self.side_line.setVisible(not locked and not self.ctrl.opt("glass", True))
         self.web_panel.setVisible(not locked and self.web_panel.card is not None)
+        if getattr(self, "_quick_windows", None) is not None:
+            self._quick_windows.show_frame()
         if locked:
             self.lock_screen.setGeometry(self.central.rect())
             self.lock_screen.show()
@@ -1097,13 +1125,13 @@ class MainWindow(QMainWindow):
             else:
                 self.send_scroll.verticalScrollBar().setValue(0)
             btn = self.send_btn
-        elif index in (self.clean_index, self.vacuum_index):
-            self.stack.setCurrentWidget(self.clean_page)
+        elif index in (self.phone_index, self.vacuum_index):
+            self.stack.setCurrentWidget(self.phone_page)
             if index == self.vacuum_index:
-                self._scroll_to_section(self.clean_page.scroll, self.vacuum_page)
+                self._scroll_to_section(self.phone_page.scroll, self.vacuum_page)
             else:
-                self.clean_page.scroll.verticalScrollBar().setValue(0)
-            btn = self.clean_btn
+                self.phone_page.scroll.verticalScrollBar().setValue(0)
+            btn = self.phone_btn
         else:
             self.stack.setCurrentIndex(index)
             btn = self.group.button(index)

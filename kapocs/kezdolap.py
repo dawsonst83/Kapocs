@@ -19,6 +19,7 @@ from .kezdolap_programok import *  # noqa: F401,F403
 from .kezdolap_racs import *  # noqa: F401,F403
 from .desktop.szabad_racs import WindowDashboard as DashWidget
 from .kezdolap_web import *  # noqa: F401,F403
+from .turbo import TurboButton
 from .kezdolap_hutes import *  # noqa: F401,F403
 from .kezdolap_openrgb import OpenRGBCard
 from .kezdolap_konsole import KonsoleCard
@@ -166,6 +167,8 @@ class HomePage(QWidget):
                             + hover + "); }")
             b.clicked.connect(lambda _=False, a=action: self._power(a))
             prow.addWidget(b)
+        self.turbo_btn = TurboButton(ctrl.settings, _hdr_icon_color())
+        prow.insertWidget(1, self.turbo_btn)
         self.edit_btn = QToolButton()
         self.edit_btn.setIcon(lucide_icon("layout-grid", _hdr_icon_color(), 40))
         self._hdr_icons.append((self.edit_btn, "layout-grid"))
@@ -178,7 +181,7 @@ class HomePage(QWidget):
                                     "QToolButton:hover, QToolButton:checked { background: qlineargradient("
                                     "x1:0, y1:0, x2:1, y2:1, stop:0 #93C5FD, stop:1 #3B82F6); }")
         self.edit_btn.toggled.connect(self.set_editing)
-        prow.insertWidget(1, self.edit_btn)
+        prow.insertWidget(2, self.edit_btn)
         rcol.addLayout(prow)
         rcol.addStretch(1)
         credit = QHBoxLayout()
@@ -660,6 +663,9 @@ class HomePage(QWidget):
         color = _hdr_icon_color()
         for b, name in getattr(self, "_hdr_icons", ()):
             b.setIcon(lucide_icon(name, color, 40))
+        self.turbo_btn.set_color(color)
+        if getattr(self, "header_glass", None) is not None:
+            self.header_glass.update()
         if hasattr(self, "days"):
             for d in self.days:
                 d.update()
@@ -794,6 +800,17 @@ class HomePage(QWidget):
         self.web_title_changed.emit()
         self._save_webcards()
         self._reflow()
+
+    def current_webcard(self):
+        """A jobb panelen lévő, legutóbb használt vagy a jobb szélső látható webkártya."""
+        ids = [cid for cid in self.dash.visible_ids() if cid in self.web_cards]
+        if not ids:
+            return None
+        panel = getattr(self.window(), "web_panel", None)
+        selected = panel.selected if panel is not None else None
+        if selected not in ids:
+            selected = max(ids, key=lambda cid: self.web_cards[cid].geometry().center().x())
+        return self.web_cards[selected]
 
     def remove_webcard(self, cid: str):
         card = self.web_cards.pop(cid, None)

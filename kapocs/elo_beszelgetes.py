@@ -6,9 +6,12 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import time
+from urllib.parse import urlencode
 import uuid
 
 from PyQt6 import sip
@@ -20,6 +23,7 @@ from PyQt6.QtWidgets import (QApplication, QBoxLayout, QFileDialog, QFrame, QHBo
 from .common import open_external
 from .elemek import card_frame, confirm
 from .atvitel_stilus import BASE, accent, panel
+from .szoveg_effekt import TextIn, TextOut, enabled as effects_enabled
 from .elo_beszelgetes_worker import MAX_RECORD, MAX_TEXT
 
 READ_MINUTES_KEY = "chat/read_minutes"
@@ -29,6 +33,19 @@ INACTIVITY_SECONDS = 15 * 60
 CODE = re.compile(r"[0-9]{1,10}(?:-[a-z]+){2,8}", re.ASCII)
 MESSAGE_ID = re.compile(r"[0-9a-f]{32}", re.ASCII)
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def mail_program() -> str:
+    """A mailto: hivatkozásokhoz beállított program; "" ha nincs. Ismeretlen rendszeren feltételezi, hogy van."""
+    exe = shutil.which("xdg-mime")
+    if not exe:
+        return "?"
+    try:
+        result = subprocess.run([exe, "query", "default", "x-scheme-handler/mailto"],
+                                capture_output=True, text=True, timeout=3)
+    except (OSError, subprocess.SubprocessError):
+        return "?"
+    return result.stdout.strip()
 
 
 def read_minutes(value=5):
@@ -48,6 +65,8 @@ class ChatMessage:
     read: bool = False
     transfer: object = None
     temporary: str = ""
+    label: QLabel = None
+    color: str = ""
 
 
 class _ChatInput(QPlainTextEdit):
@@ -173,9 +192,9 @@ class LiveChat(QFrame):
         self.send.clicked.connect(self._send)
         accent(self.send, "blue")
         accent(self.join, "blue")
-        self.end_button.setStyleSheet("background:#ffe5e8;color:#96384c;border:1px solid #ebb5bf;")
-        attach.setStyleSheet("background:#e2f1fc;color:#255470;")
-        clip.setStyleSheet("background:#ede7fc;color:#493685;")
+        accent(self.end_button, "red")
+        accent(attach, "teal")
+        accent(clip, "purple")
         self.expiry = QLabel()
         header.addWidget(self.expiry)
         actions.addWidget(self.send)
@@ -288,12 +307,23 @@ class LiveChat(QFrame):
         url = QUrl()
         url.setScheme("mailto")
         url.setPath(addr)
+        subject = "Kapocs – élő beszélgetési kód"
+        body = f"Szia!\n\nCsatlakozz az élő beszélgetéshez a Kapocsban ezzel a kóddal:\n{code}\n"
         query = QUrlQuery()
-        query.addQueryItem("subject", "Kapocs – élő beszélgetési kód")
-        query.addQueryItem("body", f"Szia!\n\nCsatlakozz az élő beszélgetéshez a Kapocsban ezzel a kóddal:\n{code}\n")
+        query.addQueryItem("subject", subject)
+        query.addQueryItem("body", body)
         url.setQuery(query)
-        open_external(url)
-        self.connection.setText(f"E-mail előkészítve: {addr}")
+        if mail_program() and open_external(url):
+            self.connection.setText(f"Levél előkészítve a levelezőprogramban: {addr}. Elküldeni ott tudod.")
+            return
+        # nincs beállított levelezőprogram: a Gmail levélírója a böngészőben
+        gmail = QUrl("https://mail.google.com/mail/")
+        gmail.setQuery(urlencode(dict(view="cm", fs="1", to=addr, su=subject, body=body)))
+        if open_external(gmail):
+            self.connection.setText(f"Nincs beállított levelezőprogram, ezért a Gmail nyílt meg: {addr}. "
+                                    "Elküldeni ott tudod.")
+        else:
+            self.connection.setText("Nem sikerült levelezőt nyitni. A Kód másolása gombbal küldd el a kódot.")
 
     def _controls(self, *_):
         running = self.proc.state() != QProcess.ProcessState.NotRunning
@@ -487,11 +517,14 @@ class LiveChat(QFrame):
         scrollbar = self.scroll.verticalScrollBar()
         follow_tail = sent or scrollbar.value() >= scrollbar.maximum() - 4
         self.log.insertWidget(self.log.count() - 1, line)
-        message = ChatMessage(line, status, sent, minutes, expires=time.monotonic() + 60 * minutes, read=False)
+        message = ChatMessage(line, status, sent, minutes, expires=time.monotonic() + 60 * minutes, read=False,
+                              label=label, color="#e0f7eb" if sent else "#e1f3ff")
         self.messages[identifier] = message
         self._emit_unread()
         if follow_tail:
             QTimer.singleShot(0, self._scroll_to_end)
+        if effects_enabled() and self.isVisible():
+            TextIn(label, message.color)
         return message, content
 
     def _scroll_to_end(self):
@@ -636,6 +669,11 @@ class LiveChat(QFrame):
                 transfer.abort()
         if message.temporary:
             Path(message.temporary).unlink(missing_ok=True)
+        position = self.log.indexOf(message.widget)
+        if effects_enabled() and message.label.isVisible() and not getattr(self.ctrl, "locked", False):
+            ghost = TextOut(message.widget, message.label, message.color)
+            self.log.insertWidget(position, ghost)
+            ghost.begin()
         self.log.removeWidget(message.widget)
         message.widget.hide()
         message.widget.deleteLater()

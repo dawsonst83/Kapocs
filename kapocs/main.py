@@ -789,6 +789,7 @@ class Controller:
         self._sys_dark = sys_dark
         dark = sys_dark if mode == "system" else (mode == "dark")
         set_dark(dark)
+        set_glass_shade(self.settings.value(GLASS_SHADE_KEY, GLASS_SHADE_DEFAULT))
         return dark
 
     def apply_look(self):
@@ -808,6 +809,7 @@ class Controller:
             self._forced = True
             self.app.setStyle("Fusion")
             self.app.setPalette(dark_palette() if dark else self.app.style().standardPalette())
+        set_glass_shade(self.settings.value(GLASS_SHADE_KEY, GLASS_SHADE_DEFAULT))
         self.app.setStyleSheet(button_qss(dark))         # türkiz gombok mindenhol
         if hasattr(self, "window"):
             self.window.apply_glass()

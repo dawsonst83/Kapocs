@@ -1,4 +1,6 @@
 """Közös könyvjelzők. A régi URL → cím táblázat mellett tároljuk a mappákat."""
+import sqlite3
+
 from PyQt6.QtCore import Qt, QUrl
 from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import (QApplication, QFileDialog, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
@@ -67,7 +69,7 @@ class Bookmarks:
         self.update()
 
     def import_firefox(self):
-        from .firefox_import import read_html, identity
+        from .firefox_import import read_html
         path, _ = QFileDialog.getOpenFileName(self.card, "Firefox-könyvjelzők importálása",
                                               "", "Firefox HTML (*.html *.htm *.HTML)")
         if not path:
@@ -78,6 +80,25 @@ class Bookmarks:
         except (OSError, ValueError, AssertionError):
             QMessageBox.warning(self.card, "Importálás", "Nem olvasható a fájl. Válassz legfeljebb 32 MB-os Firefox HTML-exportot.")
             return
+        self._merge_import(result)
+
+    def import_firefox_profile(self):
+        """A gépen lévő Firefox könyvjelzői. A Firefox adatait csak olvassa, egy ideiglenes másolatból."""
+        from .firefox_import import newest_profile, read_profile
+        path = newest_profile()
+        if not path:
+            QMessageBox.information(self.card, "Firefox", "Nem találtam Firefox-profilt ezen a gépen.")
+            return
+        self.settings.sync()
+        try:
+            result = read_profile(path, self.card._bookmarks())
+        except (OSError, ValueError, sqlite3.Error):
+            QMessageBox.warning(self.card, "Firefox", "Nem sikerült beolvasni a Firefox könyvjelzőit.")
+            return
+        self._merge_import(result)
+
+    def _merge_import(self, result):
+        from .firefox_import import identity
         summary = (f"Új könyvjelzők száma: {len(result.items)}\n"
                    f"Már szerepel: {result.duplicates}\nNem támogatott: {result.skipped}")
         if not result.items:

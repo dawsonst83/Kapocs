@@ -15,7 +15,7 @@ def test_masolas_athelyezes_almenu(app, shared_ctrl, tmp_path, monkeypatch):
     try:
         monkeypatch.setattr(page, "_transfer_roots", lambda: [("Samsung", str(dst_root))])
         calls = []
-        monkeypatch.setattr(page.ops, "run", lambda paths, dest, move: calls.append((list(paths), dest, move)) or True)
+        monkeypatch.setattr(page.ops, "run", lambda paths, dest, move, policy=None: calls.append((list(paths), dest, move)) or True)
 
         root_menu = QMenu()
         page._bind_transfer_root_menu(root_menu, [str(sample)], False)

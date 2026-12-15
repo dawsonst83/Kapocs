@@ -12,7 +12,8 @@ from .common import human_size
 from .elemek import card_frame
 
 
-STATUSES = ("Folyamatban", "Hátravan", "Kész")
+# A sorban álló és szüneteltetett elemek csak az Összesen sorban szerepelnek.
+ROWS = (("Folyamatban", 0), ("Kész", 2), ("Összesen", None))
 
 
 def download_status(item):
@@ -43,7 +44,7 @@ class DownloadSpeedChart(QWidget):
         self.update()
 
     def _plot(self):
-        return QRectF(76, 8, max(1, self.width() - 103), max(1, self.height() - 32))
+        return QRectF(90, 8, max(1, self.width() - 117), max(1, self.height() - 32))
 
     def paintEvent(self, event):
         p = QPainter(self)
@@ -123,18 +124,30 @@ class DownloadSpeedChart(QWidget):
 
 
 class DownloadRings(QWidget):
-    def __init__(self):
+    def __init__(self, name, fill, side):
         super().__init__()
-        self.counts = (0, 0, 0)
+        self.name, self.fill, self.side = name, fill, side
+        self.count = 0
         self.fraction = None
-        self.setFixedSize(110, 110)
-        self.setAccessibleName("Letöltések megoszlása")
+        self.setFixedSize(110, 112)
+        self.setAccessibleName(f"{name}-letöltések készültsége")
+
+    def update_items(self, items):
+        done = sum(max(0, d.done) for d in items)
+        total = sum(max(d.done, d.total) for d in items)
+        unknown = any(d.total <= 0 and download_status(d) != 2 for d in items)
+        fraction = done / total if total and not unknown else None
+        self.setToolTip(f"{self.name}: {len(items)} db · {gb(done)} / {gb(total)}"
+                        + (" + ismeretlen méret" if unknown else ""))
+        if (len(items), fraction) != (self.count, self.fraction):
+            self.count, self.fraction = len(items), fraction
+            self.update()
 
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        ring = QRectF(13, 20, 84, 70)
-        for offset, base, fill in ((6, "#c8b9b9", "#c48d40"), (0, "#e4d7da", "#f7ad34")):
+        ring = QRectF(13, 12, 84, 62)
+        for offset, base, fill in ((6, "#c8b9b9", self.side), (0, "#e4d7da", self.fill)):
             p.setPen(QPen(QColor(base), 17))
             p.drawEllipse(ring.translated(0, offset))
             if self.fraction:
@@ -143,9 +156,12 @@ class DownloadRings(QWidget):
         p.setPen(QColor("#383045"))
         font = p.font()
         font.setBold(True)
-        font.setPointSize(16)
+        font.setPixelSize(17)
         p.setFont(font)
-        p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "—" if self.fraction is None else f"{self.fraction:.0%}")
+        p.drawText(QRectF(0, 12, 110, 62), Qt.AlignmentFlag.AlignCenter, "—" if self.fraction is None else f"{self.fraction:.0%}")
+        font.setPixelSize(12)
+        p.setFont(font)
+        p.drawText(QRectF(0, 94, 110, 18), Qt.AlignmentFlag.AlignCenter, f"{self.name} · {self.count} db")
 
 
 def gb(value):
@@ -164,8 +180,10 @@ class DownloadStatistics(QFrame):
         self.heading = title
         box.addWidget(title)
         row = QHBoxLayout()
-        self.rings = DownloadRings()
-        row.addWidget(self.rings)
+        self.https_ring = DownloadRings("HTTPS", "#4f8fe8", "#345f9c")
+        self.torrent_ring = DownloadRings("Torrent", "#f7ad34", "#c48d40")
+        row.addWidget(self.https_ring)
+        row.addWidget(self.torrent_ring)
         table = QGridLayout()
         table.setHorizontalSpacing(8)
         row.addLayout(table, 1)
@@ -174,13 +192,13 @@ class DownloadStatistics(QFrame):
             table.addWidget(QLabel(word), 0, col, Qt.AlignmentFlag.AlignRight)
         self.buttons = []
         self.values = []
-        for i, label in enumerate((*STATUSES, "Összesen")):
+        for i, (label, status) in enumerate(ROWS):
             button = QPushButton(label)
             button.setStyleSheet("QPushButton {text-align:left;background:transparent;border:none;padding:3px;}"
                                  "QPushButton:checked {background:#ecd6de;font-weight:600;}"
                                  "QPushButton:hover {background:#dfdef6;}")
             button.setCheckable(True)
-            button.clicked.connect(lambda _, index=i: set_filter(None if index == 3 else index))
+            button.clicked.connect(lambda _, value=status: set_filter(value))
             self.buttons.append(button)
             table.addWidget(button, i+1, 0)
             fields = [QLabel() for _ in range(4)]
@@ -191,14 +209,14 @@ class DownloadStatistics(QFrame):
 
     def refresh(self, items, selected):
         groups = [[], [], []]
+        live = [d for d in items if d.state != "cancelled"]
+        self.torrent_ring.update_items([d for d in live if getattr(d, "kind", "") == "torrent"])
+        self.https_ring.update_items([d for d in live if getattr(d, "kind", "") != "torrent"])
         for item in items:
             if item.state != "cancelled":
                 groups[download_status(item)].append(item)
-        counts = tuple(map(len, groups))
-        if counts != self.rings.counts:
-            self.rings.counts = counts
-            self.rings.update()
-        for i, group in enumerate([*groups, sum(groups, [])]):
+        for i, (_label, status) in enumerate(ROWS):
+            group = sum(groups, []) if status is None else groups[status]
             count, done, remaining, total, unknown = len(group), 0, 0, 0, 0
             for item in group:
                 downloaded = max(0, item.done)
@@ -209,11 +227,9 @@ class DownloadStatistics(QFrame):
                     remaining += size - downloaded
                 else:
                     unknown += 1
-            if i == 3:
+            if status is None:
                 self.heading.setText("Letöltési statisztika   ·   " + gb(total) + (" + ?" if unknown else " összesen"))
-                self.rings.fraction = done / total if total and not unknown else None
-                self.rings.update()
-            self.buttons[i].setChecked(selected == (None if i == 3 else i))
+            self.buttons[i].setChecked(selected == status)
             suffix = " + ?" if unknown else ""
             for field, value in zip(self.values[i], (f"{count} db", gb(done), gb(remaining)+suffix, gb(total)+suffix)):
                 if field.text() != value:

@@ -1,5 +1,23 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.1.9
+- Szabad asztali módban a Kezdőlap görgetésekor nem marad szellemkép a kártyák alatt, és a kattintható terület azonnal követi a kártyákat.
+- Keskenyebb hézagok és feleakkora üvegkeretek az oldalak és a webkártyák körül, alul is hézaggal. Az üveg árnyalata a Beállítások → Általános fülön világos és sötét között állítható.
+- A webkártya felső sorának közepére húzott webcímekből könyvjelző lesz. Jobb gombbal szerkeszthető és törölhető, kattintásra új lapon nyílik meg.
+- Túrbó gomb a felső sávban: játékhoz az scx_bpfland vagy az scx_lavd ütemezőre vált, amely a nagy teljesítményű magokat részesíti előnyben. Újabb kattintásra visszaáll az előző ütemező. Jobb gombbal választhatsz a kettő közül.
+- A webkártyán a frissítés a házikó mellé került, mellette a Gemini, a Claude és a ChatGPT gombja nyílik új lapon. Google-bejelentkezés után megjelenik a Google Drive gomb is.
+- Minden lap külön színt kap. A fülre jobb gombbal kattintva duplikálhatod, némíthatod vagy bezárhatod a lapot. Ctrl+Tab és Ctrl+Shift+Tab: váltás a lapok között, Ctrl+T: új lap, Ctrl+W: bezárás.
+- A webkártya Beállítások gombjában a Firefox menü megnyitja a Firefox-fiókot, és átveszi a gépen lévő Firefox könyvjelzőit.
+- Az egér oldalsó gombjai a webkártya fölött csak a kártya előzményeiben lépnek, nem váltanak oldalt.
+- Ha másoláskor vagy áthelyezéskor a név már foglalt, a Kapocs megkérdezi, hogy átnevezze, felülírja vagy kihagyja-e. Az új név például Mappa 1a.
+- A fájlkezelőben egy mappára húzott elem oda kerül át. A Ctrl nyomva tartásával másolat készül.
+- A Letöltések két gyűrűje külön mutatja a HTTPS- és a torrentletöltéseket. A torrentkártyákon a csatlakozott és az ismert partnerek száma, valamint a le- és feltöltött mennyiség is látszik. A visszaosztás korlátja 30 torrent.
+- A letöltéskártyán a hátralévő mennyiség előtt a szolgáltató rövid neve látszik, például k2s vagy fastfile. A Letöltések és a Fájlküldés gombjai is üveghatásúak.
+- A robotporszívó a Telefon oldal aljára került, a Beállítások → Kezdőlap fülön kikapcsolható. A router gombja kikerült a bal sávból.
+- A felvett gyorsműveletek külön csoportban vannak a bal sávban. Az asztali módban indított programok a webkártyával azonos szélességben, vékony üvegkeretben nyílnak meg, és a később felvettek is fület kapnak.
+- A Programok oldalról megnyitható vagy telepíthető a CachyOS csomagtelepítője.
+- Az élő beszélgetésben az üzenet szövege szétcsúszva jelenik meg és tűnik el. Ha nincs levelezőprogram beállítva, a kód küldéséhez a Gmail nyílik meg.
+
 ## 3.1.8
 - A Fájlküldés oldalon az eszközök saját Küldés gombot kaptak. A küldési kód másolható, a fogadási kód beilleszthető. Az élő beszélgetésben látszik az üzenet ideje és a hátralévő tétlenségi idő.
 - A Letöltések oldalon kétoszlopos kártyanézet, sebességdiagram, fájltípus szerinti szűrés és gyors mappaválasztó segít. A vágólap figyelése csak az üres linkmezőt tölti ki. A gép leállítása előtt a program megerősítést kér.

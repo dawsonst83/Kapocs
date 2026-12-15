@@ -40,7 +40,7 @@ class DesktopHomePage(HomePage):
         outer.insertWidget(index, self.header_glass)
         margins = outer.contentsMargins()
         outer.setContentsMargins(margins.left(), 0, margins.right(), margins.bottom())
-        self.home_scroll.setViewportMargins(0, 8, 0, 0)
+        self.home_scroll.setViewportMargins(0, 0, 0, 0)
         self._layout_peripherals(self._home_width())
 
     def _layout_peripherals(self, width):

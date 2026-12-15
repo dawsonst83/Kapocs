@@ -4,7 +4,7 @@ from PyQt6.QtCore import QRectF
 from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPen
 from PyQt6.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QSizePolicy, QWidget
 
-from kapocs.common import is_dark
+from kapocs.common import glass_color, is_dark
 from kapocs.kezdolap_hutes import _CoolerControlController
 from kapocs.kezdolap_openrgb import OpenRGBCard
 
@@ -18,8 +18,8 @@ def paint_desktop_glass(widget, glass):
     dark = is_dark()
     if glass:
         gradient = QLinearGradient(rect.topLeft(), rect.bottomLeft())
-        gradient.setColorAt(0, QColor(53, 56, 76, 182) if dark else QColor(255, 255, 255, 174))
-        gradient.setColorAt(1, QColor(24, 28, 38, 150) if dark else QColor(255, 244, 244, 108))
+        gradient.setColorAt(0, glass_color(53, 56, 76, 182) if dark else glass_color(255, 255, 255, 174))
+        gradient.setColorAt(1, glass_color(24, 28, 38, 150) if dark else glass_color(255, 244, 244, 108))
         painter.setBrush(gradient)
     else:
         painter.setBrush(widget.palette().base())

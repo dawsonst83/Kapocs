@@ -7,6 +7,7 @@ másolójával (FileOps) megy: százalékkal, sebességgel, megszakíthatóan. F
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .fajlkezelo import FileOps, HuFileModel, ask_name, move_to_trash  # noqa: F401
+from .utkozes import FolderDrop, transfer
 from .meghajtok import Drive, usable_drives, HOME_KEY
 from .ftp import *  # noqa: F401,F403
 from .halozati import reachable  # noqa: E402
@@ -75,6 +76,7 @@ PHONE_WAIT_S = 20
 class FilePanel(QFrame):
     """Egy oldal: fejléc, útvonal, fel / frissítés / új mappa, és a fájllista."""
     dropped = pyqtSignal(list)            # ide húzott fájlok
+    into_folder = pyqtSignal(list, str, bool)   # a panel saját elemei egy mappájára húzva (áthelyezés-e)
     activated = pyqtSignal(object)        # a panel lett az aktív (kattintás / fókusz)
     send = pyqtSignal(list)               # a kijelöltek másolása a másik oldalra
     phone_wanted = pyqtSignal(str)        # egy még nem csatolt telefont választottak (KDE Connect)
@@ -132,6 +134,7 @@ class FilePanel(QFrame):
         self.tree.installEventFilter(self)
         self.tree.viewport().installEventFilter(self)
         self.tree.dropped.connect(self.dropped)
+        self.folder_drop = FolderDrop(self.tree, self.model, lambda *args: self.into_folder.emit(*args))
         hdr = self.tree.header()
         hdr.setStretchLastSection(False)
         hdr.setSectionResizeMode(0, hdr.ResizeMode.Stretch)
@@ -593,6 +596,9 @@ class FtpPage(QWidget):
         self.ops.sig_busy.connect(lambda: self.status.setText(
             "Még fut az előző másolás / áthelyezés – várd meg, vagy állítsd le (Mégse)."))
         self.stop_btn.clicked.connect(self.ops.cancel)
+        for side in (self.local, self.remote):
+            side.into_folder.connect(
+                lambda paths, dest, move: transfer(self.ops, self.window(), paths, dest, move))
 
         self.local.go(os.path.expanduser("~"))
         self._fill_combo()
@@ -944,7 +950,7 @@ class FtpPage(QWidget):
         # a méretet a másoló szál számolja ki (egy nagy távoli mappánál itt megfagyna az ablak)
         self._log(("⇢ Áthelyezés" if move else "→ Másolás")
                   + f" ({len(paths)} elem): {src.current()} → {dst.current()}")
-        self.ops.run(paths, dst.current(), move)
+        transfer(self.ops, self.window(), paths, dst.current(), move)
 
     def bulk_rename(self):
         """Shift+F6: az aktív panel kijelöltjeinek átnevezése mintával (pl. fotók sorszámozása)."""
@@ -1002,14 +1008,14 @@ class FtpPage(QWidget):
         if not paths or not self.remote.showing():
             return
         self._log(f"→ Másolás ({len(paths)} elem) ide: {self.remote.current()}")
-        self.ops.run(paths, self.remote.current(), False)
+        transfer(self.ops, self.window(), paths, self.remote.current(), False)
 
     def download(self, paths):
         """A jobb oldalról a bal oldal mostani mappájába."""
         if not paths or not self.local.showing():
             return
         self._log(f"← Másolás ({len(paths)} elem) ide: {self.local.current()}")
-        self.ops.run(paths, self.local.current(), False)
+        transfer(self.ops, self.window(), paths, self.local.current(), False)
 
     def _percent(self, pct):
         if pct < 0:

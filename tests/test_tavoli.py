@@ -153,7 +153,8 @@ def test_elo_chat_finomitasok(app, tmp, monkeypatch):
 
     # 2. Kód küldése e-mailben
     opened_urls = []
-    monkeypatch.setattr(live, "open_external", opened_urls.append)
+    monkeypatch.setattr(live, "open_external", lambda url: opened_urls.append(url) or True)
+    monkeypatch.setattr(live, "mail_program", lambda: "thunderbird.desktop")
     chat.code.setText("7-alpha-beta")
     chat.email_input.setText("rossz-cim")
     chat.email_send.click()
@@ -163,6 +164,10 @@ def test_elo_chat_finomitasok(app, tmp, monkeypatch):
     assert len(opened_urls) == 1
     assert opened_urls[0].scheme() == "mailto" and opened_urls[0].path() == "partner@example.com"
     assert "7-alpha-beta" in QUrlQuery(opened_urls[0]).queryItemValue("body")
+    monkeypatch.setattr(live, "mail_program", lambda: "")       # nincs levelezőprogram: Gmail
+    chat.email_send.click()
+    assert opened_urls[1].host() == "mail.google.com" and "Gmail" in chat.connection.text()
+    assert "7-alpha-beta" in opened_urls[1].toString() and "partner%40example.com" in opened_urls[1].toString()
 
     # 3. Csatlakozás, online státusz, szerkeszthető partnernév és Enter küldés
     chat.partial = b'{"event":"connected"}\n'

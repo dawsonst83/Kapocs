@@ -2,7 +2,7 @@
 
 Akárhány felvehető (Kezdőlap → testreszabás → „＋ Weblap kártya”). A szélesség a többi kártyához
 hasonlóan a „Méret” gombbal állítható, a magasság, a nagyítás és az automatikus frissítés a kártya
-„⋯” menüjéből. A lista a beállításokba kerül (home/webcards); a weblapok sütijei egy közös, tartós
+Beállítások menüjéből. A lista a beállításokba kerül (home/webcards); a weblapok sütijei egy közös, tartós
 profilban maradnak meg (~/.local/share/kapocs/QtWebEngine/weblapok), így a bejelentkezés is megmarad.
 """
 from urllib.parse import urlencode
@@ -16,7 +16,16 @@ from .router import default_gateway
 
 WEB_KEY = "home/webcards"
 WEB_PREFIX = "web-"
+from . import webikonok
 from .konyvjelzok import Bookmarks, BOOKMARKS_KEY
+from .konyvjelzo_sav import BookmarkBar
+from .weblapok import ColorTabBar, GoogleLogin
+from PyQt6.QtGui import QDrag
+
+ASSISTANTS = (("Gemini", "https://gemini.google.com/app"), ("Claude", "https://claude.ai/new"),
+              ("ChatGPT", "https://chatgpt.com/"))
+DRIVE_URL = "https://drive.google.com/drive/my-drive"
+FIREFOX_ACCOUNT_URL = "https://accounts.firefox.com/"
 WEB_SPAN = 6                                  # alapból fél szélesség
 HEIGHTS = (("Alacsony", 320), ("Közepes", 480), ("Magas", 680), ("Nagyon magas", 900))
 ZOOMS = (50, 67, 75, 90, 100, 110, 125)
@@ -134,6 +143,7 @@ def web_profile(name="weblapok") -> QWebEngineProfile:
         prof.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
         prof.setHttpUserAgent(re.sub(r"\s*QtWebEngine/\S+", "", prof.httpUserAgent()))
         prof.settings().setAttribute(QWebEngineSettings.WebAttribute.PlaybackRequiresUserGesture, True)
+        prof.google_login = GoogleLogin(prof)
         _PROFILES[name] = prof
     return _PROFILES[name]
 
@@ -144,6 +154,10 @@ def shutdown_profiles():
         if not sip.isdeleted(prof):
             sip.delete(prof)
     _PROFILES.clear()
+
+
+def _icon_color():
+    return "#E6F4F5" if is_dark() else "#5D6166"
 
 
 def address_url(text: str) -> QUrl:
@@ -167,11 +181,42 @@ class WebCardPage(QWebEnginePage):
 
 
 class AddressBar(QLineEdit):
+    """Kattintásra üres mező az új címhez; húzásra a lap címét viszi (pl. a kártya könyvjelzősávjába)."""
+    page_title = staticmethod(lambda: "")
+    _press = None
+
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton and not self.isModified():
+            self._press = event.position().toPoint()
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._press is None:
+            super().mouseMoveEvent(event)
+            return
+        if (event.position().toPoint() - self._press).manhattanLength() < QApplication.startDragDistance():
+            return
+        self._press = None
+        url = normalize_url(self.text())
+        if not url:
+            return
+        self.deselect()
+        mime = QMimeData()
+        mime.setUrls([QUrl(url)])
+        mime.setText(url)
+        mime.setData("application/x-kapocs-title", self.page_title().encode())
+        drag = QDrag(self)
+        drag.setMimeData(mime)
+        drag.setPixmap(webikonok.icon_for(url).pixmap(24, 24))
+        drag.exec(Qt.DropAction.CopyAction)
+        self.clearFocus()
+
+    def mouseReleaseEvent(self, event):
+        super().mouseReleaseEvent(event)
+        if self._press is not None and event.button() == Qt.MouseButton.LeftButton:
+            self._press = None
             self.clear()
             self.setModified(True)
-        super().mousePressEvent(event)
 
     def focusOutEvent(self, event):
         super().focusOutEvent(event)
@@ -188,6 +233,7 @@ class AddressBar(QLineEdit):
 class BookmarkTabs(QTabWidget):
     def __init__(self):
         super().__init__()
+        self.setTabBar(ColorTabBar(self))
         self.setUsesScrollButtons(True)
 
     def minimumSizeHint(self):
@@ -210,18 +256,20 @@ class WebCard(HCard):
         self.data = dict(data)
         self.settings = settings if settings is not None else QSettings(APP_ID, APP_ID)
         self.loaded = False
+        self.lay.setContentsMargins(FRAME + 1, FRAME, FRAME + 1, FRAME)
         head = self.lay.itemAt(0).layout()
-        self.reload_btn = QToolButton()
-        self.reload_btn.setIcon(lucide_icon("refresh-cw", "#5D6166", 40))
-        self.reload_btn.setIconSize(QSize(16, 16))
-        self.reload_btn.setToolTip("Frissítés")
-        self.reload_btn.setAutoRaise(True)
-        self.reload_btn.clicked.connect(self.reload)
-        head.addWidget(self.reload_btn)
+        if private_profile is None:
+            self.bookmark_bar = BookmarkBar(self.settings, self.open_url)
+            head.insertWidget(head.indexOf(self.title) + 1, self.bookmark_bar, 5)
         self.menu_btn = QToolButton()
-        self.menu_btn.setText("⋯")
-        self.menu_btn.setToolTip("Könyvjelzők és további műveletek")
-        self.menu_btn.setAutoRaise(True)
+        self.menu_btn.setText("Beállítások")
+        self._line_icons = [(self.menu_btn, "settings")]
+        self.menu_btn.setIcon(lucide_icon("settings", _icon_color(), 40))
+        self.menu_btn.setIconSize(QSize(16, 16))
+        self.menu_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.menu_btn.setMinimumWidth(132)
+        self.menu_btn.setMinimumHeight(26)
+        self.menu_btn.setToolTip("A webkártya beállításai, könyvjelzők és Firefox")
         self.menu_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.menu_btn.setMenu(QMenu(self.menu_btn))
         self.menu_btn.menu().aboutToShow.connect(self._fill_menu)
@@ -235,10 +283,24 @@ class WebCard(HCard):
         self.home_btn = self._navigation_button("house", "Kezdőlap – Google",
                                                 lambda: self.view.setUrl(QUrl("https://www.google.com")))
         navigation.addWidget(self.home_btn)
+        self.reload_btn = self._navigation_button("refresh-cw", "Frissítés", self.reload)
+        navigation.addWidget(self.reload_btn)
+        self.assistant_btns = {}
+        if private_profile is None:
+            for name, url in ASSISTANTS:
+                button = self._navigation_button("sparkles", f"{name} megnyitása új lapon",
+                                                 lambda _=False, u=url: self.open_url(u))
+                self._line_icons.pop()                   # ennek a webhely saját ikonja jár
+                button.setIcon(webikonok.icon_for(url, name, name[:2] if name != "ChatGPT" else "GP"))
+                button.setIconSize(QSize(18, 18))
+                self.assistant_btns[url] = button
+                navigation.addWidget(button)
         self.address = AddressBar()
         self.address.restore = self._sync_navigation
         self.address.setAccessibleName("Webcím vagy keresés")
         self.address.setPlaceholderText("Webcím vagy keresés")
+        self.address.setToolTip("Kattints az új címhez. A kártya tetejére húzva könyvjelző lesz belőle.")
+        self.address.page_title = lambda: self.view.title() if self.view is not None else ""
         self.address.setMinimumWidth(0)
         self.address.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.address.returnPressed.connect(self._open_address)
@@ -251,6 +313,18 @@ class WebCard(HCard):
             vpn.setToolTip("Megnyitás külön WireGuard VPN-ablakban")
             vpn.clicked.connect(lambda: start(self))
             navigation.addWidget(vpn)
+            self.drive_btn = self._navigation_button("cloud", "Google Drive megnyitása új lapon",
+                                                     lambda: self.open_url(DRIVE_URL))
+            self.assistant_btns[DRIVE_URL] = self.drive_btn
+            icon = webikonok.cached(DRIVE_URL)
+            if not icon.isNull():
+                self._line_icons.pop()
+                self.drive_btn.setIcon(icon)
+            navigation.addWidget(self.drive_btn)
+            login = web_profile().google_login
+            login.changed.connect(self._sync_drive)
+            self._sync_drive()
+            webikonok.bus().changed.connect(self._site_icon_changed)
         navigation.addWidget(self._navigation_button("plus", "Új lap", self._open_new_tab))
         self.lay.addLayout(navigation)
 
@@ -260,6 +334,17 @@ class WebCard(HCard):
         self.tabs.setElideMode(Qt.TextElideMode.ElideRight)
         self.tabs.currentChanged.connect(self._sync_navigation)
         self.tabs.tabCloseRequested.connect(self._close_tab)
+        bar = self.tabs.tabBar()
+        bar.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        bar.customContextMenuRequested.connect(self._show_tab_menu)
+        for keys, action in ((("Ctrl+Tab", "Ctrl+PgDown"), lambda: self.step_tab(1)),
+                             (("Ctrl+Shift+Tab", "Ctrl+PgUp"), lambda: self.step_tab(-1)),
+                             (("Ctrl+T",), self._open_new_tab),
+                             (("Ctrl+W",), lambda: self._close_tab(self.tabs.currentIndex()))):
+            for key in keys:
+                shortcut = QShortcut(QKeySequence(key), self)
+                shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+                shortcut.activated.connect(action)
         self.lay.addWidget(self.tabs, 1)
         self.start_view = self._new_tab()
         self.start_view.page().profile().downloadRequested.connect(self._route_download)
@@ -282,9 +367,83 @@ class WebCard(HCard):
         if normalize_url(url):
             self.bookmarks.save(url, url if title is not None else "", title, self.bookmarks.folders().get(url, ""))
 
+    def _update_icon(self):
+        """Világos / sötét váltáskor a vonalas gombikonok is újraszíneződnek."""
+        super()._update_icon()
+        color = _icon_color()
+        if getattr(self, "_icon_tone", None) != color:
+            self._icon_tone = color
+            for button, name in getattr(self, "_line_icons", ()):
+                button.setIcon(lucide_icon(name, color, 40))
+
+    def _sync_drive(self, *_):
+        """A Google Drive gomb akkor látszik, ha a webkártyában vagy a Kapocs Drive-jában be vagy jelentkezve."""
+        on = web_profile().google_login.signed_in
+        self.drive_btn.setVisible(on or self.settings.value("opt/gdrive", False, type=bool))
+
+    def _site_icon_changed(self, name):
+        for url, button in self.assistant_btns.items():
+            if webikonok.host(url) == name:
+                button.setIcon(webikonok.icon_for(url))
+                self._line_icons = [entry for entry in self._line_icons if entry[0] is not button]
+
+    def open_url(self, url):
+        """Megnyitás új lapon. A kártya kezdőlapját nem cseréli le."""
+        view = self._new_tab()
+        view.setUrl(QUrl(url))
+        view.setFocus()
+        return view
+
+    def step_tab(self, step):
+        if self.tabs.count() > 1:
+            self.tabs.setCurrentIndex((self.tabs.currentIndex() + step) % self.tabs.count())
+            self.view.setFocus()
+
+    def _tab_icon(self, view):
+        index = self.tabs.indexOf(view)
+        if index >= 0:
+            muted = view.page().isAudioMuted()
+            self.tabs.setTabIcon(index, lucide_icon("volume-x", "#B4532A", 40) if muted else view.icon())
+
+    def _icon_changed(self, view, icon):
+        self._tab_icon(view)
+        if self.private_profile is None:             # a VPN-ablak oldalairól nem marad nyom
+            webikonok.save(view.url().toString(), icon)
+
+    def duplicate_tab(self, index):
+        source = self.tabs.widget(index)
+        view = self._new_tab()
+        self.tabs.tabBar().moveTab(self.tabs.indexOf(view), index + 1)
+        view.setUrl(source.url())
+        return view
+
+    def toggle_mute(self, index):
+        view = self.tabs.widget(index)
+        view.page().setAudioMuted(not view.page().isAudioMuted())
+        self._tab_icon(view)
+
+    def tab_menu(self, index):
+        menu = QMenu(self)
+        muted = self.tabs.widget(index).page().isAudioMuted()
+        menu.addAction(lucide_icon("copy", "#5D6166"), "Lap duplikálása", lambda: self.duplicate_tab(index))
+        menu.addAction(lucide_icon("volume-2" if muted else "volume-x", "#5D6166"),
+                       "Némítás feloldása" if muted else "Lap némítása", lambda: self.toggle_mute(index))
+        close = menu.addAction(lucide_icon("x", "#B23B3B"), "Lap bezárása", lambda: self._close_tab(index))
+        close.setEnabled(self.tabs.count() > 1)
+        return menu
+
+    def _show_tab_menu(self, pos):
+        bar = self.tabs.tabBar()
+        index = bar.tabAt(pos)
+        if index >= 0:
+            menu = self.tab_menu(index)
+            menu.exec(bar.mapToGlobal(pos))
+            menu.deleteLater()
+
     def _navigation_button(self, icon, label, action):
         button = QToolButton()
-        button.setIcon(lucide_icon(icon, "#5D6166", 40))
+        button.setIcon(lucide_icon(icon, _icon_color(), 40))
+        self._line_icons.append((button, icon))
         button.setIconSize(QSize(16, 16))
         button.setToolTip(label)
         button.setAccessibleName(label)
@@ -298,7 +457,9 @@ class WebCard(HCard):
         view.setPage(page)
         page.recommendedStateChanged.connect(self._background_state)
         view.setZoomFactor(self.data["zoom"] / 100)
+        view.setProperty("tab_color", self.tabs.tabBar().next_color())
         self.tabs.addTab(view, "Új lap")
+        view.iconChanged.connect(lambda icon: self._icon_changed(view, icon))
         self.tabs.setTabsClosable(self.tabs.count() > 1)
         view.titleChanged.connect(lambda title: self._update_tab_title(view, title))
         view.urlChanged.connect(lambda _url: self._update_address(view))
@@ -428,7 +589,6 @@ class WebCard(HCard):
             if submenu and submenu.parent() is m:
                 submenu.deleteLater()
         m.clear()
-        m.addAction("Frissítés", self.reload)
         if self.private_profile is not None:
             self._fill_bookmarks(m.addMenu("Könyvjelzők"))
             return
@@ -445,6 +605,10 @@ class WebCard(HCard):
                 a.triggered.connect(lambda _=False, k=key, v=val: self._set(**{k: v}))
         add_split_ratio_menu(m, self)
         m.addSeparator()
+        firefox = m.addMenu("Firefox")
+        firefox.addAction("Bejelentkezés a Firefox-fiókba…", lambda: self.open_url(FIREFOX_ACCOUNT_URL))
+        firefox.addAction("Könyvjelzők átvétele a gépen lévő Firefoxból…", self.bookmarks.import_firefox_profile)
+        firefox.addAction("Könyvjelzők importálása HTML-fájlból…", self.bookmarks.import_firefox)
         self._fill_bookmarks(m.addMenu("Könyvjelzők"))
         m.addAction("Megnyitás a böngészőben",
                     lambda: QDesktopServices.openUrl(self.view.url() if self.loaded else QUrl(self.data["url"])))
@@ -494,7 +658,7 @@ def ask_webcard(parent, url: str = "", title: str = "", caption: str = "Új webl
     form = QFormLayout(dlg)
     info = QLabel("Egy weboldal a Kezdőlapon, pl. <b>portfolio.hu</b> vagy <b>hvg.hu</b>. "
                   "Szerkesztés módban a „Méret” gombbal szélesebbre vagy keskenyebbre állíthatod, "
-                  "a kártya ⋯ menüjében pedig a magasságát, a nagyítást és az osztott nézet arányát.")
+                  "a kártya Beállítások menüjében pedig a magasságát, a nagyítást és az osztott nézet arányát.")
     info.setWordWrap(True)
     form.addRow(info)
     url_e = QLineEdit(url)

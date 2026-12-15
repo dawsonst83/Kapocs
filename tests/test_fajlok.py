@@ -276,7 +276,7 @@ def test_egyszerre_egy_fajlmuvelet(app, tmp):
     from kapocs.fajlkezelo import FileOps
     ops = FileOps()
     gate, ran = threading.Event(), []
-    ops._work = lambda paths, dest, move: (ran.append(dest), gate.wait(10))
+    ops._work = lambda paths, dest, move, policy=None: (ran.append(dest), gate.wait(10))
     busy = []
     ops.sig_busy.connect(lambda: busy.append(1))
     assert ops.run(["a"], "elso", False)
