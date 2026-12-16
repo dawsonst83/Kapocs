@@ -51,7 +51,7 @@ except ImportError:
 
 APP_ID = "kapocs"
 APP_NAME = "Kapocs"
-APP_VERSION = "3.2.1"
+APP_VERSION = "3.2.3"
 APP_AUTHORS = "Pezo"
 APP_PLATFORM = "CachyOS + KDE Plasma"          # erre a rendszerre készült (Kezdőlap fejléce, Névjegy)
 AUTOSTART_FILE = os.path.expanduser(f"~/.config/autostart/{APP_ID}.desktop")

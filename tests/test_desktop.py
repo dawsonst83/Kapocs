@@ -176,6 +176,36 @@ def test_ultrawide_pages_use_left_half(app):
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
+@pytest.mark.parametrize("pct", (25, 40, 50, 65))
+def test_webkartya_es_programablak_kozos_osztasvonala(app, pct):
+    """A bal oldali oldal ne lógjon a megnyitott program alá, ha mellette webkártya is van."""
+    from PyQt6.QtCore import QRect
+    from PyQt6.QtWidgets import QFrame, QHBoxLayout, QWidget
+    from kapocs.common import GAP
+    from kapocs.desktop.programablak import right_pane
+    from kapocs.webpanel import WebPanel, split_line
+    central = QWidget()
+    central.resize(2576, 1078)
+    outer = QHBoxLayout(central)
+    outer.setContentsMargins(58, 0, 0, 0)                    # a bal sáv helye
+    row = QHBoxLayout()
+    row.setSpacing(0)
+    row.setContentsMargins(4, 0, GAP, GAP)
+    outer.addLayout(row)
+    page, panel = QFrame(), QFrame()
+    row.addWidget(page, 1)
+    row.addWidget(panel, 1)
+    panel.owner = SimpleNamespace(central=central, desktop_content_row=row, desktop_page_frame=page)
+    central.show()
+    app.processEvents()
+    WebPanel._apply_split_ratio(panel, SimpleNamespace(data={"panel_pct": pct}))
+    app.processEvents()
+    pane = right_pane(QRect(0, 0, 2576, 1078), 80, split_x=split_line(2576, pct), gap=GAP)
+    assert abs(page.geometry().right() + 1 + GAP - pane.x()) <= 1      # köztük pontosan egy hézag
+    assert abs(panel.geometry().right() - pane.right()) <= 1
+    central.close()
+
+
 def test_wifi_card_shows_connection_details(app, tmp_path):
     from kapocs.kezdolap_halozat import NetworkCard, parse_wifi_link, parse_wifi_ssid
 

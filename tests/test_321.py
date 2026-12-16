@@ -178,6 +178,46 @@ def test_letoltesi_gyuru_aranya(app):
     assert stats.ring.shares == (1, 99)
 
 
+def test_letoltesi_statisztika_feltoltve(app):
+    from types import SimpleNamespace as N
+    from kapocs.letoltes_statisztika import DownloadStatistics
+    stats = DownloadStatistics(lambda _s: None)
+    gib = 1024**3
+    http = N(kind="", done=gib, total=gib, state="done")               # a http-letöltés nem tölt fel
+    seed = N(kind="torrent", done=2 * gib, total=2 * gib, state="seeding", uploaded=3 * gib)
+    run = N(kind="torrent", done=gib, total=4 * gib, state="running", uploaded=gib // 2)
+    stats.refresh([http, seed, run], None)
+    texts = [[field.text() for field in row] for row in stats.values]
+    assert texts == [["1 db", "0,50 GB", "1,00 GB", "3,00 GB", "4,00 GB"],
+                     ["2 db", "3,00 GB", "3,00 GB", "0,00 GB", "3,00 GB"],
+                     ["3 db", "3,50 GB", "4,00 GB", "3,00 GB", "7,00 GB"]]
+
+
+def test_letoltesek_oldal_felkepernyore_huzhato(app, tmp_path):
+    """Széles elrendezésből is a keskeny a legkisebb méret (50/50-es ablakosztás)."""
+    from PyQt6.QtWidgets import QBoxLayout, QStackedWidget
+    from kapocs.letoltes import DownloadManager, DownloadsPage
+    page = DownloadsPage(None, DownloadManager(store=str(tmp_path / "d.json"), autostart=False))
+    window = QStackedWidget()                  # a programban is egy ilyenben van az oldal
+    window.addWidget(page)
+    try:
+        window.show()
+        window.resize(1800, 800)
+        app.processEvents()
+        assert page.overview.direction() == QBoxLayout.Direction.LeftToRight
+        wide_min = page.minimumSizeHint().width()
+        assert wide_min < page._needed_width(side_by_side=True)
+        window.resize(wide_min, 800)
+        app.processEvents()
+        assert page.width() == wide_min
+        assert page.overview.direction() == QBoxLayout.Direction.TopToBottom
+        assert page.minimumSizeHint().width() == wide_min
+    finally:
+        page.speed_timer.stop()
+        window.close()
+        window.deleteLater()
+
+
 def _atvitel(done=40, move=False):
     return dict(verb="Áthelyezés" if move else "Másolás", move=move, n=2, count=4, dest="/mnt/Mentés",
                 src="/mnt/Filmek/balaton.mkv", dst="/mnt/Mentés/balaton.mkv", done=done * 2**20,

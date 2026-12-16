@@ -169,6 +169,13 @@ class MonthView(QWidget):
         self.shift(-1 if e.angleDelta().y() > 0 else 1)
 
 
+# E-mailes emlékeztető: (perc a kezdés előtt, felirat). Egész naposnál a nap éjfélkor kezdődik.
+MAIL_TIMED = ((30, "30 perccel előtte"), (60, "1 órával előtte"), (120, "2 órával előtte"),
+              (1440, "1 nappal előtte"), (2880, "2 nappal előtte"), (10080, "1 héttel előtte"))
+MAIL_ALLDAY = ((360, "előző nap 18:00-kor"), (900, "előző nap 9:00-kor"), (2340, "2 nappal előtte 9:00-kor"),
+               (9540, "1 héttel előtte 9:00-kor"))
+
+
 class ReminderDialog(QDialog):
     """Új esemény vagy emlékeztető, illetve egy Google-esemény szerkesztése.
 
@@ -216,11 +223,17 @@ class ReminderDialog(QDialog):
         self.desc.setFixedHeight(64)
         self.desc.setTabChangesFocus(True)
         form.addRow("Megjegyzés:", self.desc)
+        self._mail_before = list(ev.get("mail") or [])
+        self.mail = QComboBox()
+        self.mail.setToolTip("A Google küldi a saját Google-címedre, akkor is, ha ez a gép ki van kapcsolva.")
+        self._fill_mail(self._mail_before[0] if self._mail_before else 0)
+        form.addRow("E-mail nekem:", self.mail)
         self._length = self._span()
         self.date.dateChanged.connect(self._start_moved)
         self.time.timeChanged.connect(self._start_moved)
         self.end_date.dateChanged.connect(self._end_moved)
         self.end_time.timeChanged.connect(self._end_moved)
+        self.allday.toggled.connect(self._mail_kind)
         self.allday.toggled.connect(self._show_rows)
         self.target.currentIndexChanged.connect(self._show_rows)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
@@ -250,6 +263,25 @@ class ReminderDialog(QDialog):
         q, t = d.date(), t.time()
         return datetime(q.year(), q.month(), q.day(), t.hour(), t.minute())
 
+    def _fill_mail(self, minutes):
+        choices = list(MAIL_ALLDAY if self.allday.isChecked() else MAIL_TIMED)
+        if minutes and minutes not in [m for m, _ in choices]:          # a Google oldalán megadott egyéni idő
+            choices.append((minutes, f"{minutes} perccel előtte"))
+        self.mail.clear()
+        for value, text in [(0, "Nem kell")] + choices:
+            self.mail.addItem(text, value)
+        self.mail.setCurrentIndex(self.mail.findData(minutes))
+
+    def _mail_kind(self, allday):
+        """Egész napos és időpontos esemény között váltva a választás marad, a hozzá illő idővel."""
+        self._fill_mail((900 if allday else 1440) if self.mail.currentData() else 0)
+
+    def _mail_list(self):
+        chosen, before = self.mail.currentData(), self._mail_before
+        if chosen == (before[0] if before else 0):
+            return list(before)                        # nem nyúlt hozzá: a többi e-mailes idő is marad
+        return [chosen] if chosen else []
+
     def to_google(self):
         return self.edit or self.target.currentData() == "google"
 
@@ -257,7 +289,7 @@ class ReminderDialog(QDialog):
         google, timed = self.to_google(), not self.allday.isChecked()
         self.time.setEnabled(timed)
         for w, on in ((self.end_date, google), (self.end_time, google and timed), (self.where, google),
-                      (self.desc, google)):
+                      (self.desc, google), (self.mail, google)):
             self.form.setRowVisible(w, on)
         self._fit()
 
@@ -308,7 +340,7 @@ class ReminderDialog(QDialog):
         data = dict(start=start, allday=allday, title=self.title.text().strip(), id=self.event_id, src="local")
         if self.to_google():
             data.update(src="google", end=end.isoformat(), where=self.where.text().strip(),
-                        desc=self.desc.toPlainText().strip())
+                        desc=self.desc.toPlainText().strip(), mail=self._mail_list())
         return data
 
 

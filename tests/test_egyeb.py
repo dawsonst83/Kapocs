@@ -434,3 +434,35 @@ def test_letoltes_neve_rovidul_a_kartya_szelessegehez(app):
         assert option.text.endswith(details)
         assert "…" in option.text and name not in option.text
     assert item.text().startswith(name)
+
+
+def test_atvitel_sor_nev_balra_adatok_jobbra(app):
+    """A név a sor elején, a százalék / sebesség / hátralévő idő a jobb szélén áll."""
+    from PyQt6.QtCore import QSize
+    from PyQt6.QtGui import QColor, QPalette
+    from PyQt6.QtWidgets import QFrame, QListWidget, QListWidgetItem
+    from kapocs.common import lucide_icon
+    from kapocs.kezdolap import HomePage, TransferHistoryDelegate
+    rows = QListWidget()
+    rows.setFrameShape(QFrame.Shape.NoFrame)
+    rows.setIconSize(QSize(20, 20))
+    rows.setItemDelegate(TransferHistoryDelegate(rows))
+    colors = rows.palette()
+    colors.setColor(QPalette.ColorRole.Base, QColor("white"))
+    colors.setColor(QPalette.ColorRole.Text, QColor("black"))
+    rows.setPalette(colors)
+    for name, details in (("film.mkv", "↓ 25% · 1,0 MB/s · 00:01:30"), ("a.zip", "↓ 7%")):
+        item = QListWidgetItem(lucide_icon("download", "#FFFFFF"), "")
+        HomePage._set_history_text(item, (name, details))
+        rows.addItem(item)
+    rows.resize(600, 120)
+    rows.show()
+    app.processEvents()
+    shot = rows.viewport().grab().toImage()
+    for i in range(rows.count()):
+        line = rows.visualItemRect(rows.item(i))
+        dark = [x for x in range(shot.width())
+                if any(shot.pixelColor(x, y).lightness() < 140 for y in range(line.top(), line.bottom()))]
+        gap = max(b - a for a, b in zip(dark, dark[1:]))
+        assert dark[0] < 50 and dark[-1] > line.right() - 12 and gap > 200
+    rows.close()

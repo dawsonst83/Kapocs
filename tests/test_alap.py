@@ -7,7 +7,7 @@ import types
 import pytest
 
 MODULES = ["common", "frissites", "elemek", "messenger", "localsend", "tavoli", "kozeli", "naptar",
-           "fajlkezelo", "zar", "beallitasok", "rendszer", "idojaras", "kezdolap", "kdeconnect", "web", "telefon", "ablak", "main"]
+           "fajlkezelo", "ftp_fotok", "ftp_nezet", "ftp_oldal", "zar", "beallitasok", "rendszer", "idojaras", "kezdolap", "kdeconnect", "web", "telefon", "ablak", "main"]
 
 
 def _globals_used(code):

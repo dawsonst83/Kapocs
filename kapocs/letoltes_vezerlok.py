@@ -58,6 +58,23 @@ class DownloadGrid(QScrollArea):
             card.show()
 
 
+def folded_width(layout, boxes, side_by_side: bool) -> int:
+    """Egy függőleges elrendezés legkisebb szélessége, ha a benne lévő, átforduló sorok (boxes) elemei
+    egymás mellett, illetve egymás alatt vannak – függetlenül attól, hogy most épp hogyan állnak."""
+    widths = [0]
+    for i in range(layout.count()):
+        item = layout.itemAt(i)
+        box = item.layout()
+        if any(box is b for b in boxes):
+            parts = [box.itemAt(k).minimumSize().width() for k in range(box.count())]
+            widths.append(sum(parts) + max(0, box.spacing()) * (len(parts) - 1) if side_by_side
+                          else max(parts, default=0))
+        else:
+            widths.append(item.minimumSize().width())
+    margins = layout.contentsMargins()
+    return max(widths) + margins.left() + margins.right()
+
+
 class DownloadTools(QFrame):
     def __init__(self, page):
         super().__init__()
@@ -150,11 +167,17 @@ class DownloadTools(QFrame):
                                                    max(0, self.folder.width() - 115))
         self.folder.setText((text + "   " if text else "") + "Módosítás…")
 
+    def minimumSizeHint(self):
+        """Mindig a keskeny elrendezés szélessége (lásd: DownloadsPage.minimumSizeHint)."""
+        size = super().minimumSizeHint()
+        size.setWidth(folded_width(self.layout(), self.lines, side_by_side=False))
+        return size
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        wide = event.size().width() >= max(930, folded_width(self.layout(), self.lines, side_by_side=True))
         for line in self.lines:
-            line.setDirection(QBoxLayout.Direction.LeftToRight if event.size().width() >= 930
-                              else QBoxLayout.Direction.TopToBottom)
+            line.setDirection(QBoxLayout.Direction.LeftToRight if wide else QBoxLayout.Direction.TopToBottom)
         QTimer.singleShot(0, self.update_folder_text)
 
     def update_folder_text(self):

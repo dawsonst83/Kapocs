@@ -1,5 +1,21 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.2.3
+- E-mailes emlékeztető a naptárban: az új esemény ablakában az „E-mail nekem” mezőben választható, mennyivel előtte jöjjön a levél. A Google küldi a saját Google-címre, akkor is, ha a gép ki van kapcsolva. Aki már összekötötte a Google Naptárral, annak egyszer frissítenie kell a szkriptet: Beállítások → Kezdőlap → Írás a Google Naptárba, a lépések ott olvashatók.
+- A bal sáv ikonjai egérrel fel-le húzhatók a vonalakkal elválasztott csoportjukon belül. A sorrend újraindítás után is megmarad.
+- A megnyitott programok fülein a név alatt látszik, mi történik éppen: a lejátszott zene vagy videó címe, különben az ablak címe (például a megnyitott weblapé). A fülek ehhez szélesebbek lettek.
+- Asztali módban, ha webkártya is van a Kezdőlapon, a megnyitott program ablaka nem csúszik rá a bal oldali oldalra: mindkettő pontosan a beállított leosztáshoz igazodik.
+- A Letöltések statisztikájában új a Feltöltve oszlop: mennyit töltöttek fel eddig a listában lévő torrentek.
+- Az „Átvitelek és letöltések” kártyán a név a bal oldalon, a százalék, a sebesség és a hátralévő idő a jobb oldalon áll. A hosszú név rövidül, az adatok mindig kiférnek.
+- A Kapocs ablaka keskenyebbre húzható, így fél képernyőn is elfér.
+
+## 3.2.2
+- Megújult az FTP / NAS oldal: sötét türkiz üvegfelület (világos témában világos változat), kattintható útvonal, bélyegképes fájllista és gyors elérés a bal oldalon (saját gép, NAS, telefon, USB, kedvencek, képek, dokumentumok).
+- Gyors előnézet a kijelölt fájlról: kép, méret, felbontás, a felvétel ideje, és ha a képben benne van, a helye térképen. Innen meg is nyitható, megosztható és törölhető.
+- Telefonos fotók mentése: a KDE Connecttel párosított telefon új képeit és videóit hónapok szerinti mappákba menti a NAS-ra vagy a gépre. A már mentetteket kihagyja, a telefonról semmit nem töröl.
+- Egyszerű (egy panel) és Kétpaneles nézet, panelenként három listanézet, rendezés gombbal, keresés a mostani mappában.
+- A másolás állása az oldal alján is látszik: százalék, sebesség, hátralévő idő. A napló a Napló gombbal nyitható. Lent a kijelölt és az összes elem száma és mérete is olvasható.
+
 ## 3.2.1
 - A megnyitott programok fülei a fejlécben szélesebbek, és a jobb felső sarkukban lévő X-szel (vagy középső kattintással) a program is bezárható.
 - A Kapocsból már a Google Naptárba is lehet írni: új esemény helyszínnel, befejezéssel és megjegyzéssel, jobb gombbal pedig szerkesztés és törlés. Egyszer kell összekötni: Beállítások → Kezdőlap → Írás a Google Naptárba. Összekötés nélkül minden a régi módon működik.

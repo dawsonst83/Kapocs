@@ -1,6 +1,7 @@
 """Az oldalsávról indított új programablak elhelyezése KDE Plasma alatt."""
 
 import configparser
+import html
 import json
 import os
 from pathlib import Path
@@ -11,12 +12,16 @@ import uuid
 
 from PyQt6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer, pyqtClassInfo, pyqtSlot
 from PyQt6.QtDBus import QDBusConnection, QDBusMessage
-from PyQt6.QtWidgets import QApplication, QFrame, QHBoxLayout, QInputDialog, QMenu, QToolButton, QWidget
+from PyQt6.QtGui import QIcon, QPalette
+from PyQt6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QInputDialog, QMenu, QStyle, QStyleOptionToolButton,
+                             QStylePainter, QToolButton, QWidget)
 
 from .. import webikonok
 from ..atvitel import HEADER_TAB_QSS
 from ..common import FRAME, GAP
 from ..kezdolap_web import PANEL_PCT_PRESETS, PANEL_PCT_RANGE, clamp_panel_pct
+from ..webpanel import split_line
+from .lejatszo import PlayerWatcher
 
 QUICK_WIDTH_KEY = "desktop/quick_width"
 # váltás a megnyitott programok között, bármelyik ablakból: (beállítás, alapérték, KWin-név, felirat, irány)
@@ -270,12 +275,17 @@ function track(window) {{
             report(now ? "framed" : "unframed", id);
         }}
     }}
+    function titled() {{
+        if (current === id) report("title", id + "|" + String(window.caption));
+    }}
     workspace.windowActivated.connect(activated);
     workspace.windowRemoved.connect(removed);
+    if (window.captionChanged) window.captionChanged.connect(titled);
     if (window.frameGeometryChanged) window.frameGeometryChanged.connect(shape);
     if (window.minimizedChanged) window.minimizedChanged.connect(shape);
     if (window.fullScreenChanged) window.fullScreenChanged.connect(shape);
     report("open", id);
+    titled();
     activated(workspace.activeWindow);
     shape();
 }}
@@ -399,7 +409,21 @@ def _run_script(name, source):
     return False
 
 
-TAB_WIDTH, TAB_MIN_WIDTH = 160, 100
+TAB_WIDTH, TAB_MIN_WIDTH, TAB_HEIGHT = 220, 100, 40
+
+
+def window_activity(caption, label) -> str:
+    """Az ablak címéből az, ami a program nevén felül mond valamit: „Hírek — Mozilla Firefox” → „Hírek”."""
+    text, name = " ".join(str(caption).split()), label.casefold().strip()
+    for dash in (" — ", " – ", " - "):
+        head, found, tail = text.rpartition(dash)
+        if found and name and (name in tail.casefold() or tail.casefold() in name):
+            text = head
+            break
+    words = text.casefold().split()
+    if words and len(words) <= 2 and words[-1] == name:             # csak a program neve: „Mozilla Firefox”
+        return ""
+    return "" if text.casefold() == name else text
 
 
 class HeaderTab(QToolButton):
@@ -415,6 +439,8 @@ class HeaderTab(QToolButton):
         self.setToolTip(label)
         self.setAccessibleName(label)
         self.setStyleSheet(HEADER_TAB_QSS)
+        self.setFixedHeight(TAB_HEIGHT)
+        self.activity = ""
         if on_close is not None:
             x = self.close_button = QToolButton(self)
             x.setText("✕")
@@ -433,6 +459,45 @@ class HeaderTab(QToolButton):
         self.setFixedWidth(width)
         room = width - self.iconSize().width() - 24 - (16 if self.close_button is not None else 0)
         self.setText(self.fontMetrics().elidedText(self.label, Qt.TextElideMode.ElideRight, room))
+
+    def set_activity(self, text):
+        """A név alatti kisebb sor: mi történik épp a programban; üresen csak a név látszik."""
+        if text == self.activity:
+            return
+        self.activity = text
+        # sima szöveg: egy weblap címe ne legyen formázásként értelmezve
+        self.setToolTip(html.escape(self.label) + (f"<br>{html.escape(text)}" if text else ""))
+        self.setAccessibleName(f"{self.label}: {text}" if text else self.label)
+        self.update()
+
+    def paintEvent(self, event):
+        if not self.activity:
+            super().paintEvent(event)
+            return
+        option = QStyleOptionToolButton()
+        self.initStyleOption(option)
+        option.text, option.icon, icon = "", QIcon(), self.icon()
+        painter = QStylePainter(self)
+        painter.drawComplexControl(QStyle.ComplexControl.CC_ToolButton, option)
+        size = self.iconSize()
+        icon.paint(painter, 5, (self.height() - size.height()) // 2, size.width(), size.height())
+        left = size.width() + 12
+        painter.setPen(option.palette.color(QPalette.ColorRole.ButtonText))
+        font = self.font()
+        font.setBold(True)
+        small = self.font()
+        if small.pixelSize() > 0:
+            small.setPixelSize(max(9, round(small.pixelSize() * 0.85)))
+        else:
+            small.setPointSizeF(max(7.0, small.pointSizeF() * 0.85))
+        half = self.height() // 2
+        close = 18 if self.close_button is not None else 4
+        for use, text, box in ((font, self.label, QRect(left, 3, self.width() - left - close, half - 3)),
+                               (small, self.activity, QRect(left, half, self.width() - left - 5, half - 3))):
+            painter.setFont(use)
+            painter.drawText(box, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+                             | Qt.TextFlag.TextSingleLine,
+                             painter.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, box.width()))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -474,6 +539,10 @@ class QuickWindows(QObject):
         self.web_buttons = {}                        # "web:" + kártyaazonosító → gomb, a programok előtt
         self.web_signature = None
         self.quiet_until = 0.0
+        self.players = None
+        if self.registered:
+            self.players = PlayerWatcher(self)
+            self.players.changed.connect(self.show_activity)
         home = window.home_page
         if hasattr(home, "dash"):
             home.dash.changed.connect(self.sync_web)
@@ -490,6 +559,19 @@ class QuickWindows(QObject):
         timer.timeout.connect(lambda: None if self.closed else work())
         timer.timeout.connect(timer.deleteLater)
         timer.start()
+
+    def show_activity(self):
+        """A fülek második sora: a lejátszott zene vagy videó, különben az ablak címe (pl. a megnyitott lap)."""
+        tabs = [entry for entry in self.entries.values() if isinstance(entry["button"], HeaderTab)]
+        if self.players is not None:
+            self.players.set_active(bool(tabs))
+        for entry in tabs:
+            item = entry["item"]
+            if "app_ids" not in entry:
+                entry["app_ids"] = _app_ids(item["target"])
+            playing = self.players.text_for(entry["app_ids"]) if self.players is not None else ""
+            entry["button"].set_activity("♪ " + playing if playing
+                                         else window_activity(entry.get("caption", ""), item["label"]))
 
     def width_menu(self, pos):
         menu = QMenu(self.panel)
@@ -629,6 +711,8 @@ for (const window of Array.from(workspace.windowList())) {{
     def close(self):
         self.release_shortcuts()
         self.closed = True
+        if self.players is not None:
+            self.players.set_active(False)
         for token in list(self.entries):
             _unload(token)
         self.entries.clear()
@@ -649,6 +733,12 @@ for (const window of Array.from(workspace.windowList())) {{
             found, _, pid = window_id.partition("|")
             if entry["id"] is None and pid.isdigit():
                 self.later(0, lambda: self.consider(token, found, int(pid)))
+            return
+        if event == "title":
+            found, _, caption = window_id.partition("|")
+            if entry["id"] == found:
+                entry["caption"] = caption
+                self.show_activity()
             return
         if event == "missing" and entry["id"] is None:
             self.later(0, lambda: self.expire(token))
@@ -709,6 +799,7 @@ for (const window of Array.from(workspace.windowList())) {{
             button.setChecked(key == self.active)
             opened += 1
         self.fit_tabs()
+        self.show_activity()
         self.panel.setVisible(opened > 0)
         self.show_frame()
 
@@ -865,10 +956,9 @@ def webcard_column(window):
         return card.mapToGlobal(QPoint()).x(), card.width()
     row = window.desktop_content_row.geometry()
     margins = home.home_body_layout.contentsMargins()
-    total = row.width() - margins.left() - margins.right()
-    width = round(total * clamp_panel_pct(card.data.get("panel_pct")) / 100)
-    left = row.x() + margins.left() + total - width + GAP
-    return window.central.mapToGlobal(QPoint(left, 0)).x(), width - GAP
+    left = split_line(window.central.width(), clamp_panel_pct(card.data.get("panel_pct"))) + GAP
+    right = row.x() + row.width() - margins.right()
+    return window.central.mapToGlobal(QPoint(left, 0)).x(), right - left
 
 
 def quick_width(window) -> int:
@@ -935,7 +1025,7 @@ def _quick_pane(window):
     pct = quick_width(window)
     if pct:
         available = screen.availableGeometry()
-        split = full.x() + full.width() - round(full.width() * pct / 100)
+        split = full.x() + split_line(full.width(), pct)
         pane = right_pane(available, header_bottom, split_x=split, gap=GAP)
         return None if pane.isEmpty() else pane
     column = webcard_column(window)

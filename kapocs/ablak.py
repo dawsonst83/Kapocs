@@ -443,7 +443,7 @@ class MainWindow(QMainWindow):
         self.phone_btn = SideButton(ctrl.phone_icon, "Telefon és tablet – KDE Connect, Kapocs a böngészőben",
                                     on_drop=self._drop_on_phone, parent=side)
         self.group.addButton(self.phone_btn, self.phone_index)
-        col.addWidget(self.phone_btn)
+        self.drive_col.addWidget(self.phone_btn)
 
         # programok (telepítés / eltávolítás kategóriánként)
         self.programs_page = ProgramsPage(ctrl)
@@ -451,7 +451,7 @@ class MainWindow(QMainWindow):
         self.programs_btn = SideButton(mac_tile_icon("layout-grid", "#3B82F6"),
                                        "Programok – telepítés és eltávolítás kategóriánként", parent=side)
         self.group.addButton(self.programs_btn, self.programs_index)
-        col.addWidget(self.programs_btn)
+        self.drive_col.addWidget(self.programs_btn)
 
         # tisztítás (saját mappa + rendszer)
         self.cleaner = Cleaner(self)
@@ -462,7 +462,7 @@ class MainWindow(QMainWindow):
         self.clean_btn = SideButton(mac_tile_icon("trash-2", "#14B8A6"),
                                     "Tisztítás – gyorsítótár, Kuka és régi csomagok", parent=side)
         self.group.addButton(self.clean_btn, self.clean_index)
-        col.addWidget(self.clean_btn)
+        self.drive_col.addWidget(self.clean_btn)
         self.sep3 = QFrame(side)                # a felvett programok, mappák külön csoportban
         self.sep3.setFrameShape(QFrame.Shape.HLine)
         self.sep3.setFrameShadow(QFrame.Shadow.Sunken)
@@ -471,6 +471,20 @@ class MainWindow(QMainWindow):
         self.quick_actions_col = QVBoxLayout()
         self.quick_actions_col.setSpacing(col.spacing())
         col.addLayout(self.quick_actions_col)
+        # az ikonok a vonalakkal elválasztott csoportjukon belül húzással átrendezhetők
+        self.chat_order = self._side_order(col, "chat")
+        for svc in ctrl.services:
+            self.chat_order.add(svc.button, svc.key)
+        self.chat_order.add(self.viber_btn, "viber")
+        self.tool_order = self._side_order(col, "tools")
+        for key, button in (("send", self.send_btn), ("downloads", self.downloads_btn), ("ftp", self.ftp_btn)):
+            self.tool_order.add(button, key)
+        self.place_order = self._side_order(self.drive_col, "places")
+        for key, button in (("phone", self.phone_btn), ("programs", self.programs_btn), ("clean", self.clean_btn)):
+            self.place_order.add(button, "oldal:" + key)
+        self.quick_order = SideOrder(self.quick_actions_col, on_saved=self._quick_order_saved)
+        for order in (self.chat_order, self.tool_order):
+            order.apply([button.order_key for button in order.buttons()])
         col.addStretch(1)
 
         self.home_page = HomePage(ctrl)
@@ -587,6 +601,32 @@ class MainWindow(QMainWindow):
             sc([f"Ctrl+{i + 1}"], lambda i=i: self.select(i))
 
         self._init_mouse_nav()
+
+    def _side_order(self, layout, name):
+        key = "side/order_" + name
+
+        def saved():
+            try:
+                value = json.loads(str(self.settings.value(key, "[]") or "[]"))
+            except ValueError:
+                return []
+            return [str(k) for k in value] if isinstance(value, list) else []
+
+        def store(buttons):                                # a most nem látható (pl. kihúzott) meghajtó helye is marad
+            self.settings.setValue(key, json.dumps(merge_order([b.order_key for b in buttons], saved())))
+
+        return SideOrder(layout, saved, store)
+
+    def _quick_order_saved(self, buttons):
+        entries = [button.order_key for button in buttons]
+        self.settings.setValue(QUICK_ACTIONS_KEY, entries)
+        card = getattr(self.settings_form, "quick_actions", None)
+        if card is not None:                               # a nyitott Beállítások listája is kövesse
+            card.favorites.entries = list(entries)
+            card.favorites._refresh()
+
+    def _side_moving(self) -> bool:
+        return any(button.moving for button in self.side.findChildren(SideButton))
 
     def _init_mouse_nav(self):
         self._nav_history = []
@@ -835,6 +875,7 @@ class MainWindow(QMainWindow):
             self._quick_windows.show_frame()
         self.phone_page.apply_style(on)
         self.clean_page.apply_style(on)
+        self.ftp_page.apply_style()
         transfer_style = home_style(on, theme=str(st.value("glass/theme", DEFAULT_THEME) or DEFAULT_THEME))
         restyle(on)
         self.nearby_page.setStyleSheet(transfer_style + send_style())
@@ -849,6 +890,8 @@ class MainWindow(QMainWindow):
 
     def rebuild_drives(self, force=False):
         """A kiválasztott és éppen csatolt meghajtók gombjai a sávban."""
+        if self._side_moving() and not force:
+            return                                         # húzás közben ne cserélje ki a gombokat
         wanted = self.ctrl.selected_drive_keys()
         volumes = self.external_volumes.volumes
         drives = sidebar_drives(mounted_drives(), wanted, volumes) if wanted or volumes else []
@@ -887,10 +930,12 @@ class MainWindow(QMainWindow):
             btn.setFixedWidth(self.side.width() - 14)
             self.group.addButton(btn, 1000 + n)
             self.drive_col.addWidget(btn)
+            self.place_order.add(btn, d.key)
             self.drive_ids[1000 + n] = d
             if d.key == cur_key:
                 btn.setChecked(True)
                 self.files_page.drive = d
+        self.place_order.apply([d.key for d in drives] + ["oldal:phone", "oldal:programs", "oldal:clean"])
         self.sep2.setVisible(bool(drives))
         if cur_key is not None and not any(d.key == cur_key for d in drives):
             self.select(self.home_index)     # a megnyitott meghajtót kihúzták
@@ -950,6 +995,7 @@ class MainWindow(QMainWindow):
                 button.customContextMenuRequested.connect(
                     lambda pos, b=button, entry=item: self._quick_action_menu(b, pos, entry))
             col.addWidget(button)
+            self.quick_order.add(button, item)
 
     def _quick_action_menu(self, button, pos, item):
         from .desktop.programablak import fill_width_menu

@@ -16,7 +16,12 @@ let evs = [], n = 0, cache = {}, out = {}, drop = false;
 const mid = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 class Ev {
   constructor(t, s, e, a, o) { this.id = (++n) + '@google.com'; this.t = t; this.s = s; this.e = e; this.a = a;
-    this.l = (o || {}).location || ''; this.d = (o || {}).description || ''; this.own = true; }
+    this.l = (o || {}).location || ''; this.d = (o || {}).description || ''; this.own = true;
+    this.em = []; this.po = [10]; }
+  getEmailReminders() { return this.em.slice(); } getPopupReminders() { return this.po.slice(); }
+  removeAllReminders() { this.em = []; this.po = []; }
+  addEmailReminder(m) { this.chk(m); this.em.push(m); } addPopupReminder(m) { this.chk(m); this.po.push(m); }
+  chk(m) { if (!(m >= 5 && m <= 40320)) throw new Error('A reminder has an illegal time.'); }
   getId() { return this.id; } getTitle() { return this.t; } setTitle(t) { this.t = t; }
   getLocation() { return this.l; } setLocation(t) { this.l = t; }
   getDescription() { return this.d; } setDescription(t) { this.d = t; }
@@ -52,6 +57,7 @@ http.createServer((q, r) => {
         const x = new Ev('Edzés', s, new Date(+s + 36e5), false); x.id = 'heti@google.com'; x.r = 1; evs.push(x); }
       return r.end('ok');
     }
+    if (q.url === '/emlek') return r.end(JSON.stringify(evs.map(x => [x.em, x.po])));
     if (q.url === '/login') return r.end('<html>Bejelentkezés</html>');
     return r.end(out[q.url] || '');
   }
@@ -164,6 +170,54 @@ def test_hibak_erthetoek_es_a_kulcs_nem_latszik(app, google):
         ni.call(dict(link, url="http://127.0.0.1:1/exec"), "proba")
     assert link["key"] not in str(e.value)
     assert stat.S_IMODE(os.stat(ni.LINK_FILE).st_mode) == 0o600
+
+
+def test_emailes_emlekezteto(app, google):
+    ni, base = google
+    reminders = lambda: json.loads(_get(base + "/emlek"))
+    new, err = _send(app, ni, "uj", _event(mail=[1440]))
+    assert not err and new["mail"] == [1440] and reminders() == [[[1440], [10]]]
+    assert ni.load_link()["version"] == ni.SCRIPT_VERSION                  # legközelebb nem kérdezi meg újra
+    same, err = _send(app, ni, "modosit", dict(new, title="Más cím"), new)
+    assert not err and same["mail"] == [1440] and reminders() == [[[1440], [10]]]
+    off, err = _send(app, ni, "modosit", dict(same, mail=[]), same)        # a telefonos értesítés megmarad
+    assert not err and off["mail"] == [] and reminders() == [[[], [10]]]
+
+
+def test_regi_szkriptnel_szol_es_nem_ment_email_nelkul(app, google, monkeypatch):
+    ni, base = google
+    real, sent = ni.call, []
+
+    def old_script(link, what, **kw):
+        sent.append(what)
+        answer = real(link, what, **kw)
+        return dict(answer, valtozat=1) if what == "proba" else answer
+    monkeypatch.setattr(ni, "call", old_script)
+    new, err = _send(app, ni, "uj", _event(mail=[60]))
+    assert new is None and "frissíteni" in err and sent == ["proba"]
+    assert not _send(app, ni, "uj", _event())[1] and sent == ["proba", "uj"]
+    dlg = ni.CalendarLinkDialog()
+    assert not dlg.update_hint.isHidden()
+    dlg._checked(ni.load_link(), {"naptar": "en@example.com", "valtozat": 2}, "")
+    assert dlg.update_hint.isHidden()
+
+
+def test_ablak_email_valaszto(app):
+    from kapocs.kezdolap_naptar import ReminderDialog
+    assert ReminderDialog(date(2026, 12, 20)).mail.isHidden()             # csak a Google tud levelet küldeni
+    d = ReminderDialog(date(2026, 12, 20), google=True)
+    d.title.setText("Orvos")
+    assert not d.mail.isHidden() and d.event_data()["mail"] == []
+    d.mail.setCurrentIndex(d.mail.findData(1440))
+    assert d.event_data()["mail"] == [1440]
+    d.allday.setChecked(True)                                             # éjfél előtt 900 perc: előző nap 9:00
+    assert d.event_data()["mail"] == [900]
+    d.target.setCurrentIndex(d.target.findData("local"))
+    assert d.mail.isHidden() and "mail" not in d.event_data()
+    e = ReminderDialog(date(2026, 12, 20), google=True, edit=True, event=_event(mail=[45, 1440]))
+    assert e.mail.currentData() == 45 and e.event_data()["mail"] == [45, 1440]
+    e.mail.setCurrentIndex(0)
+    assert e.event_data()["mail"] == []
 
 
 def test_cim_ellenorzese():

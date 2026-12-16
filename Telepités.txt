@@ -1,4 +1,4 @@
-KAPOCS 3.2.1 – ASZTALI MÓD (KDE PLASMA WAYLAND)
+KAPOCS 3.2.2 – ASZTALI MÓD (KDE PLASMA WAYLAND)
 
 Asztali telepítés: bash install.sh --desktop
 Automatikus indítással: bash install.sh --desktop --autostart
@@ -291,8 +291,10 @@ FTP / NAS – KÉTPANELES NÉZET (ÚJ A 2.1.1-BEN)
    (pl. 192.168.1.10 vagy nas.local), felhasználó, jelszó, és ha akarod, kezdő mappa.
  - Bal oldalt a géped, jobb oldalt a szerver. A panelek fölötti listából bármelyik meghajtó
    választható, így két meghajtó között is másolhatsz.
- - Másolás: húzd át a fájlokat, vagy jelöld ki őket és nyomd meg a középső nyilat (→ / ←),
-   vagy jobb klikk. Alul látszik a haladás és a napló.
+ - Másolás: húzd át a fájlokat, vagy jelöld ki őket és nyomd meg a középső Másolás gombot,
+   vagy jobb klikk. Alul látszik a haladás; a napló a Napló gombbal nyílik.
+ - „Telefonos fotók mentése” (3.2.2-től): a KDE Connecttel párosított telefon új képeit és videóit
+   menti. Első alkalommal megkérdezi, melyik mappába. Csak másol, a telefonról nem töröl.
  - A csatlakoztatott szerver a bal sávban meghajtóként is megjelenik (a Kapocs fájlkezelőjében).
  - A ROUTER USB-S MEGHAJTÓJA (2.1.4-től): a routeren kapcsold be a Samba (Windows) megosztást
    (ASUS: USB alkalmazás → Kiszolgálóközpont → Hálózati hely (Samba) megosztás; ugyanott az FTP is).

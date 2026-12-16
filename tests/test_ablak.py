@@ -391,3 +391,72 @@ def test_gyorsmuvelet_ikonja_frissul_a_bal_savban(ctrl, app, tmp_path, monkeypat
         ctrl.settings.setValue(QUICK_ACTIONS_KEY, old_entries)
         window.rebuild_quick_actions()
         dialog.reject()
+
+
+def _side_drag(app, button, target, below):
+    """A gomb húzása valódi egéreseményekkel a target gomb közepén túlra."""
+    from PyQt6.QtCore import QEvent, QPointF, Qt
+    from PyQt6.QtGui import QMouseEvent
+    start = QPointF(button.mapToGlobal(button.rect().center()))
+    end = QPointF(target.mapToGlobal(target.rect().center())) + QPointF(0, 4 if below else -4)
+
+    def send(kind, at, held):
+        left, none = Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton
+        app.sendEvent(button, QMouseEvent(kind, QPointF(button.mapFromGlobal(at)), at,
+                                          none if kind == QEvent.Type.MouseMove else left,
+                                          left if held else none, Qt.KeyboardModifier.NoModifier))
+    send(QEvent.Type.MouseButtonPress, start, True)
+    for step in range(1, 11):
+        send(QEvent.Type.MouseMove, start + (end - start) * (step / 10), True)
+    send(QEvent.Type.MouseButtonRelease, end, False)
+    app.processEvents()
+
+
+def test_sorrend_osszefesulese():
+    from kapocs.elemek import merge_order
+    assert merge_order([], ["a", "b"]) == ["a", "b"]
+    assert merge_order(["c", "a"], ["a", "b", "c"]) == ["c", "a", "b"]        # az új elem az elődje mellé
+    assert merge_order(["b"], ["a", "b"]) == ["a", "b"]
+
+
+def test_bal_sav_huzassal_atrendezheto(shared_ctrl, app, monkeypatch):
+    from kapocs.kezdolap_gyors import QUICK_ACTIONS_KEY
+    w, st = shared_ctrl.window, shared_ctrl.settings
+    launched = []
+    monkeypatch.setattr(w, "_launch_quick_action", lambda item: launched.append(item["label"]))
+    old = st.value(QUICK_ACTIONS_KEY, [], type=list)
+    items = [dict(kind="folder", label=n, target="/nincs/" + n) for n in ("Egy", "Kettő", "Három")]
+    labels = lambda: [b.order_key["label"] for b in w.quick_order.buttons()]
+    try:
+        st.setValue(QUICK_ACTIONS_KEY, items)
+        w.rebuild_quick_actions()
+        w.show()
+        app.processEvents()
+        first, _second, third = w.quick_order.buttons()
+        _side_drag(app, first, third, True)
+        assert labels() == ["Kettő", "Három", "Egy"] and not launched         # a húzás nem indít el semmit
+        assert [e["label"] for e in st.value(QUICK_ACTIONS_KEY, [], type=list)] == labels()
+        w.rebuild_quick_actions()
+        app.processEvents()
+        assert labels() == ["Kettő", "Három", "Egy"]
+        last = w.quick_order.buttons()[-1]
+        _side_drag(app, last, w.quick_order.buttons()[0], False)
+        assert labels() == ["Egy", "Kettő", "Három"]
+        last.click()
+        assert launched == ["Egy"]
+        # a meghajtók és az oldalak közös csoportban vannak; a sorrend az újraépítés után is marad
+        page = w.stack.currentIndex()
+        _side_drag(app, w.clean_btn, w.phone_btn, False)
+        keys = [b.order_key for b in w.place_order.buttons()]
+        assert keys.index("oldal:clean") < keys.index("oldal:phone") and w.stack.currentIndex() == page
+        w.rebuild_drives(force=True)
+        app.processEvents()
+        assert [b.order_key for b in w.place_order.buttons()] == keys
+        assert w.clean_btn.y() < w.phone_btn.y()
+        _side_drag(app, w.clean_btn, w.quick_order.buttons()[-1], True)       # a csoportjából nem lép ki
+        assert w.place_order.buttons()[-1] is w.clean_btn and labels() == ["Egy", "Kettő", "Három"]
+    finally:
+        st.remove("side/order_places")
+        st.setValue(QUICK_ACTIONS_KEY, old)
+        w.rebuild_quick_actions()
+        w.rebuild_drives(force=True)

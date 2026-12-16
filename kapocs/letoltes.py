@@ -15,7 +15,7 @@ from PyQt6.QtGui import QLinearGradient
 from PyQt6.QtWidgets import QBoxLayout, QSizePolicy
 
 from .atvitel_stilus import _GLASS, accent, base_style, ink, panel, themed, translate
-from .letoltes_vezerlok import DownloadGrid, DownloadTools, category
+from .letoltes_vezerlok import DownloadGrid, DownloadTools, category, folded_width
 from .tarhely_nev import provider
 from .letoltes_statisztika import DownloadSpeedChart, DownloadStatistics, download_status
 from PyQt6.QtNetwork import (QNetworkAccessManager, QNetworkRequest, QNetworkReply,  # noqa: E402
@@ -1787,9 +1787,19 @@ class DownloadsPage(QWidget):
         self.speed_timer.timeout.connect(self._sample_speed)
         self.speed_timer.start()
 
+    def _needed_width(self, side_by_side: bool) -> int:
+        return folded_width(self.layout(), (self.overview, self.input_panels), side_by_side)
+
+    def minimumSizeHint(self):
+        """Mindig a keskeny elrendezés szélessége: különben a széles ablakot nem lehetne fél képernyőre
+        húzni (az ablakkezelő 50/50-es osztásnál a másik ablak alá csúsztatná)."""
+        size = super().minimumSizeHint()
+        size.setWidth(self._needed_width(side_by_side=False))
+        return size
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        wide = event.size().width() >= 1080
+        wide = event.size().width() >= max(1080, self._needed_width(side_by_side=True))
         direction = QBoxLayout.Direction.LeftToRight if wide else QBoxLayout.Direction.TopToBottom
         self.input_panels.setDirection(direction)
         self.overview.setDirection(direction)

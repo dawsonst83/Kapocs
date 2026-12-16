@@ -13,9 +13,11 @@ from datetime import date as _date, timedelta as _td
 
 LINK_FILE = os.path.join(DATA_DIR, "naptar-iras.json")
 NEW_SCRIPT_URL = "https://script.google.com/home/projects/create"
+MY_SCRIPTS_URL = "https://script.google.com/home"
+SCRIPT_VERSION = 2             # 2: e-mailes emlékeztető
 _EXEC = re.compile(r"https://script\.google\.com/(?:a/)?macros/(?:[\w.-]+/)?s/[\w-]+/exec")
 
-SCRIPT = r"""// Kapocs - írás a Google Naptárba (1. változat)
+SCRIPT = r"""// Kapocs - írás a Google Naptárba (2. változat)
 // A KULCS olyan, mint egy jelszó: ezt a szkriptet ne oszd meg senkivel.
 var KULCS = '__KULCS__';
 
@@ -37,7 +39,7 @@ function doPost(e) {
 
 function vegez(be) {
   var naptar = CalendarApp.getDefaultCalendar();
-  if (be.mit === 'proba') return {naptar: naptar.getId(), nev: naptar.getName(), valtozat: 1};
+  if (be.mit === 'proba') return {naptar: naptar.getId(), nev: naptar.getName(), valtozat: 2};
   if (be.mit === 'lista') {
     return {naptar: naptar.getId(),
             esemenyek: naptar.getEvents(new Date(be.tol), new Date(be.ig)).map(leir)};
@@ -70,6 +72,7 @@ function leir(ev) {
   var egesz = ev.isAllDayEvent();
   return {
     uid: ev.getId(), cim: ev.getTitle(), hely: ev.getLocation(), leiras: ev.getDescription(),
+    email: ev.getEmailReminders(),
     egesz: egesz, ismetlodo: ev.isRecurringEvent(), sajat: ev.isOwnedByMe(),
     kezd: egesz ? napszoveg(ev.getAllDayStartDate()) : ev.getStartTime().getTime(),
     veg: egesz ? napszoveg(ev.getAllDayEndDate(), -1) : ev.getEndTime().getTime()
@@ -86,7 +89,19 @@ function felvesz(naptar, be) {
   ev = u.egesz ? naptar.createAllDayEvent(u.cim, nap(u.kezd), nap(u.veg, 1), tobbi)
                : naptar.createEvent(u.cim, new Date(u.kezd), new Date(u.veg), tobbi);
   if (be.keres) tar.put(be.keres, ev.getId(), 21600);
+  if (u.email) emailt(ev, u.email);
   return ev;
+}
+
+// Az e-mailes emlékeztetők (percben) cseréje; a telefonos értesítések megmaradnak.
+function emailt(ev, percek) {
+  var ugro = ev.getPopupReminders();
+  if (ev.getEmailReminders().length) ev.removeAllReminders();
+  percek.forEach(function (p) { ev.addEmailReminder(p); });
+  var maradt = ev.getPopupReminders();
+  ugro.forEach(function (p) {
+    if (maradt.indexOf(p) < 0) ev.addPopupReminder(Math.max(5, p));
+  });
 }
 
 // A kezdés alapján keres, így ismétlődő eseménynél csak azt az egy alkalmat találja meg.
@@ -111,6 +126,7 @@ function atir(ev, u) {
     if (u.egesz) ev.setAllDayDates(nap(u.kezd), nap(u.veg, 1));
     else ev.setTime(new Date(u.kezd), new Date(u.veg));
   }
+  if (u.email) emailt(ev, u.email);
   return ev;
 }
 """
@@ -217,6 +233,7 @@ def event_from_script(d: dict) -> dict:
     """A szkript eseménye a Kapocs alakjában. A vége szöveg, mert a gyorsítótárba is így kerül."""
     return dict(start=_from_when(d["kezd"]), end=_from_when(d["veg"]).isoformat(), allday=bool(d["egesz"]),
                 title=d.get("cim") or "(nincs cím)", where=d.get("hely") or "", desc=d.get("leiras") or "",
+                mail=[int(m) for m in d.get("email") or []],
                 uid=d.get("uid", ""), rec=bool(d.get("ismetlodo")), own=bool(d.get("sajat")),
                 src="google", script=True)
 
@@ -237,6 +254,23 @@ def event_end(e):
 def _payload(e):
     return dict(cim=e["title"], hely=e.get("where", ""), leiras=e.get("desc", ""), egesz=bool(e.get("allday")),
                 kezd=_when(e["start"]), veg=_when(event_end(e)))
+
+
+def mail_change(event, old=None):
+    """Az e-mailes emlékeztetők új listája (percben), vagy None, ha nem kell hozzájuk nyúlni."""
+    new = list(event.get("mail") or [])
+    return None if new == list((old or {}).get("mail") or []) else new
+
+
+def need_mail_script(link: dict):
+    """Az e-mailhez a szkript 2. változata kell; a régi szó nélkül kihagyná, ezért még mentés előtt szól."""
+    if int(link.get("version") or 1) >= SCRIPT_VERSION:
+        return
+    version = int(call(link, "proba").get("valtozat") or 1)
+    if version < SCRIPT_VERSION:
+        raise ValueError("az e-mailes emlékeztetőhöz egyszer frissíteni kell a Google-szkriptet "
+                         "(Beállítások → Írás a Google Naptárba). E-mail nélkül most is menthető")
+    save_link(dict(link, version=version))
 
 
 def _which(e):
@@ -275,6 +309,10 @@ class CalendarWriter(QObject):
             data = {}
             if event is not None:
                 data["esemeny"] = _payload(event)
+                mail = mail_change(event, old)
+                if mail is not None:
+                    need_mail_script(load_link())
+                    data["esemeny"]["email"] = mail
             if old is not None:
                 data.update(_which(old))
             elif event is not None:
@@ -307,13 +345,21 @@ class CalendarLinkDialog(QDialog):
         self.state = QLabel()
         self.state.setWordWrap(True)
         v.addWidget(self.state)
+        self.update_hint = self._text(
+            "<b>Új: e-mailes emlékeztető.</b> Ehhez egyszer frissíteni kell a már meglévő szkriptet:<br>"
+            "• „Szkript másolása”, majd „Szkriptszerkesztő megnyitása”, és ott nyisd meg a korábbi szkriptedet;<br>"
+            "• jelöld ki az egész kódot (Ctrl+A), illeszd be a helyére az újat (Ctrl+V), és mentsd (Ctrl+S);<br>"
+            "• <b>Bevezetés</b> → a bevezetések kezelése (Manage deployments) → ceruza → a verziónál "
+            "<b>Új verzió</b> (New version) → <b>Bevezetés</b>. A cím így ugyanaz marad;<br>"
+            "• végül itt: „Ellenőrzés és mentés”.")
+        v.addWidget(self.update_hint)
         v.addWidget(self._text("<b>1.</b> Másold ki a szkriptet, és nyisd meg a Google szkriptszerkesztőjét."))
         row = QHBoxLayout()
         self.copy_btn = QPushButton("Szkript másolása")
         self.copy_btn.clicked.connect(self.copy_script)
         row.addWidget(self.copy_btn)
         b = QPushButton("Szkriptszerkesztő megnyitása")
-        b.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(NEW_SCRIPT_URL)))
+        b.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(MY_SCRIPTS_URL if linked() else NEW_SCRIPT_URL)))
         row.addWidget(b)
         row.addStretch(1)
         v.addLayout(row)
@@ -361,6 +407,7 @@ class CalendarLinkDialog(QDialog):
     def _show_state(self, text=None):
         on = linked()
         self.off_btn.setEnabled(on)
+        self.update_hint.setVisible(on and int(load_link().get("version") or 1) < SCRIPT_VERSION)
         self.state.setTextFormat(Qt.TextFormat.PlainText)
         self.state.setText(text or (f"✓ Összekötve: {load_link().get('name') or 'Google Naptár'}" if on else
                                     "A Kapocsból felvett események a saját Google Naptáradba kerülnek. "
@@ -403,7 +450,8 @@ class CalendarLinkDialog(QDialog):
         if err or not answer or not answer.get("naptar"):
             self._show_state(f"⚠ Nem sikerült: {err or 'a szkript válasza hiányos'}.")
             return
-        save_link(dict(link, calendar=str(answer["naptar"]), name=str(answer.get("nev") or "")))
+        save_link(dict(link, calendar=str(answer["naptar"]), name=str(answer.get("nev") or ""),
+                       version=int(answer.get("valtozat") or 1)))
         self._show_state()
 
     def unlink(self):

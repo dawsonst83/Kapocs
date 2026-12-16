@@ -136,6 +136,74 @@ def side_label(tooltip: str) -> str:
     return first.split("  (")[0].split(" – ")[0].strip()
 
 
+def merge_order(first, other) -> list:
+    """first sorrendje, kiegészítve other többi elemével: mindegyik az other szerinti elődje után kerül."""
+    out = list(dict.fromkeys(first))
+    previous = None
+    for key in other:
+        if key not in out:
+            out.insert(out.index(previous) + 1 if previous is not None else 0, key)
+        previous = key
+    return out
+
+
+class SideOrder:
+    """A bal sáv egy csoportja, amelynek az ikonjai egérrel át is rendezhetők.
+
+    Minden gombnak order és order_key mezője van; a sorrend húzás közben azonnal látszik."""
+    def __init__(self, layout, saved=None, on_saved=None):
+        """saved() → a mentett kulcsok; on_saved(gombok) a húzás végén menti az új sorrendet."""
+        self.layout, self.saved, self.on_saved = layout, saved, on_saved
+
+    def add(self, button, key):
+        button.order, button.order_key = self, key
+
+    def _slots(self):
+        widgets = ((i, self.layout.itemAt(i).widget()) for i in range(self.layout.count()))
+        return [(i, w) for i, w in widgets if w is not None and getattr(w, "order", None) is self]
+
+    def buttons(self):
+        return [w for _i, w in self._slots()]
+
+    def _place(self, buttons):
+        slots = [i for i, _w in self._slots()]
+        for button in buttons:
+            self.layout.removeWidget(button)
+        for slot, button in zip(slots, buttons):
+            self.layout.insertWidget(slot, button)
+
+    def apply(self, default):
+        """A mentett sorrend visszaállítása; az új ikon a default szerinti szomszédja mellé kerül."""
+        by_key = {button.order_key: button for button in self.buttons()}
+        saved = [key for key in (self.saved() if self.saved else []) if key in by_key]
+        self._place([by_key[key] for key in merge_order(saved, default) if key in by_key])
+
+    def drag(self, button, y):
+        """A húzott gomb helyet cserél a szomszédjával, ha az egér (képernyő-y) túljutott annak a közepén."""
+        middle = lambda w: w.mapToGlobal(w.rect().center()).y()
+        while True:
+            buttons = self.buttons()
+            shown = [b for b in buttons if not b.isHidden()]
+            at = shown.index(button)
+            if at > 0 and y < middle(shown[at - 1]):
+                other = shown[at - 1]
+            elif at + 1 < len(shown) and y > middle(shown[at + 1]):
+                other = shown[at + 1]
+            else:
+                return
+            a, b = buttons.index(button), buttons.index(other)
+            buttons.insert(b, buttons.pop(a))
+            before = button.pos()
+            self._place(buttons)
+            self.layout.activate()
+            if button.pos() == before:                     # (még nincs elrendezve) ne keringjen
+                return
+
+    def finish(self):
+        if self.on_saved is not None:
+            self.on_saved(self.buttons())
+
+
 class SideButton(QToolButton):
     """Bal sávos ikon. Ha `on_drop` meg van adva, fájlt is lehet rá húzni.
     Saját rajzolás: egér alatt narancs háttér; ha a sáv kicsúszott, az ikon mellett a név."""
@@ -145,6 +213,10 @@ class SideButton(QToolButton):
         self.on_drop = on_drop
         self.label = label
         self._drag = False
+        self.order = None                    # SideOrder: ha van, a gomb húzással áthelyezhető
+        self.order_key = ""
+        self.moving = False
+        self._pressed_at = None
         self.setCheckable(True)
         self.setAutoRaise(True)
         self.setIcon(icon)
@@ -165,11 +237,46 @@ class SideButton(QToolButton):
         super().leaveEvent(e)
         self.update()
 
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton and self.order is not None:
+            self._pressed_at = e.globalPosition().toPoint()
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        here = e.globalPosition().toPoint()
+        if self._pressed_at is None or not e.buttons() & Qt.MouseButton.LeftButton:
+            super().mouseMoveEvent(e)
+            return
+        if not self.moving:
+            if abs(here.y() - self._pressed_at.y()) < QApplication.startDragDistance():
+                super().mouseMoveEvent(e)
+                return
+            self.moving = True
+            self.setDown(False)                            # így az elengedés nem számít kattintásnak
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+        self.order.drag(self, here.y())
+        area = self.parentWidget()
+        while area is not None and not isinstance(area, QScrollArea):
+            area = area.parentWidget()
+        if area is not None:                               # sok ikonnál a sáv a húzással együtt görög
+            area.ensureWidgetVisible(self, 0, 12)
+
+    def mouseReleaseEvent(self, e):
+        super().mouseReleaseEvent(e)
+        if e.button() != Qt.MouseButton.LeftButton:
+            return
+        self._pressed_at = None
+        if self.moving:
+            self.moving = False
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.update()
+            self.order.finish()
+
     def paintEvent(self, _e):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        hot = (self.underMouse() or self._drag) and self.isEnabled()
+        hot = (self.underMouse() or self._drag or self.moving) and self.isEnabled()
         if hot:
             g = QLinearGradient(r.topLeft(), r.bottomRight())
             a, b = QColor(SIDE_HOVER[0]), QColor(SIDE_HOVER[1])

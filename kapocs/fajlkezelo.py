@@ -188,6 +188,38 @@ class FileOps(QObject):
         """policy: {forrás: "rename" | "overwrite"} a már foglalt nevekhez (utkozes.transfer kérdezi meg)."""
         return self._start(self._work, list(paths), dest, move, policy or {})
 
+    def copy_pairs(self, pairs, dest) -> bool:
+        """[(forrásfájl, célmappa)] másolása egyetlen műveletként (telefonos fotók mentése). A hiányzó
+        célmappákat létrehozza, meglévő fájlt nem ír felül. dest: a közös célmappa, csak a kijelzéshez."""
+        return self._start(self._work_pairs, list(pairs), dest)
+
+    def _work_pairs(self, pairs, dest):
+        verb, errors, cancelled = "Másolás", 0, False
+        self._total = sum(self._size(src) for src, _folder in pairs)
+        self._t0 = time.monotonic()
+        self._job = dict(verb=verb, move=False, n=0, count=len(pairs), dest=dest)
+        self._emit(self.sig_cancellable, True)
+        self._emit(self.sig_percent, 0)
+        for n, (src, folder) in enumerate(pairs, 1):
+            if self._cancel.is_set():
+                cancelled = True
+                break
+            self._job["n"] = n
+            try:
+                os.makedirs(folder, exist_ok=True)
+                self._copy_file(src, unique_path(folder, os.path.basename(src)), verb)
+            except InterruptedError:
+                cancelled = True
+                break
+            except (OSError, shutil.Error):
+                errors += 1
+        self._emit(self.sig_cancellable, False)
+        self._job = {}
+        self._pause.clear()
+        self._emit(self.sig_done, "⛔ Másolás megszakítva – a félkész fájl törölve, az eddig átmásoltak megmaradtak."
+                   if cancelled else f"⚠ Másolás: {errors} elem nem sikerült." if errors
+                   else f"✅ Másolás kész ({len(pairs)} elem).")
+
     def cancel(self):
         self._cancel.set()
         self._pause.clear()

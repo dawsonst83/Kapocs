@@ -254,6 +254,8 @@ def configure_desktop_presentation(window, handle, area):
         right_width = central.width() - half if limited else 0
         if right_space.width() != right_width:
             right_space.setFixedWidth(right_width)
+        if has_web:
+            web_panel.align()
         if central.transparent_home != transparent or central.page_boundary != boundary:
             central.transparent_home = transparent
             central.page_boundary = boundary

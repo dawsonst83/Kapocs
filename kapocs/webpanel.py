@@ -5,6 +5,12 @@ from .common import GAP
 from .kezdolap_web import PANEL_PCT_DEFAULT, clamp_panel_pct
 
 
+def split_line(width, pct) -> int:
+    """Az osztásvonal a teljes szélességből számolva, ha a jobb oldal pct százalékot kap. A megnyitott
+    programok is így kapnak helyet, ezért a webkártya bal széle pontosan az övékhez igazodik."""
+    return width - round(width * pct / 100)
+
+
 class WebPanel(QFrame):
     def __init__(self, window):
         super().__init__(window.central)
@@ -76,10 +82,27 @@ class WebPanel(QFrame):
             return
         left_idx = layout.indexOf(left)
         right_idx = layout.indexOf(self)
-        if left_idx >= 0 and right_idx >= 0:
-            layout.setStretch(left_idx, 100 - pct)
-            layout.setStretch(right_idx, pct)
+        if left_idx < 0 or right_idx < 0:
+            return
+        shares = (100 - pct, pct)
+        if layout is getattr(self.owner, "desktop_content_row", None):
+            # asztali módban a bal sáv és a margók is a bal oldal részei, különben az oldal a
+            # megnyitott program alá lógna
+            area, margins = layout.geometry(), layout.contentsMargins()
+            start = area.x() + margins.left()
+            total = area.width() - margins.left() - margins.right()
+            page = split_line(self.owner.central.width(), pct) - start
+            if 0 < page < total:
+                shares = (page, total - page)
+        if (layout.stretch(left_idx), layout.stretch(right_idx)) != shares:
+            layout.setStretch(left_idx, shares[0])
+            layout.setStretch(right_idx, shares[1])
             layout.activate()
+
+    def align(self):
+        """Ablakméret vagy margó változása után újra az osztásvonalhoz igazít."""
+        if self.card is not None:
+            self._apply_split_ratio(self.card)
 
     def sync(self, *_):
         home = self.home

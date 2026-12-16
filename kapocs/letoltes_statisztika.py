@@ -209,7 +209,7 @@ class DownloadStatistics(QFrame):
         table.setHorizontalSpacing(8)
         row.addLayout(table, 1)
         box.addLayout(row)
-        for col, word in enumerate(("Darab", "Letöltve", "Hátralévő", "Összesen"), 1):
+        for col, word in enumerate(("Darab", "Feltöltve", "Letöltve", "Hátralévő", "Összesen"), 1):
             table.addWidget(QLabel(word), 0, col, Qt.AlignmentFlag.AlignRight)
         self.buttons = []
         self.values = []
@@ -222,7 +222,7 @@ class DownloadStatistics(QFrame):
             button.clicked.connect(lambda _, value=status: set_filter(value))
             self.buttons.append(button)
             table.addWidget(button, i+1, 0)
-            fields = [QLabel() for _ in range(4)]
+            fields = [QLabel() for _ in range(5)]
             for col, field in enumerate(fields, 1):
                 field.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 table.addWidget(field, i+1, col)
@@ -253,8 +253,9 @@ class DownloadStatistics(QFrame):
                 groups[download_status(item)].append(item)
         for i, (_label, status) in enumerate(ROWS):
             group = sum(groups, []) if status is None else groups[status]
-            count, done, remaining, total, unknown = len(group), 0, 0, 0, 0
+            count, uploaded, done, remaining, total, unknown = len(group), 0, 0, 0, 0, 0
             for item in group:
+                uploaded += max(0, getattr(item, "uploaded", 0))      # csak a torrent tölt fel
                 downloaded = max(0, item.done)
                 size = max(downloaded, item.total)
                 done += downloaded
@@ -267,7 +268,8 @@ class DownloadStatistics(QFrame):
                 self.heading.setText("Letöltési statisztika   ·   " + gb(total) + (" + ?" if unknown else " összesen"))
             self.buttons[i].setChecked(selected == status)
             suffix = " + ?" if unknown else ""
-            for field, value in zip(self.values[i], (f"{count} db", gb(done), gb(remaining)+suffix, gb(total)+suffix)):
+            texts = (f"{count} db", gb(uploaded), gb(done), gb(remaining)+suffix, gb(total)+suffix)
+            for field, value in zip(self.values[i], texts):
                 if field.text() != value:
                     field.setText(value)
                 field.setToolTip("A pontos méret egyes letöltéseknél még ismeretlen." if unknown else "")

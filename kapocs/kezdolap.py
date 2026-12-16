@@ -10,7 +10,9 @@ from .lemezallapot import nvme_health, detail_text, GOOD, WARN, BAD  # noqa: F40
 import pwd as _pwd
 import html as _html
 from PyQt6.QtCore import QRectF as _QRectF, QPointF as _QPointF
-from PyQt6.QtWidgets import QGridLayout, QSizePolicy, QDateEdit, QTimeEdit, QStyledItemDelegate, QStyle
+from PyQt6.QtGui import QPalette
+from PyQt6.QtWidgets import (QGridLayout, QSizePolicy, QDateEdit, QTimeEdit, QStyledItemDelegate, QStyle,
+                             QStyleOptionViewItem)
 from PyQt6.QtCore import QDate as _QDate, QTime as _QTime
 from datetime import date as _dt_date, timedelta as _dt_td
 from .kezdolap_elemek import *  # noqa: F401,F403
@@ -42,28 +44,59 @@ def _hdr_icon_color() -> str:
 
 
 class TransferHistoryDelegate(QStyledItemDelegate):
+    """Egy sor: balra a név (ha kell, rövidítve), a jobb szélen a többi adat (%, sebesség, hátralévő idő)."""
     PartsRole = Qt.ItemDataRole.UserRole + 1
+    SEPARATOR = "   "
+
+    def _text_area(self, option):
+        style = option.widget.style()
+        area = style.subElementRect(QStyle.SubElement.SE_ItemViewItemText, option, option.widget)
+        margin = style.pixelMetric(QStyle.PixelMetric.PM_FocusFrameHMargin, option, option.widget) + 1
+        area.setRight(option.rect.right())                  # a sor végéig, a szöveg hosszától függetlenül
+        return area.adjusted(margin, 0, -margin, 0)
+
+    def fit(self, option, parts):
+        """(név, adatok) úgy rövidítve, hogy egymás mellett elférjenek; az adatok az elsők."""
+        name, details = parts
+        width = max(0, self._text_area(option).width())
+        metrics = option.fontMetrics
+        details_width = metrics.horizontalAdvance(details)
+        if details_width >= width:
+            return "", metrics.elidedText(details, Qt.TextElideMode.ElideLeft, width)
+        name_width = width - details_width - metrics.horizontalAdvance(self.SEPARATOR)
+        return metrics.elidedText(name, Qt.TextElideMode.ElideRight, max(0, name_width)), details
 
     def initStyleOption(self, option, index):
         super().initStyleOption(option, index)
         parts = index.data(self.PartsRole)
         if not parts or option.rect.isEmpty() or option.widget is None:
             return
+        name, details = self.fit(option, parts)
+        option.text = f"{name}{self.SEPARATOR}{details}" if name else details
 
-        style = option.widget.style()
-        text_rect = style.subElementRect(QStyle.SubElement.SE_ItemViewItemText, option, option.widget)
-        margin = style.pixelMetric(QStyle.PixelMetric.PM_FocusFrameHMargin, option, option.widget) + 1
-        width = max(0, text_rect.width() - 2 * margin)
-        name, details = parts
-        metrics = option.fontMetrics
-        details_width = metrics.horizontalAdvance(details)
-        if details_width >= width:
-            option.text = metrics.elidedText(details, Qt.TextElideMode.ElideLeft, width)
-        else:
-            separator = "   "
-            name_width = width - details_width - metrics.horizontalAdvance(separator)
-            shown_name = metrics.elidedText(name, Qt.TextElideMode.ElideRight, max(0, name_width))
-            option.text = f"{shown_name}{separator}{details}" if shown_name else details
+    def paint(self, painter, option, index):
+        parts = index.data(self.PartsRole)
+        if not parts or option.widget is None:
+            super().paint(painter, option, index)
+            return
+        row = QStyleOptionViewItem(option)
+        self.initStyleOption(row, index)
+        area = self._text_area(row)
+        name, details = self.fit(row, parts)
+        row.text = ""                                       # a háttér és az ikon a megszokott, a szöveg a miénk
+        row.widget.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, row, painter, row.widget)
+        group = (QPalette.ColorGroup.Disabled if not row.state & QStyle.StateFlag.State_Enabled
+                 else QPalette.ColorGroup.Active if row.state & QStyle.StateFlag.State_Active
+                 else QPalette.ColorGroup.Inactive)
+        role = (QPalette.ColorRole.HighlightedText if row.state & QStyle.StateFlag.State_Selected
+                else QPalette.ColorRole.Text)
+        painter.save()
+        painter.setFont(row.font)
+        painter.setPen(row.palette.color(group, role))
+        middle = Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextSingleLine
+        painter.drawText(area, Qt.AlignmentFlag.AlignLeft | middle, name)
+        painter.drawText(area, Qt.AlignmentFlag.AlignRight | middle, details)
+        painter.restore()
 
 
 class HomePage(QWidget):

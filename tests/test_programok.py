@@ -69,7 +69,7 @@ def test_programok_gomb_a_telefon_es_a_tisztitas_kozott(ctrl_home):
     h, app = ctrl_home
     w = h.window()
     btns = [b for b in w.group.buttons()]
-    order = sorted(btns, key=lambda b: b.y())
+    order = sorted(btns, key=lambda b: b.mapTo(w, b.rect().topLeft()).y())
     i = order.index(w.programs_btn)
     assert order[i - 1] is w.phone_btn and order[i + 1] is w.clean_btn
     w.select(w.programs_index)
