@@ -10,6 +10,7 @@ Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mu
 - Egyetlen hibás naptármeghívó már nem állítja le a naptár frissítését.
 - A fájlkezelőben minden meghajtónál keretes, kattintható gombokból áll az útvonal, mint az FTP / NAS oldalon.
 - Az FTP / NAS oldalon a bal oldali gyors elérés a fejléc Gyors elérés gombjával elrejthető és visszahozható.
+- Az FTP / NAS oldal keresője a nem illő mappákat is elrejti. Eddig az a mappa néha kint maradt, amelyiken az egér állt, vagy amelyik ki volt jelölve.
 - Az FTP / NAS oldal alján új az F2 Átnevezés gomb. Egy kijelölt elemnél a nevét kéri, többnél a tömeges átnevezés nyílik meg.
 - Az FTP / NAS oldalon a szóköz kijelöli a mostani elemet, és a következőre lép, így billentyűzettel több is kijelölhető. Közben a nyilak nem bontják meg a kijelölést, az Esc törli.
 - Az FTP / NAS oldalon mindkét panel fejlécében látszik a meghajtó szabad és teljes mérete.

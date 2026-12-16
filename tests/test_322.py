@@ -164,6 +164,58 @@ def test_nezetek_kereses_osszesites_elonezet(app, tmp, page):
     assert _wait(app, lambda: page.local.model.rowCount(page.local.model.index(folder)) == 3)
 
 
+@pytest.mark.parametrize("how", ["eger", "kijelolve"])
+def test_kereses_az_eger_alatti_mappat_is_elrejti(app, tmp, page, how):
+    """A Qt magától ott hagyta volna azt a mappát, amelyiken az egér áll, vagy amelyik ki van jelölve."""
+    from PyQt6.QtCore import QEvent, QPointF
+    from PyQt6.QtGui import QHoverEvent
+    from PyQt6.QtWidgets import QApplication
+    model, tree = page.local.model, page.local.tree
+    folder = os.path.join(tmp, "m")
+    for name in ("egy.jpg", "ketto.txt"):
+        _file(f"{folder}/{name}")
+    os.makedirs(f"{folder}/Mappa")
+    page.local.open_place(folder)
+
+    def names():
+        root = model.index(folder)
+        return sorted(model.index(i, 0, root).data() for i in range(model.rowCount(root)))
+    assert _wait(app, lambda: len(names()) == 3 and tree.visualRect(model.index(f"{folder}/Mappa")).height() > 0)
+    if how == "eger":
+        at = QPointF(tree.visualRect(model.index(f"{folder}/Mappa")).center())
+        QApplication.sendEvent(tree.viewport(), QHoverEvent(QEvent.Type.HoverMove, at, at, at))
+    else:
+        tree.setCurrentIndex(model.index(f"{folder}/Mappa"))
+        assert page.local.selected() == [f"{folder}/Mappa"]
+    page.local.search.setText("KETT")
+    _wait(app, lambda: False, 0.4)
+    assert _wait(app, lambda: names() == ["ketto.txt"], 4), names()
+    assert page.local.selected() == []
+
+
+def test_kereses_kozben_valtozo_mappa(app, tmp, page):
+    """Frissen keletkezett fájl után sem marad kint a nem illő mappa."""
+    model = page.local.model
+    for n in range(12):
+        folder = os.path.join(tmp, f"v{n}")
+        for name in ("egy.jpg", "ketto.txt"):
+            _file(f"{folder}/{name}")
+        os.makedirs(f"{folder}/Mappa")
+        page.local.search.clear()
+        page.local.open_place(folder)
+
+        def names():
+            root = model.index(folder)
+            return sorted(model.index(i, 0, root).data() for i in range(model.rowCount(root)))
+        assert _wait(app, lambda: len(names()) == 3)
+        _file(f"{folder}/uj.bin")
+        _wait(app, lambda: False, 0.005 * n)
+        page.local.search.setText("KETT")
+        assert _wait(app, lambda: names() == ["ketto.txt"], 4), (n, names())
+        page.local.search.clear()                        # a szűrés megszűnésével minden visszajön
+        assert _wait(app, lambda: len(names()) == 4, 4), (n, names())
+
+
 def test_egyszeru_nezet_es_keskeny_ablak(app, page):
     page.set_dual(False)
     assert page.local.isHidden() and page.active is page.remote and not page.fkeys["F5"].isEnabled()

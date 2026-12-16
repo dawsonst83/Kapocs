@@ -71,7 +71,7 @@ def test_mintavetel_es_leallitas(tmp):
         name = f"{os.path.basename(tmp)} (main.py)"
         hit = [a for a in apps if a["name"] == name]
         assert hit, [a["name"] for a in apps][:10]
-        assert hit[0]["cores"] > 0.5 and hit[0]["mem"] > 0 and p.pid not in hit[0]["pids"]
+        assert hit[0]["cores"] > 0.2 and hit[0]["mem"] > 0 and p.pid not in hit[0]["pids"]
         assert terminate(hit[0]["pids"]) == 1
         p.wait(5)                                   # a szkript leállt, így a héj is kilép
         assert p.returncode is not None

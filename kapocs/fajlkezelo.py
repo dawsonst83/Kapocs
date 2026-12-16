@@ -511,9 +511,34 @@ class _ShrinkBridge(QObject):
     done = pyqtSignal(list, list)
 
 
+def filter_names(model, views, filters):
+    """Szűrés név szerint; kiszűrt elem ne maradjon észrevétlenül kijelölve."""
+    from PyQt6.QtCore import QItemSelectionModel, QModelIndex
+    flag = QItemSelectionModel.SelectionFlag
+    for view in views if filters else ():
+        chosen = view.selectionModel()
+        for index in chosen.selectedIndexes():
+            if index.column() == 0 and not _QDir.match(filters, model.fileName(index)):
+                chosen.select(index, flag.Deselect | flag.Rows)
+        current = chosen.currentIndex()
+        if current.isValid() and not _QDir.match(filters, model.fileName(current)):
+            view.setCurrentIndex(QModelIndex())
+    model.release(filters)
+    model.setNameFilters(filters)
+
+
 class HuFileModel(QFileSystemModel):
     """Magyar oszlopfejlécek és méretek; képeknél és videóknál előkép az ikon helyett."""
     HEADERS = ("Név", "Méret", "Típus", "Módosítva")
+
+    def release(self, filters):
+        """Szűrés előtt: a Qt nem rejti el azt a mappát, amelyikre bármelyik nézet még hivatkozik (kijelölés, egér,
+        a nézet saját jegyzete), ezért a kiszűrendő elemekre mutató hivatkozások itt érvénytelenné válnak."""
+        from PyQt6.QtCore import QModelIndex
+        root = self.index(self.rootPath())
+        held = [i for i in self.persistentIndexList()
+                if filters and i.parent() == root and not _QDir.match(filters, self.fileName(i))]
+        self.changePersistentIndexList(held, [QModelIndex()] * len(held))
 
     def set_thumbs(self, loader):
         old = getattr(self, "thumbs", None)
@@ -1308,7 +1333,7 @@ class FilesPage(QWidget):
     # --- szűrés, rejtett fájlok
     def _filter(self, text):
         text = text.strip()
-        self.model.setNameFilters([f"*{text}*"] if text else [])
+        filter_names(self.model, (self.tree, self.icons), [f"*{text}*"] if text else [])
 
     def _apply_hidden(self):
         from PyQt6.QtCore import QDir

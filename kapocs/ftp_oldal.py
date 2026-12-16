@@ -10,7 +10,7 @@ import html
 
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
-from .fajlkezelo import FileOps, HuFileModel, IconNameDelegate, ask_name, move_to_trash  # noqa: F401
+from .fajlkezelo import FileOps, HuFileModel, filter_names, IconNameDelegate, ask_name, move_to_trash  # noqa: F401
 from .utkozes import FolderDrop, ask_transfer, transfer
 from .atvitel import TransferPanel
 from .meghajtok import Drive, usable_drives, HOME_KEY
@@ -326,7 +326,7 @@ class FilePanel(QFrame):
         self.sort_btn.setText(dict(SORTS).get(hdr.sortIndicatorSection(), "Rendezés"))
 
     def _filter(self, text):
-        self.model.setNameFilters(wildcard(text))
+        filter_names(self.model, (self.tree, self.grid), wildcard(text))
         self._notify.start()
 
     def refresh_look(self):
