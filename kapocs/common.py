@@ -1,6 +1,7 @@
 """Közös alapok: importok, beállítás-konstansok, segédfüggvények, ikonok."""
 
 import hashlib
+import html as _html_mod
 import http.client
 import io
 import json
@@ -51,7 +52,7 @@ except ImportError:
 
 APP_ID = "kapocs"
 APP_NAME = "Kapocs"
-APP_VERSION = "3.2.3"
+APP_VERSION = "3.2.4"
 APP_AUTHORS = "Pezo"
 APP_PLATFORM = "CachyOS + KDE Plasma"          # erre a rendszerre készült (Kezdőlap fejléce, Névjegy)
 AUTOSTART_FILE = os.path.expanduser(f"~/.config/autostart/{APP_ID}.desktop")
@@ -290,6 +291,21 @@ def save_dir() -> str:
         if os.path.isdir(d):
             return d                     # lehúzott meghajtó / törölt mappa: inkább a Letöltések
     return downloads_dir()
+
+
+def plain_html(text: str) -> str:
+    """Idegentől kapott szöveg üzenetablakba: szó szerint látszik, formázás és hivatkozás nélkül."""
+    return "<span style='white-space:pre-wrap'>" + _html_mod.escape(str(text)).replace("\n", "<br>") + "</span>"
+
+
+def protect_settings(settings):
+    """A beállításfájlt (PIN, naptárcím, jelszavak) csak a tulajdonosa olvashassa."""
+    try:
+        settings.sync()
+        if os.path.isfile(settings.fileName()):
+            os.chmod(settings.fileName(), 0o600)
+    except OSError:
+        pass
 
 
 def short_path(path: str) -> str:

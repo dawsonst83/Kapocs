@@ -136,7 +136,8 @@ def configure_desktop_cards(page, screen_width, area="teljes", screen_height=108
     if has_saved_layout and saved_columns != columns:
         save_layout(settings, dash.layout_data)
     if area == "szabad":
-        apply_initial_layout(dash, settings, columns, screen_width, screen_height)
+        dash.initial = lambda: apply_initial_layout(dash, settings, columns, screen_width, screen_height)
+        dash.initial()
     settings.setValue("home/layout_columns", columns)
     settings.sync()
     dash.settings = settings

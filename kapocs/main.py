@@ -1,4 +1,5 @@
 """A vezérlő (tálca, értesítések, küldések összehangolása) és az indítás."""
+import html
 import subprocess
 
 from .common import *  # noqa: F401,F403
@@ -51,6 +52,7 @@ class Controller:
         self.last_notification = None
         self.notification_page = None
         self.settings = QSettings(APP_ID, APP_ID)
+        protect_settings(self.settings)
         self.notices = NoticeCenter(self.settings)
         add_new_services(self.settings)             # pl. a Gmail egyszer bekapcsol a frissítés után
         self.services = [Service(**d) for d in enabled_services(self.settings)]
@@ -507,17 +509,19 @@ class Controller:
         box = QMessageBox(self.window)
         box.setWindowTitle(f"Fájl érkezik – {APP_NAME}")
         box.setIcon(QMessageBox.Icon.Question)
-        box.setText(f"<b>{req.sender.alias}</b> ({req.sender.describe()}) "
+        # a nevet és a fájlneveket a küldő adja meg: formázásként ne érvényesüljenek
+        box.setText(f"<b>{html.escape(req.sender.alias)}</b> ({html.escape(req.sender.describe())}) "
                     f"fájlt szeretne küldeni neked:")
-        box.setInformativeText(f"{shown}\n\nÖsszesen: {len(names)} fájl, {human_size(req.total)}\n"
-                               f"Ide kerülnek: {short_path(save_dir())}")
+        box.setInformativeText(plain_html(f"{shown}\n\nÖsszesen: {len(names)} fájl, {human_size(req.total)}\n"
+                                          f"Ide kerülnek: {short_path(save_dir())}"))
         trust = None
         if req.verified:
             trust = QCheckBox("Ettől az eszköztől mindig fogadd el, kérdés nélkül")
             box.setCheckBox(trust)
         yes = box.addButton("Elfogadás", QMessageBox.ButtonRole.AcceptRole)
-        box.addButton("Elutasítás", QMessageBox.ButtonRole.RejectRole)
-        box.setDefaultButton(yes)
+        no = box.addButton("Elutasítás", QMessageBox.ButtonRole.RejectRole)
+        # gépelés közben felugorva egy véletlen Enter ne fogadjon el semmit
+        box.setDefaultButton(no)
         timer = QTimer(box)
         timer.setSingleShot(True)
         timer.timeout.connect(box.reject)
@@ -570,8 +574,8 @@ class Controller:
         self.show_window(self.window.nearby_index)
         box = QMessageBox(self.window)
         box.setWindowTitle(f"Üzenet – {APP_NAME}")
-        box.setText(f"<b>{sender.alias}</b> üzenete:")
-        box.setInformativeText(text)
+        box.setText(f"<b>{html.escape(sender.alias)}</b> üzenete:")
+        box.setInformativeText(plain_html(text))
         box.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         copy = box.addButton("Másolás", QMessageBox.ButtonRole.ActionRole)
         box.addButton("Bezárás", QMessageBox.ButtonRole.RejectRole)

@@ -413,6 +413,7 @@ class DesktopDashboard(DashWidget):
         self.moved = []
         self.default_span_scale = 1.0
         self.viewport_height = 0
+        self.initial = None                  # a kezdőelrendezést beállító függvény (szabad asztali módban)
         self.beside = 0                      # ettől jobbra most egy programablak van; 0: nincs
         self.arranging = False
         self.wanted_height = 0
@@ -688,6 +689,10 @@ class DesktopDashboard(DashWidget):
         self.pinned.clear()
         self.settings.remove(self.positions_key + "_pinned")
         super().reset()
+        if self.initial is not None:         # „Alaphelyzet”: ugyanaz, mint az első indításkor
+            self.initial()
+            self.load_positions()
+            self.changed.emit()
 
 
 class WindowDashboard(DesktopDashboard):

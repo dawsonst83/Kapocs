@@ -26,7 +26,10 @@ from .torrent import (torrent_available, torrent_install_hint, seed_settings, SE
 
 # ---------------------------------------------------------------- mentés / visszatöltés
 _SKIP_KEYS = ("vpn/", "geometry", "last", "lock/", "weather/last", "weather/geo/", "files/last/",
-              "app/last_version", "update/", "history", "web/tabs/")
+              "app/last_version", "update/", "history", "web/tabs/",
+              # titkok és bizalmi adatok: ne kerüljenek a mentésbe, és idegen mentésből se jöjjenek be
+              "web/pin", "web/sessions", "coolercontrol/password", "ls/trusted",
+              "router/trusted_certificates", "cal/cache")
 
 
 def _skip(key: str) -> bool:
@@ -39,7 +42,8 @@ def export_settings(st, path: str):
     vals = {k: v for k, v in vals.items() if isinstance(v, (str, int, float, bool, list)) or v is None}
     data = {"kapocs": APP_VERSION, "mentve": datetime.now().isoformat(timespec="seconds"), "values": vals}
     tmp = path + ".resz"
-    with open(tmp, "w", encoding="utf-8") as f:
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)       # a naptár titkos címe benne lehet
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
     os.replace(tmp, path)
 

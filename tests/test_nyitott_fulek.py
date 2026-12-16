@@ -70,6 +70,42 @@ def test_megnyitott_program_fule_bezarhato(app, monkeypatch):
         m.closed = True
 
 
+def test_ful_egy_kattintasra_valt(app):
+    """Akkor is, ha kattintás közben elvész a fókusz, vagy az egér lecsúszik a fülről."""
+    from PyQt6.QtCore import QPoint, Qt
+    from PyQt6.QtGui import QIcon
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QHBoxLayout, QLineEdit, QWidget
+    from kapocs.desktop.programablak import HeaderTab
+    window, other, chosen, closed = QWidget(), QLineEdit(), [], []
+    row = QHBoxLayout(window)
+    tab = HeaderTab("Firefox", QIcon(), None, lambda: closed.append(1))
+    row.addWidget(tab)
+    tab.chosen.connect(lambda: chosen.append(1))
+    window.show()
+    other.show()
+    left = Qt.MouseButton.LeftButton
+    window.activateWindow()
+    tab.setFocus()
+    app.processEvents()
+    QTest.mousePress(tab, left)
+    other.activateWindow()
+    app.processEvents()
+    QTest.mouseRelease(tab, left)
+    assert len(chosen) == 1
+    QTest.mousePress(tab, left)
+    QTest.mouseMove(tab, QPoint(-5, 5))
+    QTest.mouseRelease(tab, left, pos=QPoint(-5, 5))
+    assert len(chosen) == 2
+    tab.click()                                              # billentyűzet
+    assert len(chosen) == 3
+    QTest.mouseClick(tab.close_button, left)                 # az X nem vált, csak bezár
+    QTest.mouseClick(tab, Qt.MouseButton.MiddleButton)
+    assert len(chosen) == 3 and len(closed) == 2
+    window.close()
+    other.close()
+
+
 def test_ablakcimbol_a_tevekenyseg():
     from kapocs.desktop.programablak import window_activity as act
     assert act("YouTube - Zene — Mozilla Firefox", "Firefox") == "YouTube - Zene"
@@ -123,3 +159,48 @@ def test_lejatszo_figyelese_valodi_buszon(tmp_path):
     run = subprocess.run(["dbus-run-session", "--", sys.executable, str(script)], capture_output=True, text=True,
                          timeout=60, env=env)
     assert run.stdout.splitlines() == ["'Dal – Előadó' 'Dal – Előadó' ''", "'' '' ''", "'' '' ''"], run.stderr
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="nincs node")
+def test_valtas_utan_ujra_elohozza_ha_kell(app, monkeypatch, tmp_path):
+    """A valódi KWin-szkript egy utánzott KWinben, amely az első előhozást elveszíti."""
+    from PyQt6.QtWidgets import QHBoxLayout, QWidget
+    from kapocs.desktop import programablak as pa
+    monkeypatch.setattr(pa, "QDBusConnection", SimpleNamespace(
+        sessionBus=lambda: SimpleNamespace(registerObject=lambda *a: False, unregisterObject=lambda *a: None),
+        RegisterOption=SimpleNamespace(ExportAllSlots=0)))
+    scripts, gone = [], []
+    monkeypatch.setattr(pa, "_run_script", lambda name, source: scripts.append((name, source)) or True)
+    monkeypatch.setattr(pa, "_unload", gone.append)
+    w = QWidget()
+    w.ctrl = SimpleNamespace(locked=False)
+    w.home_page = SimpleNamespace(header_layout=QHBoxLayout(w))
+    m = pa.QuickWindows(w)
+    try:
+        for token in ("a", "b"):
+            m.entries[token] = {"item": {"label": "Firefox", "target": "firefox", "kind": "app"},
+                                "id": None, "button": None}
+            m.windowEvent(token, "open", "ablak-" + token)
+        m.entries["b"]["button"].chosen.emit()
+        assert m.active == "b" and m.switch_script == scripts[0][0] and not gone
+        m.entries["a"]["button"].chosen.emit()
+        assert m.active == "a" and gone == [scripts[0][0]]                   # az előző már nem szól bele
+    finally:
+        app.removeEventFilter(m)
+        app.aboutToQuit.disconnect(m.close)
+        m.closed = True
+    fake = """
+const sets = [], target = {internalId: "ablak-b", minimized: true};
+let active = {internalId: "kapocs"}, lose = LOSE;
+const workspace = {windowList: () => [target], raiseWindow() {},
+    get activeWindow() { return active; },
+    set activeWindow(w) { sets.push(1); if (lose-- > 0) return; active = w; }};
+class QTimer { constructor() { this.timeout = {connect: f => { this.f = f; }}; }
+    start() { this.t = setInterval(() => this.f(), this.interval); } stop() { clearInterval(this.t); } }
+{ SCRIPT }
+setTimeout(() => console.log(active.internalId, sets.length, target.minimized), 500);
+"""
+    for lose, expected in ((0, "ablak-b 1 false"), (1, "ablak-b 2 false"), (2, "ablak-b 3 false")):
+        path = tmp_path / f"kwin{lose}.js"
+        path.write_text(fake.replace("LOSE", str(lose)).replace("SCRIPT", scripts[0][1]), encoding="utf-8")
+        assert subprocess.run(["node", str(path)], capture_output=True, text=True, timeout=20).stdout.strip() == expected

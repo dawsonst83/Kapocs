@@ -1,5 +1,15 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.2.4
+- A megnyitott programok és a webkártyák fülei között egyetlen kattintás is mindig vált: a váltás már az egérgomb lenyomásakor megtörténik.
+- Új alapértelmezett Kezdőlap asztali módban: időjárás, naptár, processzor, videókártya, hálózat, memória, átvitelek, programok, tisztítás, hűtés és frissítések a bal oldalon, a jobb oldal a programoké. Csak új telepítésnél és a szerkesztés Alaphelyzet gombjára áll be, a már elrendezett Kezdőlap nem változik.
+- Biztonság: a telefon böngészőjéből a rejtett fájlok és mappák (például kulcsok, böngészőadatok) kézzel beírt címmel sem érhetők el, és oda feltölteni sem lehet.
+- Biztonság: a beállításfájlt és a beállítások mentését csak a saját felhasználó olvashatja. A mentésbe nem kerül bele a telefonos PIN, a párosított és a megbízható eszközök listája, a CoolerControl jelszava és a naptár eseményei.
+- Biztonság: sok hibás PIN után a telefonos párosítás minden eszköznek szünetel, és a 90 napja nem használt telefont újra párosítani kell.
+- Biztonság: a közeli fájlfogadás az internetről érkező kapcsolatot nem fogadja, és megszakítja a küldést, ha a bejelentett méretnél több adat jönne. A fájl elfogadásához rá kell kattintani, egy véletlen Enter már nem fogadja el.
+- A Programok kártyán a Kapocsból indított programok (például a Claude) a saját nevükön szerepelnek, nem egy második „Kapocs” sorban.
+- A Processzor kártyáról kikerült a fogyasztás: a Linux ezt az adatot biztonsági okból csak a rendszergazdának adja ki, a korlátozás feloldása pedig nem ér ennyit.
+
 ## 3.2.3
 - E-mailes emlékeztető a naptárban: az új esemény ablakában az „E-mail nekem” mezőben választható, mennyivel előtte jöjjön a levél. A Google küldi a saját Google-címre, akkor is, ha a gép ki van kapcsolva. Aki már összekötötte a Google Naptárral, annak egyszer frissítenie kell a szkriptet: Beállítások → Kezdőlap → Írás a Google Naptárba, a lépések ott olvashatók.
 - A bal sáv ikonjai egérrel fel-le húzhatók a vonalakkal elválasztott csoportjukon belül. A sorrend újraindítás után is megmarad.

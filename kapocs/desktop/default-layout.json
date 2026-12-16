@@ -1,133 +1,120 @@
 {
   "span": {
+    "messages": 13,
     "weather": 9,
-    "calendar": 9,
+    "calendar": 12,
     "cpu": 9,
-    "gpu": 9,
+    "gpu": 12,
     "mem": 5,
     "net": 9,
     "cooling": 5,
-    "openrgb": 5,
-    "konsole": 12,
-    "backup": 8,
+    "openrgb": 9,
+    "konsole": 7,
+    "backup": 9,
     "programs": 9,
-    "history": 9,
-    "devices": 8,
-    "updates": 9,
+    "history": 7,
+    "devices": 7,
+    "updates": 7,
     "clean": 5,
     "system-drive": 5,
-    "extra-drive-2": 5,
-    "extra-drive-1": 5
+    "extra-drive-1": 5,
+    "extra-drive-2": 5
   },
   "height": {
-    "weather": 325,
-    "calendar": 326,
-    "cpu": 316,
-    "gpu": 316,
-    "mem": 116,
-    "net": 301,
-    "cooling": 169,
+    "weather": 289,
+    "calendar": 289,
+    "cpu": 292,
+    "gpu": 326,
+    "mem": 314,
+    "net": 315,
+    "cooling": 187,
     "openrgb": 247,
     "konsole": 237,
     "backup": 328,
-    "programs": 286,
-    "history": 297,
-    "updates": 285,
-    "clean": 148,
+    "programs": 360,
+    "history": 311,
+    "updates": 361,
+    "clean": 163,
     "system-drive": 162,
-    "extra-drive-2": 164,
-    "extra-drive-1": 148
+    "extra-drive-1": 148,
+    "extra-drive-2": 164
   },
   "rowspan": {},
   "order": [
+    "messages",
     "weather",
     "calendar",
-    "net",
     "cpu",
     "gpu",
-    "cooling",
     "mem",
-    "extra-drive-1",
-    "extra-drive-2",
-    "system-drive",
-    "history",
+    "net",
+    "cooling",
     "openrgb",
+    "konsole",
+    "backup",
     "programs",
-    "clean",
+    "history",
     "devices",
     "updates",
-    "konsole",
-    "backup"
+    "clean",
+    "system-drive",
+    "extra-drive-1",
+    "extra-drive-2"
   ],
   "hidden": [
+    "openrgb",
     "devices",
     "backup",
-    "konsole"
+    "konsole",
+    "messages",
+    "system-drive",
+    "extra-drive-1",
+    "extra-drive-2"
   ],
   "positions": {
-    "cpu": [
+    "weather": [
       0,
-      343
+      0
     ],
     "calendar": [
-      633,
-      4
+      636,
+      0
+    ],
+    "cpu": [
+      0,
+      297
     ],
     "gpu": [
-      633,
-      343
+      639,
+      297
+    ],
+    "mem": [
+      639,
+      631
     ],
     "net": [
       0,
-      673
+      631
+    ],
+    "cooling": [
+      639,
+      1124
     ],
     "programs": [
       0,
-      988
-    ],
-    "updates": [
-      633,
-      988
-    ],
-    "system-drive": [
-      1266,
-      4
-    ],
-    "extra-drive-1": [
-      1266,
-      180
-    ],
-    "konsole": [
-      2196,
-      471
-    ],
-    "weather": [
-      0,
-      4
+      954
     ],
     "history": [
-      633,
-      677
+      991,
+      631
     ],
-    "extra-drive-2": [
-      1266,
-      343
-    ],
-    "mem": [
-      1266,
-      521
+    "updates": [
+      991,
+      950
     ],
     "clean": [
-      1266,
-      677
-    ],
-    "openrgb": [
-      1266,
-      845
-    ],
-    "cooling": [
-      1258,
-      1104
+      639,
+      953
     ]
   },
   "columns": 48,

@@ -29,7 +29,7 @@ from .kezdolap_openrgb import OpenRGBCard
 from .kezdolap_konsole import KonsoleCard
 from .kezdolap_halozat import NetworkCard
 from .kezdolap_gpu import GpuDetails, HardwareDetails
-from .rendszer import CpuPowerMeter, fmt_uptime, system_uptime
+from .rendszer import fmt_uptime, system_uptime
 from .kezdolap_mentes import BackupStatusCard
 from .folyamatok import ProcessSampler, LoadWatcher  # noqa: F401
 from PyQt6.QtWidgets import QBoxLayout  # noqa: E402
@@ -385,11 +385,9 @@ class HomePage(QWidget):
         self.cpu_name = self._muted(cpu_model())
         self.cpu_name.setWordWrap(True)
         self.c_cpu.lay.addWidget(self.cpu_name)
-        self.cpu_power = CpuPowerMeter()
         self.cpu_details = HardwareDetails(
-            (("temp", "Hőmérséklet"), ("power", "Fogyasztás"), ("uptime", "Üzemidő")), 3)
+            (("temp", "Hőmérséklet"), ("uptime", "Üzemidő")), 2)
         self.cpu_details.metrics["uptime"].setToolTip("A rendszer indulása óta eltelt idő")
-        self.cpu_details.metrics["power"].setToolTip("CPU-csomag átlagos fogyasztása a legutóbbi két minta között")
         self.c_cpu.lay.addWidget(self.cpu_details)
         self.cpu_big = big_label()
         self.c_cpu.lay.addWidget(self.cpu_big)
@@ -913,10 +911,8 @@ class HomePage(QWidget):
                      if ghz else "")
             self.cpu_big.setText(f"{c:.0f}%{extra}")
         t = cpu_temp()
-        power = self.cpu_power.sample()
         self.cpu_details.set_values({
             "temp": f"{t:.0f} °C" if t is not None else "–",
-            "power": f"{power:.1f}".replace(".", ",") + " W" if power is not None else "–",
             "uptime": fmt_uptime(system_uptime()),
         })
         fans = board_fans()

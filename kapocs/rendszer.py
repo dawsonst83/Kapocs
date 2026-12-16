@@ -84,43 +84,6 @@ class CpuMeter:
         return loads.get("cpu")
 
 
-class CpuPowerMeter:
-    """Processzorcsomagok átlagos fogyasztása két RAPL-energiaminta között."""
-
-    def __init__(self, root="/sys/class/powercap"):
-        zones = {}
-        folders = _glob.glob(os.path.join(root, "*-rapl*:*"))
-        for folder in sorted(folders, key=lambda path: ("-mmio:" in path, path)):
-            if os.path.basename(folder).count(":") != 1:
-                continue
-            name = _read(os.path.join(folder, "name"))
-            energy = os.path.join(folder, "energy_uj")
-            if name.startswith("package-") and (name not in zones or _read_int(zones[name][0]) is None):
-                zones[name] = (energy, _read_int(os.path.join(folder, "max_energy_range_uj")))
-        self.zones = tuple(zones.values())
-        self.previous = {}
-
-    def sample(self, now=None):
-        now = time.monotonic() if now is None else now
-        current = {}
-        watts = []
-        for path, maximum in self.zones:
-            energy = _read_int(path)
-            if energy is None:
-                continue
-            current[path] = (now, energy)
-            previous = self.previous.get(path)
-            if previous is None or now <= previous[0]:
-                continue
-            delta = energy - previous[1]
-            if delta < 0 and maximum and 0 <= energy < maximum and previous[1] < maximum:
-                delta += maximum
-            if delta >= 0:
-                watts.append(delta / (1e6 * (now - previous[0])))
-        self.previous = current
-        return sum(watts) if watts else None
-
-
 def system_uptime(path="/proc/uptime"):
     fields = _read(path).split()
     try:

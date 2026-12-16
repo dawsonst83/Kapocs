@@ -14,6 +14,8 @@ from datetime import date as _wdate, timedelta as _wtd
 
 WEB_PORT = 53318
 COOKIE = "kapocs"
+SESSION_DAYS = 90                # ennyi nap használat nélkül újra párosítani kell
+PIN_TOTAL_FAILS, PIN_PAUSE = 20, 900      # bármennyi eszközről összesen ennyi hiba után szünetel a párosítás (mp)
 
 
 def _esc(s) -> str:
@@ -107,6 +109,7 @@ class WebCompanion:
         self.bridge = WebBridge(ctrl)
         self.httpd = None
         self.fails = {}                              # ip -> (db, tiltás vége)
+        self.total_fails, self.pause_until = 0, 0.0  # minden cím együtt: a címét váltogató próbálkozó ellen
         self.cpu, self.net = CpuMeter(), NetMeter()
         self.lock = threading.RLock()
 
@@ -182,6 +185,10 @@ class WebCompanion:
             s = d.get(key)
             if not s:
                 return None
+            if time.time() - s.get("last", 0) > SESSION_DAYS * 86400:
+                d.pop(key)
+                self.save_sessions(d)
+                return None
             if time.time() - s.get("last", 0) > 600:          # 10 percenként jegyzi a használatot
                 s["last"] = time.time()
                 self.save_sessions(d)
@@ -199,13 +206,18 @@ class WebCompanion:
     def try_pin(self, ip, pin, name):
         with self.lock:
             n, until = self.fails.get(ip, (0, 0))
+            until = max(until, self.pause_until)
             if time.time() < until:
                 return None, f"Túl sok hibás próbálkozás. Várj {int(until - time.time()) + 1} mp-et."
-            if not secrets.compare_digest(str(pin), self.pin()):
+            if not secrets.compare_digest(str(pin).encode(), self.pin().encode()):
                 n += 1
+                self.total_fails += 1
+                if self.total_fails >= PIN_TOTAL_FAILS:
+                    self.total_fails, self.pause_until = 0, time.time() + PIN_PAUSE
                 self.fails[ip] = (n, time.time() + (30 * (n - 4) if n >= 5 else 0))
                 return None, "Hibás PIN-kód."
             self.fails.pop(ip, None)
+            self.total_fails = 0
             token = secrets.token_urlsafe(32)
             d = self.sessions()
             d[_sha(token)] = dict(name=(name or "Telefon")[:40], created=time.time(), last=time.time(), ip=ip)
@@ -236,10 +248,16 @@ class WebCompanion:
         return out
 
     def allowed(self, path: str):
+        """A valódi útvonal, ha a böngészhető helyek valamelyikén van; különben None.
+        Rejtett fájl és mappa (.ssh, .config, böngészőprofil…) kézzel beírt címmel sem érhető el:
+        onnan kulcsokat lehetne elvinni, oda pedig bejelentkezéskor lefutó fájlt lehetne tenni."""
         real = os.path.realpath(path)
         for _n, r in self.roots():
             rr = os.path.realpath(r)
-            if real == rr or real.startswith(rr.rstrip(os.sep) + os.sep):
+            if real == rr:
+                return real
+            base = rr.rstrip(os.sep) + os.sep
+            if real.startswith(base) and not any(p.startswith(".") for p in real[len(base):].split(os.sep)):
                 return real
         return None
 
@@ -483,6 +501,7 @@ class _WebHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Frame-Options", "DENY")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy",
                          "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
@@ -618,7 +637,7 @@ class _WebHandler(BaseHTTPRequestHandler):
             return self._send(403, "Nincs jogosultság.")
         folder = self.app.allowed(q.get("p", ""))
         name = os.path.basename(_unquote(q.get("name", "")).replace("\\", "/")).strip()
-        if not folder or not os.path.isdir(folder) or name in ("", ".", ".."):
+        if not folder or not os.path.isdir(folder) or not name or name.startswith("."):
             return self._send(400, "Hibás cél.")
         try:
             n = int(self.headers.get("Content-Length") or -1)

@@ -77,8 +77,8 @@ def test_initial_desktop_layout_preserves_existing_edits(app, tmp_path, monkeypa
         assert initial.dash.height_of("disk:/") == 162
         assert initial.dash.height_of("disk:/demo/a") == 148
         if free_position:
-            assert initial.dash.positions["calendar"] == (633, 4)
-            assert initial.dash.positions["disk:/demo/a"] == (1266, 180)
+            assert initial.dash.positions["calendar"] == (636, 0)
+            assert "disk:/demo/a" in initial.dash.layout_data["hidden"]
         else:
             assert initial.dash.positions == {}
 
@@ -323,20 +323,8 @@ def test_quick_launch_places_windows_in_the_usable_right_pane():
 
 
 
-def test_cpu_power_uses_package_energy_and_handles_rollover(tmp_path):
-    from kapocs.rendszer import CpuPowerMeter, fmt_uptime, system_uptime
-
-    for zone, name in (("intel-rapl:0", "package-0"), ("intel-rapl-mmio:0", "package-0"),
-                       ("intel-rapl:0:0", "core")):
-        folder = tmp_path / zone
-        folder.mkdir()
-        (folder / "name").write_text(name)
-        (folder / "energy_uj").write_text("90000000")
-        (folder / "max_energy_range_uj").write_text("100000000")
-    power = CpuPowerMeter(str(tmp_path))
-    assert power.sample(now=20) is None
-    (tmp_path / "intel-rapl:0" / "energy_uj").write_text("40000000")
-    assert power.sample(now=22) == 25.0
+def test_system_uptime(tmp_path):
+    from kapocs.rendszer import fmt_uptime, system_uptime
 
     uptime = tmp_path / "uptime"
     uptime.write_text("90062.5 0.1")
@@ -468,3 +456,49 @@ def test_quick_window_shortcuts_take_priority_over_tabs_inside_kapocs(app, monke
     finally:
         app.removeEventFilter(manager)
         app.aboutToQuit.disconnect(manager.close)
+
+
+def test_kezdoelrendezes_es_alaphelyzet(app, tmp_path):
+    """Az első indítás és az Alaphelyzet gomb ugyanazt az átfedés nélküli elrendezést adja."""
+    import json
+    from pathlib import Path
+    from kapocs import desktop
+    from kapocs.desktop.default_layout import apply_initial_layout
+    from kapocs.desktop.szabad_racs import fit_grid_to_width
+
+    preset = json.loads((Path(desktop.__file__).parent / "default-layout.json").read_text(encoding="utf-8"))
+    assert not [k for k in preset["order"] if k.startswith(("web-", "disk:"))]        # személyes kártya nincs benne
+    original = kezdolap.COLS, kezdolap_racs.COLS, kezdolap_racs.SIZES, kezdolap_racs.SNAP
+    try:
+        settings = QSettings(str(tmp_path / "uj.ini"), QSettings.Format.IniFormat)
+        cards = {key: (QLabel(key), key) for key in preset["order"] if "drive" not in key}
+        cards["disk:/"] = (QLabel("rendszer"), "rendszer")
+        dash = DesktopDashboard(settings, cards, {key: 3 for key in cards})
+        columns = fit_grid_to_width(dash, 3440)
+        dash.initial = lambda: apply_initial_layout(dash, settings, columns, 3440, 1440)
+        dash.initial()
+        dash.load_positions()
+        dash.resize(3374, 1330)
+        dash.show()
+        dash.place(3374)
+        app.processEvents()
+
+        def shape():
+            return {key: cards[key][0].geometry().getRect() for key in dash.visible_ids()}
+        first = shape()
+        assert set(first) == set(preset["positions"]) and "disk:/" in dash.layout_data["hidden"]
+        assert all(list(first[key][:2]) == preset["positions"][key] for key in first)
+        boxes = [cards[key][0].geometry() for key in first]
+        assert not any(a.intersects(b) for i, a in enumerate(boxes) for b in boxes[i + 1:])
+        dash.positions["weather"] = (1700, 600)
+        dash.layout_data["hidden"].append("cpu")
+        dash.save_positions()
+        dash._store()
+        dash.reset()
+        dash.place(3374)
+        dash.grid.activate()
+        app.processEvents()
+        assert shape() == first
+        dash.close()
+    finally:
+        kezdolap.COLS, kezdolap_racs.COLS, kezdolap_racs.SIZES, kezdolap_racs.SNAP = original

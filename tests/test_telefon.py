@@ -295,3 +295,64 @@ def test_connected_device_displays_kde_connect_address_and_actions(app):
     card.set(kdc.devices()[0])
     assert card.connection.isHidden() and card.status.net.isHidden()
     assert card.clipboard_btn.isHidden() and card.sms_btn.isHidden()
+
+
+def test_rejtett_fajl_a_telefonrol_sem_erheto_el(web, tmp):
+    """Kézzel beírt címmel sem olvasható ki kulcs, és nem tehető fájl az automatikusan indulók közé."""
+    root = os.path.join(tmp, "gyoker")
+    os.makedirs(os.path.join(root, ".ssh"))
+    os.makedirs(os.path.join(root, ".config", "autostart"))
+    open(os.path.join(root, ".ssh", "kulcs"), "w").write("titok")
+    os.symlink(os.path.join(root, ".ssh"), os.path.join(root, "al", "link"))
+    _st, cookie, _ = login()
+    ck = {"Cookie": f"kapocs={cookie}"}
+    for path in (".ssh/kulcs", "al/link/kulcs"):
+        assert req("GET", "/letoltes?p=" + os.path.join(root, path), headers=ck)[0] == 404
+    csrf = re.search(rb'name="csrf" content="([^"]+)"', req("GET", "/", headers=ck)[2]).group(1).decode()
+    ck["X-CSRF"] = csrf
+    auto = os.path.join(root, ".config", "autostart")
+    assert req("PUT", f"/feltoltes?p={auto}&name=rossz.desktop", b"x", ck)[0] == 400
+    assert req("PUT", f"/feltoltes?p={root}&name=.bashrc", b"x", ck)[0] == 400
+    assert req("PUT", f"/feltoltes?p={root}&name=jo.txt", b"x", ck)[0] == 200
+    assert os.listdir(auto) == [] and not os.path.exists(os.path.join(root, ".bashrc"))
+
+
+def test_pin_probalgatas_tobb_cimrol_es_lejart_parositas(web):
+    from kapocs import web as W
+    for i in range(W.PIN_TOTAL_FAILS):
+        assert web.try_pin(f"192.168.1.{i}", "000000", "x")[0] is None
+    token, err = web.try_pin("192.168.1.200", "123456", "x")             # friss címről, jó PIN-nel sem
+    assert token is None and "Túl sok" in err
+    web.pause_until = 0
+    token, _ = web.try_pin("192.168.1.200", "123456", "x")
+    assert web.check_session(token)
+    d = web.sessions()
+    next(iter(d.values()))["last"] -= (W.SESSION_DAYS + 1) * 86400
+    web.save_sessions(d)
+    assert web.check_session(token) is None and web.sessions() == {}
+    assert web.try_pin("192.168.1.201", "ékezet", "x")[0] is None
+
+
+def test_mentesbe_nem_kerul_titok(app, tmp):
+    import stat
+    from kapocs.beallitasok import export_settings, import_settings
+    from kapocs.common import QSettings, plain_html, protect_settings
+    st = QSettings(os.path.join(tmp, "a.ini"), QSettings.Format.IniFormat)
+    for key in ("web/pin", "web/sessions", "coolercontrol/password", "ls/trusted"):
+        st.setValue(key, "TITOK")
+    st.setValue("weather/city", "Sopron")
+    path = os.path.join(tmp, "ment.json")
+    export_settings(st, path)
+    text = open(path, encoding="utf-8").read()
+    assert "TITOK" not in text and "Sopron" in text and stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    data = json.loads(text)
+    data["values"]["ls/trusted"] = '{"IDEGEN": "x"}'
+    json.dump(data, open(path, "w", encoding="utf-8"))
+    import_settings(st, path)
+    assert st.value("ls/trusted") == "TITOK"                              # idegen mentés nem ad bizalmat
+    os.chmod(st.fileName(), 0o644)
+    protect_settings(st)
+    st.setValue("weather/city", "Győr")
+    st.sync()
+    assert stat.S_IMODE(os.stat(st.fileName()).st_mode) == 0o600          # újraírás után is
+    assert "<img" not in plain_html("<img src=x>\nsor") and "<br>" in plain_html("a\nb")

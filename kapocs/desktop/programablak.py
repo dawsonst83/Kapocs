@@ -10,7 +10,7 @@ import tempfile
 import time
 import uuid
 
-from PyQt6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer, pyqtClassInfo, pyqtSlot
+from PyQt6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer, pyqtClassInfo, pyqtSignal, pyqtSlot
 from PyQt6.QtDBus import QDBusConnection, QDBusMessage
 from PyQt6.QtGui import QIcon, QPalette
 from PyQt6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QInputDialog, QMenu, QStyle, QStyleOptionToolButton,
@@ -427,7 +427,12 @@ def window_activity(caption, label) -> str:
 
 
 class HeaderTab(QToolButton):
-    """Egy megnyitott program vagy webkártya füle a fejlécben; a programokén bezáró X van a jobb felső sarokban."""
+    """Egy megnyitott program vagy webkártya füle a fejlécben; a programokén bezáró X van a jobb felső sarokban.
+
+    chosen: erre a fülre váltanak. Már az egérgomb lenyomásakor jön: váltáskor az ablakok közt vándorol a
+    fókusz, és az elengedésre váró clicked jel ilyenkor elveszhet (kétszer kellett kattintani)."""
+    chosen = pyqtSignal()
+
     def __init__(self, label, icon, parent=None, on_close=None):
         super().__init__(parent)
         self.label, self.on_close, self.close_button = label, on_close, None
@@ -438,6 +443,7 @@ class HeaderTab(QToolButton):
         self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.setToolTip(label)
         self.setAccessibleName(label)
+        self.clicked.connect(lambda: self.chosen.emit())         # billentyűzetről
         self.setStyleSheet(HEADER_TAB_QSS)
         self.setFixedHeight(TAB_HEIGHT)
         self.activity = ""
@@ -504,6 +510,16 @@ class HeaderTab(QToolButton):
         if self.close_button is not None:
             self.close_button.move(self.width() - self.close_button.width() - 2, 2)
 
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            event.accept()
+            self.chosen.emit()
+            return
+        super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        event.accept()                                           # az első lenyomás már váltott
+
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.MouseButton.MiddleButton and self.on_close is not None:
             self.on_close()
@@ -539,6 +555,7 @@ class QuickWindows(QObject):
         self.web_buttons = {}                        # "web:" + kártyaazonosító → gomb, a programok előtt
         self.web_signature = None
         self.quiet_until = 0.0
+        self.switch_script = None
         self.players = None
         if self.registered:
             self.players = PlayerWatcher(self)
@@ -751,7 +768,7 @@ for (const window of Array.from(workspace.windowList())) {{
 
             item = entry["item"]
             button = self.header_button(item["label"], quick_action_icon(item), lambda: self.close_window(token))
-            button.clicked.connect(lambda: self.activate(token))
+            button.chosen.connect(lambda: self.activate(token))
             self.row.addWidget(button)
             entry.update(id=window_id, button=button)
             if self.active is None:
@@ -879,7 +896,7 @@ if (window && window.closeable) window.closeWindow();
         self.web_buttons = {}
         for index, (cid, title, url) in enumerate(signature):
             button = self.header_button(title, webikonok.icon_for(url, title))
-            button.clicked.connect(lambda _=False, cid=cid: self.show_web(cid))
+            button.chosen.connect(lambda cid=cid: self.show_web(cid))
             self.row.insertWidget(index, button)
             self.web_buttons["web:" + cid] = button
         if str(self.active).startswith("web:") and self.active not in self.web_buttons:
@@ -931,17 +948,44 @@ for (const window of Array.from(workspace.windowList()))
         target = entry["id"]
         window_id = json.dumps(target)
         name = "kapocs-quick-switch-" + uuid.uuid4().hex
+        if self.switch_script is not None:          # az előző váltás utóellenőrzése ne szóljon bele az újba
+            _unload(self.switch_script)
+            self.switch_script = None
+        # a Kapocsra kattintás maga is ablakváltás a KWinnek: ha az elvitte a fókuszt, újra előhozza
+        check = "" if keep_focus else """
+    const timers = [];
+    if (typeof QTimer !== "undefined") for (const ms of [80, 250]) {
+        const timer = new QTimer();
+        timers.push(timer);
+        timer.interval = ms;
+        timer.timeout.connect(function () {
+            timer.stop();
+            const active = workspace.activeWindow;
+            if (!active || String(active.internalId) !== String(window.internalId)) {
+                window.minimized = false;
+                workspace.raiseWindow(window);
+                workspace.activeWindow = window;
+            }
+        });
+        timer.start();
+    }"""
         source = f"""
 const window = Array.from(workspace.windowList()).find(candidate => String(candidate.internalId) === {window_id});
 if (window) {{
     window.minimized = false;
-    {"workspace.raiseWindow(window);" if keep_focus else "workspace.activeWindow = window;"}
+    {"workspace.raiseWindow(window);" if keep_focus else "workspace.activeWindow = window;"}{check}
 }}
 """
         if _run_script(name, source):
+            self.switch_script = name
             self.active = token
             self.refresh()
-            self.later(1000, lambda: _unload(name))
+            self.later(1000, lambda: self.end_switch(name))
+
+    def end_switch(self, name):
+        if self.switch_script == name:
+            self.switch_script = None
+            _unload(name)
 
 
 def webcard_column(window):

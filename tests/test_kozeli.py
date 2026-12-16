@@ -77,3 +77,27 @@ def test_tls_hianyaban_nem_indul_http_fogadas(monkeypatch, tmp_path):
     core.start()
     assert not core.running and not core.server_ok and core.httpd is None
     assert "tanúsítvány" in status[-1]
+
+
+def test_tobb_adat_vagy_internetes_kuldo_elutasitva(tmp_path):
+    from types import SimpleNamespace as N
+    from kapocs import localsend as L
+    assert all(L.local_peer(ip) for ip in ("192.168.1.5", "10.0.0.2", "127.0.0.1", "100.64.0.1"))
+    assert not L.local_peer("8.8.8.8")
+    core = L.LocalSendCore("Próba", str(tmp_path), str(tmp_path), N(recv_progress=lambda s: None, recv_done=lambda *a: None),
+                           multicast=False)
+    core.running = True
+    tmp = tmp_path / "resz"
+    tmp.mkdir()
+    item = dict(key="f", name="a.txt", parts=["a.txt"], size=4, type="", preview=None, sha256=None, metadata=None)
+    s = L.LSSession("sid", "192.168.1.5", None, [item], str(tmp))
+    s.tokens = {"f": "t"}
+    core.session = s
+    query = dict(sessionId="sid", fileId="f", token="t")
+    import io
+    big = N(headers={"Content-Length": "9"}, rfile=io.BytesIO(b"x" * 9))
+    assert core._upload(big, query, "192.168.1.5") == 400
+    chunked = N(headers={"Transfer-Encoding": "chunked"}, rfile=io.BytesIO(b"9\r\n" + b"x" * 9 + b"\r\n0\r\n\r\n"))
+    assert core._upload(chunked, query, "192.168.1.5") == 500 and not list(tmp.iterdir())
+    good = N(headers={"Content-Length": "4"}, rfile=io.BytesIO(b"jo!!"))
+    assert core._upload(good, query, "192.168.1.5") == 200 and (tmp_path / "a.txt").read_bytes() == b"jo!!"

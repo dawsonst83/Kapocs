@@ -103,3 +103,24 @@ def test_programok_kartya(app):
     feed.updated.emit(apps[:3])
     assert dlg.tree.topLevelItemCount() == 3
     dlg.timer.stop()
+
+
+def test_kapocsbol_inditott_program_sajat_neven(monkeypatch):
+    """A Claude segédfolyamatai a Kapocs cgroup-ját öröklik: mégse legyen belőlük második „Kapocs” sor."""
+    from kapocs import folyamatok as F
+    me = str(os.getpid())
+
+    def p(comm, ppid, app):
+        return dict(comm=comm, ppid=ppid, ticks=0, rss=1 << 20, rb=0, wb=0, app=app)
+
+    def scan():
+        return {me: p("python3", "1", "kapocs"), "900001": p("QtWebEngineProc", me, "kapocs"),
+                "900002": p("QtWebEngineProc", "900001", "kapocs"), "900003": p("ffmpeg", me, "kapocs"),
+                "900010": p("claude-desktop", "1", "com.anthropic.Claude"),
+                "900011": p("claude-desktop", "900010", "kapocs"), "900012": p("claude-desktop", "900011", "kapocs"),
+                "900020": p("steam", "1", "kapocs"), "900021": p("steamwebhelper", "900020", "kapocs")}
+    sampler = F.ProcessSampler(gpu=False)
+    monkeypatch.setattr(sampler, "_scan", scan)
+    groups = {a["key"]: sorted(a["pids"]) for a in sampler.sample()}
+    assert groups == {"Kapocs": sorted([int(me), 900001, 900002, 900003]),
+                      "com.anthropic.Claude": [900010, 900011, 900012], "steam": [900020, 900021]}

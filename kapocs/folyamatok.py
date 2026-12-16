@@ -326,6 +326,21 @@ class ProcessSampler:
             memo[c] = key
         return key
 
+    @staticmethod
+    def _split_launched(root, procs, memo):
+        """A Kapocsból indított program (pl. Claude, Steam) a Kapocs cgroup-jában marad, vagy csak a fő
+        folyamata kap sajátot. Ami nem a mi gyermekünk, azt a saját folyamatfája szerint csoportosítjuk."""
+        inherited = [pid for pid, p in procs.items() if p["app"].lower() == "kapocs" and pid != root]
+        for pid in inherited:
+            cur, steps = procs[pid]["ppid"], 0
+            while cur in procs and cur != root and steps < 64:
+                cur, steps = procs[cur]["ppid"], steps + 1
+            if cur == root:
+                memo[pid] = "Kapocs"                # segédfolyamat (videó, terminál, élő beszélgetés…)
+        for pid in inherited:
+            if pid not in memo:
+                procs[pid]["app"] = ""
+
     def sample(self):
         now = time.monotonic()
         procs = self._scan()
@@ -343,6 +358,7 @@ class ProcessSampler:
                     cur = procs[cur]["ppid"]
                 if cur == root:
                     memo[pid] = "Kapocs"
+            self._split_launched(root, procs, memo)
         self.pss_cache = {k: v for k, v in self.pss_cache.items() if k in procs}
         for pid in procs:
             key = self._group_key(pid, procs, memo)

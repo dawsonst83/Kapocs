@@ -3,6 +3,8 @@ from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .messenger import *  # noqa: F401,F403
 
+import ipaddress
+
 # ================================================================ LocalSend – protokoll (Qt nélkül)
 # Leírás: https://github.com/localsend/protocol  (v2)
 LS_PORT = 53317
@@ -178,9 +180,20 @@ class LSSession:
         return sum(self.done_bytes.values())
 
 
+def local_peer(ip: str) -> bool:
+    """Helyi hálózatról jön-e a kapcsolat (az internetről érkezőt a fogadás szóba sem állja)."""
+    try:
+        return not ipaddress.ip_address(ip).is_global
+    except ValueError:
+        return False
+
+
 class _LSServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+
+    def verify_request(self, request, client_address):
+        return local_peer(client_address[0])
 
     def handle_error(self, request, client_address):
         pass                                   # megszakadt kapcsolatok: nem kell zaj
@@ -567,6 +580,8 @@ class LocalSendCore:
         if cl is None and "chunked" not in (handler.headers.get("Transfer-Encoding") or "").lower():
             return 400
         length = int(cl) if cl is not None else None
+        if length is not None and length > item["size"]:
+            return 400                             # több, mint amennyit elfogadtak
         part = os.path.join(s.tmp, "resz-" + uuid.uuid4().hex)
         h = hashlib.sha256() if item.get("sha256") else None
         written = 0
@@ -575,6 +590,8 @@ class LocalSendCore:
                 for chunk in self._body_chunks(handler, length):
                     if s.cancelled or s.closed or not self.running:
                         raise _Abort()
+                    if written + len(chunk) > item["size"]:
+                        raise _Abort()             # a bejelentett méretnél több jönne: betelhetne a lemez
                     out.write(chunk)
                     if h:
                         h.update(chunk)

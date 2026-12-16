@@ -151,7 +151,7 @@ def installed_packages(family: str, pkgs: list) -> set:
 
 def package_command(family: str, action: str, pkg: str) -> list:
     """A telepítés / eltávolítás parancsa (pkexec-kel, rootként). [] ha nem értelmezhető."""
-    if not re.fullmatch(r"[A-Za-z0-9@._+-]+", pkg or ""):
+    if not re.fullmatch(r"[A-Za-z0-9@_+][A-Za-z0-9@._+-]*", pkg or ""):
         return []
     if family == "arch":
         args = ["pacman", "-S", "--noconfirm", "--needed", pkg] if action == "install" \
