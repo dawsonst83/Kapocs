@@ -1193,7 +1193,7 @@ class DownloadCard(QFrame):
     def refresh(self):
         d = self.item
         self.title.setText(getattr(d, "final_name", "") or d.name or name_from_url(d.url) or d.url)
-        self.title.setToolTip(self.title.text() + "\n" + url_tooltip(d.url))
+        self.title.setToolTip(plain_html(self.title.text() + "\n" + url_tooltip(d.url)))
         if d.state == "done":
             self.bar.setRange(0, 1000)
             self.bar.setValue(1000)
@@ -1562,7 +1562,7 @@ class VideoCard(DownloadCard):
         super().refresh()
         d = self.item
         self.title.setText(d.name or "YouTube-videó")
-        self.title.setToolTip(self.title.text() + "\n" + url_tooltip(d.url))
+        self.title.setToolTip(plain_html(self.title.text() + "\n" + url_tooltip(d.url)))
         if d.state == "running" and d.note:                   # átalakítás: nincs mit mérni
             self.bar.setRange(0, 0)
             self.percent.setText("…")

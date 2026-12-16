@@ -436,6 +436,11 @@ class MainWindow(QMainWindow):
         self.external_volumes = ExternalVolumes(self)
         self.external_volumes.changed.connect(self.rebuild_drives)
         self.external_volumes.completed.connect(self._volume_completed)
+        self.external_volumes.stopped.connect(self._disk_stopped)
+        self.external_volumes.appeared.connect(lambda names: self.ctrl.notify(
+            "Meghajtó csatlakozott", f"{', '.join(names)}: a bal sávban az ikonjára kattintva nyithatod meg."))
+        self.external_volumes.stopping.connect(lambda label: self.ctrl.notify(
+            "Leállítás folyamatban", f"{label}: a hátralévő adatok kiírása még tart. Még ne húzd ki."))
 
         # telefon / tablet (KDE Connect + webes társoldal)
         self.phone_page = PhonePage(ctrl)
@@ -500,6 +505,7 @@ class MainWindow(QMainWindow):
         self.ftp_index = self.stack.addWidget(self.ftp_page)
         self.group.addButton(self.ftp_btn, self.ftp_index)
         self.ftp_page.changed.connect(lambda: self.rebuild_drives(force=True))
+        self.external_volumes.changed.connect(self.ftp_page.drives_changed)
         QTimer.singleShot(15000, self.cleaner.measure)          # induláskor (kicsit később) mér
         self.clean_timer = QTimer(self)
         self.clean_timer.timeout.connect(self.cleaner.measure)
@@ -919,14 +925,14 @@ class MainWindow(QMainWindow):
             btn = SideButton(drive_icon_for(d), d.describe(), on_drop=lambda paths, d=d: self._drop_on_drive(d, paths),
                              parent=self.drive_box, label=f"{d.label}  {d.path}")
             if d.external:
+                btn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+                btn.customContextMenuRequested.connect(
+                    lambda pos, b=btn, drive=d: self._volume_menu(b, drive, pos))
                 if d.mounted:
-                    btn.setToolTip(d.describe() + "\nJobb kattintás – Leválasztás")
-                    btn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-                    btn.customContextMenuRequested.connect(
-                        lambda pos, b=btn, drive=d: self._volume_menu(b, drive, pos))
+                    btn.setToolTip(d.describe() + "\nJobb kattintás – Leválasztás, leállítás")
                 else:
                     btn.setAcceptDrops(False)
-                    btn.setToolTip(d.describe() + "\nKattintás – Csatolás és megnyitás")
+                    btn.setToolTip(d.describe() + "\nKattintás – Csatolás és megnyitás\nJobb kattintás – Leállítás")
             btn.setFixedWidth(self.side.width() - 14)
             self.group.addButton(btn, 1000 + n)
             self.drive_col.addWidget(btn)
@@ -944,22 +950,49 @@ class MainWindow(QMainWindow):
         if self.ctrl.locked:
             return
         menu = QMenu(self)
-        action = menu.addAction(lucide_icon("eject", "#5D6166"), "Leválasztás")
-        action.setEnabled(drive.device not in self.external_volumes.jobs)
+        action = menu.addAction(lucide_icon("eject", "#5D6166"), "Leválasztás" if drive.mounted else "Csatolás")
+        stop = menu.addAction(lucide_icon("power", "#5D6166"),
+                              "Leválasztás és leállítás" if drive.mounted else "Leállítás (kihúzás előtt)")
+        for a in (action, stop):
+            a.setEnabled(drive.device not in self.external_volumes.jobs)
         chosen = menu.exec(button.mapToGlobal(pos))
         menu.deleteLater()
-        if chosen is action and not self.ctrl.locked and drive in self.drive_ids.values():
+        if chosen not in (action, stop) or self.ctrl.locked or drive not in self.drive_ids.values():
+            return
+        if drive.mounted:                        # közben nem cserélték-e ki alatta
             current = drive_device(drive.path)
-            if current and os.path.realpath(current) == drive.device:
-                self.external_volumes.operate(drive)
+            if not current or os.path.realpath(current) != drive.device:
+                return
+        if chosen is stop:
+            self.external_volumes.stop(drive.device, drive.label)
+        else:
+            self.external_volumes.operate(drive)
+
+    def _disk_stopped(self, label, state, reason):
+        """Csak akkor írja, hogy kihúzható, ha a lemez tényleg eltűnt a rendszerből."""
+        if state == "off":
+            self.ctrl.notify("Kihúzható", f"{label}: leválasztva és leállítva, biztonságosan kihúzhatod.")
+        elif state == "unmounted":
+            self.ctrl.notify("Leválasztva, de nem állt le",
+                             f"{label}: az adatok kiíródtak, de a lemez áram alatt maradt. {reason}".strip())
+        else:
+            self.ctrl.notify("Ne húzd ki", f"{label}: nem sikerült leválasztani, lehet, hogy még használja valami.")
+            QMessageBox.warning(self, APP_NAME, f"Nem sikerült leválasztani: {label}\n"
+                                                f"Lehet, hogy egy program még használja.\n\n{reason}")
+        self.rebuild_drives(force=True)
+        self.home_page.rebuild_disks(force=True)
 
     def _volume_completed(self, dev, action, error):
         if error:
+            self.ftp_page.drive_mounted(dev, ok=False)
             title = "Nem sikerült leválasztani" if action == "unmount" else "Nem sikerült csatolni"
             QMessageBox.warning(self, APP_NAME, f"{title} ({dev}).\n{error[-400:]}")
             return
         self.rebuild_drives(force=True)
         self.home_page.rebuild_disks(force=True)
+        self.ftp_page.drives_changed()
+        if action == "mount" and self.ftp_page.drive_mounted(dev):
+            return                                  # a NAS oldalon kérték: ott nyílt meg
         if action == "mount":
             for index, drive in self.drive_ids.items():
                 if drive.device == dev and drive.usable:

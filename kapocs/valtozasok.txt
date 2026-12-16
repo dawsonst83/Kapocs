@@ -1,5 +1,34 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.2.5
+- Biztonság: az SFTP-szerver azonosítóját a Kapocs az első kapcsolódáskor megjegyzi. Ha később más azonosító jelentkezik, jelszót nem küld, és rákérdez. Ehhez az openssh csomag kell.
+- Biztonság: a közeli fájlküldés ellenőrzi, hogy tényleg az az eszköz válaszol-e, amelyik bejelentkezett. A „mindig elfogadott” eszköz új hálózati címről egyszer újra engedélyt kér.
+- Biztonság: a csevegők oldala magától nem olvashatja a vágólapot. A Ctrl+V továbbra is működik.
+- Biztonság: a Kapocs adatmappáját csak a saját felhasználó olvashatja, és sok nyitva hagyott kapcsolat nem foglalhatja le a telefonos oldalt vagy a fájlfogadást.
+- Biztonság: más gépről hozott beállításmentés nem állíthat be rejtett vagy rendszermappát a kapott fájloknak, és a CoolerControl címét sem írja át.
+- Biztonság: az idegentől kapott nevek (eszköz, fájl, esemény, meghajtó) mindenhol szó szerint jelennek meg, nem formázott szövegként.
+- Egyetlen hibás naptármeghívó már nem állítja le a naptár frissítését.
+- A fájlkezelőben minden meghajtónál keretes, kattintható gombokból áll az útvonal, mint az FTP / NAS oldalon.
+- Az FTP / NAS oldalon a bal oldali gyors elérés a fejléc Gyors elérés gombjával elrejthető és visszahozható.
+- Az FTP / NAS oldal alján új az F2 Átnevezés gomb. Egy kijelölt elemnél a nevét kéri, többnél a tömeges átnevezés nyílik meg.
+- Az FTP / NAS oldalon a szóköz kijelöli a mostani elemet, és a következőre lép, így billentyűzettel több is kijelölhető. Közben a nyilak nem bontják meg a kijelölést, az Esc törli.
+- Az FTP / NAS oldalon mindkét panel fejlécében látszik a meghajtó szabad és teljes mérete.
+- Az FTP / NAS oldalon a másolás (F5) és az áthelyezés (F6) kérdésénél az Igen az alap, így Enterrel azonnal indul. Törlésnél továbbra is a Nem.
+- Az FTP / NAS oldalon egy elem másolásakor és áthelyezésekor a kérdésben a neve is ott van, és rögtön át is írható: a célba már az új néven kerül.
+- A fájlkezelőben minden meghajtónál és az FTP / NAS oldalon is az oldal közepén nyílnak a kérdések: másolás, áthelyezés, törlés, átnevezés, új mappa, ütköző nevek.
+- A másolás és az áthelyezés ablaka a fájlkezelőben minden meghajtónál és az FTP / NAS oldalon is az oldal közepén nyílik meg, és másfélszer szélesebb: a hosszú nevek jobban kiférnek.
+- Külső meghajtó leállítása: a bal sávban a meghajtó jobb gombos menüjében új a „Leválasztás és leállítás”. A lemez összes partícióját leválasztja, leállítja a lemezt, és értesítést küld. Csak akkor írja, hogy kihúzható, ha a lemez tényleg eltűnt a rendszerből. A Kezdőlap meghajtókártyájának gombja is ezt teszi.
+- Értesítés jön arról is, ha külső meghajtót csatlakoztatsz.
+- Az FTP / NAS oldalon a menet közben bedugott külső meghajtó is azonnal megjelenik a lenyílókban. Ha még nincs csatolva, kiválasztáskor a Kapocs csatolja, és ott nyitja meg.
+- A másolás és az áthelyezés sebességgörbéje ugyanolyan lett, mint a Kezdőlap grafikonjai: hullámos vonal kitöltéssel, a csúcsnál és a mostani sebességnél buborékkal.
+- Duplikált fájlok: egyszerűbb választás (Képek, Videók, Minden fájl). A Videók már azokat is megtalálja, amelyeknek csak az eleje vagy a vége más, és kiírja a különbséget; ezekből törlésre semmit nem jelöl ki. Amit a vágáskor újratömörítettek, azt nem ismeri fel.
+- Duplikált fájlok: a kijelöltek véglegesen törlődnek, a Kukába helyezés kikerült. Ha egyik példány sem kell, az összes is törölhető, erre külön figyelmeztet.
+- Duplikált fájlok: a keresés más oldalra váltva is fut tovább, és a végén értesítés jön.
+- A Kezdőlap csak addig görgethető, ameddig kártya van: ha minden kártya kifér, nem gördül tovább az üres részre.
+- Asztali módban a másolás és az áthelyezés füle ugyanakkora, mint a programoké.
+- Hirdetésszűrő a webkártyákon: az ismert reklám- és mérőhálózatok kérései el sem indulnak. Alapból be van kapcsolva; ha egy oldal rosszul működik, a kártya Beállítások menüjében kikapcsolható.
+- A webkártya címsorába kattintva a teljes cím kijelölődik, így azonnal másolható vagy felülírható. Eddig a mező kiürült.
+
 ## 3.2.4
 - A megnyitott programok és a webkártyák fülei között egyetlen kattintás is mindig vált: a váltás már az egérgomb lenyomásakor megtörténik.
 - Új alapértelmezett Kezdőlap asztali módban: időjárás, naptár, processzor, videókártya, hálózat, memória, átvitelek, programok, tisztítás, hűtés és frissítések a bal oldalon, a jobb oldal a programoké. Csak új telepítésnél és a szerkesztés Alaphelyzet gombjára áll be, a már elrendezett Kezdőlap nem változik.

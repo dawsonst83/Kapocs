@@ -82,7 +82,10 @@ QWidget#ftpBody {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {g
 {b}QScrollBar::add-line, {b}QScrollBar::sub-line {{ width: 0; height: 0; }}
 {b}QScrollBar::add-page, {b}QScrollBar::sub-page {{ background: transparent; }}
 {b}QTreeView::item:selected, {b}QListView::item:selected {{ background: {c['select']}; color: {c['text']}; }}
-{b}QTreeView[rows="true"]::item, {b}QTreeView[rows="true"]::item:selected {{ background: transparent; }}
+{b}QTreeView::item:focus:!selected, {b}QListView::item:focus:!selected {{ background: {c['button']};
+  border: 1px solid {c['accent']}; }}
+{b}QTreeView[rows="true"]::item, {b}QTreeView[rows="true"]::item:focus, {b}QTreeView[rows="true"]::item:selected {{ background: transparent;
+  border: 0; }}
 {b}QHeaderView {{ background: transparent; }}
 {b}QHeaderView::section {{ background: {head}; color: {c['text']}; border: 0; border-bottom: 1px solid {c['line']};
   padding: 5px 8px; }}
@@ -318,6 +321,10 @@ class RowDelegate(QStyledItemDelegate):
             rule.setAlpha(28)
             p.setPen(QPen(rule, 1))
             p.drawLine(QPointF(r.left() + 8, r.bottom()), QPointF(r.right() - 8, r.bottom()))
+        if option.state & QStyle.StateFlag.State_HasFocus and not selected:      # itt áll a kurzor (szóközös kijelölés)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(QColor(c["accent"]), 1, Qt.PenStyle.DashLine))
+            p.drawRoundedRect(r.adjusted(1.5, 1.5, -1.5, -1.5), 6, 6)
         box = QRectF(r.left() + 8, r.top() + (r.height() - THUMB.height()) / 2, THUMB.width(), THUMB.height())
         if folder:
             draw_folder(p, box.adjusted(6, 2, -5, -3))

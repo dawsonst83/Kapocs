@@ -1,4 +1,5 @@
 """Fájlkezelő: a böngésző oldal (ikon- és listanézet, mappafa, fájlműveletek)."""
+import html
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .messenger import *  # noqa: F401,F403
@@ -16,6 +17,7 @@ from .tulajdonsagok import PropertiesDialog, _desktop_dirs, _default_desktop_id 
 from .archivum import *  # noqa: F401,F403
 from .elokep import ThumbLoader, kind_of, video_tool_missing  # noqa: F401
 from .atvitel import TransferPanel  # noqa: E402
+from .ftp_nezet import tones  # noqa: E402
 from .utkozes import FolderDrop, lettered_path, same_item, transfer  # noqa: E402
 from .kepkicsi import can_shrink, shrink_image  # noqa: E402
 from .atnevezes import BulkRenameDialog  # noqa: E402
@@ -83,9 +85,9 @@ class IconNameDelegate(QStyledItemDelegate):
         painter.restore()
 
 
-def ask_name(parent, title, label, text, stem_only=False):
+def ask_name(parent, title, label, text, stem_only=False, center=None):
     """Névbekérő ablak, ami elég széles a hosszú fájlnevekhez is.
-    stem_only: csak a nevet jelöli ki, a kiterjesztést nem (mint a Dolphin)."""
+    stem_only: csak a nevet jelöli ki, a kiterjesztést nem (mint a Dolphin). center: ennek az oldalnak a közepén."""
     dlg = QInputDialog(parent)
     dlg.setWindowTitle(title)
     dlg.setLabelText(label)
@@ -101,6 +103,8 @@ def ask_name(parent, title, label, text, stem_only=False):
         edit = dlg.findChild(QLineEdit)
         if edit is not None:
             QTimer.singleShot(0, lambda: edit.setSelection(0, stem))
+    if center is not None:
+        center_over(dlg, center)
     ok = dlg.exec() == QInputDialog.DialogCode.Accepted
     return dlg.textValue(), ok
 
@@ -184,9 +188,10 @@ class FileOps(QObject):
                     pass
         threading.Thread(target=wrapped, daemon=True).start()
 
-    def run(self, paths, dest, move, policy=None) -> bool:
-        """policy: {forrás: "rename" | "overwrite"} a már foglalt nevekhez (utkozes.transfer kérdezi meg)."""
-        return self._start(self._work, list(paths), dest, move, policy or {})
+    def run(self, paths, dest, move, policy=None, names=None) -> bool:
+        """policy: {forrás: "rename" | "overwrite"} a már foglalt nevekhez (utkozes.transfer kérdezi meg).
+        names: {forrás: új név}, ha a célban más néven kell lennie."""
+        return self._start(self._work, list(paths), dest, move, policy or {}, *([names] if names else []))
 
     def copy_pairs(self, pairs, dest) -> bool:
         """[(forrásfájl, célmappa)] másolása egyetlen műveletként (telefonos fotók mentése). A hiányzó
@@ -423,8 +428,8 @@ class FileOps(QObject):
         if rename:
             os.rmdir(src)
 
-    def _work(self, paths, dest, move, policy=None):
-        policy = policy or {}
+    def _work(self, paths, dest, move, policy=None, names=None):
+        policy, names = policy or {}, names or {}
         verb = "Áthelyezés" if move else "Másolás"
         errors, cancelled = 0, False
         dest_n = os.path.normpath(dest)
@@ -434,7 +439,7 @@ class FileOps(QObject):
             if dest_n == src_n or dest_n.startswith(src_n + os.sep):
                 errors += 1
                 continue
-            if move and os.path.dirname(src_n) == dest_n:
+            if move and os.path.dirname(src_n) == dest_n and src_n not in names:
                 continue
             rename = move and self._same_fs(src_n, dest_n)
             jobs.append((src_n, rename))
@@ -449,7 +454,7 @@ class FileOps(QObject):
             if self._cancel.is_set():
                 cancelled = True
                 break
-            name = os.path.basename(src_n)
+            name = names.get(src_n) or os.path.basename(src_n)
             if self._job:
                 self._job["n"] = n
             if not self._total:
@@ -854,28 +859,25 @@ class PathBreadcrumbBar(QFrame):
                 acc = os.path.join(acc, p) if acc else p
                 nodes.append((p, acc))
 
-        dark = is_dark()
-        hover_bg = "rgba(255,255,255,0.14)" if dark else "rgba(0,0,0,0.08)"
-        sep_col = "rgba(255,255,255,0.45)" if dark else "rgba(0,0,0,0.40)"
+        c = tones()                                # ugyanaz a keretes gomb, mint az FTP / NAS oldalon
 
         for i, (label, target) in enumerate(nodes):
-            btn = QPushButton(label, self._inner)
-            btn.setFlat(True)
+            btn = QPushButton(label.replace("&", "&&"), self._inner)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setToolTip(target)
             is_last = i == len(nodes) - 1
-            weight = "600" if is_last else "400"
+            back, edge, weight = (c["hover"], c["edge"], 600) if is_last else (c["button"], c["line"], 400)
             btn.setStyleSheet(
-                f"QPushButton {{ background: transparent; border: none; border-radius: 5px;"
-                f" padding: 3px 6px; font-weight: {weight}; min-height: 16px; }}"
-                f"QPushButton:hover {{ background: {hover_bg}; }}"
+                f"QPushButton {{ background: {back}; color: {c['text']}; border: 1px solid {edge};"
+                f" border-radius: 6px; padding: 2px 8px; font-weight: {weight}; min-height: 18px; }}"
+                f"QPushButton:hover {{ background: {c['hover']}; border-color: {c['edge']}; }}"
             )
             btn.clicked.connect(lambda _=False, dest=target: self.path_clicked.emit(dest))
             self._crumb_lay.addWidget(btn)
 
             if not is_last:
                 sep = QLabel("›", self._inner)
-                sep.setStyleSheet(f"color: {sep_col}; padding: 0 1px; background: transparent;")
+                sep.setStyleSheet(f"color: {c['muted']}; padding: 0 1px; background: transparent;")
                 self._crumb_lay.addWidget(sep)
 
         self._crumb_lay.addStretch(1)
@@ -1192,7 +1194,7 @@ class FilesPage(QWidget):
 
     def open_drive(self, drive: Drive, path: str = None):
         self.drive = drive
-        self.title.setText(f"<b>{drive.label}</b>")
+        self.title.setText(f"<b>{html.escape(drive.label)}</b>")
         target = path if path and os.path.isdir(path) and self._inside(path) else drive.path
         self.ftree.set_root(drive.path)
         self.history.clear()
@@ -1424,7 +1426,7 @@ class FilesPage(QWidget):
 
     # --- műveletek
     def new_folder(self):
-        name, ok = ask_name(self.window(), "Új mappa", "Az új mappa neve:", "Új mappa")
+        name, ok = ask_name(self.window(), "Új mappa", "Az új mappa neve:", "Új mappa", center=self)
         name = name.strip() if ok else ""
         if not name:
             return
@@ -1532,7 +1534,7 @@ class FilesPage(QWidget):
                 return
             default_name = os.path.basename(launcher)
 
-        name, ok = ask_name(self.window(), kind, "Név:", default_name)
+        name, ok = ask_name(self.window(), kind, "Név:", default_name, center=self)
         name = name.strip().replace("/", "-")
         if not ok or name in ("", ".", ".."):
             return
@@ -1569,7 +1571,7 @@ class FilesPage(QWidget):
             return
         old = sel[0]
         name, ok = ask_name(self.window(), "Átnevezés", "Új név:", os.path.basename(old),
-                            stem_only=os.path.isfile(old))
+                            stem_only=os.path.isfile(old), center=self)
         name = name.strip() if ok else ""
         if not name or name == os.path.basename(old):
             return
@@ -1597,7 +1599,7 @@ class FilesPage(QWidget):
         if not sel:
             return
         what = os.path.basename(sel[0]) if len(sel) == 1 else f"{len(sel)} elem"
-        if not confirm(self.window(), f"Kukába teszed: {what}?"):
+        if not confirm(self.window(), f"Kukába teszed: {what}?", center=self):
             return
         bad = [p for p in sel if not move_to_trash(p)]
         for p in sel:
@@ -1613,7 +1615,8 @@ class FilesPage(QWidget):
         box.setIcon(QMessageBox.Icon.Warning)
         box.setWindowTitle(APP_NAME)
         box.setText("Ezen a meghajtón nem lehet kukába tenni (nincs kuka, vagy nincs hozzá jog).")
-        box.setInformativeText(f"{names}\n\nVéglegesen törlöd őket? Ez NEM vonható vissza.")
+        box.setInformativeText(plain_html(f"{names}\n\nVéglegesen törlöd őket? Ez NEM vonható vissza."))
+        center_over(box, self)
         if self._confirm_delete(box, permanent_default=False):
             self._delete_paths(bad)
 
@@ -1625,8 +1628,9 @@ class FilesPage(QWidget):
         box = QMessageBox(self.window())
         box.setIcon(QMessageBox.Icon.Warning)
         box.setWindowTitle(APP_NAME)
-        box.setText(f"Véglegesen törlöd: <b>{what}</b>?")
+        box.setText(f"Véglegesen törlöd: <b>{html.escape(what)}</b>?")
         box.setInformativeText("Nem kerül a kukába, és NEM vonható vissza.")
+        center_over(box, self)
         if self._confirm_delete(box):
             self._delete_paths(sel)
 
@@ -1697,7 +1701,7 @@ class FilesPage(QWidget):
         ext = ".zip" if fmt == "zip" else ".tar.gz"
         default = (os.path.splitext(os.path.basename(sel[0]))[0] if os.path.isfile(sel[0])
                    else os.path.basename(os.path.normpath(sel[0]))) if len(sel) == 1 else "Archívum"
-        name, ok = ask_name(self.window(), "Tömörítés", "Az archívum neve:", default)
+        name, ok = ask_name(self.window(), "Tömörítés", "Az archívum neve:", default, center=self)
         name = name.strip().replace("/", "-") if ok else ""
         if not name:
             return

@@ -2,9 +2,11 @@
 import os
 
 from PyQt6.QtCore import QEvent, QObject, QRect, Qt
-from PyQt6.QtWidgets import QCheckBox, QMessageBox, QRubberBand
+from PyQt6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QGridLayout, QLabel, QLineEdit, QMessageBox,
+                             QRubberBand, QStyle)
 
 from .common import APP_NAME, local_paths_from_mime
+from .elemek import center_over
 
 DOUBLE = (".tar.gz", ".tar.xz", ".tar.bz2", ".tar.zst")
 
@@ -45,19 +47,71 @@ def same_item(a, b) -> bool:
         return False
 
 
-def conflicts(paths, dest, move) -> list:
+def conflicts(paths, dest, move, names=None) -> list:
     """Azok a források, amelyeknek a neve a célmappában már foglalt."""
     found = []
     for path in map(os.path.normpath, paths):
-        target = os.path.join(dest, os.path.basename(path))
+        target = os.path.join(dest, (names or {}).get(path) or os.path.basename(path))
         if os.path.lexists(target) and not (move and same_item(path, target)):
             found.append(path)
     return found
 
 
-def ask(parent, path, dest, more):
+class TransferDialog(QDialog):
+    """Egy elem másolása / áthelyezése: hova kerül, és milyen néven. Az Enter rögtön indítja."""
+
+    def __init__(self, parent, verb, path, dest):
+        super().__init__(parent)
+        self.setWindowTitle(APP_NAME)
+        old = os.path.basename(path)
+        lay = QGridLayout(self)
+        lay.setContentsMargins(16, 14, 16, 12)
+        lay.setHorizontalSpacing(14)
+        lay.setVerticalSpacing(8)
+        icon = QLabel()
+        icon.setPixmap(self.style().standardIcon(QStyle.StandardPixmap.SP_MessageBoxQuestion).pixmap(48, 48))
+        lay.addWidget(icon, 0, 0, 3, 1, Qt.AlignmentFlag.AlignTop)
+        text = QLabel(f"{verb} ide: {dest}?")
+        text.setTextFormat(Qt.TextFormat.PlainText)
+        text.setWordWrap(True)
+        lay.addWidget(text, 0, 1)
+        hint = QLabel("Név (itt át is nevezheted):")
+        lay.addWidget(hint, 1, 1)
+        self.edit = QLineEdit(old)
+        self.edit.setAccessibleName("Név")
+        self.edit.setMinimumWidth(max(420, min(820, self.edit.fontMetrics().horizontalAdvance(old) + 40)))
+        lay.addWidget(self.edit, 2, 1)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Yes | QDialogButtonBox.StandardButton.No)
+        self.yes = self.buttons.button(QDialogButtonBox.StandardButton.Yes)
+        self.yes.setText("Igen")
+        self.yes.setDefault(True)
+        self.buttons.button(QDialogButtonBox.StandardButton.No).setText("Nem")
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        lay.addWidget(self.buttons, 3, 0, 1, 2)
+        self.edit.textChanged.connect(lambda _t: self.yes.setEnabled(bool(self.name())))
+        self.edit.setFocus()
+        self.edit.setSelection(0, len(split_name(old, os.path.isdir(path))[0]))      # a kiterjesztés maradjon
+
+    def name(self) -> str:
+        """A beírt név; üres, ha nem használható."""
+        text = self.edit.text().strip()
+        return "" if text in (".", "..") or "/" in text or "\0" in text or len(text.encode()) > 255 else text
+
+
+def ask_transfer(parent, verb, path, dest, page=None):
+    """(induljon-e, új név). Az új név üres, ha nem változott."""
+    dlg = TransferDialog(parent, verb, path, dest)
+    center_over(dlg, page)
+    ok = dlg.exec() == QDialog.DialogCode.Accepted
+    name = dlg.name()
+    dlg.deleteLater()
+    return ok, name if name != os.path.basename(path).strip() else ""
+
+
+def ask(parent, path, dest, more, page=None, name=None):
     """("rename" | "overwrite" | "skip" | None, vonatkozik-e a többire). None: az egész művelet elmarad."""
-    name = os.path.basename(path)
+    name = name or os.path.basename(path)
     target = os.path.join(dest, name)
     folder = os.path.isdir(path) and not os.path.islink(path)
     new = os.path.basename(lettered_path(dest, name, folder))
@@ -80,6 +134,7 @@ def ask(parent, path, dest, more):
     if more:
         every = QCheckBox(f"A többi ütközésnél is ({more})")
         box.setCheckBox(every)
+    center_over(box, page)
     box.exec()
     choice = {rename: "rename", overwrite: "overwrite", skip: "skip"}.get(box.clickedButton())
     result = choice, bool(every is not None and every.isChecked())
@@ -87,17 +142,21 @@ def ask(parent, path, dest, more):
     return result
 
 
-def transfer(ops, parent, paths, dest, move, asker=None) -> bool:
-    """Másolás / áthelyezés, ütközésnél kérdéssel. False: nem indult el."""
+def transfer(ops, parent, paths, dest, move, asker=None, names=None) -> bool:
+    """Másolás / áthelyezés, ütközésnél kérdéssel. names: {forrás: új név}. False: nem indult el."""
+    names = {os.path.normpath(path): name for path, name in (names or {}).items() if name}
     paths = [os.path.normpath(p) for p in paths]
     policy = {}
+    if asker is None:                                 # a kérdés annak az oldalnak a közepén, ahonnan indult
+        def asker(parent, path, *args):
+            return ask(parent, path, *args, page=ops.parent(), name=names.get(path))
     # Sorba állításkor is most kérdez. Ha a név csak később, egy előtte álló művelettől lesz foglalt,
     # az elem számozott nevet kap: kérdés nélkül semmit nem ír felül.
-    clash = conflicts(paths, dest, move)
+    clash = conflicts(paths, dest, move, names)
     for number, path in enumerate(clash):
         if path in policy:
             continue
-        choice, every = (asker or ask)(parent, path, dest, len(clash) - number - 1)
+        choice, every = asker(parent, path, dest, len(clash) - number - 1)
         if choice is None:
             return False
         policy[path] = choice
@@ -105,7 +164,7 @@ def transfer(ops, parent, paths, dest, move, asker=None) -> bool:
             policy.update({other: choice for other in clash[number + 1:]})
             break
     todo = [p for p in paths if policy.get(p) != "skip"]
-    return bool(todo) and ops.run(todo, dest, move, policy)
+    return bool(todo) and ops.run(todo, dest, move, policy, **({"names": names} if names else {}))
 
 
 class FolderDrop(QObject):

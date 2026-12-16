@@ -18,12 +18,15 @@ MAX_POINTS = 480                # ennél több pontnál kettesével összevonja 
 OPEN_AFTER_MS = 500             # ennél rövidebb műveletnél nem villan fel az ablak
 HIDE_AFTER_MS = 2000            # a kész / megszakított művelet ablaka ennyi idő után bezárul
 AUTOCLOSE_KEY = "files/transfer_autoclose"
-WINDOW_W = 410
+WINDOW_W = 615
 # a fejléc füleinek közös kinézete (programok, webkártyák, másolás)
 HEADER_TAB_QSS = (
     "QToolButton { border: 1px solid transparent; border-radius: 6px; padding: 3px; }"
     "QToolButton:hover { background: rgba(67, 117, 204, 38); }"
     "QToolButton:checked { background: rgba(67, 117, 204, 84); border-color: #4874bd; }")
+
+
+TAB_WIDTH, TAB_MIN_WIDTH, TAB_HEIGHT = 220, 100, 40          # asztali módban minden fül egyforma
 
 
 def rate_text(bps) -> str:
@@ -36,11 +39,13 @@ def nice_max(v: float) -> float:
 
 
 class SpeedGraph(QWidget):
-    """Vonalas sebességgörbe rácson, mint a Hálózat kártyán; az átlag szaggatott vonal."""
+    """Sebességgörbe rácson; az átlag szaggatott vonal. Ugyanolyan, mint a Kezdőlap grafikonjai: hullámos vonal,
+    halványuló kitöltés, a csúcsnál és a mostani értéknél buborék (ha a lágy grafikonok ki vannak kapcsolva: egyszerű)."""
 
     LABEL_W = 66
     COLUMNS = 4                                  # függőleges rácsközök
     STEPS = 2                                    # ennyi sáv van a tengelyen
+    SMOOTH = 48                                  # a hullámos vonal legfeljebb ennyi pontból áll
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -48,7 +53,7 @@ class SpeedGraph(QWidget):
         self.avg = 0.0
         self.color = QColor(COPY_COLOR)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.setFixedHeight(84)
+        self.setFixedHeight(118)
 
     def set_color(self, color: str):
         self.color = QColor(color)
@@ -67,7 +72,19 @@ class SpeedGraph(QWidget):
             self.avg = max(0.0, float(avg))
         self.update()
 
+    def curve(self) -> list:
+        """A rajzolt értékek: sok pontnál szakaszonkénti átlag, hogy a vonal nyugodt maradjon; az utolsó a mostani."""
+        v = self.values
+        if len(v) <= self.SMOOTH:
+            return list(v)
+        edges = [round(i * (len(v) - 1) / (self.SMOOTH - 1)) for i in range(self.SMOOTH)]
+        return [sum(v[a:b]) / (b - a) for a, b in zip(edges, edges[1:])] + [v[-1]]
+
     def paintEvent(self, _e):
+        from .kezdolap_elemek import FANCY_CHARTS, Sparkline     # itt, mert az a modul közvetve erre épül
+
+        fancy = FANCY_CHARTS[0]
+        values = self.curve() if fancy else self.values
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         pal = self.palette()
@@ -77,10 +94,10 @@ class SpeedGraph(QWidget):
         f = p.font()
         f.setPointSizeF(max(7.0, f.pointSizeF() * 0.8))
         p.setFont(f)
-        top, bottom = 8, self.height() - 8
-        left, right = self.LABEL_W, self.width() - 4
+        top, bottom = (24 if fancy else 8), self.height() - 8      # fent hely a buboréknak
+        left, right = self.LABEL_W, self.width() - (8 if fancy else 4)
         h, w = bottom - top, max(1, right - left)
-        mx = nice_max(max(self.values + [self.avg, 0.0]))
+        mx = nice_max(max(values + [self.avg, 0.0]))
         n_lines = self.STEPS
         for i in range(n_lines + 1):                         # vízszintes rácsvonalak + feliratok
             y = top + h * i / n_lines
@@ -94,10 +111,11 @@ class SpeedGraph(QWidget):
         for i in range(self.COLUMNS + 1):
             x = left + w * i / self.COLUMNS
             p.drawLine(QPointF(x, top), QPointF(x, bottom))
-        n = len(self.values)
-        if n >= 2:
-            pts = [QPointF(left + w * i / (n - 1), bottom - h * min(v, mx) / mx)
-                   for i, v in enumerate(self.values)]
+        n = len(values)
+        pts = [QPointF(left + w * i / max(1, n - 1), bottom - h * min(v, mx) / mx) for i, v in enumerate(values)]
+        if n >= 2 and fancy:
+            Sparkline._series(self, p, pts, self.color, bottom, 120)
+        elif n >= 2:
             path = QPainterPath(pts[0])
             for pt in pts[1:]:
                 path.lineTo(pt)
@@ -111,6 +129,13 @@ class SpeedGraph(QWidget):
             pen = QPen(muted, 1, Qt.PenStyle.DashLine)
             p.setPen(pen)
             p.drawLine(QPointF(left, y), QPointF(right, y))
+        if n >= 2 and fancy:
+            peak = max(range(n), key=values.__getitem__)
+            # a csúcs buboréka csak akkor kell, ha nem érne össze a mostani értékével
+            room = p.fontMetrics().horizontalAdvance(rate_text(mx)) + 24
+            if values[peak] > 0 and pts[-1].x() - pts[peak].x() > room:
+                Sparkline._bubble(self, p, pts[peak], rate_text(values[peak]), self.color, bottom)
+            Sparkline._bubble(self, p, pts[-1], rate_text(values[-1]), self.color, bottom)
         p.end()
 
 
@@ -285,6 +310,7 @@ class TransferPanel(QDialog):
             return
         self.opened = True
         if self.may_show():
+            self._center()
             self.show()
         else:
             self.to_background()
@@ -302,8 +328,13 @@ class TransferPanel(QDialog):
         self.background = False
         self.strip.hide()
         self.hide()                                  # Waylanden csak az újra megnyitott ablak kerül előre
+        self._center()
         self.show()
         self.raise_()
+
+    def _center(self):
+        """Megnyitás előtt: az ablak az oldala (fájlkezelő, FTP / NAS) közepére kerüljön."""
+        center_over(self, self.parentWidget())
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -447,6 +478,7 @@ class TransferPanel(QDialog):
 
 class TransferTab(QToolButton):
     """A futó másolás / áthelyezés füle a fejlécben; kattintásra előhozza az ablakát."""
+    appeared = pyqtSignal()                          # megjelent vagy eltűnt: a fülek szélessége változhat
 
     def __init__(self, panel, parent=None):
         super().__init__(parent)
@@ -457,6 +489,7 @@ class TransferTab(QToolButton):
         self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.setStyleSheet(HEADER_TAB_QSS)
         self._move = None
+        self._room = 0
         self.clicked.connect(self._clicked)
         panel.changed.connect(self.sync)
         self.sync()
@@ -465,9 +498,19 @@ class TransferTab(QToolButton):
         self.panel.to_front()
         self.sync()
 
+    def set_width(self, width):
+        """Asztali módban ugyanakkora, mint a programok és a webkártyák füle."""
+        self.setFixedSize(width, TAB_HEIGHT)
+        self._room = width - self.iconSize().width() - 24
+        self.sync()
+
     def sync(self):
         p = self.panel
-        self.setVisible(p.isVisible() or (p.active and p.opened))
+        visible = p.isVisible() or (p.active and p.opened)
+        changed = visible == self.isHidden()
+        self.setVisible(visible)
+        if changed:
+            self.appeared.emit()
         self.setChecked(p.isVisible())
         move = bool(p.stats.get("move"))
         if move != self._move:
@@ -475,10 +518,14 @@ class TransferTab(QToolButton):
             self.setIcon(lucide_icon("folder-open" if move else "copy", MOVE_COLOR if move else COPY_COLOR, 40))
         verb = p.stats.get("verb", "Másolás")
         total, done = int(p.stats.get("total") or 0), int(p.stats.get("done") or 0)
-        text = f"{verb} {int(done * 100 / total) if total else 0}%" if p.active else verb
+        percent = f"{int(done * 100 / total) if total else 0}%"
+        full = f"{verb} {percent}" if p.active else verb
+        text = full
+        if self._room and self.fontMetrics().horizontalAdvance(full) > self._room:      # keskeny fülön a százalék a fontos
+            text = percent if p.active else self.fontMetrics().elidedText(full, Qt.TextElideMode.ElideRight, self._room)
         if text != self.text():
             self.setText(text)
-            self.setAccessibleName(text)
+        self.setAccessibleName(full)
         self.setToolTip(p.eta.text() + (f"\nUtána még {p.queued} művelet vár" if p.queued else ""))
 
 

@@ -79,6 +79,7 @@ class LSDevice:
         proto = info.get("protocol")
         self.protocol = proto if proto in ("http", "https") else "https"
         self.last_seen = time.time()
+        self.impostor = False           # más tanúsítványt mutatott, mint amit bejelentett
 
     def describe(self) -> str:
         kind = {"mobile": "telefon", "desktop": "számítógép", "web": "böngésző",
@@ -86,12 +87,30 @@ class LSDevice:
         return f"{self.model or kind}  •  {self.ip}"
 
 
+class _PinnedHTTPS(http.client.HTTPSConnection):
+    """Csak azzal az eszközzel beszél, amelyik a bejelentett ujjlenyomatú tanúsítványt mutatja fel."""
+    def __init__(self, dev, timeout, context):
+        super().__init__(dev.ip, dev.port, timeout=timeout, context=context)
+        self.dev = dev
+
+    def connect(self):
+        super().connect()
+        wanted = str(self.dev.fingerprint).upper()
+        if not re.fullmatch(r"[0-9A-F]{64}", wanted):      # a keresés még nem tudja, ki van ott
+            return
+        der = self.sock.getpeercert(binary_form=True) or b""
+        self.dev.impostor = not secrets.compare_digest(hashlib.sha256(der).hexdigest().upper(), wanted)
+        if self.dev.impostor:
+            self.close()
+            raise ssl.SSLError("az eszköz tanúsítványa nem egyezik az ujjlenyomatával")
+
+
 def ls_connection(dev: LSDevice, timeout: float):
     if dev.protocol == "https":
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE          # a LocalSend önaláírt tanúsítványokat használ
-        return http.client.HTTPSConnection(dev.ip, dev.port, timeout=timeout, context=ctx)
+        return _PinnedHTTPS(dev, timeout, ctx)
     return http.client.HTTPConnection(dev.ip, dev.port, timeout=timeout)
 
 
@@ -156,6 +175,7 @@ class LSRequest:
         self.total = sum(i["size"] for i in items)
         self.accepted = False
         self.trust = False              # a felhasználó bepipálta: „mindig fogadd el”
+        self.moved = False              # megbízható eszköznek mondja magát, de új címről jött
         self.verified = False           # a küldő tanúsítványa egyezik az ujjlenyomatával
         self.event = threading.Event()
 
@@ -188,15 +208,9 @@ def local_peer(ip: str) -> bool:
         return False
 
 
-class _LSServer(ThreadingHTTPServer):
-    daemon_threads = True
-    allow_reuse_address = True
-
+class _LSServer(LimitedServer):
     def verify_request(self, request, client_address):
         return local_peer(client_address[0])
-
-    def handle_error(self, request, client_address):
-        pass                                   # megszakadt kapcsolatok: nem kell zaj
 
 
 class _LSHandler(BaseHTTPRequestHandler):
@@ -288,6 +302,7 @@ class LocalSendCore:
         self.fingerprint = uuid.uuid4().hex
         self.server_ok = False
         self.trusted = set()            # megbízható eszközök ujjlenyomatai (nagybetűvel)
+        self.trusted_ips = {}           # ujjlenyomat → a cím, ahonnan jóváhagytad
 
     # --- adatok rólunk
     def info(self, full=True) -> dict:
@@ -478,6 +493,12 @@ class LocalSendCore:
             return False
         return bool(der) and secrets.compare_digest(hashlib.sha256(der).hexdigest().upper(), fp)
 
+    def is_trusted(self, sender, ip) -> bool:
+        """Kérdés nélkül elfogadható-e. A tanúsítvány önmagában kevés: egy köztes gép a valódi telefonhoz
+        továbbítva is felmutathatná, ezért új címről egyszer újra kérdezünk."""
+        fp = str(sender.fingerprint).upper()
+        return fp in self.trusted and self.trusted_ips.get(fp) == ip
+
     def _prepare(self, body, ip, pin):
         info = body.get("info") or {}
         files = body.get("files")
@@ -508,17 +529,18 @@ class LocalSendCore:
             # Szöveges üzenet: a tartalma a preview-ban jön, fájlt nem kell átvinni.
             if (len(items) == 1 and items[0]["type"].startswith("text/")
                     and isinstance(items[0]["preview"], str) and items[0]["preview"]):
-                trusted = (str(sender.fingerprint).upper() in self.trusted
-                           and self._verify_sender(sender, ip))
+                trusted = self.is_trusted(sender, ip) and self._verify_sender(sender, ip)
                 self.ev.text(sender, items[0]["preview"], trusted)
                 return 204, None
             req = LSRequest(sender, items)
             req.verified = self._verify_sender(sender, ip)
-            auto = req.verified and str(sender.fingerprint).upper() in self.trusted
+            auto = req.verified and self.is_trusted(sender, ip)
+            req.moved = str(sender.fingerprint).upper() in self.trusted and not self.is_trusted(sender, ip)
             if not auto and not self.ev.incoming(req):
                 return 403, None
             if req.trust and req.verified:
                 self.trusted.add(str(sender.fingerprint).upper())
+                self.trusted_ips[str(sender.fingerprint).upper()] = ip
                 self.ev.trust_added(sender)
             try:
                 os.makedirs(self.download_dir, exist_ok=True)
@@ -741,6 +763,9 @@ class LSSendJob:
                     return False, "Mégse (PIN-kód kellett volna)."
                 continue
             break
+        if st is None and self.dev.impostor:
+            return False, ("Nem küldtem el: ezen a címen nem az az eszköz válaszol, amelyik bejelentkezett. "
+                           "Nyomd meg a „Keresés újra” gombot. Ha idegen hálózaton vagy, ne küldj semmit.")
         if st is None:
             return False, "Az eszköz nem érhető el. Ugyanazon a wifin vagytok, és nyitva van rajta a LocalSend?"
         if st == 204:

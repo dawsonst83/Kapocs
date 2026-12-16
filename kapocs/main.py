@@ -76,7 +76,7 @@ class Controller:
             W = QWebEngineSettings.WebAttribute
             s.setAttribute(W.PlaybackRequiresUserGesture, False)
             s.setAttribute(W.ScreenCaptureEnabled, True)
-            s.setAttribute(W.JavascriptCanPaste, True)
+            s.setAttribute(W.JavascriptCanPaste, False)     # a lap magától ne olvashassa a vágólapot (a Ctrl+V megy)
             s.setAttribute(W.JavascriptCanAccessClipboard, True)
             prof.downloadRequested.connect(self.on_download)
             prof.setNotificationPresenter(lambda n, s=svc: self.on_notification(s, n))
@@ -456,6 +456,7 @@ class Controller:
             return
         self.ls_core = LocalSendCore(self.ls_alias(), save_dir(), DATA_DIR, self.ls_bridge)
         self.ls_core.trusted = set(self.trusted_devices())
+        self.ls_core.trusted_ips = self.trusted_ips()
         self.ls_core.start()
         self.window.nearby_page.clear_devices()
         self.window.nearby_page.refresh()
@@ -513,7 +514,10 @@ class Controller:
         box.setText(f"<b>{html.escape(req.sender.alias)}</b> ({html.escape(req.sender.describe())}) "
                     f"fájlt szeretne küldeni neked:")
         box.setInformativeText(plain_html(f"{shown}\n\nÖsszesen: {len(names)} fájl, {human_size(req.total)}\n"
-                                          f"Ide kerülnek: {short_path(save_dir())}"))
+                                          f"Ide kerülnek: {short_path(save_dir())}"
+                                          + ("\n\nEz az eszköz a megbízhatóid között van, de most más hálózati címről "
+                                             "jelentkezik. Ez routercsere vagy új wifi után megszokott; idegen "
+                                             "hálózaton légy óvatos." if req.moved else "")))
         trust = None
         if req.verified:
             trust = QCheckBox("Ettől az eszköztől mindig fogadd el, kérdés nélkül")
@@ -539,12 +543,24 @@ class Controller:
         except ValueError:
             return {}
 
+    def trusted_ips(self) -> dict:
+        try:
+            d = json.loads(str(self.settings.value("ls/trusted_ips", "{}") or "{}"))
+            return {str(k).upper(): str(v) for k, v in d.items()} if isinstance(d, dict) else {}
+        except ValueError:
+            return {}
+
     def set_trusted_devices(self, d: dict):
         self.settings.setValue("ls/trusted", json.dumps(d, ensure_ascii=False))
+        self.settings.setValue("ls/trusted_ips", json.dumps(
+            {k: v for k, v in self.trusted_ips().items() if k in d}))
         if self.ls_core is not None:
             self.ls_core.trusted = set(d)
 
     def on_ls_trust_added(self, dev):
+        ips = self.trusted_ips()
+        ips[str(dev.fingerprint).upper()] = dev.ip
+        self.settings.setValue("ls/trusted_ips", json.dumps(ips))
         d = self.trusted_devices()
         d[str(dev.fingerprint).upper()] = f"{dev.alias} ({dev.model or dev.type})"
         self.set_trusted_devices(d)

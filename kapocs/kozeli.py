@@ -1,4 +1,5 @@
 """Fájlküldés wifin: a LocalSend mag összekötése a felülettel, kártyák, oldal."""
+import html
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .messenger import *  # noqa: F401,F403
@@ -68,7 +69,7 @@ class LocalCard(QFrame):
         lay = QVBoxLayout(self)
         head = QHBoxLayout()
         arrow = "📤 Küldés →" if mode == "send" else "📥 Fogadás ←"
-        title = QLabel(f"<b>{arrow} {peer}</b>")
+        title = QLabel(f"<b>{arrow} {html.escape(peer)}</b>")
         title.setTextFormat(Qt.TextFormat.RichText)
         head.addWidget(title, 1)
         self.open_btn = QPushButton("Mappa megnyitása")
@@ -81,9 +82,11 @@ class LocalCard(QFrame):
         head.addWidget(self.close_btn)
         lay.addLayout(head)
         self.summary = QLabel(summary)
+        self.summary.setTextFormat(Qt.TextFormat.PlainText)
         self.summary.setWordWrap(True)
         lay.addWidget(self.summary)
         self.status = QLabel("Előkészítés…")
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setWordWrap(True)
         lay.addWidget(self.status)
         self.bar = QProgressBar()
@@ -353,7 +356,7 @@ class NearbyPage(QFrame):
             item.setData(Qt.ItemDataRole.UserRole, fp)
             self.list.addItem(item)
         item.setData(Qt.ItemDataRole.AccessibleTextRole, dev.alias)
-        item.setToolTip(dev.describe())
+        item.setToolTip(plain_html(dev.describe()))
         card = QFrame()
         card.setObjectName("device")
         known = self.ctrl.trusted_devices()

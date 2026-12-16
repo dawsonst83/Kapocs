@@ -67,7 +67,7 @@ def magnet_name(uri: str) -> str:
         q = _parse_qs(urlsplit(str(uri).strip()).query)
     except ValueError:
         return ""
-    return (q.get("dn") or [""])[0].strip().replace("/", "_")[:200]
+    return (q.get("dn") or [""])[0].strip().replace("/", "_").lstrip(".")[:200]
 
 
 def magnet_hash(uri: str) -> str:

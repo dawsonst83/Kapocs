@@ -94,12 +94,8 @@ class WebBridge(QObject):
         return box[0] if box and not isinstance(box[0], Exception) else None
 
 
-class _WebServer(ThreadingHTTPServer):
-    daemon_threads = True
-    allow_reuse_address = True
-
-    def handle_error(self, request, client_address):
-        pass
+class _WebServer(LimitedServer):
+    pass
 
 
 class WebCompanion:

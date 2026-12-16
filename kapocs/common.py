@@ -52,7 +52,7 @@ except ImportError:
 
 APP_ID = "kapocs"
 APP_NAME = "Kapocs"
-APP_VERSION = "3.2.4"
+APP_VERSION = "3.2.5"
 APP_AUTHORS = "Pezo"
 APP_PLATFORM = "CachyOS + KDE Plasma"          # erre a rendszerre készült (Kezdőlap fejléce, Névjegy)
 AUTOSTART_FILE = os.path.expanduser(f"~/.config/autostart/{APP_ID}.desktop")
@@ -298,8 +298,49 @@ def plain_html(text: str) -> str:
     return "<span style='white-space:pre-wrap'>" + _html_mod.escape(str(text)).replace("\n", "<br>") + "</span>"
 
 
-def protect_settings(settings):
-    """A beállításfájlt (PIN, naptárcím, jelszavak) csak a tulajdonosa olvashassa."""
+class LimitedServer(ThreadingHTTPServer):
+    """Helyi webszerver felső határral: sok nyitva tartott kapcsolat ne foglalhassa le a gépet."""
+    daemon_threads = True
+    allow_reuse_address = True
+    MAX_OPEN, MAX_PER_PEER = 64, 24
+
+    def __init__(self, *args, **kwargs):
+        self._open, self._open_lock = {}, threading.Lock()
+        super().__init__(*args, **kwargs)
+
+    def handle_error(self, request, client_address):
+        pass                                   # megszakadt kapcsolatok: nem kell zaj
+
+    def process_request(self, request, client_address):
+        ip = client_address[0]
+        with self._open_lock:
+            full = sum(self._open.values()) >= self.MAX_OPEN or self._open.get(ip, 0) >= self.MAX_PER_PEER
+            if not full:
+                self._open[ip] = self._open.get(ip, 0) + 1
+        if full:
+            self.shutdown_request(request)
+            return
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            with self._open_lock:
+                left = self._open.get(client_address[0], 1) - 1
+                if left > 0:
+                    self._open[client_address[0]] = left
+                else:
+                    self._open.pop(client_address[0], None)
+
+
+def protect_settings(settings, data_dir=None):
+    """A beállításfájlt (PIN, naptárcím, jelszavak) és az adatmappát csak a tulajdonosa olvashassa."""
+    try:
+        if os.path.isdir(data_dir or DATA_DIR):
+            os.chmod(data_dir or DATA_DIR, 0o700)
+    except OSError:
+        pass
     try:
         settings.sync()
         if os.path.isfile(settings.fileName()):

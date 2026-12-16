@@ -72,3 +72,17 @@ def test_helyi_emlekeztetok(app):
     got = sorted(local_reminders(st), key=lambda e: e["title"])
     assert got[0]["title"] == "Gyógyszer" and got[0]["start"] == datetime(2026, 12, 9, 8, 30)
     assert got[1]["allday"] and got[1]["src"] == "local"
+
+
+def test_hibas_meghivo_nem_allitja_le_a_naptart():
+    from datetime import date
+    from kapocs.naptar import parse_ics
+
+    def event(title, start, extra=""):
+        return f"BEGIN:VEVENT\nUID:{title}\nDTSTART:{start}\nSUMMARY:{title}\n{extra}END:VEVENT\n"
+    bad = [event("a", "20261216T100000", "RRULE:FREQ=DAILY;INTERVAL=99999999999\n"),
+           event("b", "20261216T110000", "RRULE:FREQ=WEEKLY;INTERVAL=x\n"), event("c", "00010101T000000Z"),
+           event("d", "20261216T120000", "RRULE:FREQ=MONTHLY;INTERVAL=99999999999999\n")]
+    got = parse_ics("BEGIN:VCALENDAR\n" + "".join(bad) + event("jo", "20261217T090000") + "END:VCALENDAR",
+                    date(2026, 12, 16))
+    assert {"a", "b", "d", "jo"} == {e["title"] for e in got}

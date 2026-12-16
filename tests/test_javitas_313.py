@@ -41,12 +41,17 @@ def test_cimsor_es_filejoker(app):
     bar.restore()
     bar.show()
     QTest.mouseClick(bar, Qt.MouseButton.LeftButton)
-    assert bar.text() == "" and bar.isModified()
-    QTest.keyClicks(bar, "pelda")
+    assert bar.selectedText() == bar.text() == "https://example.org"
+    QTest.mouseClick(bar, Qt.MouseButton.LeftButton)          # a második kattintás már csak a kurzort teszi le
+    assert not bar.hasSelectedText() and bar.text() == "https://example.org"
+    bar.selectAll()
+    QTest.keyClicks(bar, "pelda")                             # a gépelés lecseréli a kijelölt címet
     QTest.mouseClick(bar, Qt.MouseButton.LeftButton)
-    assert bar.text() == "pelda"
+    assert bar.text() == "pelda" and not bar.hasSelectedText()
     QTest.keyClick(bar, Qt.Key.Key_Escape)
     assert bar.text() == "https://example.org"
+    QTest.mouseClick(bar, Qt.MouseButton.LeftButton)
+    assert bar.all_selected()
     bar.close()
 
 

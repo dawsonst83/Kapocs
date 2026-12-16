@@ -28,7 +28,7 @@ from .torrent import (torrent_available, torrent_install_hint, seed_settings, SE
 _SKIP_KEYS = ("vpn/", "geometry", "last", "lock/", "weather/last", "weather/geo/", "files/last/",
               "app/last_version", "update/", "history", "web/tabs/",
               # titkok és bizalmi adatok: ne kerüljenek a mentésbe, és idegen mentésből se jöjjenek be
-              "web/pin", "web/sessions", "coolercontrol/password", "ls/trusted",
+              "web/pin", "web/sessions", "coolercontrol/", "ls/trusted", "ls/trusted_ips",
               "router/trusted_certificates", "cal/cache")
 
 
@@ -55,9 +55,12 @@ def import_settings(st, path: str) -> int:
     vals = data.get("values") if isinstance(data, dict) else None
     if not isinstance(vals, dict) or "kapocs" not in data:
         raise ValueError("ez nem Kapocs-beállításfájl")
+    from .letoltes import safe_download_folder
     n = 0
     for k, v in vals.items():
         if isinstance(k, str) and not _skip(k):
+            if k == "save/dir" and v and not safe_download_folder(os.path.expanduser(str(v))):
+                continue                           # rejtett vagy rendszermappába ne kerüljenek a kapott fájlok
             st.setValue(k, v)
             n += 1
     st.sync()

@@ -1,4 +1,5 @@
 """Kezdőlap – meghajtókártyák (foglaltság, hőfok, egészség) és a háttérszálak jelzői."""
+import html
 from .idojaras import *  # noqa: F401,F403
 from .naptar import *  # noqa: F401,F403
 from .kdeconnect import *  # noqa: F401,F403
@@ -29,13 +30,13 @@ class DiskCard(HCard):
         icon = QLabel()
         icon.setPixmap(drive_icon_for(drive).pixmap(22, 22))
         head.addWidget(icon)
-        self.name = QLabel(f"<b>{drive.label}</b>")
+        self.name = QLabel(f"<b>{html.escape(drive.label)}</b>")
         head.addWidget(self.name, 1)
         self.removable = is_removable(drive.path, self.dev)
         if self.removable:
             b = QToolButton()
             b.setIcon(lucide_icon("eject", "#5D6166"))
-            b.setToolTip("Biztonságos kiadás")
+            b.setToolTip("Leválasztás és leállítás")
             b.setAutoRaise(True)
             b.clicked.connect(self.eject)
             head.addWidget(b)
@@ -119,12 +120,7 @@ class DiskCard(HCard):
     def eject(self):
         if not self.dev:
             return
-        err = eject(self.dev)
-        if err:
-            QMessageBox.warning(self.window(), APP_NAME, err)
-        else:
-            self.page.ctrl.notify("Kiadva", f"{self.drive.label} biztonságosan eltávolítható.")
-            self.page.rebuild_disks(force=True)
+        self.page.ctrl.window.external_volumes.stop(self.dev, self.drive.label)      # az eredményről értesítés jön
 
 
 class _HealthBridge(QObject):

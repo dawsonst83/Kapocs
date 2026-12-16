@@ -321,13 +321,13 @@ def test_google_bejelentkezes_a_sutikbol(app):
     del login
 
 
-def test_cimsor_kattintasra_urul(card, app):
+def test_cimsor_kattintasra_kijelolodik(card, app):
     card.show()
     app.processEvents()
     card.address.setText("https://example.org/")
     card.address.setModified(False)
     QTest.mouseClick(card.address, Qt.MouseButton.LeftButton)
-    assert card.address.text() == "" and card.address.isModified()
+    assert card.address.selectedText() == "https://example.org/" and not card.address.isModified()
 
 
 def test_eger_oldalgomb_a_webkartyan_nem_valt_oldalt(shared_ctrl, app):

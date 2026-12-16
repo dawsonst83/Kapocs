@@ -130,8 +130,11 @@ def parse_ics(text: str, today: _date = None, source: str = "google") -> list:
             if cur and "start" in cur and cur.get("status") != "CANCELLED":
                 if cur.get("recurrence_id"):
                     overrides.add((cur.get("uid"), cur["recurrence_id"]))
-                starts = (_expand(cur["start"], cur["rrule"], cur["exdates"], lo, hi)
-                          if cur.get("rrule") else [cur["start"]])
+                try:
+                    starts = (_expand(cur["start"], cur["rrule"], cur["exdates"], lo, hi)
+                              if cur.get("rrule") else [cur["start"]])
+                except (ValueError, OverflowError):     # egyetlen hibás meghívó ne állítsa le az egész naptárt
+                    starts = [cur["start"]]
                 for s in starts:
                     d = s.date() if isinstance(s, datetime) else s
                     if lo <= d <= hi:
@@ -162,7 +165,7 @@ def parse_ics(text: str, today: _date = None, source: str = "google") -> list:
                 for v in value.split(","):
                     dt, _ = _parse_dt(v, params)
                     cur["exdates"].add(dt.date() if isinstance(dt, datetime) else dt)
-        except ValueError:
+        except (ValueError, OverflowError):
             continue
     # ismétlődő esemény áthelyezett alkalma: az eredeti időpont kimarad
     if overrides:

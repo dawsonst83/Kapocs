@@ -1,9 +1,11 @@
 """Duplikált fájlok keresése egy megadott mappában vagy egész meghajtón (képek, videók vagy minden).
 Tartalom szerint hasonlít: előbb méret, aztán az eleje+vége, végül a teljes fájl ellenőrzőösszege
-(BLAKE2) – így az átnevezett másolatokat is megtalálja. A törlés alapból a Kukába történik, és egy
-csoportból mindig megmarad legalább egy példány."""
+(BLAKE2) – így az átnevezett másolatokat is megtalálja. A törlés végleges; ha egy csoportból
+minden példány ki van jelölve, arra külön figyelmeztet."""
+import html
 from .kezdolap import *  # noqa: F401,F403
 from .fajlkezelo import *  # noqa: F401,F403
+from . import vagott_videok
 import hashlib as _hashlib
 from PyQt6.QtWidgets import QTreeWidget, QTreeWidgetItem, QHeaderView, QComboBox, QGridLayout
 
@@ -11,14 +13,14 @@ IMAGE_EXT = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".heif", ".bmp",
              ".raw", ".cr2", ".cr3", ".nef", ".arw", ".dng", ".orf", ".rw2", ".avif", ".jxl"}
 VIDEO_EXT = {".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm", ".m4v", ".mpg", ".mpeg",
              ".3gp", ".ts", ".mts", ".m2ts", ".vob", ".ogv"}
-KINDS = [("Képek és videók", IMAGE_EXT | VIDEO_EXT, 1),
-         ("Csak képek", IMAGE_EXT, 1),
-         ("Csak videók", VIDEO_EXT, 1),
+KINDS = [("Képek", IMAGE_EXT, 1),
+         ("Videók", VIDEO_EXT, 1),               # ezeknél a másképp vágott példányokat is (vagott_videok.py)
          ("Minden fájl (100 KB fölött)", None, 100 * 1024)]
 SKIP_DIRS = {"/proc", "/sys", "/dev", "/run", "/tmp", "/var/lib/docker"}
 PART = 64 * 1024
 TILE_COLS = 4                    # az előnézetben soronként ennyi példány (a többi új sorba kerül)
 SIZE_ROLE = Qt.ItemDataRole.UserRole + 1
+NOTE_ROLE = Qt.ItemDataRole.UserRole + 2
 
 
 def foreign_mounts(root: str, mounts=None) -> set:
@@ -56,17 +58,14 @@ def _hash(path, part=False):
     return h.hexdigest()
 
 
-def find_duplicates(root, exts=None, min_size=1, progress=None, stop=None):
-    """Duplikátum-csoportok: [[útvonal, …], …] – minden csoportban azonos tartalmú fájlok,
-    a legrégebbi (módosítási idő), azon belül a legrövidebb útvonal elöl.
-    progress(szöveg, kész, összes); stop: threading.Event a megszakításhoz."""
-    by_size, seen_inode = {}, set()
-    scanned = 0
+def collect_files(root, exts=None, min_size=1, progress=None, stop=None):
+    """[(útvonal, méret, módosítás)] a root alatt; a hard linkek közül csak az egyik. None: megállították."""
+    out, seen_inode = [], set()
     root = os.path.normpath(root)
     skip = SKIP_DIRS | foreign_mounts(root)          # külső lemez, mentés: nem hasonlítjuk a rendszerhez
     for dirpath, dirs, files in os.walk(root, onerror=lambda e: None):
         if stop is not None and stop.is_set():
-            return []
+            return None
         dirs[:] = [d for d in dirs if os.path.join(dirpath, d) not in skip
                    and not os.path.islink(os.path.join(dirpath, d))]
         for n in files:
@@ -83,10 +82,22 @@ def find_duplicates(root, exts=None, min_size=1, progress=None, stop=None):
             if key in seen_inode:                  # ugyanannak a fájlnak egy másik neve (hard link)
                 continue
             seen_inode.add(key)
-            by_size.setdefault(st.st_size, []).append((p, st.st_mtime))
-            scanned += 1
-            if progress and scanned % 500 == 0:
-                progress(f"Fájlok összegyűjtése… {scanned} db", 0, 0)
+            out.append((p, st.st_size, st.st_mtime))
+            if progress and len(out) % 500 == 0:
+                progress(f"Fájlok összegyűjtése… {len(out)} db", 0, 0)
+    return out
+
+
+def find_duplicates(root, exts=None, min_size=1, progress=None, stop=None):
+    """Duplikátum-csoportok: [[útvonal, …], …] – minden csoportban azonos tartalmú fájlok,
+    a legrégebbi (módosítási idő), azon belül a legrövidebb útvonal elöl.
+    progress(szöveg, kész, összes); stop: threading.Event a megszakításhoz."""
+    found = collect_files(root, exts, min_size, progress, stop)
+    if found is None:
+        return []
+    by_size = {}
+    for p, size, mtime in found:
+        by_size.setdefault(size, []).append((p, mtime))
     cands = [g for g in by_size.values() if len(g) > 1]
     total = sum(len(g) for g in cands)
     done = 0
@@ -121,6 +132,23 @@ def find_duplicates(root, exts=None, min_size=1, progress=None, stop=None):
             return 0
     groups.sort(key=lambda b: -waste(b))
     return groups
+
+
+def merge_groups(exact, cuts, notes):
+    """Az egyforma és a másképp vágott csoportok együtt. Egy fájl csak egy csoportban lehet (különben a két helyen
+    külön kijelölve minden példánya törölhető lenne): a vágott csoport tagjának pontos másolatai oda kerülnek."""
+    cuts, left = [list(g) for g in cuts], []
+    for group in exact:
+        home = next((c for c in cuts if set(c) & set(group)), None)
+        if home is None:
+            left.append(group)
+            continue
+        twin = next(p for p in group if p in home)
+        for p in group:
+            if p not in home:
+                home.insert(home.index(twin) + 1, p)
+                notes[p] = f"pontos másolat: {os.path.basename(twin)}"
+    return cuts + left
 
 
 def stat_is_file(st):
@@ -228,7 +256,8 @@ class _Tile(QFrame):
         self.setStyleSheet("QFrame#tile { border-radius: 10px; border: 2px solid %s; background: %s; }"
                            % (col, "rgba(229,87,74,22)" if dele else "rgba(46,170,94,18)"))
         d, n = os.path.split(self.path)
-        meta = f"{self.item.text(1)} · {self.item.text(2).split('  · ')[0]}"
+        note = self.item.data(0, NOTE_ROLE) or ""
+        meta = (f"<b>{_h.escape(note)}</b><br>" if note else "") + f"{self.item.text(1)} · {self.item.text(2).split('  · ')[0]}"
         self.cap.setText(f"<b>{_h.escape(n)}</b><br><span style='color:#6A727A'>{_h.escape(d)}</span>"
                          f"<br>{meta}<br><b style='color:{col}'>{word}</b>")
 
@@ -295,6 +324,8 @@ class DupCard(HCard):
         self.kind = QComboBox()
         for name, _e, _m in KINDS:
             self.kind.addItem(name)
+        self.error, self.looked, self.videos = "", 0, False
+        self.notes, self.unread = {}, 0            # a másképp vágott videók leírása: {útvonal: szöveg}
         row.addWidget(self.kind)
         self.go = QPushButton("Keresés")
         self.go.clicked.connect(self.start)
@@ -355,11 +386,8 @@ class DupCard(HCard):
         self.sel = QLabel("")
         self.sel.setProperty("muted", True)
         row.addWidget(self.sel, 1)
-        self.trash_btn = QPushButton("Kijelöltek a Kukába")
-        self.trash_btn.clicked.connect(lambda: self.remove(False))
-        row.addWidget(self.trash_btn)
-        self.del_btn = QPushButton("Végleges törlés")
-        self.del_btn.clicked.connect(lambda: self.remove(True))
+        self.del_btn = QPushButton("Kijelöltek végleges törlése")
+        self.del_btn.clicked.connect(lambda: self.remove())
         row.addWidget(self.del_btn)
         self.actions = QWidget()
         self.actions.setLayout(row)
@@ -397,6 +425,9 @@ class DupCard(HCard):
             self.status.setText("⚠ Nincs ilyen mappa.")
             return
         _n, exts, min_size = KINDS[self.kind.currentIndex()]
+        self.videos = exts is VIDEO_EXT
+        cuts = self.videos and vagott_videok.available()
+        self.notes, self.unread = {}, 0
         self.stop_ev = threading.Event()
         self.tree.clear()
         self.tree.hide()
@@ -410,9 +441,23 @@ class DupCard(HCard):
         self.status.setText("Fájlok összegyűjtése…")
         ev = self.stop_ev
 
+        def tell(text, done, total):
+            self._emit(self.bridge.progress, text, done, total)
+
+        self.error, self.looked = "", 0
+
         def work():
-            groups = find_duplicates(root, exts, min_size,
-                                     lambda t, d, n: self._emit(self.bridge.progress, t, d, n), ev)
+            groups = []
+            try:
+                groups = find_duplicates(root, exts, min_size, tell, ev)
+                if cuts and not ev.is_set():
+                    files = collect_files(root, exts, min_size, tell, ev) or []
+                    self.looked = len(files)
+                    found, notes, self.unread = vagott_videok.find_cuts([f[0] for f in files], tell, ev)
+                    groups = merge_groups(groups, found, notes)
+                    self.notes = notes
+            except Exception as e:                      # noqa: BLE001 – különben a keresés örökre futónak látszana
+                self.error = f"{type(e).__name__}: {e}"
             self._emit(self.bridge.done, groups if not ev.is_set() else [None])
         threading.Thread(target=work, daemon=True).start()
 
@@ -438,39 +483,65 @@ class DupCard(HCard):
             self.status.setText(text)
 
     def _done(self, groups):
+        self._show_result(groups)
+        if groups != [None] and not self.isVisible() and hasattr(self.ctrl, "notify"):      # közben máshol járt
+            found = self.tree.topLevelItemCount()
+            self.ctrl.notify("Duplikált fájlok", "A keresés hibával leállt." if self.error else
+                             f"Kész a keresés: {found} csoportot találtam. Az eredmény a Tisztítás oldalon van."
+                             if found else "Kész a keresés: nincs találat.")
+
+    def _show_result(self, groups):
         self.go.setEnabled(True)
         self.stop_btn.hide()
         self.bar.hide()
         if groups == [None]:
             self.status.setText("Megállítva.")
             return
+        if self.error:
+            self.status.setText(f"⚠ A keresés hibával leállt: {self.error}")
+            return
+        extra = f" {self.unread} videót nem sikerült elolvasni." if self.unread else ""
+        if self.videos and not vagott_videok.available():
+            extra = " A másképp vágott videók kereséséhez az ffmpeg csomag kell: sudo pacman -S ffmpeg"
         if not groups:
-            self.status.setText("✨ Nincs duplikált fájl.")
+            self.status.setText((f"✨ {self.looked} videó között nincs egyforma vagy másképp vágott. Amit vágáskor "
+                                 "újratömörítettek, azt ez a keresés nem ismeri fel." if self.looked else
+                                 "✨ Nincs duplikált fájl.") + extra)
             return
         self.tree.blockSignals(True)
-        waste = 0
+        waste = cut_groups = 0
         for g in groups:
+            cuts = g[0] in self.notes                        # másképp vágott példányok: más a méretük, te döntesz
+            cut_groups += cuts
             try:
                 size = os.path.getsize(g[0])
             except OSError:
                 continue
-            waste += size * (len(g) - 1)
-            top = QTreeWidgetItem([f"{len(g)} példány · {os.path.basename(g[0])}", human_size(size), ""])
+            waste += 0 if cuts else size * (len(g) - 1)
+            top = QTreeWidgetItem([f"{len(g)} példány{', másképp vágva' if cuts else ''} · {os.path.basename(g[0])}",
+                                   human_size(size), ""])
             f = top.font(0)
             f.setBold(True)
             top.setFont(0, f)
             top.setFirstColumnSpanned(False)
             for i, p in enumerate(g):
+                note = self.notes.get(p, "") if cuts else ""
+                if cuts:                                     # itt a példányok nem egyforma nagyok
+                    try:
+                        size = os.path.getsize(p)
+                    except OSError:
+                        size = 0
                 try:
                     mt = datetime.fromtimestamp(os.path.getmtime(p)).strftime("%Y.%m.%d %H:%M")
                 except OSError:
                     mt = ""
-                ch = QTreeWidgetItem([p, human_size(size), mt])
+                ch = QTreeWidgetItem([f"{p}   ({note})" if note else p, human_size(size), mt])
+                ch.setData(0, NOTE_ROLE, note)
                 ch.setData(0, Qt.ItemDataRole.UserRole, p)
                 ch.setData(0, SIZE_ROLE, size)               # összesítéshez: ne kelljen a lemezhez nyúlni
-                ch.setToolTip(0, p + ("\n(megtartandó – a legrégebbi)" if i == 0 else ""))
+                ch.setToolTip(0, p + (f"\n{note}" if cuts else "\n(megtartandó – a legrégebbi)" if i == 0 else ""))
                 ch.setFlags(ch.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-                ch.setCheckState(0, Qt.CheckState.Unchecked if i == 0 else Qt.CheckState.Checked)
+                ch.setCheckState(0, Qt.CheckState.Unchecked if i == 0 or cuts else Qt.CheckState.Checked)
                 top.addChild(ch)
             self.tree.addTopLevelItem(top)
             top.setExpanded(True)
@@ -478,8 +549,14 @@ class DupCard(HCard):
         self.tree.show()
         self.actions.show()
         self.build_gallery()
-        self.status.setText(f"{len(groups)} csoport – {human_size(waste)} foglalnak a fölösleges példányok. "
-                            "Mindegyikből a legrégebbi marad meg (nincs bepipálva); ezt átállíthatod.")
+        same, text = len(groups) - cut_groups, []
+        if same:
+            text.append(f"{same} csoport egyforma fájl – {human_size(waste)} foglalnak a fölösleges példányok. "
+                        "Mindegyikből a legrégebbi marad meg (nincs bepipálva); ezt átállíthatod.")
+        if cut_groups:
+            text.append(f"{cut_groups} csoport ugyanaz a felvétel, másképp vágva. A leghosszabb van elöl. Ezekből "
+                        "törlésre semmi nincs kijelölve: nézd meg őket, és pipáld be, ami nem kell.")
+        self.status.setText("\n".join(text) + extra)
         self._update_sel()
 
     # --- előnézet: a találatok után kattintás nélkül, csoportonként egy sorban
@@ -504,7 +581,7 @@ class DupCard(HCard):
         v = QVBoxLayout(box)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(4)
-        head = QLabel(f"<b>{top.text(0)}</b> · {top.text(1)}")
+        head = QLabel(f"<b>{html.escape(top.text(0))}</b> · {html.escape(top.text(1))}")
         head.setTextFormat(Qt.TextFormat.RichText)
         v.addWidget(head)
         grid = QGridLayout()                              # sok másolatnál új sorba tördel
@@ -621,7 +698,6 @@ class DupCard(HCard):
                     paths.append(ch.data(0, Qt.ItemDataRole.UserRole))
                     size += int(ch.data(0, SIZE_ROLE) or 0)
         self.sel.setText(f"Kijelölve: {len(paths)} fájl, {human_size(size)}")
-        self.trash_btn.setEnabled(bool(paths))
         self.del_btn.setEnabled(bool(paths))
 
     def _open_item(self, item, _col):
@@ -632,21 +708,20 @@ class DupCard(HCard):
         if win is None or not hasattr(win, "show_in_files") or not win.show_in_files(p):
             open_file(os.path.dirname(p))                # a Kapocs fájlkezelőjében, ha a meghajtóján van
 
-    def remove(self, permanent):
+    def remove(self, permanent=True):
         paths = self._checked()
         if not paths:
             return
         bad = self._all_checked_groups()
-        if bad:
-            QMessageBox.warning(self.window(), APP_NAME,
-                                "Ezekből minden példány ki van jelölve – legalább egyet hagyj meg:\n"
-                                + "\n".join("• " + b for b in bad[:6]))
-            return
         size = sum(os.path.getsize(p) for p in paths if os.path.exists(p))
         if permanent:
             q = f"{len(paths)} fájlt ({human_size(size)}) VÉGLEG törlök. Nem lehet visszahozni.\nBiztos?"
         else:
             q = f"{len(paths)} fájlt ({human_size(size)}) a Kukába teszek. Onnan visszahozható.\nMehet?"
+        if bad:                                          # lehet, hogy egyik sem kell: engedi, de külön figyelmeztet
+            q = ("⚠ Ezekből EGY PÉLDÁNY SEM marad meg, mert mind ki van jelölve:\n"
+                 + "\n".join("• " + b for b in bad[:6]) + (f"\n… és még {len(bad) - 6}" if len(bad) > 6 else "")
+                 + "\n\n" + q)
         if not confirm(self.window(), q):
             return
         ok, freed, errs = trash_or_delete(paths, permanent)

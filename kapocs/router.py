@@ -8,6 +8,7 @@ A routerek felülete gyakran
     a Kapocs futása alatt tartja meg, lemezre nem írja.
 A router címét magától kitalálja: a gép alapértelmezett átjárója (/proc/net/route).
 """
+import html
 import ipaddress as _ip
 import hashlib
 
@@ -130,7 +131,8 @@ def _ask_login(parent, host: str, realm: str):
     dlg = QDialog(parent)
     dlg.setWindowTitle(f"Bejelentkezés – {host}")
     form = QFormLayout(dlg)
-    info = QLabel(f"A(z) <b>{host}</b> felhasználónevet és jelszót kér" + (f" ({realm})" if realm else "")
+    info = QLabel(f"A(z) <b>{html.escape(host)}</b> felhasználónevet és jelszót kér"
+                  + (f" ({html.escape(realm)})" if realm else "")
                   + ".<br>A router jelszava gyakran a router alján lévő matricán van.")
     info.setWordWrap(True)
     form.addRow(info)

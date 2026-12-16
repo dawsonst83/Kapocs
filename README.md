@@ -1,6 +1,6 @@
-# Kapocs 3.2.2
+# Kapocs 3.2.5
 
-[Részletes, képes leírás kitalált adatokkal](docs/Kapocs-3.2.2-leiras.html) – letöltés után böngészőben nyisd meg.
+[Részletes, képes leírás kitalált adatokkal](docs/Kapocs-3.2.5-leiras.html) – letöltés után böngészőben nyisd meg.
 
 A Letöltések oldalon 1 és 10 között választhatsz párhuzamos letöltési helyet. Egyszerre legfeljebb 30 kész torrent oszt vissza. A torrentkártyákon a csatlakozott és az ismert partnerek száma, valamint a le- és feltöltött mennyiség látható. A gyűrű azt mutatja, hogy a letöltött mennyiség hány százaléka HTTPS és hány torrent.
 
@@ -20,17 +20,17 @@ A Kapocs egy kis asztali program KDE-re (és más Linux-asztalokra): egy helyen 
 
 - **🏠 Kezdőlap** – időjárás 7 napra, processzor-, videókártya-, memória- és hálózati terhelés élő grafikonokkal, a meghajtók foglaltsága és hőfoka, elérhető rendszerfrissítések, átvitelek és letöltések (a folyamatban lévők is).
 - **💬 Üzenetküldés** – Messenger, WhatsApp, Telegram, Google Üzenetek (SMS), Discord, Instagram, Teams, Slack: amelyiket kiválasztod, saját ikont kap, tartós bejelentkezéssel, asztali értesítésekkel és olvasatlan-számlálóval. A Viber gombja a telepített Vibert indítja.
-- **🗄 FTP / NAS** – kétpaneles, FileZilla-szerű nézet: bal oldalt a gép, jobb oldalt a szerver (SFTP, FTP, FTPS – [rclone](https://rclone.org/)), vagy két meghajtó egymás mellett; másolás áthúzással vagy gombokkal. Gyors elérés, bélyegképes lista, előnézet, és a telefon új fotóinak mentése a NAS-ra (KDE Connect).
+- **🗄 FTP / NAS** – kétpaneles, FileZilla-szerű nézet: bal oldalt a gép, jobb oldalt a szerver (SFTP, FTP, FTPS – [rclone](https://rclone.org/)), vagy két meghajtó egymás mellett; másolás áthúzással vagy gombokkal. Gyors elérés, bélyegképes lista, előnézet, és a telefon új fotóinak mentése a NAS-ra (KDE Connect). Kijelölés szóközzel, átnevezés másolás közben, a meghajtók szabad helye a fejlécben.
 - **✉ Gmail** – a leveleid a bal sávban, saját ikonnal: olvasás, írás, válasz, olvasatlan-számláló, tartós bejelentkezés.
-- **Webkártyák** – a Kezdőlapra felvett webkártyán címet írhatsz be vagy kereshetsz. Van Vissza és Előre gomb, és több lapot is megnyithatsz ugyanabban a kártyában. A webkártyáról indított HTTP- és HTTPS-letöltések a Kapocs Letöltések listájába kerülnek.
+- **Webkártyák** – a Kezdőlapra felvett webkártyán címet írhatsz be vagy kereshetsz. Van Vissza és Előre gomb, és több lapot is megnyithatsz ugyanabban a kártyában. A webkártyáról indított HTTP- és HTTPS-letöltések a Kapocs Letöltések listájába kerülnek. Beépített hirdetésszűrő, kártyánként kikapcsolható.
 - **Gyorsműveletek** – a Beállítások Kezdőlap fülén felvett mappák, alkalmazások és OpenRGB-profilok saját ikont kapnak a bal oldali sávban.
 - **Fájlküldés** – a bal oldali sávból egy helyen érhető el mindkét mód. Az Internet részen kóddal indítható élő beszélgetés és fájlküldés is. Az üzenetek az első megtekintés után 5–60 percig láthatók, alapból 5 percig.
   - **Wi-Fi** – küldés és fogadás a közös wifin lévő telefonokkal és gépekkel, kód nélkül. Kompatibilis a [LocalSend](https://localsend.org/) appal (Android, iPhone, Windows, Mac). A saját eszközeidtől kérdés nélkül is fogadhat – a felismerés a titkosító tanúsítványuk alapján történik, így nem hamisítható.
   - **Internet** – fájl vagy mappa bárhová egy rövid kóddal, titkosítva és méretkorlát nélkül. [Magic Wormhole](https://magic-wormhole.readthedocs.io/)
 - **🔔 Értesítések** – minden esemény eljut a rendszer értesítései közé; a felső sáv harangja a legutóbbiak listáját és a Ne zavarjanak módot adja.
-- **🟦 Fájlkezelő** – minden meghajtó saját betűs ikont kap (pendrive is); ikon- és listanézet, küldés jobb klikkel, vágólap közösen a Dolphinnal. A másolás kis ablakban követhető, több művelet sorba áll.
+- **🟦 Fájlkezelő** – minden meghajtó saját betűs ikont kap (pendrive is); ikon- és listanézet, küldés jobb klikkel, vágólap közösen a Dolphinnal. A másolás kis ablakban követhető, több művelet sorba áll. A külső meghajtók a bal sávból leválaszthatók és leállíthatók.
 - **📅 Naptár** – a Kezdőlapon a hónap a hetek számával és a közelgő emlékeztetők; a Google Naptár olvasható a titkos iCal-címével, saját emlékeztetők és értesítések.
-- **🧹 Tisztítás** – megmutatja, mennyi hely szabadítható fel (gyorsítótár, Kuka, régi csomagverziók, árva csomagok, régi naplók), és egy kattintással takarít. A rendszerhez egyszer kér jelszót.
+- **🧹 Tisztítás** – megmutatja, mennyi hely szabadítható fel (gyorsítótár, Kuka, régi csomagverziók, árva csomagok, régi naplók), és egy kattintással takarít. A rendszerhez egyszer kér jelszót. A duplikált képeket és videókat is megkeresi, a más elejű vagy végű (újratömörítés nélkül vágott) példányokat is; ezek törlése végleges.
 - **🌙 Sötét mód** – követi a KDE témáját, vagy állandóan világos/sötét.
 - **⚡ Túrbó** – a felső sáv villám gombja játékhoz az scx_bpfland vagy az scx_lavd processzorütemezőre vált (`scx-scheds` és `scx-tools` csomag, sched-ext támogatású kernel szükséges).
 - **📋 Vágólap megosztása** – egy kattintással a telefonra; a saját eszközödről érkező szöveg egyenesen a vágólapra kerül.

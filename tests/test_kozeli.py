@@ -62,6 +62,13 @@ def test_kuldes_megbizhato_es_hamisitott(app, tmp):
         assert send([ls.ls_text_item("vágólap teszt")]) is not None
         assert ("vágólap teszt", True) in evA.texts                  # megbízhatótól jött szöveg
         assert len(os.listdir(os.path.join(tmp, "dl"))) == 3
+        A.trusted_ips = {real.upper(): "192.168.1.77"}                # ugyanaz a tanúsítvány, de más címről
+        asked = evA.asked
+        assert send()[0] and evA.asked == asked + 1 and evA.verified
+        assert A.trusted_ips[real.upper()] == "127.0.0.1"
+        devA.fingerprint = "CD" * 32                                  # más válaszol, mint aki bejelentkezett
+        asked, (ok, why) = evA.asked, send()
+        assert not ok and "nem az az eszköz" in why and evA.asked == asked
     finally:
         A.stop(); B.stop()
 
@@ -101,3 +108,44 @@ def test_tobb_adat_vagy_internetes_kuldo_elutasitva(tmp_path):
     assert core._upload(chunked, query, "192.168.1.5") == 500 and not list(tmp.iterdir())
     good = N(headers={"Content-Length": "4"}, rfile=io.BytesIO(b"jo!!"))
     assert core._upload(good, query, "192.168.1.5") == 200 and (tmp_path / "a.txt").read_bytes() == b"jo!!"
+
+
+def test_tul_sok_nyitott_kapcsolat_nem_foglalja_le(tmp_path):
+    import socket
+    from http.server import BaseHTTPRequestHandler
+    from kapocs.common import LimitedServer
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(204)
+            self.end_headers()
+
+        def log_message(self, *a): pass
+    srv = LimitedServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    held = []
+    try:
+        for _ in range(srv.MAX_PER_PEER):
+            held.append(socket.create_connection(srv.server_address, timeout=5))
+        end = time.time() + 5
+        while srv._open.get("127.0.0.1") != srv.MAX_PER_PEER and time.time() < end:
+            time.sleep(0.01)
+        extra = socket.create_connection(srv.server_address, timeout=5)
+        extra.sendall(b"GET / HTTP/1.0\r\n\r\n")
+        try:
+            assert extra.recv(100) == b""                        # a határ fölött azonnal bontja
+        except ConnectionError:
+            pass
+        extra.close()
+        for s in held:
+            s.close()
+        end = time.time() + 5
+        while srv._open and time.time() < end:
+            time.sleep(0.01)
+        ok = socket.create_connection(srv.server_address, timeout=5)
+        ok.sendall(b"GET / HTTP/1.0\r\n\r\n")
+        assert b"204" in ok.recv(100)
+        ok.close()
+    finally:
+        srv.shutdown()
+        srv.server_close()

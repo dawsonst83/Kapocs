@@ -10,7 +10,9 @@ A kapcsolatok a DATA_DIR/ftp-szerverek.json fájlban vannak (csak a tulajdonos o
 véletlenül, ránézésre elolvasni. A csatoláskor környezeti változóban kapja meg az rclone, így
 a parancssorban (ps) sem látszik. Qt nélküli modul.
 """
+import base64
 import errno
+import hashlib
 import json
 import os
 import re
@@ -22,6 +24,8 @@ from .common import DATA_DIR
 
 SERVERS_FILE = os.path.join(DATA_DIR, "ftp-szerverek.json")
 MOUNT_ROOT = os.path.join(DATA_DIR, "ftp")
+KNOWN_HOSTS = os.path.join(DATA_DIR, "sftp-szerverek-kulcsai")       # a már látott SFTP-szerverek azonosítói
+HOST_KEY_CHANGED = "A szerver azonosítója megváltozott."             # a felület erre külön kérdez
 FTP_PROTOCOLS = (("sftp", "SFTP (SSH) – a legtöbb NAS, Raspberry Pi, VPS"),
              ("ftp", "FTP – titkosítás nélkül"),
              ("ftps", "FTPS – FTP titkosítással (TLS)"),
@@ -144,7 +148,88 @@ def rclone_env(server: dict, secret: str = None) -> dict:
         env[pre + "NO_CHECK_CERTIFICATE"] = "true"
     if proto == "sftp":
         env[pre + "SHELL_TYPE"] = "unix"          # ne próbálgasson (gyorsabb kapcsolódás)
+        env[pre + "KNOWN_HOSTS_FILE"] = KNOWN_HOSTS      # csak a megjegyzett azonosítójú szervernek ad jelszót
     return env
+
+
+# ---------------------------------------------------------------- az SFTP-szerver azonosítása
+def host_pattern(server: dict) -> str:
+    """A szerver neve a known_hosts formátumában."""
+    host = server["host"].strip("[]").lower()
+    return host if server["port"] == 22 else f"[{host}]:{server['port']}"
+
+
+def known_keys(server: dict, path: str = None) -> set:
+    """A megjegyzett kulcsok: {(típus, kulcs)}."""
+    try:
+        with open(path or KNOWN_HOSTS, encoding="utf-8", errors="replace") as f:
+            rows = [ln.split() for ln in f]
+    except OSError:
+        return set()
+    name = host_pattern(server)
+    return {(r[1], r[2]) for r in rows if len(r) >= 3 and r[0] == name}
+
+
+def scan_host_keys(server: dict) -> set:
+    """A szerver által most felmutatott kulcsok (ssh-keyscan). OSError, ha nincs meg a program."""
+    host = server["host"].strip("[]")
+    if host.startswith("-"):
+        return set()
+    r = subprocess.run(["ssh-keyscan", "-T", "8", "-p", str(server["port"]), host], capture_output=True, text=True,
+                       timeout=30)
+    rows = [ln.split() for ln in r.stdout.splitlines() if ln and not ln.startswith("#")]
+    return {(f[1], f[2]) for f in rows if len(f) >= 3 and re.fullmatch(r"[\w@.-]+", f[1])
+            and re.fullmatch(r"[A-Za-z0-9+/=]+", f[2])}
+
+
+def remember_host(server: dict, keys, path: str = None):
+    """A szerver kulcsainak eltárolása; a korábbiakat lecseréli (üres keys: elfelejti)."""
+    path, name = path or KNOWN_HOSTS, host_pattern(server)
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            rows = [ln.rstrip("\n") for ln in f if ln.strip() and ln.split()[0] != name]
+    except OSError:
+        rows = []
+    rows += [f"{name} {kind} {key}" for kind, key in sorted(keys)]
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write("\n".join(rows) + ("\n" if rows else ""))
+    os.replace(tmp, path)
+
+
+def key_fingerprint(key: str) -> str:
+    """Az ssh által is kiírt SHA256 ujjlenyomat."""
+    try:
+        return "SHA256:" + base64.b64encode(hashlib.sha256(base64.b64decode(key)).digest()).decode().rstrip("=")
+    except ValueError:
+        return "?"
+
+
+def check_host(server: dict, path: str = None) -> str:
+    """Ugyanaz a szerver válaszol-e, mint legutóbb. Az első kapcsolódáskor megjegyzi. Üres szöveg = rendben."""
+    if server["proto"] != "sftp":
+        return ""
+    try:
+        seen = scan_host_keys(server)
+    except FileNotFoundError:
+        return "Az SFTP-szerver azonosításához telepíteni kell: sudo pacman -S openssh"
+    except (OSError, subprocess.SubprocessError):
+        seen = set()
+    known = known_keys(server, path)
+    if not seen:
+        return "A szerver nem válaszol: ki van kapcsolva, vagy nem ugyanazon a hálózaton van a gép."
+    if not known:
+        try:
+            remember_host(server, seen, path)
+        except OSError as e:
+            return f"A szerver azonosítóját nem sikerült elmenteni: {e}"
+        return ""
+    types = {kind for kind, _key in known}
+    if any(kind in types and (kind, key) not in known for kind, key in seen) or not (seen & known):
+        return HOST_KEY_CHANGED
+    return ""
 
 
 def remote_spec(server: dict) -> str:
@@ -214,6 +299,8 @@ def error_text(stderr: str) -> str:
     """Az rclone hibájából érthető magyar szöveg."""
     t = str(stderr or "")
     low = t.lower()
+    if "knownhosts:" in low or "host key" in low:
+        return HOST_KEY_CHANGED
     if "unknown backend" in low or "didn't find backend" in low or ("smb" in low and "not found" in low
                                                                     and "backend" in low):
         return ("Ehhez az rclone-od túl régi (az SMB az 1.60-as változattól megy). Frissítsd a rendszert, "
@@ -260,6 +347,9 @@ def mount(server: dict, password: str = None, root: str = None) -> str:
     cleanup_stale(mount_point(server, root))      # egy leszakadt csatolás ne akadályozza
     if is_mounted(server, root=root):
         return ""
+    err = check_host(server)                      # a jelszó csak ezután megy ki
+    if err:
+        return err
     try:
         secret = obscure(password) if password else None
     except (OSError, subprocess.SubprocessError) as e:

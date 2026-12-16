@@ -537,20 +537,6 @@ def is_removable(path, dev):
     return bool(m) and _read(f"/sys/block/{m.group(1)}/removable") == "1"
 
 
-def eject(dev) -> str:
-    """Biztonságos kiadás udisksctl-lel (lecsatolás + áramtalanítás). Üres szöveg = siker."""
-    if not shutil.which("udisksctl"):
-        return "Hiányzik az udisksctl (udisks2 csomag)."
-    r = subprocess.run(["udisksctl", "unmount", "-b", dev], capture_output=True, text=True)
-    if r.returncode != 0:
-        msg = (r.stderr or r.stdout).strip()
-        return "Nem sikerült lecsatolni (használja valami program?)\n" + msg[-300:]
-    disk = re.sub(r"(p?\d+)$", "", dev) if re.search(r"(nvme\d+n\d+p\d+|mmcblk\d+p\d+)$", dev) \
-        else re.sub(r"\d+$", "", dev)
-    subprocess.run(["udisksctl", "power-off", "-b", disk], capture_output=True, text=True)
-    return ""
-
-
 # ---------------------------------------------------------------- rendszerfrissítések
 def check_updates():
     """Elérhető frissítések: (csomaglista, hibaüzenet). Nem változtat a rendszeren, jelszó nem kell.

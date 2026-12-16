@@ -17,7 +17,7 @@ from PyQt6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QInputDialog, QM
                              QStylePainter, QToolButton, QWidget)
 
 from .. import webikonok
-from ..atvitel import HEADER_TAB_QSS
+from ..atvitel import HEADER_TAB_QSS, TAB_HEIGHT, TAB_MIN_WIDTH, TAB_WIDTH
 from ..common import FRAME, GAP
 from ..kezdolap_web import PANEL_PCT_PRESETS, PANEL_PCT_RANGE, clamp_panel_pct
 from ..webpanel import split_line
@@ -409,7 +409,59 @@ def _run_script(name, source):
     return False
 
 
-TAB_WIDTH, TAB_MIN_WIDTH, TAB_HEIGHT = 220, 100, 40
+def center_script(pid, verb, size, box, screen=None):
+    """KWin-szkript: a folyamat következő, verb kezdetű című ablakát a főablak box részének közepére teszi.
+    size: a főablak mérete (erről ismeri fel); screen: a helye, ha a KWin nem sorolja fel (asztali réteg)."""
+    return f"""
+const pid = {int(pid)}, verb = {json.dumps(verb)};
+const size = {json.dumps(size)}, box = {json.dumps(box)}, screen = {json.dumps(screen)};
+let timer = null;
+function area(window) {{ return window.clientGeometry || window.frameGeometry; }}
+function home(dialog) {{
+    if (dialog.transientFor) return area(dialog.transientFor);
+    const main = Array.from(workspace.windowList()).find(window => window !== dialog && window.pid === pid &&
+        Math.abs(area(window).width - size.width) <= 2 && Math.abs(area(window).height - size.height) <= 2);
+    return main ? area(main) : screen;
+}}
+function place(dialog) {{
+    const base = home(dialog), f = dialog.frameGeometry;
+    if (!base) return;
+    dialog.frameGeometry = {{
+        x: Math.round(base.x + box.x + (box.width - f.width) / 2),
+        y: Math.round(base.y + box.y + (box.height - f.height) / 2),
+        width: f.width, height: f.height
+    }};
+}}
+function added(window) {{
+    if (window.pid !== pid || !String(window.caption).startsWith(verb)) return;
+    workspace.windowAdded.disconnect(added);
+    place(window);
+    if (typeof QTimer === "undefined") return;
+    timer = new QTimer();                    // a KWin saját elhelyezése után is ott legyen
+    timer.interval = 80;
+    timer.singleShot = true;
+    timer.timeout.connect(() => place(window));
+    timer.start();
+}}
+workspace.windowAdded.connect(added);
+"""
+
+
+def center_dialog(dialog, main, box):
+    """A most megnyíló ablak a főablak megadott részének közepére kerüljön (Waylanden a program maga nem teheti oda)."""
+    def rect(r):
+        return dict(x=r.x(), y=r.y(), width=r.width(), height=r.height())
+    screen = main.screen().geometry()
+    name = "kapocs-center-" + uuid.uuid4().hex
+    verb = dialog.windowTitle().split(" ")[0]
+    if not verb or not _run_script(name, center_script(
+            os.getpid(), verb, dict(width=main.width(), height=main.height()), rect(box),
+            rect(screen) if screen.size() == main.size() else None)):
+        return
+    timer = QTimer(dialog, singleShot=True, interval=3000)
+    timer.timeout.connect(lambda: _unload(name))
+    timer.timeout.connect(timer.deleteLater)
+    timer.start()
 
 
 def window_activity(caption, label) -> str:
@@ -566,6 +618,12 @@ class QuickWindows(QObject):
             home.web_title_changed.connect(self.sync_web)
             webikonok.bus().changed.connect(self.web_icons)
             self.sync_web()
+        # a másolás / áthelyezés füle ugyanakkora legyen, mint a többi
+        self.transfer_tabs = [tab for tab in (getattr(window, "transfer_tab", None),
+                                              getattr(window, "ftp_transfer_tab", None)) if tab is not None]
+        for tab in self.transfer_tabs:
+            tab.appeared.connect(self.fit_tabs)
+        self.fit_tabs()
         app = QApplication.instance()
         app.installEventFilter(self)
         app.aboutToQuit.connect(self.close)
@@ -861,10 +919,11 @@ for (const window of Array.from(workspace.windowList())) {{
         """Sok fülnél vagy keskeny ablaknál keskenyebbek, hogy a fejléc többi része is elférjen."""
         tabs = [entry["button"] for entry in self.entries.values() if isinstance(entry["button"], HeaderTab)]
         tabs += list(self.web_buttons.values())
-        if tabs:
-            room = self.panel.window().width() * 2 // 5
-            for tab in tabs:
-                tab.set_width(max(TAB_MIN_WIDTH, min(TAB_WIDTH, room // len(tabs))))
+        moving = getattr(self, "transfer_tabs", [])
+        count = len(tabs) + sum(not tab.isHidden() for tab in moving)
+        room = self.window.width() * 2 // 5
+        for tab in tabs + moving:
+            tab.set_width(max(TAB_MIN_WIDTH, min(TAB_WIDTH, room // max(1, count))))
 
     def close_window(self, token):
         """Bezárást kér a programtól, mint az ablaka X gombja: a mentetlen munkára rákérdezhet.

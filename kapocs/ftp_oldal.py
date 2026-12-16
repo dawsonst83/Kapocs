@@ -11,7 +11,7 @@ import html
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .fajlkezelo import FileOps, HuFileModel, IconNameDelegate, ask_name, move_to_trash  # noqa: F401
-from .utkozes import FolderDrop, transfer
+from .utkozes import FolderDrop, ask_transfer, transfer
 from .atvitel import TransferPanel
 from .meghajtok import Drive, usable_drives, HOME_KEY
 from .ftp import *  # noqa: F401,F403
@@ -22,7 +22,8 @@ from .ftp_nezet import (Crumbs, PhotoLoader, Preview, QuickAccess, RowDelegate, 
 from .ftp_fotok import photo_roots, plan_backup, scan_photos, server_url  # noqa: E402
 
 from PyQt6.QtWidgets import QSplitter, QComboBox, QStackedWidget, QBoxLayout, QSizePolicy  # noqa: E402
-from PyQt6.QtCore import QDir, QEvent  # noqa: E402
+from PyQt6.QtCore import QDir, QEvent, QItemSelectionModel  # noqa: E402
+from PyQt6.QtGui import QKeyEvent  # noqa: E402
 
 FTP_COLOR = "#475569"
 LOG_LIMIT = 200
@@ -95,6 +96,19 @@ def place_text(name: str) -> str:
 
 PHONE_MARK = "kdc:"                       # a helylistában: még nem csatolt telefon
 PHONE_WAIT_S = 20
+USB_MARK = "usb:"                         # a helylistában: bedugott, de még nem csatolt meghajtó
+UNKNOWN_SIZE = 1 << 50                    # az rclone ennyit ír, ha a szerver nem árulja el a méretét
+MOVE_KEYS = {Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_PageUp, Qt.Key.Key_PageDown, Qt.Key.Key_Home, Qt.Key.Key_End}
+
+
+def disk_space(path: str):
+    """(szabad, teljes) bájtban; None, ha nem tudható."""
+    try:
+        s = os.statvfs(path)
+    except OSError:
+        return None
+    total = s.f_blocks * s.f_frsize
+    return (s.f_bavail * s.f_frsize, total) if 0 < total < UNKNOWN_SIZE else None
 
 
 VIEWS = (("details", "list", "Részletes lista"), ("rows", "layout-list", "Lista bélyegképekkel"),
@@ -109,8 +123,10 @@ class FilePanel(QFrame):
     activated = pyqtSignal(object)        # a panel lett az aktív (kattintás / fókusz)
     send = pyqtSignal(list)               # a kijelöltek másolása a másik oldalra
     phone_wanted = pyqtSignal(str)        # egy még nem csatolt telefont választottak (KDE Connect)
+    drive_wanted = pyqtSignal(str)        # egy még nem csatolt külső meghajtót választottak (eszközfájl)
     changed = pyqtSignal()                # más mappa, más kijelölés vagy más tartalom
     view_chosen = pyqtSignal(str)
+    space_ready = pyqtSignal(int, object)  # háttérszálból: (kérés sorszáma, disk_space eredménye)
 
     def __init__(self, title: str, send_label: str, parent=None, themed=None, icon="folder"):
         super().__init__(parent)
@@ -119,6 +135,8 @@ class FilePanel(QFrame):
         self.root, self.root_name = "", ""   # ennél feljebb nem lehet lépni (a szerver gyökere)
         self.send_label, self.can_send = send_label, True
         self.mode = "rows"
+        self.page = None                     # az egész oldal: a kérdések ennek a közepén nyílnak
+        self.marking = False                 # szóközzel jelölget: a nyilak ilyenkor nem bontják a kijelölést
         lay = QVBoxLayout(self)
         lay.setContentsMargins(1, 8, 1, 1)
         lay.setSpacing(7)
@@ -128,6 +146,12 @@ class FilePanel(QFrame):
         head.addWidget(self.side_icon)
         self.title = QLabel(f"<b>{title}</b>")
         head.addWidget(self.title, 1)
+        self.space = QLabel()
+        self.space.setProperty("muted", True)
+        self.space.hide()
+        head.addWidget(self.space)
+        self._space, self._space_no, self._space_place = None, 0, None
+        self.space_ready.connect(self._space_arrived)
         self.places = QComboBox()
         self.places.setToolTip("Melyik meghajtó, mappa vagy szerver legyen ezen az oldalon")
         self.places.setMinimumWidth(90)
@@ -310,6 +334,89 @@ class FilePanel(QFrame):
         self.search_act.setIcon(lucide_icon("search", "#9DB3B6" if is_dark() else "#55707A"))
         self.crumbs.refresh_look()
 
+    def update_space(self):
+        """A meghajtó szabad és teljes mérete. Háttérszálon: egy alvó NAS ne akassza meg az oldalt."""
+        self._space_no += 1
+        place = self.places.currentData() if self.showing() else None
+        if place != self._space_place:                 # másik meghajtó: a régi adat ne látszódjon
+            self._space_place, self._space = place, None
+            self.fit_space()
+        if not self.showing():
+            return
+
+        def work(number=self._space_no, path=self.current()):
+            result = disk_space(path)
+            try:
+                self.space_ready.emit(number, result)
+            except RuntimeError:                       # közben bezárták
+                pass
+        threading.Thread(target=work, daemon=True).start()
+
+    def _space_arrived(self, number, result):
+        if number == self._space_no:
+            self._space = result
+            self.fit_space()
+
+    def fit_space(self):
+        """A méret a név és a lenyíló közé kerül; ha szűk a hely, csak a szabad, végül csak a név súgójában."""
+        if self._space is None:
+            self.space.hide()
+            self.title.setToolTip("")
+            return
+        free, total = (human_size(n) for n in self._space)
+        tip = f"Szabad: {free}\nTeljes: {total}"
+        self.title.setToolTip(tip)
+        self.space.setToolTip(tip)
+        room = self.width() - self.title.sizeHint().width() - 19 - 22 - 24 - 110      # ikon, szélek, közök, lenyíló
+        fm = self.space.fontMetrics()
+        text = next((t for t in (f"{free} szabad / {total}", f"{free} szabad")
+                     if fm.horizontalAdvance(t) + 4 <= room), "")
+        self.space.setText(text)
+        self.space.setVisible(bool(text))
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.fit_space()
+
+    # --- kijelölés szóközzel
+    def _mark_key(self, view, e) -> bool:
+        """Szóköz: a mostani elem ki- vagy visszajelölése, és tovább a következőre (mint a Total Commanderben)."""
+        mods = e.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
+        if mods != Qt.KeyboardModifier.NoModifier or not self.showing():
+            return False
+        key = e.key()
+        if key == Qt.Key.Key_Space:
+            self._toggle_mark(view)
+            return True
+        if not self.marking:
+            return False
+        if key == Qt.Key.Key_Escape:
+            self.marking = False
+            self.tree.selectionModel().clearSelection()
+            return True
+        if key in MOVE_KEYS or (view is self.grid and key in (Qt.Key.Key_Left, Qt.Key.Key_Right)):
+            # Ctrl-lal a Qt csak a kurzort viszi arrébb, a kijelöltek megmaradnak
+            QApplication.sendEvent(view, QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.ControlModifier))
+            return True
+        return False
+
+    def _toggle_mark(self, view):
+        sm, root = self.tree.selectionModel(), self.tree.rootIndex()
+        cur = sm.currentIndex().siblingAtColumn(0)
+        if not cur.isValid() or cur.parent() != root:
+            cur = self.model.index(0, 0, root)
+            if not cur.isValid():
+                return
+        flag = QItemSelectionModel.SelectionFlag
+        # a nyíllal elért elem már ki van jelölve: az első szóköz ezt megtartja, nem veszi le
+        keep = not self.marking and self.selected() == [self.model.filePath(cur)]
+        sm.select(cur, (flag.Deselect if sm.isSelected(cur) and not keep else flag.Select) | flag.Rows)
+        self.marking = True
+        below = cur.siblingAtRow(cur.row() + 1)
+        target = below if below.isValid() else cur
+        sm.setCurrentIndex(target, flag.NoUpdate)
+        view.scrollTo(target)
+
     def edit_path(self):
         """Az útvonal kézi beírása (Enter: odalép, Esc vagy máshova kattintás: mégsem)."""
         if not self.showing():
@@ -339,6 +446,10 @@ class FilePanel(QFrame):
             return False
         if obj is self.tree and e.type() == QEvent.Type.Resize and self.mode == "details":
             self.tree.setColumnHidden(3, e.size().width() < 350)      # keskeny panelben a név a fontosabb
+        if e.type() == QEvent.Type.KeyPress and obj in (self.tree, self.grid) and self._mark_key(obj, e):
+            return True
+        if e.type() == QEvent.Type.MouseButtonPress and not e.modifiers():
+            self.marking = False
         if e.type() in (QEvent.Type.FocusIn, QEvent.Type.MouseButtonPress):
             self.activated.emit(self)
         return False
@@ -384,6 +495,10 @@ class FilePanel(QFrame):
                 self._sync_place()
                 self.phone_wanted.emit(path[len(PHONE_MARK):])
                 return
+            if path.startswith(USB_MARK):               # a meghajtót is
+                self._sync_place()
+                self.drive_wanted.emit(path[len(USB_MARK):])
+                return
             self.open_place(path, root)
 
     # --- navigáció
@@ -402,6 +517,7 @@ class FilePanel(QFrame):
         self.stack.setCurrentWidget(self.empty)
         self.path.setEnabled(False)
         self.crumbs.set_nodes([])
+        self.update_space()
         self._notify.start()
 
     def go(self, path: str, remember: bool = True):
@@ -419,6 +535,7 @@ class FilePanel(QFrame):
             self.tree.selectionModel().clear()
             if getattr(self.model, "thumbs", None) is not None:
                 self.model.thumbs.clear_pending()
+        self.marking = False
         self.stack.setCurrentWidget(self.view())
         self.path.setEnabled(True)
         idx = self.model.setRootPath(path)
@@ -429,6 +546,7 @@ class FilePanel(QFrame):
         self._notify.start()
         self.up_btn.setEnabled(path != (self.root or "/"))
         self._sync_place()
+        self.update_space()
         return True
 
     def _sync_crumbs(self):
@@ -486,7 +604,7 @@ class FilePanel(QFrame):
         cur = self.current()
         if not cur or not self.showing():
             return None
-        name, ok = ask_name(self.window(), "Új mappa", "A mappa neve:", "Új mappa")
+        name, ok = ask_name(self.window(), "Új mappa", "A mappa neve:", "Új mappa", center=self.page or self)
         name = name.strip().replace("/", "-") if ok else ""
         if not name:
             return None
@@ -500,7 +618,8 @@ class FilePanel(QFrame):
 
     def rename(self, path):
         old = os.path.basename(path)
-        name, ok = ask_name(self.window(), "Átnevezés", "Az új név:", old, stem_only=os.path.isfile(path))
+        name, ok = ask_name(self.window(), "Átnevezés", "Az új név:", old, stem_only=os.path.isfile(path),
+                            center=self.page or self)
         name = name.strip().replace("/", "-") if ok else ""
         if not name or name == old:
             return
@@ -516,7 +635,8 @@ class FilePanel(QFrame):
     def delete(self, paths):
         names = "\n".join("• " + os.path.basename(p) for p in paths[:10])
         more = f"\n… és még {len(paths) - 10}" if len(paths) > 10 else ""
-        if not confirm(self.window(), f"Véglegesen törlöd?\n{names}{more}\n\nEz nem vonható vissza."):
+        if not confirm(self.window(), f"Véglegesen törlöd?\n{names}{more}\n\nEz nem vonható vissza.",
+                       center=self.page or self):
             return
         bad = 0
         for p in paths:
@@ -702,6 +822,7 @@ class FtpPage(QWidget):
         self.servers = load_servers(servers_file)
         self.busy = False
         self.phones = []                   # az elérhető telefonok: [(azonosító, név)]
+        self._mounting = {}                # innen csatolt külső meghajtók: {eszközfájl: melyik panelen nyíljon}
         self.dual = True
         self.themed = Themed()
         outer = QVBoxLayout(self)
@@ -772,6 +893,11 @@ class FtpPage(QWidget):
         sub.setProperty("muted", True)
         text.addWidget(sub)
         row.addLayout(text, 1)
+        self.quick_wanted = self.settings.value("ftp/quick", True, type=bool)
+        self.quick_btn = self.themed.icon(QPushButton(" Gyors elérés"), "layout-list", 16)
+        self.quick_btn.setCheckable(True)
+        self.quick_btn.clicked.connect(lambda on: self.set_quick(on))
+        row.addWidget(self.quick_btn)
         lay.addWidget(head)
 
     def _build_tools(self, lay):
@@ -862,11 +988,13 @@ class FtpPage(QWidget):
         self.active = self.local
         thumbs = self.ctrl.opt("files_thumbs", True) if hasattr(self.ctrl, "opt") else True
         for key, panel in (("left", self.local), ("right", self.remote)):
+            panel.page = self
             if thumbs:
                 panel.model.set_thumbs(PhotoLoader(workers=2, limit=1500, parent=panel))
             panel.set_view(str(self.settings.value(f"ftp/view_{key}", "rows") or "rows"))
             panel.view_chosen.connect(lambda mode, p=panel, k=key: self._set_view(p, k, mode))
             panel.phone_wanted.connect(lambda did, p=panel: self.mount_phone(p, did))
+            panel.drive_wanted.connect(lambda dev, p=panel: self.mount_drive(p, dev))
             panel.activated.connect(self.set_active)
             panel.changed.connect(lambda p=panel: self._panel_changed(p))
             for view in (panel.tree, panel.grid):      # Tab: a másik panelre (mint a Total Commanderben)
@@ -914,7 +1042,7 @@ class FtpPage(QWidget):
         lay.addWidget(card)
 
     def _build_foot(self, lay):
-        """Kijelölés és összesítés, mellette a Total Commander-szerű gyorsgombok (F3–F10); ezek az aktív
+        """Kijelölés és összesítés, mellette a Total Commander-szerű gyorsgombok (F2–F10); ezek az aktív
         panelre vonatkoznak, a cél a másik panel."""
         foot = QFrame()
         foot.setObjectName("ftpFoot")
@@ -927,7 +1055,8 @@ class FtpPage(QWidget):
         keys = QHBoxLayout()
         keys.setSpacing(6)
         self.fkeys = {}
-        for key, label, fn in (("F3", "Nézet", self.view_file), ("F4", "Szerkesztés", self.edit_file),
+        for key, label, fn in (("F2", "Átnevezés", self.rename_selected), ("F3", "Nézet", self.view_file),
+                               ("F4", "Szerkesztés", self.edit_file),
                                ("F5", "Másolás", lambda: self.transfer(False)),
                                ("F6", "Áthelyezés", lambda: self.transfer(True)),
                                ("F7", "Új mappa", self.make_dir), ("F8", "Törlés", self.delete_selected),
@@ -969,8 +1098,13 @@ class FtpPage(QWidget):
 
     def _arrange(self):
         w = self.width()
-        self.quick.setVisible(w >= 1000)
-        room = w - (204 if w >= 1000 else 0)
+        quick = self.quick_wanted and w >= 1000
+        self.quick.setVisible(quick)
+        self.quick_btn.setChecked(quick)
+        self.quick_btn.setEnabled(w >= 1000)
+        self.quick_btn.setToolTip("A bal oldali gyors elérés megjelenítése vagy elrejtése" if w >= 1000 else
+                                  "Ehhez szélesebb ablak kell")
+        room = w - (204 if quick else 0)
         self.preview.setVisible(self.preview_wanted and room >= (960 if self.dual else 620))
         self.preview_btn.setChecked(not self.preview.isHidden())
         self.preview_btn.setEnabled(room >= (960 if self.dual else 620))
@@ -986,11 +1120,11 @@ class FtpPage(QWidget):
         for b in (self.up_btn, self.down_btn):
             b.setText(" Másolás" if w >= 900 else "")
         for key, b in self.fkeys.items():
-            b.setText(b.property("full") if w >= 860 else key)
+            b.setText(b.property("full") if w >= 980 else key)
         self.foot.setDirection(QBoxLayout.Direction.LeftToRight if w >= 1180 else QBoxLayout.Direction.TopToBottom)
         if self.dual:                                  # az előnézet a jobb panel helyéből ne vegyen el túl sokat
             side = 224 if not self.preview.isHidden() else 0
-            key = (w, side)
+            key = (w, side, quick)
             if getattr(self, "_split_for", None) != key:
                 self._split_for = key
                 free = max(200, self.split.width() - self.middle.sizeHint().width() - side)
@@ -1013,6 +1147,12 @@ class FtpPage(QWidget):
         self._split_for = None
         self._arrange()
 
+    def set_quick(self, on: bool):
+        """A bal oldali gyors elérés megjelenítése vagy elrejtése (megjegyzi)."""
+        self.quick_wanted = bool(on)
+        self.settings.setValue("ftp/quick", self.quick_wanted)
+        self._arrange()
+
     def set_preview(self, on: bool):
         self.preview_wanted = bool(on)
         self.settings.setValue("ftp/preview", self.preview_wanted)
@@ -1029,6 +1169,7 @@ class FtpPage(QWidget):
             name = {"Saját mappa": "Saját gép"}.get(name, name)
             p.title.setText(f"<b>{html.escape(name)} ({word})</b>" if name and self.dual else
                             f"<b>{html.escape(name or word)}</b>")
+            p.fit_space()
         both = self.local.showing() and self.remote.showing()
         self.up_btn.setEnabled(both)
         self.down_btn.setEnabled(both)
@@ -1128,11 +1269,11 @@ class FtpPage(QWidget):
         elif key == "usb":
             drives = self._usb_drives()
             if not drives:
-                self.status.setText("Nincs csatolt USB-meghajtó. Dugd be, és a Kapocs bal sávjában kattints rá.")
+                self.status.setText("Nincs bedugott USB-meghajtó.")
             elif len(drives) == 1:
-                self._show(self.remote, drives[0][1])
+                self._open_usb(drives[0][1])
             else:
-                self._popup(key, [(n, lambda p=p: self._show(self.remote, p)) for n, p in drives])
+                self._popup(key, [(n, lambda p=p: self._open_usb(p)) for n, p in drives])
         elif key == "fav":
             self._favorites_menu()
         elif key == "backup":
@@ -1150,10 +1291,54 @@ class FtpPage(QWidget):
                 self.status.setText("Ez a mappa nincs beállítva a rendszerben.")
 
     def _usb_drives(self) -> list:
-        """[(név, mappa)] – a csatolt külső meghajtók."""
+        """[(név, mappa)] – a bedugott külső meghajtók; a még nem csatoltaknál a mappa helyén USB_MARK + eszközfájl."""
+        return [(label, roots[0]) if roots else (f"{label} – csatolás…", USB_MARK + dev)
+                for dev, (label, roots, *_) in self._volumes().items() if not roots or os.path.isdir(roots[0])]
+
+    def _volumes(self) -> dict:
         ext = getattr(getattr(self.ctrl, "window", None), "external_volumes", None)
-        volumes = getattr(ext, "volumes", None) or {}
-        return [(label, roots[0]) for label, roots, *_ in volumes.values() if roots and os.path.isdir(roots[0])]
+        return getattr(ext, "volumes", None) or {}
+
+    def _open_usb(self, path):
+        if path.startswith(USB_MARK):
+            self.mount_drive(self.remote, path[len(USB_MARK):])
+        else:
+            self._show(self.remote, path)
+
+    def mount_drive(self, panel, dev):
+        """Egy bedugott meghajtó csatolása; ha kész, ezen a panelen nyílik meg (lásd drive_mounted)."""
+        volume = self._volumes().get(dev)
+        if volume is None:
+            self.refresh_places()
+            return
+        drive = Drive(USB_MARK + dev, dev, volume[0], mounted=False)
+        drive.device = dev
+        self._mounting[dev] = panel
+        self.status.setText(f"Csatolás: {volume[0]}…")
+        self.ctrl.window.external_volumes.operate(drive)
+
+    def drive_mounted(self, dev, ok=True) -> bool:
+        """A főablak hívja, amikor egy meghajtó csatolása véget ért. True: innen kérték, itt is nyílt meg."""
+        panel = self._mounting.pop(dev, None)
+        if panel is None:
+            return False
+        self.status.setText(IDLE_TEXT)
+        self.refresh_places()
+        path = next((d.path for d in usable_drives() if d.device == dev), "") if ok else ""
+        if path:
+            panel.open_place(path)
+            self.set_active(panel)
+        return bool(path)
+
+    def drives_changed(self):
+        """Bedugtak, csatoltak vagy leválasztottak egy külső meghajtót: a lenyílók és a panelek kövessék."""
+        if not self.isVisible():
+            return                                             # megnyitáskor úgyis frissül
+        for panel in (self.local, self.remote):
+            cur = panel.current()                              # a szerver mappáját nem kérdezi: alvó NAS-nál megakadna
+            if panel.showing() and self._server_of(cur) is None and not os.path.isdir(cur):
+                panel.open_place(os.path.expanduser("~"))
+        self.refresh_places()
 
     def favorites(self) -> list:
         try:
@@ -1407,6 +1592,9 @@ class FtpPage(QWidget):
             if d.key == HOME_KEY or d.path in mps:
                 continue
             out.append(("🖴 " + ("Rendszer (/)" if d.path == "/" else d.label), d.path, ""))
+        ready = {d.device for d in drives}
+        out += [(f"🖴 {label} – csatolás…", USB_MARK + dev, "") for dev, (label, roots, *_) in self._volumes().items()
+                if not roots and dev not in ready]
         for s in self.servers:
             if self._mounted(s):
                 mp = mount_point(s, self.mount_root)
@@ -1530,7 +1718,7 @@ class FtpPage(QWidget):
     def remove_server(self):
         s = self.server()
         if s is None or not confirm(self.window(), f"Törlöd a(z) „{s['name']}” szervert a listából?\n"
-                                                   "(A szerveren lévő fájlokhoz nem nyúl.)"):
+                                                   "(A szerveren lévő fájlokhoz nem nyúl.)", center=self):
             return
         if self._mounted(s):
             err = unmount(s, self.mount_root)
@@ -1587,9 +1775,16 @@ class FtpPage(QWidget):
             self._log(f"⚠ {s['name']}: {err}")
             if confirm(self.window(), f"{s['name']} ({s['host']}) nem válaszol – lehet, hogy alszik vagy ki "
                                       "van kapcsolva.\n\nFelébresszem (Wake-on-LAN), és utána csatlakozzak? "
-                                      "Az indulás egy-két percig is eltarthat."):
+                                      "Az indulás egy-két percig is eltarthat.", center=self):
                 self._start_mount(s, password, wake=True)
                 return
+        if err == HOST_KEY_CHANGED:
+            self._log(f"⚠ {s['name']}: {err}")
+            if self._accept_new_key(s):
+                self._start_mount(s, password)
+            else:
+                self._server_changed()
+            return
         if err:
             self._log(f"⚠ {s['name']}: {err}")
             QMessageBox.warning(self, APP_NAME, f"{s['name']}: {err}")
@@ -1599,6 +1794,23 @@ class FtpPage(QWidget):
             self.remote.open_place(mp, mp)
         self._server_changed()
         self.changed.emit()
+
+    def _accept_new_key(self, s) -> bool:
+        """Más azonosítójú szerver válaszol: csak kifejezett jóváhagyásra kapcsolódunk hozzá."""
+        box = QMessageBox(QMessageBox.Icon.Warning, APP_NAME, "", parent=self.window())
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText(f"Figyelem: a(z) {s['name']} ({s['host']}) most más azonosítót mutat, mint korábban.")
+        box.setInformativeText(
+            "Ez megszokott, ha újratelepítetted vagy lecserélted a szervert. Ha nem történt ilyen, valaki más "
+            "adhatja ki magát a szerverednek, és megszerezhetné a jelszavadat. A jelszót még nem küldtem el.\n\n"
+            "A megjegyzett azonosító:\n" + "\n".join(sorted(f"{k}  {key_fingerprint(v)}" for k, v in known_keys(s))))
+        yes = box.addButton("Új azonosító elfogadása", QMessageBox.ButtonRole.DestructiveRole)
+        box.setDefaultButton(box.addButton("Mégse", QMessageBox.ButtonRole.RejectRole))
+        box.exec()
+        if box.clickedButton() is not yes:
+            return False
+        remember_host(s, ())                             # a következő kapcsolódáskor az újat jegyzi meg
+        return True
 
     def disconnect_server(self):
         s = self.server()
@@ -1636,7 +1848,7 @@ class FtpPage(QWidget):
             self.bar.setRange(0, 0)
         self._server_changed()
 
-    # --- gyorsgombok (F3–F10)
+    # --- gyorsgombok (F2–F10)
     def set_active(self, panel):
         if panel.isHidden() and not self.dual:
             return
@@ -1701,15 +1913,32 @@ class FtpPage(QWidget):
         if not dst.showing():
             self.status.setText("A másik oldalon nincs megnyitva mappa.")
             return
-        verb = "Áthelyezed" if move else "Átmásolod"
-        names = "\n".join("• " + os.path.basename(p) for p in paths[:8]) + (
-            f"\n… és még {len(paths) - 8}" if len(paths) > 8 else "")
-        if not confirm(self.window(), f"{verb} ide: {dst.current()}?\n{names}"):
+        verb, new_names = "Áthelyezed" if move else "Átmásolod", {}
+        if len(paths) == 1:                            # egy elemnél a neve is látszik, és rögtön át is írható
+            ok, new = ask_transfer(self.window(), verb, paths[0], dst.current(), page=self)
+            if new:
+                new_names[paths[0]] = new
+        else:
+            names = "\n".join("• " + os.path.basename(p) for p in paths[:8]) + (
+                f"\n… és még {len(paths) - 8}" if len(paths) > 8 else "")
+            ok = confirm(self.window(), f"{verb} ide: {dst.current()}?\n{names}", default_yes=True, center=self)
+        if not ok:
             return
         # a méretet a másoló szál számolja ki (egy nagy távoli mappánál itt megfagyna az ablak)
         self._log(("⇢ Áthelyezés" if move else "→ Másolás")
-                  + f" ({len(paths)} elem): {src.current()} → {dst.current()}")
-        transfer(self.ops, self.window(), paths, dst.current(), move)
+                  + f" ({len(paths)} elem): {src.current()} → {dst.current()}"
+                  + "".join(f", új név: {new}" for new in new_names.values()))
+        transfer(self.ops, self.window(), paths, dst.current(), move, names=new_names)
+
+    def rename_selected(self):
+        """F2: egy kijelölt elem átnevezése; többnél a tömeges átnevezés."""
+        paths = self.active.selected() if self.active.showing() else []
+        if not paths:
+            self.status.setText("F2: jelölj ki valamit.")
+        elif len(paths) == 1:
+            self.active.rename(paths[0])
+        else:
+            self.bulk_rename()
 
     def bulk_rename(self):
         """Shift+F6: az aktív panel kijelöltjeinek átnevezése mintával (pl. fotók sorszámozása)."""

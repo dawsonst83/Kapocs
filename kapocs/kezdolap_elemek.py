@@ -773,8 +773,8 @@ class DeviceChip(QToolButton):
                                    "#8B5CF6" if dev.type == "mobile" else "#475569"))
         self.setIconSize(QSize(40, 40))
         self.setText(dev.alias if len(dev.alias) <= 16 else dev.alias[:15] + "…")
-        self.setToolTip(f"{dev.alias} – {dev.describe()}\nHúzz rá fájlt vagy mappát a küldéshez.\n"
-                        "Jobb klikk: vágólap küldése")
+        self.setToolTip(plain_html(f"{dev.alias} – {dev.describe()}\nHúzz rá fájlt vagy mappát a küldéshez.\n"
+                                   "Jobb klikk: vágólap küldése"))
         self.setAutoRaise(True)
         self.setFixedWidth(104)
         self.clicked.connect(lambda: ctrl.show_window(ctrl.window.nearby_index))

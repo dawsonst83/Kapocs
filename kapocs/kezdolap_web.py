@@ -19,6 +19,7 @@ WEB_PREFIX = "web-"
 from . import webikonok
 from .konyvjelzok import Bookmarks, BOOKMARKS_KEY
 from .konyvjelzo_sav import BookmarkBar
+from .webszuro import WebAdBlocker
 from .weblapok import ColorTabBar, GoogleLogin, fill_tab_width_menu
 from PyQt6.QtGui import QDrag
 
@@ -105,7 +106,8 @@ def _clean(d) -> dict:
     return dict(id=cid, url=url, title=str(d.get("title") or "").strip()[:60] or title_from_url(url),
                 height=max(200, min(1400, height)), zoom=max(25, min(300, zoom)),
                 refresh=refresh if refresh in dict(REFRESHES) else 0,
-                panel_pct=clamp_panel_pct(d.get("panel_pct", PANEL_PCT_DEFAULT)))
+                panel_pct=clamp_panel_pct(d.get("panel_pct", PANEL_PCT_DEFAULT)),
+                adblock=d.get("adblock", True) is not False)
 
 
 def load_webcards(settings) -> list:
@@ -202,13 +204,21 @@ class WebCardPage(QWebEnginePage):
 
 
 class AddressBar(QLineEdit):
-    """Kattintásra üres mező az új címhez; húzásra a lap címét viszi (pl. a kártya könyvjelzősávjába)."""
+    """Az első kattintás a teljes címet kijelöli, a következő már a kurzort teszi le (mint a böngészőkben).
+    Húzásra a lap címét viszi (pl. a kártya könyvjelzősávjába)."""
     page_title = staticmethod(lambda: "")
     _press = None
+    _fresh = True                 # a következő kattintás jelölje ki az egészet
+    _select = False
+
+    def all_selected(self) -> bool:
+        return bool(self.text()) and self.selectedText() == self.text()
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton and not self.isModified():
-            self._press = event.position().toPoint()
+        if event.button() == Qt.MouseButton.LeftButton:
+            if not self.isModified() and (self._fresh or self.all_selected()):
+                self._press = event.position().toPoint()
+            self._select, self._fresh = self._fresh, False
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event):
@@ -234,20 +244,25 @@ class AddressBar(QLineEdit):
 
     def mouseReleaseEvent(self, event):
         super().mouseReleaseEvent(event)
-        if self._press is not None and event.button() == Qt.MouseButton.LeftButton:
+        if event.button() == Qt.MouseButton.LeftButton:
             self._press = None
-            self.clear()
-            self.setModified(True)
+            if self._select and not self.hasSelectedText():        # ha egérrel kijelölt egy részt, az maradjon
+                self.selectAll()
+            self._select = False
 
     def focusOutEvent(self, event):
         super().focusOutEvent(event)
+        if event.reason() != Qt.FocusReason.PopupFocusReason:      # a helyi menü után ne jelöljön ki újra
+            self._fresh = True
         if not self.text().strip():
             self.restore()
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_Escape:
             self.restore()
+            self._fresh = True
             return
+        self._fresh = False
         super().keyPressEvent(event)
 
 
@@ -276,6 +291,7 @@ class WebCard(HCard):
         self.private_profile = private_profile
         self.start_url = ""
         self.closing = False
+        self.ads_blocked = 0                         # a kártya megnyitása óta kiszűrt kérések
         self.data = dict(data)
         self.settings = settings if settings is not None else QSettings(APP_ID, APP_ID)
         self.loaded = False
@@ -322,7 +338,7 @@ class WebCard(HCard):
         self.address.restore = self._sync_navigation
         self.address.setAccessibleName("Webcím vagy keresés")
         self.address.setPlaceholderText("Webcím vagy keresés")
-        self.address.setToolTip("Kattints az új címhez. A kártya tetejére húzva könyvjelző lesz belőle.")
+        self.address.setToolTip("Egy kattintás kijelöli a teljes címet. A kártya tetejére húzva könyvjelző lesz belőle.")
         self.address.page_title = lambda: self.view.title() if self.view is not None else ""
         self.address.setMinimumWidth(0)
         self.address.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
@@ -555,6 +571,8 @@ class WebCard(HCard):
         view = QWebEngineView(self.tabs)
         page = WebCardPage(self.private_profile or web_profile(), view, self._new_tab)
         view.setPage(page)
+        if self.private_profile is None:
+            page.ad_blocker = WebAdBlocker(page, lambda: self.data.get("adblock", True), self._ad_blocked)
         page.recommendedStateChanged.connect(self._background_state)
         view.setZoomFactor(self.data["zoom"] / 100)
         view.setProperty("tab_color", self.tabs.tabBar().next_color())
@@ -569,6 +587,16 @@ class WebCard(HCard):
         if make_current:
             self.tabs.setCurrentWidget(view)
         return view
+
+    def _ad_blocked(self):
+        self.ads_blocked += 1
+
+    def set_adblock(self, on):
+        """A hirdetésszűrő be- vagy kikapcsolása ezen a kártyán; a látható lap újratöltődik."""
+        self._set(adblock=bool(on))
+        for index in range(self.tabs.count()):
+            self.tabs.widget(index).page().ad_blocker.sync()
+        self.reload()
 
     def _background_state(self, state):
         page = self.sender()
@@ -626,7 +654,10 @@ class WebCard(HCard):
         if view is self.view:
             self.bookmarks.update()
         if view is self.view and not (self.address.hasFocus() and self.address.isModified()):
+            selected = self.address.hasFocus() and self.address.all_selected()
             self.address.setText(view.url().toDisplayString())
+            if selected:                              # betöltés közben kattintott bele: a kijelölés maradjon
+                self.address.selectAll()
 
     def _sync_navigation(self):
         self.bookmarks.update()
@@ -717,6 +748,11 @@ class WebCard(HCard):
         keep.setCheckable(True)
         keep.setChecked(self.settings.value(KEEP_TABS_KEY, True, type=bool))
         keep.toggled.connect(self._keep_tabs)
+        ads = m.addAction("Hirdetésszűrő" + (f" ({self.ads_blocked} kiszűrve)" if self.ads_blocked else ""))
+        ads.setToolTip("Ha egy oldal rosszul működik, kapcsold ki ezen a kártyán")
+        ads.setCheckable(True)
+        ads.setChecked(self.data.get("adblock", True))
+        ads.toggled.connect(self.set_adblock)
         m.addSeparator()
         firefox = m.addMenu("Firefox")
         firefox.addAction("Bejelentkezés a Firefox-fiókba…", lambda: self.open_url(FIREFOX_ACCOUNT_URL))

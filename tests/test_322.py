@@ -179,10 +179,176 @@ def test_egyszeru_nezet_es_keskeny_ablak(app, page):
     assert page.quick.isVisible() and page.preview.isVisible()
 
 
+def test_gyors_eleres_elrejtheto(app, page):
+    assert page.quick.isVisible() and page.quick_btn.isChecked()
+    page.quick_btn.click()
+    app.processEvents()
+    assert page.quick.isHidden() and not page.quick_btn.isChecked()
+    assert page.settings.value("ftp/quick", True, type=bool) is False
+    page.resize(700, 600)
+    app.processEvents()
+    assert not page.quick_btn.isEnabled()
+    page.resize(1350, 760)
+    app.processEvents()
+    assert page.quick.isHidden()                                  # a választás átméretezés után is marad
+    page.quick_btn.click()
+    app.processEvents()
+    assert page.quick.isVisible()
+
+
 def test_masolas_gombok_a_megnyitott_mappahoz_igazodnak(app, tmp, page):
     assert not page.remote.showing() and not page.up_btn.isEnabled()
     page.remote.open_place(tmp)                                  # a listából vagy a gyors elérésből
     assert _wait(app, lambda: page.up_btn.isEnabled() and page.down_btn.isEnabled())
+
+
+@pytest.mark.parametrize("mode", ["rows", "details", "grid"])
+def test_kijeloles_szokozzel(app, tmp, page, mode):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    folder = os.path.join(tmp, "jelol")
+    for n in "abcde":
+        _file(f"{folder}/{n}.txt")
+    page.local.set_view(mode)
+    page.local.open_place(folder)
+    root = page.local.model.index(folder)
+    assert _wait(app, lambda: [page.local.model.index(i, 0, root).data() for i in range(5)]
+                 == [f"{n}.txt" for n in "abcde"])                # betöltődött és sorba is rendezte
+    view, key = page.local.view(), Qt.Key
+    view.setFocus()
+
+    def names():
+        return sorted(os.path.basename(p)[0] for p in page.local.selected())
+    page.local.tree.selectionModel().clear()
+    view.setCurrentIndex(page.local.model.index(f"{folder}/a.txt"))
+    assert names() == ["a"]
+    QTest.keyClick(view, key.Key_Space)                           # az elsőt megtartja, és továbblép
+    QTest.keyClick(view, key.Key_Space)
+    assert names() == ["a", "b"]
+    QTest.keyClick(view, key.Key_Right if mode == "grid" else key.Key_Down)   # a c kimarad
+    assert names() == ["a", "b"]
+    QTest.keyClick(view, key.Key_Space)
+    assert names() == ["a", "b", "d"]
+    QTest.keyClick(view, key.Key_Home)
+    QTest.keyClick(view, key.Key_Space)                           # újra megnyomva leveszi
+    assert names() == ["b", "d"]
+    QTest.keyClick(view, key.Key_Escape)
+    assert names() == []
+
+
+def test_szabad_hely_a_fejlecben(app, tmp, page, monkeypatch):
+    from types import SimpleNamespace as N
+    from kapocs import ftp_oldal
+    real = os.statvfs
+    sizes = {"blocks": 2 * 2**40 // 4096}
+
+    def fake(path):
+        if str(path).startswith(tmp):
+            return N(f_blocks=sizes["blocks"], f_bavail=500 * 2**30 // 4096, f_frsize=4096)
+        return real(path)
+    monkeypatch.setattr(ftp_oldal.os, "statvfs", fake)
+    page.resize(1900, 760)
+    page.local.open_place(tmp)
+    assert _wait(app, lambda: page.local._space == (500 * 2**30, 2 * 2**40))
+    app.processEvents()
+    assert page.local.space.isVisible() and "szabad /" in page.local.space.text()
+    assert "Teljes:" in page.local.title.toolTip()
+    seen = set()
+    for width in range(1900, 620, -20):                           # szűkebb helyen csak a szabad
+        page.resize(width, 760)
+        app.processEvents()
+        if page.local.space.isVisible():
+            seen.add(page.local.space.text())
+            assert page.local.space.width() >= page.local.space.sizeHint().width() - 1
+    assert len(seen) == 2 and any(t.endswith("szabad") for t in seen)
+    page.resize(620, 500)                                         # a legkeskenyebben csak a súgóban
+    app.processEvents()
+    assert page.local.space.isHidden() and "Teljes:" in page.local.title.toolTip()
+    sizes["blocks"] = 2**50 // 4096                               # az rclone „nem tudom” értéke
+    page.local.refresh()
+    assert _wait(app, lambda: page.local._space is None)
+
+
+def test_masolas_kerdese_es_atnevezes_menet_kozben(app, tmp, page):
+    from PyQt6.QtCore import Qt, QTimer
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication, QMessageBox
+    from kapocs.elemek import confirm
+    from kapocs.utkozes import TransferDialog
+    left, right = os.path.join(tmp, "bal"), os.path.join(tmp, "jobb")
+    for n in ("egy.txt", "ketto.txt", "harom.txt"):
+        _file(f"{left}/{n}", n.encode())
+    _file(f"{right}/foglalt.txt", b"regi")
+    page.local.open_place(left)
+    page.remote.open_place(right)
+    page.set_active(page.local)
+    assert _wait(app, lambda: page.local.model.rowCount(page.local.model.index(left)) == 3)
+    seen = []
+
+    def answer(kind, key, text=None):
+        def run():
+            box = next(w for w in QApplication.topLevelWidgets() if isinstance(w, kind) and w.isVisible())
+            if kind is TransferDialog:
+                seen.append((box.edit.text(), box.edit.selectedText(), box.yes.isDefault()))
+                if text is not None:
+                    QTest.keyClicks(box.edit, text)               # a kijelölt rész helyére, a kiterjesztés marad
+                QTest.keyClick(box.edit, key)
+            else:
+                seen.append(box.defaultButton().text())
+                QTest.keyClick(box, key)
+        QTimer.singleShot(100, run)
+
+    def idle():
+        return _wait(app, lambda: not page.ops.busy)
+    _pick(page.local, "egy.txt")
+    answer(TransferDialog, Qt.Key.Key_Escape)
+    page.fkeys["F6"].click()
+    assert os.path.exists(f"{left}/egy.txt") and seen == [("egy.txt", "egy", True)]
+    answer(TransferDialog, Qt.Key.Key_Return, "elso")                # áthelyezés új néven
+    page.fkeys["F6"].click()
+    assert _wait(app, lambda: os.path.exists(f"{right}/elso.txt")) and idle()
+    assert not os.path.exists(f"{left}/egy.txt") and not os.path.exists(f"{right}/egy.txt")
+    _pick(page.local, "ketto.txt")
+    answer(TransferDialog, Qt.Key.Key_Return)                       # név módosítása nélkül, Enterrel
+    page.fkeys["F5"].click()
+    assert _wait(app, lambda: os.path.exists(f"{right}/ketto.txt")) and idle()
+    assert os.path.exists(f"{left}/ketto.txt")
+    answer(TransferDialog, Qt.Key.Key_Return, "foglalt")             # az új név foglalt: rákérdez, nem írja felül
+    QTimer.singleShot(400, lambda: QTest.keyClick(next(
+        w for w in QApplication.topLevelWidgets() if isinstance(w, QMessageBox) and w.isVisible()), Qt.Key.Key_Escape))
+    page.fkeys["F5"].click()
+    assert open(f"{right}/foglalt.txt").read() == "regi" and sorted(os.listdir(right)) == [
+        "elso.txt", "foglalt.txt", "ketto.txt"]
+    d = TransferDialog(page, "Átmásolod", f"{left}/ketto.txt", right)
+    for bad in ("", "  ", "..", "a/b"):
+        d.edit.setText(bad)
+        assert not d.yes.isEnabled()
+    d.deleteLater()
+    seen.clear()
+    _pick(page.local, "ketto.txt", "harom.txt")                     # többnél a régi lista, ott is az Igen az alap
+    answer(QMessageBox, Qt.Key.Key_Escape)
+    page.fkeys["F6"].click()
+    answer(QMessageBox, Qt.Key.Key_Return)                          # máshol (törlés) marad a Nem
+    assert not confirm(page, "Törlöd?") and seen == ["Igen", "Nem"]
+
+
+def test_f2_atnevezes(app, tmp, page, monkeypatch):
+    from kapocs import ftp_oldal
+    folder = os.path.join(tmp, "nevek")
+    _file(f"{folder}/egy.txt", b"1")
+    _file(f"{folder}/ketto.txt", b"2")
+    page.local.open_place(folder)
+    page.set_active(page.local)
+    calls = []
+    monkeypatch.setattr(ftp_oldal.FilePanel, "rename", lambda panel, path: calls.append((panel, path)))
+    monkeypatch.setattr(page, "bulk_rename", lambda: calls.append("tomeges"))
+    page.fkeys["F2"].click()
+    assert not calls and "F2" in page.status.text()               # nincs kijelölés
+    _pick(page.local, "egy.txt")
+    page.fkeys["F2"].click()
+    _pick(page.local, "egy.txt", "ketto.txt")
+    page.fkeys["F2"].click()
+    assert calls == [(page.local, f"{folder}/egy.txt"), "tomeges"]
 
 
 def test_nem_csatlakoztatott_szerverre_nem_ment(app, tmp, page):

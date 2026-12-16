@@ -115,7 +115,7 @@ def test_ketpaneles_oldal_masolas_ket_mappa_kozott(app, tmp, monkeypatch):
     assert page.up_btn.isEnabled()
     page.upload([os.path.join(left, "film.txt")])
     assert _wait(app, lambda: os.path.exists(os.path.join(right, "film.txt")))
-    monkeypatch.setattr("kapocs.utkozes.ask", lambda *args: ("rename", False))
+    monkeypatch.setattr("kapocs.utkozes.ask", lambda *args, **k: ("rename", False))
     page.download([os.path.join(right, "film.txt")])                  # vissza: ütközésnél új név
     assert _wait(app, lambda: sorted(os.listdir(left)) == ["film.txt", "filma.txt"])
     assert page.log.count() >= 2
@@ -206,7 +206,8 @@ def test_gyorsgombok_f3_f10(app, tmp, monkeypatch):
     page.remote.open_place(right)
     app.processEvents()
     assert [page.fkeys[k].text() for k in ("F3", "F5", "F10")] == ["F3 Nézet", "F5 Másolás", "F10 Főoldal"]
-    monkeypatch.setattr(ftp_oldal, "confirm", lambda *a: True)
+    monkeypatch.setattr(ftp_oldal, "confirm", lambda *a, **k: True)
+    monkeypatch.setattr(ftp_oldal, "ask_transfer", lambda *a, **k: (True, ""))
     monkeypatch.setattr(fajlkezelo, "confirm", lambda *a: True)
     opened = []
     monkeypatch.setattr(ftp_oldal, "open_file", lambda p: opened.append(p) or True)
@@ -295,3 +296,60 @@ def test_port_es_smb_idokorlat():
     smb = _srv(proto="smb", path="/")
     assert check_args(smb)[check_args(smb).index("--contimeout") + 1] == "15s"
     assert check_args(_srv())[check_args(_srv()).index("--contimeout") + 1] == "10s"
+
+
+def test_sftp_szerver_azonosito(tmp, monkeypatch):
+    """Az első kapcsolódáskor megjegyzi a szervert, később más azonosítóval nem küld jelszót."""
+    import base64
+    from types import SimpleNamespace as N
+    from kapocs import ftp
+    monkeypatch.setattr(ftp, "KNOWN_HOSTS", os.path.join(tmp, "kulcsok"))
+    one, two = (base64.b64encode(b).decode() for b in (b"elso kulcs", b"masik kulcs"))
+    shown, ran = {"out": f"# banner\nnas ssh-ed25519 {one}\n"}, []
+
+    def run(cmd, **kw):
+        ran.append(cmd[0])
+        return N(stdout=shown["out"] if cmd[0] == "ssh-keyscan" else "", stderr="i/o timeout", returncode=1)
+    monkeypatch.setattr(ftp.subprocess, "run", run)
+    s, other = _srv(host="nas", port=2222), _srv(host="nas", port=22)
+    assert ftp.check_host(s) == "" and ftp.known_keys(s) == {("ssh-ed25519", one)}
+    assert open(ftp.KNOWN_HOSTS).read() == f"[nas]:2222 ssh-ed25519 {one}\n"
+    assert stat.S_IMODE(os.stat(ftp.KNOWN_HOSTS).st_mode) == 0o600 and not ftp.known_keys(other)
+    shown["out"] += "nas ssh-rsa AAAA\n"                                   # új kulcsfajta mellett a régi is egyezik
+    assert ftp.check_host(s) == ""
+    shown["out"] = f"nas ssh-ed25519 {two}\n"
+    assert ftp.check_host(s) == ftp.HOST_KEY_CHANGED
+    monkeypatch.setattr(ftp, "ftp_available", lambda: True)
+    ran.clear()
+    assert ftp.mount(s, "titok", tmp) == ftp.HOST_KEY_CHANGED and ran == ["ssh-keyscan"]   # az rclone el sem indult
+    ftp.remember_host(s, ())
+    assert ftp.check_host(s) == "" and ftp.known_keys(s) == {("ssh-ed25519", two)}
+    shown["out"] = ""
+    assert "nem válaszol" in ftp.check_host(s) and ftp.check_host(_srv(proto="smb")) == ""
+    assert ftp.error_text("ssh: handshake failed: knownhosts: key mismatch") == ftp.HOST_KEY_CHANGED
+    env = ftp.rclone_env(s)
+    assert env["RCLONE_CONFIG_" + ftp.remote_name(s).upper() + "_KNOWN_HOSTS_FILE"] == ftp.KNOWN_HOSTS
+    assert ftp.scan_host_keys(_srv(host="-oProxyCommand=x")) == set()
+
+
+def test_megvaltozott_szerverre_rakerdez(app, tmp, monkeypatch):
+    from PyQt6.QtWidgets import QMessageBox
+    from kapocs import ftp, ftp_oldal
+    monkeypatch.setattr(ftp, "KNOWN_HOSTS", os.path.join(tmp, "kulcsok"))
+    s = _srv()
+    ftp.remember_host(s, {("ssh-ed25519", "QUJD")})
+    page = ftp_oldal.FtpPage.__new__(ftp_oldal.FtpPage)
+    monkeypatch.setattr(ftp_oldal.FtpPage, "window", lambda self: None)
+    shown = []
+
+    def choose(text):
+        def run(box):
+            shown.append(box.informativeText())
+            assert box.defaultButton().text() == "Mégse"
+            monkeypatch.setattr(QMessageBox, "clickedButton",
+                                lambda b: next(x for x in b.buttons() if x.text() == text))
+        return run
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: choose("Mégse")(box))
+    assert not page._accept_new_key(s) and ftp.known_keys(s) and "SHA256:" in shown[0]
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: choose("Új azonosító elfogadása")(box))
+    assert page._accept_new_key(s) and not ftp.known_keys(s)

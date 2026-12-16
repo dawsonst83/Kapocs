@@ -88,3 +88,54 @@ def test_elonezet_kattintas_tordeles_es_fejlec(shared_ctrl, app, tmp, monkeypatc
     card.remove(True)
     top = card.tree.topLevelItem(0)
     assert top.childCount() == 4 and top.text(0).startswith("4 példány")
+    # egyik sem kell: az összes törölhető, de a kérdés kimondja, hogy egy sem marad
+    for j in range(top.childCount()):
+        top.child(j).setCheckState(0, Qt.CheckState.Checked)
+    asked = []
+    monkeypatch.setattr(duplikatum, "confirm", lambda _w, text: asked.append(text) and False)
+    card.remove()
+    assert "EGY PÉLDÁNY SEM" in asked[0] and "VÉGLEG" in asked[0] and os.path.exists(paths[0])       # Nem: marad
+    monkeypatch.setattr(duplikatum, "confirm", lambda *a: True)
+    card.remove()
+    assert not any(os.path.exists(p) for p in paths) and card.tree.topLevelItemCount() == 0
+
+
+def test_kereses_mas_oldalon_is_fut_es_szol(shared_ctrl, app, tmp, monkeypatch):
+    import time
+    from kapocs import duplikatum
+    w = shared_ctrl.window
+    card, told, start = w.clean_page.dup, [], w.stack.currentIndex()
+    _w(f"{tmp}/a.jpg", b"x" * 500)
+    shutil.copy(f"{tmp}/a.jpg", f"{tmp}/b.jpg")
+    real = duplikatum.find_duplicates
+
+    def slow(*args):
+        time.sleep(0.4)
+        return real(*args)
+    monkeypatch.setattr(duplikatum, "find_duplicates", slow)
+    monkeypatch.setattr(duplikatum, "load_thumb", lambda p: None)
+    monkeypatch.setattr(shared_ctrl, "notify", lambda title, body: told.append(body))
+    w.stack.setCurrentWidget(w.clean_page)
+    app.processEvents()
+    card.path.setText(tmp)
+    card.kind.setCurrentText("Képek")
+
+    def wait():
+        end = time.monotonic() + 10
+        while not card.go.isEnabled() and time.monotonic() < end:
+            app.processEvents()
+            time.sleep(0.01)
+    try:
+        card.start()
+        wait()
+        assert card.tree.topLevelItemCount() == 1 and not told         # ott maradt: nem kell értesítés
+        card.start()
+        w.select(w.home_index)                                        # átmegy egy másik oldalra
+        wait()
+        assert card.tree.topLevelItemCount() == 1 and len(told) == 1 and "1 csoportot" in told[0]
+    finally:
+        card.tree.clear()
+        card.tree.hide()
+        card.actions.hide()
+        card.build_gallery()
+        w.stack.setCurrentIndex(start)

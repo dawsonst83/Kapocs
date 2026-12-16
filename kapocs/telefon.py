@@ -57,7 +57,7 @@ class MediaStrip(QFrame):
             return
         who = " – ".join(t for t in (m.get("artist"), m.get("title")) if t)
         self.text.setText(f"🎵 {who}" + (f"  ·  {m['player']}" if m.get("player") else ""))
-        self.text.setToolTip(who)
+        self.text.setToolTip(plain_html(who))
         pp = self.buttons["PlayPause"]
         pp.setIcon(lucide_icon("pause" if m.get("playing") else "play", "#5D6166", 40))
         pp.setToolTip("Szünet" if m.get("playing") else "Lejátszás")

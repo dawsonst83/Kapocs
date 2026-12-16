@@ -1035,7 +1035,7 @@ class HomePage(QWidget):
             return
         d = devs[0]
         self.phone_id = d["id"]
-        self.c_phone.title.setText(f"<b>{d['name']}</b>")
+        self.c_phone.title.setText(f"<b>{_html.escape(str(d['name']))}</b>")
         pm = lucide_pixmap("tablet" if d.get("type") == "tablet" else "smartphone", 18, "#5D6166", 2)
         if pm is not None and self.c_phone.lay.itemAt(0) and self.c_phone.lay.itemAt(0).layout():
             ic = self.c_phone.lay.itemAt(0).layout().itemAt(0).widget()
@@ -1166,7 +1166,7 @@ class HomePage(QWidget):
             for _key, icon, color, parts, tip, data in rows:
                 it = QListWidgetItem(lucide_icon(icon, color), "")
                 self._set_history_text(it, parts)
-                it.setToolTip(f"{parts[0]}\n{tip}" if tip else parts[0])
+                it.setToolTip(plain_html(f"{parts[0]}\n{tip}" if tip else parts[0]))
                 it.setData(Qt.ItemDataRole.UserRole, data)
                 self.hist_list.addItem(it)
         self.hist_list.setVisible(bool(rows))

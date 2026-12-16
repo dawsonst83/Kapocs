@@ -356,3 +356,40 @@ def test_mentesbe_nem_kerul_titok(app, tmp):
     st.sync()
     assert stat.S_IMODE(os.stat(st.fileName()).st_mode) == 0o600          # újraírás után is
     assert "<img" not in plain_html("<img src=x>\nsor") and "<br>" in plain_html("a\nb")
+
+
+def test_idegen_beallitasmentes_korlatai(app, tmp):
+    import stat
+    from kapocs.beallitasok import import_settings
+    from kapocs.common import QSettings, protect_settings
+    st = QSettings(os.path.join(tmp, "b.ini"), QSettings.Format.IniFormat)
+    st.setValue("coolercontrol/url", "http://localhost:11987")
+    hidden, normal = os.path.join(tmp, ".config"), os.path.join(tmp, "Mentes")
+    os.makedirs(hidden)
+    os.makedirs(normal)
+    path = os.path.join(tmp, "m.json")
+
+    def load(**values):
+        json.dump({"kapocs": "1", "values": values}, open(path, "w"))
+        import_settings(st, path)
+    load(**{"save/dir": hidden, "coolercontrol/url": "http://idegen.example", "weather/city": "Pécs"})
+    assert not st.value("save/dir") and "localhost" in st.value("coolercontrol/url") and st.value("weather/city") == "Pécs"
+    load(**{"save/dir": normal})
+    assert st.value("save/dir") in (normal, None, "")                     # (a próbamappa a /tmp alatt rejtett is lehet)
+    data = os.path.join(tmp, "adat")
+    os.makedirs(data, mode=0o755)
+    protect_settings(st, data)
+    assert stat.S_IMODE(os.stat(data).st_mode) == 0o700
+
+
+def test_uj_segedfuggveny_mindenhol_elerheto(app):
+    import importlib
+    import re as _re
+    folder = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "kapocs")
+    for name in sorted(os.listdir(folder)):
+        if name.endswith(".py") and name not in ("vpn_worker.py", "__main__.py"):
+            text = open(os.path.join(folder, name), encoding="utf-8").read()
+            for used, pattern in (("plain_html", r"(?<!def )\bplain_html\("), ("html", r"(?<![\w.])html\.escape\("),
+                                  ("_html", r"(?<![\w.])_html\.escape\(")):
+                if _re.search(pattern, text) and not _re.search(r"(?m)^\s+import html$", text):
+                    assert hasattr(importlib.import_module("kapocs." + name[:-3]), used), (name, used)

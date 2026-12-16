@@ -341,13 +341,44 @@ class SideButton(QToolButton):
             self.on_drop(paths)
 
 
-def confirm(parent, text: str) -> bool:
-    """Igen/Nem kérdés magyar gombokkal; alapból a Nem van kiválasztva."""
+def center_over(dialog, page):
+    """Megnyitás előtt hívandó: az ablak a page közepén jelenjen meg (ha az épp nem látszik, a nyitott oldalén)."""
+    main = page.window() if page is not None else None
+    if main is None or not main.isVisible() or main.isMinimized():
+        return
+    if not page.isVisible():
+        page = getattr(main, "stack", None) or main
+    box = QRect(page.mapTo(main, QPoint(0, 0)), page.size())
+    if QApplication.platformName().startswith("wayland"):          # ott csak a KWin teheti arrébb az ablakot
+        from .desktop.programablak import center_dialog
+        center_dialog(dialog, main, box)
+        return
+    box.moveTopLeft(main.mapToGlobal(box.topLeft()))
+
+    def put():
+        place = QRect(QPoint(0, 0), dialog.size())
+        place.moveCenter(box.center())
+        dialog.move(place.topLeft())
+    dialog.adjustSize()
+    put()
+    again = QTimer(dialog, singleShot=True, interval=0)            # a kérdések végső mérete csak megnyitáskor dől el
+    again.timeout.connect(put)
+    again.timeout.connect(again.deleteLater)
+    again.start()
+
+
+def confirm(parent, text: str, default_yes: bool = False, center=None) -> bool:
+    """Igen/Nem kérdés magyar gombokkal; alapból a Nem van kiválasztva (törlésnél maradjon is így).
+    default_yes: az Igen az alap, az Enter rögtön indítja. center: ennek az oldalnak a közepén nyílik meg."""
     box = QMessageBox(QMessageBox.Icon.Question, APP_NAME, text,
                       QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, parent)
+    box.setTextFormat(Qt.TextFormat.PlainText)
     box.button(QMessageBox.StandardButton.Yes).setText("Igen")
     box.button(QMessageBox.StandardButton.No).setText("Nem")
-    box.setDefaultButton(QMessageBox.StandardButton.No)
+    box.setDefaultButton(QMessageBox.StandardButton.Yes if default_yes else QMessageBox.StandardButton.No)
+    box.setEscapeButton(QMessageBox.StandardButton.No)
+    if center is not None:
+        center_over(box, center)
     return box.exec() == QMessageBox.StandardButton.Yes
 
 

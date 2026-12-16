@@ -165,19 +165,30 @@ class DesktopCardGrid(QGridLayout):
         else:
             super().addWidget(widget, *args)
 
+    def hasHeightForWidth(self):
+        """A kártyák a saját helyükön állnak, nem a rácsban: az oldal magassága az ő aljukig tart (setMinimumHeight).
+        A rácsé hosszabb lehet, és a kártyák alatt üres, görgethető részt hagyna."""
+        return False
+
+    def natural_height(self, width):
+        """Ennyi kell, ha a kártyák a rács szerint állnak egymás alatt."""
+        return super().heightForWidth(width) if super().hasHeightForWidth() else 0
+
     def setGeometry(self, geometry):
         dash = self.parentWidget()
+        dash.room_height = max(geometry.height(), self.natural_height(geometry.width()))
         dash.arranging = True                  # a magasság csak a végleges helyekből számolódjon
         try:
             self.arrange(geometry)
             bottom = dash.fit_beside(geometry.width())
         finally:
             dash.arranging = False
-        dash.setMinimumHeight(max(dash.wanted_height, bottom))
+        wanted = max(dash.wanted_height, bottom)
+        dash.setMinimumHeight(max(wanted, self.natural_height(geometry.width())) if dash.editing else wanted)
 
     def arrange(self, geometry):
         grid_geometry = QRect(geometry)
-        grid_geometry.setHeight(min(geometry.height(), self.sizeHint().height()))
+        grid_geometry.setHeight(min(self.parentWidget().room_height, self.sizeHint().height()))
         super().setGeometry(grid_geometry)
         dash = self.parentWidget()
         active = [cid for cid in dash.visible_ids() if cid != dash.panel_id]
@@ -206,7 +217,6 @@ class DesktopCardGrid(QGridLayout):
         occupied = [dash.cards[cid][0].geometry() for cid in active if cid not in adjusted]
         base_height = max(dash.viewport_height, grid_geometry.height())
         bounds = QRect(0, 0, geometry.width(), base_height)
-        required_height = base_height
         for cid in adjusted:
             card = dash.cards[cid][0]
             target = card.geometry()
@@ -216,7 +226,7 @@ class DesktopCardGrid(QGridLayout):
                     target = QRect(item.target)
                     target.setHeight(max(card.minimumHeight(), min(target.height(), card.maximumHeight())))
                 target.setWidth(dash.web_widths[cid])
-                target.moveTop(max(0, min(dash.positions[cid][1], dash.height() - target.height())))
+                target.moveTop(max(0, min(dash.positions[cid][1], dash.room_height - target.height())))
                 anchor = dash.positions[cid][0]
                 minimum = max(1, card.minimumWidth(), card.minimumSizeHint().width())
                 target.moveLeft(min(max(0, anchor), max(0, bounds.width() - minimum)))
@@ -230,8 +240,7 @@ class DesktopCardGrid(QGridLayout):
             if cid in dash.positions:
                 card.raise_()
             occupied.append(card.geometry())
-            required_height = max(required_height, card.y() + card.height())
-        dash.setMinimumHeight(required_height if required_height > base_height else dash.viewport_height)
+        dash.setMinimumHeight(max(dash.viewport_height, max((r.bottom() + 1 for r in occupied), default=0)))
 
     @staticmethod
     def needs_room(dash, active):
@@ -413,6 +422,7 @@ class DesktopDashboard(DashWidget):
         self.moved = []
         self.default_span_scale = 1.0
         self.viewport_height = 0
+        self.room_height = 0                 # eddig lehet kártya: a látható rész vagy a rács teljes magassága
         self.initial = None                  # a kezdőelrendezést beállító függvény (szabad asztali módban)
         self.beside = 0                      # ettől jobbra most egy programablak van; 0: nincs
         self.arranging = False
@@ -634,7 +644,9 @@ class DesktopDashboard(DashWidget):
             viewport = self.scroll.viewport()
             viewport_offset = self.mapTo(viewport, QPoint()).y()
             scroll_offset = self.scroll.verticalScrollBar().value()
-            self.viewport_height = max(0, viewport.height() - viewport_offset - scroll_offset)
+            page = self.parentWidget().layout() if self.parentWidget() is not None else None
+            below = page.contentsMargins().bottom() if page is not None else 0      # e nélkül mindig görgethető lenne
+            self.viewport_height = max(0, viewport.height() - viewport_offset - scroll_offset - below)
         for cid in RESPONSIVE_HEIGHT_CARDS:
             if cid in self._auto_min_h:
                 self._auto_min_h[cid] = 0
@@ -643,7 +655,7 @@ class DesktopDashboard(DashWidget):
     def limit_position(self, card, position):
         return QPoint(
             min(max(0, position.x()), max(0, self.width() - card.width())),
-            min(max(0, position.y()), max(0, self.height() - card.height())),
+            min(max(0, position.y()), max(0, max(self.height(), self.room_height) - card.height())),
         )
 
     def dropEvent(self, event):

@@ -11,7 +11,7 @@ from PyQt6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QFormLayou
                              QLineEdit, QMenu, QMessageBox, QSizePolicy, QToolButton, QWidget)
 
 from . import webikonok
-from .common import lucide_icon
+from .common import lucide_icon, plain_html
 
 KEY = "home/top_bookmarks"
 MAX_ITEMS = 40
@@ -60,7 +60,7 @@ class _Button(QToolButton):
         self.setFixedSize(BUTTON, BUTTON)
         self.setIconSize(QSize(18, 18))
         self.setIcon(webikonok.icon_for(item["url"], item["title"]))
-        self.setToolTip(f"{item['title']}\n{item['url']}\nJobb gomb: szerkesztés, törlés")
+        self.setToolTip(plain_html(f"{item['title']}\n{item['url']}\nJobb gomb: szerkesztés, törlés"))
         self.setAccessibleName(item["title"])
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setStyleSheet("QToolButton { border: 0; border-radius: 8px; background: transparent; }"
