@@ -299,20 +299,29 @@ def test_masolas_kerdese_es_atnevezes_menet_kozben(app, tmp, page):
         QTimer.singleShot(100, run)
 
     def idle():
-        return _wait(app, lambda: not page.ops.busy)
-    _pick(page.local, "egy.txt")
+        """A művelet végén a lista frissül, és a kijelölés megszűnik: azt is meg kell várni."""
+        return _wait(app, lambda: not page.ops.busy and "kész" in page.status.text())
+
+    def pick(*names):
+        assert _wait(app, lambda: all(page.local.model.index(f"{left}/{n}").isValid() for n in names))
+        _pick(page.local, *names)
+        assert len(page.local.selected()) == len(names)
+        page.status.setText("")
+    pick("egy.txt")
     answer(TransferDialog, Qt.Key.Key_Escape)
     page.fkeys["F6"].click()
     assert os.path.exists(f"{left}/egy.txt") and seen == [("egy.txt", "egy", True)]
+    pick("egy.txt")
     answer(TransferDialog, Qt.Key.Key_Return, "elso")                # áthelyezés új néven
     page.fkeys["F6"].click()
     assert _wait(app, lambda: os.path.exists(f"{right}/elso.txt")) and idle()
     assert not os.path.exists(f"{left}/egy.txt") and not os.path.exists(f"{right}/egy.txt")
-    _pick(page.local, "ketto.txt")
+    pick("ketto.txt")
     answer(TransferDialog, Qt.Key.Key_Return)                       # név módosítása nélkül, Enterrel
     page.fkeys["F5"].click()
     assert _wait(app, lambda: os.path.exists(f"{right}/ketto.txt")) and idle()
     assert os.path.exists(f"{left}/ketto.txt")
+    pick("ketto.txt")
     answer(TransferDialog, Qt.Key.Key_Return, "foglalt")             # az új név foglalt: rákérdez, nem írja felül
     QTimer.singleShot(400, lambda: QTest.keyClick(next(
         w for w in QApplication.topLevelWidgets() if isinstance(w, QMessageBox) and w.isVisible()), Qt.Key.Key_Escape))
@@ -325,7 +334,7 @@ def test_masolas_kerdese_es_atnevezes_menet_kozben(app, tmp, page):
         assert not d.yes.isEnabled()
     d.deleteLater()
     seen.clear()
-    _pick(page.local, "ketto.txt", "harom.txt")                     # többnél a régi lista, ott is az Igen az alap
+    pick("ketto.txt", "harom.txt")                     # többnél a régi lista, ott is az Igen az alap
     answer(QMessageBox, Qt.Key.Key_Escape)
     page.fkeys["F6"].click()
     answer(QMessageBox, Qt.Key.Key_Return)                          # máshol (törlés) marad a Nem
