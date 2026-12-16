@@ -4,7 +4,7 @@ import time
 from PyQt6.QtCore import QSettings, QUrl
 
 HTML = """<body><ins class="adsbygoogle" style="display:block">x</ins><p id="p">szoveg</p>
-<img src="https://ad.doubleclick.net/kep.gif"></body>"""
+<img src="https://ad.hirdetes.invalid/%d.gif"></body>"""
 
 
 def _wait(app, cond, secs=15):
@@ -25,7 +25,10 @@ def test_mit_tilt():
         assert not blocked(fine, "hvg.hu"), fine
 
 
-def test_kartya_szuroje_es_kapcsoloja(app, tmp_path):
+def test_kartya_szuroje_es_kapcsoloja(app, tmp_path, monkeypatch):
+    from kapocs import webszuro
+    # nem létező cím, és minden betöltéskor másik kép: se a hálózat, se a böngésző gyorsítótára ne szóljon bele
+    monkeypatch.setattr(webszuro, "AD_HOSTS", frozenset({"hirdetes.invalid"}))
     from kapocs.kezdolap_web import WebCard, _clean, new_webcard
     data = new_webcard("https://example.org", "Próba")
     assert data["adblock"] is True and _clean(dict(data, adblock=False))["adblock"] is False
@@ -34,13 +37,13 @@ def test_kartya_szuroje_es_kapcsoloja(app, tmp_path):
     card.changed.connect(saved.append)
     try:
         page = card.view.page()
-        loads, shown = [], []
+        loads, shown, number = [], [], iter(range(100))
         page.loadFinished.connect(loads.append)
 
         def load():
             loads.clear()
             shown.clear()
-            page.setHtml(HTML, QUrl("https://example.org/"))
+            page.setHtml(HTML % next(number), QUrl("https://example.org/"))
             assert _wait(app, lambda: loads)
             page.runJavaScript("getComputedStyle(document.querySelector('ins')).display + '|' + "
                                "getComputedStyle(document.querySelector('#p')).display", shown.append)

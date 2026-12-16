@@ -53,6 +53,13 @@ def test_usb_sidebar():
     assert sidebar_drives([home], ["~"], {}) == [home]
 
 
+def _no_scan(win, monkeypatch):
+    """A gép valódi meghajtóinak háttérben futó felderítése ne írja felül a próba meghajtóit."""
+    ext = win.external_volumes
+    monkeypatch.setattr(ext, "refresh", lambda: None)
+    ext.scan.waitForFinished(5000)
+
+
 def test_usb_sidebar_menu(shared_ctrl, monkeypatch):
     from kapocs import ablak
     win = shared_ctrl.window
@@ -61,6 +68,7 @@ def test_usb_sidebar_menu(shared_ctrl, monkeypatch):
     disk = Drive(path, path, "USB")
     disk.device = dev
     actions = []
+    _no_scan(win, monkeypatch)
     try:
         monkeypatch.setattr(ablak, "mounted_drives", lambda: [disk] if disk.mounted else [])
         monkeypatch.setattr(shared_ctrl, "selected_drive_keys", lambda: [])
@@ -148,12 +156,12 @@ def test_leallitas_menubol_es_ertesites(shared_ctrl, app, monkeypatch):
     disk.device = dev
     told, results = [], [("off", ""), ("unmounted", "nem megy"), ("failed", "busy")]
     warned = []
+    _no_scan(win, monkeypatch)
     try:
         monkeypatch.setattr(ablak, "mounted_drives", lambda: [disk] if disk.mounted else [])
         monkeypatch.setattr(shared_ctrl, "selected_drive_keys", lambda: [])
         monkeypatch.setattr(shared_ctrl, "notify", lambda title, body: told.append((title, body)))
         monkeypatch.setattr(win.external_volumes, "volumes", {dev: ("One Touch", (path,), "id")})
-        monkeypatch.setattr(win.external_volumes, "refresh", lambda: None)
         monkeypatch.setattr(ablak, "drive_device", lambda p: dev)
         monkeypatch.setattr(ablak.QMessageBox, "warning", lambda *a: warned.append(a[-1]))
         monkeypatch.setattr(km, "stop_disk", lambda d: results.pop(0))
@@ -206,7 +214,7 @@ def test_uj_meghajto_a_nas_oldalon(shared_ctrl, app, monkeypatch, tmp_path):
     mounted, asked = [], []
     disk = Drive(str(folder), str(folder), "One Touch")
     disk.device = dev
-    ext.scan.waitForFinished(3000)
+    _no_scan(win, monkeypatch)
     before = dict(ext.volumes), ext.known
     try:
         for mod in (ablak, ftp_oldal):
@@ -214,7 +222,6 @@ def test_uj_meghajto_a_nas_oldalon(shared_ctrl, app, monkeypatch, tmp_path):
                 monkeypatch.setattr(mod, "mounted_drives", lambda: list(mounted))
         monkeypatch.setattr(ftp_oldal, "usable_drives", lambda: list(mounted))
         monkeypatch.setattr(shared_ctrl, "notify", lambda *a: None)
-        monkeypatch.setattr(ext, "refresh", lambda: None)
         monkeypatch.setattr(ext, "operate", lambda d: asked.append((d.device, d.mounted)))
         win.select(win.ftp_index)
         app.processEvents()
