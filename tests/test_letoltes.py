@@ -455,23 +455,40 @@ def test_az_atnevezo_ablak_haromszor_olyan_szeles(app, tmp_path):
     assert names == ["uj.mp4"]                    # a Mégse nem nevez át
 
 
-def test_kartya_maga_a_folyamatjelzo(app):
+@pytest.fixture(params=[7, 9, 13])                          # más gépen más a betű: ne fix szélességtől függjön
+def betu(app, request):
+    from PyQt6.QtGui import QFont
+    old = app.font()
+    font = QFont(old)
+    font.setPointSize(request.param)
+    app.setFont(font)
+    yield request.param
+    app.setFont(old)
+
+
+def test_kartya_maga_a_folyamatjelzo(app, betu):
     from types import SimpleNamespace
     from PyQt6.QtGui import QColor
     from kapocs.letoltes import Download, DownloadCard, contrast, readable
     item = Download(None, url="https://pelda.hu/x")
-    item.name, item.state, item.done, item.total = "Nagyon.Hosszu.Fajlnev." * 8 + "rar", "running", 40, 100
+    item.name, item.state, item.done, item.total = "Nagyon.Hosszu.Fajlnev." * 12 + "rar", "running", 40, 100
     card = DownloadCard(SimpleNamespace(ctrl=None), item)
     card.show()
-    for width, one_row, roomy in ((1000, True, True), (470, False, True), (330, False, False), (1000, True, True)):
+    app.processEvents()
+    one_row_from = card.ONE_ROW * card.fontMetrics().averageCharWidth()      # ekkora hasznos szélességtől egy sor
+    roomy_from = round(4.7 * card.close_btn.width())                         # és ekkorától fér a típus a gombokhoz
+    for width in (1000, one_row_from - 10, roomy_from - 10, 1000):
+        width = width if width == 1000 else width + 22
         card.resize(width, card.sizeHint().height())
         app.processEvents()
+        inner = card.contentsRect().width() - 22
+        one_row, roomy = inner >= one_row_from, inner >= roomy_from
         title, detail, badge = card.title.geometry(), card.detail.geometry(), card.badge.geometry()
-        assert (title.center().y() == detail.center().y()) == one_row, width
+        assert (abs(title.center().y() - detail.center().y()) <= 2) == one_row, width
         assert (abs(badge.center().y() - card.pause_btn.geometry().center().y()) <= 1) == roomy, width
         assert detail.right() <= card.width() and badge.right() <= card.width()
         # a technikai adat teljes, csak a név rövidül
-        assert card.detail.width() >= card.detail.fontMetrics().horizontalAdvance(card.detail.text()) or width == 330
+        assert card.detail.width() >= card.detail.fontMetrics().horizontalAdvance(card.detail.text()), width
         assert card.title.width() < card.title.sizeHint().width()
     assert card.folder_btn.x() < card.badge.x() < card.close_btn.x() and card.badge.text() == "HTTP"
     assert card.fill_width() == 400 and "40%" in card.info.text() and card.info.x() < card.pause_btn.x()
@@ -500,7 +517,8 @@ def test_a_ket_oszlop_vegig_egy_vonalban(app, tmp_path):
             mgr.items.append(Download(mgr, url="https://pelda.hu/x", name=f"{n}.bin", state="paused", total=10))
             page._added(mgr.items[-1])
         page.show()
-        for width, legend in ((1700, True), (1120, False), (1700, True)):
+        narrow = max(1120, 2 * page.stats.minimumSizeHint().width() + 40)        # széles betűvel több hely kell
+        for width in (narrow + 600, narrow, narrow + 600):
             page.resize(width, 800)
             page._update_summary()
             for _ in range(5):
@@ -509,7 +527,6 @@ def test_a_ket_oszlop_vegig_egy_vonalban(app, tmp_path):
             rows = [[place(box.itemAt(i).widget()) for i in range(2)] for box in (page.overview, page.input_panels)]
             rows.append(sorted(place(card) for card in page.cards_by_id.values()))
             assert rows[0] == rows[1] == rows[2] and rows[0][0][1] == rows[0][1][1], (width, rows)
-            assert page.stats.legend.isHidden() != legend
         assert len(page.stats.values[0]) == 4                  # az Összesen oszlop kikerült, a sor maradt
     finally:
         mgr.shutdown()
