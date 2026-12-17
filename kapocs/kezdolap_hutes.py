@@ -24,7 +24,7 @@ def _fan_pixmap(dark: bool) -> QPixmap:
 
     p = QPainter(pm)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    color = QColor("#C9D3DA" if dark else "#5D6166")
+    color = QColor(page_icon("#C9D3DA" if dark else "#5D6166"))
     pen = QPen(color, 1.7)
     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
     pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
@@ -412,10 +412,10 @@ class _CoolerControlController(QObject):
         return False
 
     def _refresh_fan_icon(self):
-        if self._fan_icon_dark == is_dark():
+        if self._fan_icon_dark == (is_dark(), page_icon("")):
             return
-        self._fan_icon_dark = is_dark()
-        self._icon_lbl.setPixmap(_fan_pixmap(self._fan_icon_dark))
+        self._fan_icon_dark = (is_dark(), page_icon(""))
+        self._icon_lbl.setPixmap(_fan_pixmap(is_dark()))
 
     def _url(self) -> str:
         return str(self.ctrl.settings.value("coolercontrol/url", DEFAULT_CC_URL) or DEFAULT_CC_URL)
@@ -588,6 +588,11 @@ class _CoolerControlController(QObject):
             idle_fg = "#2C3440"
             hover_bg = "rgba(0,0,0,28)"
 
+        muted = page_text(muted, 200) if glass else muted
+        if glass and icon_style() == "glass" and (dark or QColor(page_text("#000000")).lightness() > 128):
+            border = "rgba(255,255,255,0)"
+        if glass and page_pane():
+            bg, border, muted = pane_css(), "rgba(255,255,255,150)", page_text(muted, 225)
         self.card.setStyleSheet(
             f"QFrame#hcard {{ background-color: {bg}; border: 1px solid {border}; border-radius: 14px; }}"
             "QFrame#hcard QLabel { background: transparent; }"

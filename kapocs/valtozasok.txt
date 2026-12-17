@@ -1,5 +1,31 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.2.6
+- Új üvegablak a másoláshoz és az áthelyezéshez: a bal oldali üveglapból kockánként csúszik át a fájl a jobb oldalira, egy kocka 1%. Áthelyezésnél a bal oldali elfogy, másolásnál megmarad. Látszik a sebesség, az átlag és a hátralévő idő is.
+- A törlés üvegtörése ugyanilyen füstös üvegből van, és a szilánkok esés közben forognak.
+- Az üvegeffektek szövegének és ikonjainak színe a Beállítások új Üveghatás lapján választható, mintával. Az üveg alapból fekete, és még 11 halvány színe van; saját szín is megadható, és a színerősség csúszkával állítható. Az oldalak üvegének és hátterének beállításai is erre a lapra kerültek.
+- Törléskor a fájl megreped, mint az üveg, szilánkokra törik, és porrá hullik. A fájlkezelőben minden meghajtónál, az FTP / NAS oldalon és a duplikált fájloknál is működik, mappákkal is. Csak az törik, ami tényleg törlődött.
+- Az üvegtörés és a hangja külön kikapcsolható a Beállításokban, és ott a Kipróbálás gombbal törlés nélkül is megnézhető.
+- Törlés után a fájlkezelő és az FTP / NAS oldal kiírja, mennyi hely szabadult fel. Kukába helyezéskor azt jelzi, hogy a hely csak a Kuka ürítésekor szabadul fel. Nagyon nagy mappánál a méret kimaradhat.
+- A Kezdőlap nem akad meg többé, amíg az SSD hőfokát, az NVIDIA videókártya adatait vagy a Google Drive szabad helyét lekérdezi. Egy energiatakarékos állapotból ébredő SSD-nél ez eddig 1 másodpercnél is tovább tarthatott.
+- A Kezdőlap órája akkor is jár, ha a háttér szüneteltetve van. Eddig ilyenkor megállt.
+- Telefonról is indítható letöltés: a böngészős Kapocs új Letöltések lapján fájllinket, magnet linket vagy YouTube-linket lehet beilleszteni, és látszik a letöltések állapota.
+- A böngészős Kapocs házon kívülről is elérhető, ha a gépen és a telefonon is fut a Tailscale. Az internet felől továbbra sem látszik. A Beállítások → Fájlküldés lapon, a Torrent alatt megadható, hogy Tailscale-en mi érhető el: letöltés, Kezdőlap, távirányító, fájlok (mappánként, saját mappa is hozzáadható), feltöltés. Alapból csak a letöltés és a Kezdőlap.
+- A telefonos Kezdőlapon a gép Kezdőlapjának kártyái látszanak. Tailscale-en azok, amelyeket a Beállításokban kipipálsz; a gépen elrejtett kártyák is választhatók.
+- A fájlkezelőben és az FTP / NAS oldalon az egér vissza gombja egy mappával feljebb lép, az előre gomb pedig visszavisz. A meghajtó gyökerében a vissza gomb az előző oldalra lép.
+- A torrentek feltöltési aránya korlátlanra is állítható: ilyenkor csak az időkorlát állítja le a feltöltést.
+- A Beállítások Megjelenés része (Téma, megnyitási effekt) az Általános lapról az Üveghatás lapra került, az üveg beállításai fölé.
+- Javítva: világos témában, sötét háttérkép előtt az átlátszó üvegen olvashatatlanok voltak a feliratok. Ilyenkor az üveg most elég világos marad. Teljesen átlátszó üveghez a sötét téma való.
+- Az egész program színezhető: a Beállítások → Üveghatás lapon, „Az oldalak üvege” részben választható a betűk, az ikonok és az üveg színe. A Kezdőlapon és a többi oldalon is érvényes, és állítás közben azonnal látszik.
+- Új ikonstílusok: a Beállítások → Üveghatás lapon a bal sáv ikonjai színesek, átlátszó egyszínű üvegcsempék vagy színes üvegcsempék lehetnek. Egyszínű üvegnél a felvett programok ikonja is ilyen lesz.
+- A Beállítások → Üveghatás lapon a törlés mellett a másolás és az áthelyezés üvegablaka is kipróbálható, a még el nem mentett színekkel. Fájlhoz nem nyúl.
+- A szöveg és az ikonok színe palettáról választható, egy kattintással, és tíz élénk kész színpár is van (Neon, Naplemente, Trópusi, Láva…). A „Több szín…” alatt csúszkával és pipettával bármilyen szín beállítható.
+- A másolás üvege az egész programra kiterjeszthető: a Beállítások → Üveghatás lapon egy pipával a Kezdőlap és a többi oldal is ugyanolyan üveg, betű- és ikonszínt kap.
+- A bal sávba felvett programok, mappák és profilok jobb gombbal eltávolíthatók onnan.
+- Az oldalak üvegéhez is van élő minta a Beállítások → Üveghatás lapon: két kis Kezdőlap-kártya a valódi háttér előtt, a most beállított üveggel és színekkel.
+- Gyorsabban indul: a program színeit és stílusát már az ablak felépítése előtt beállítja.
+- A Letöltések statisztikájának gyűrűje a letöltött mennyiség helyett a darabszámot mutatja négy színnel: HTTP folyamatban, HTTP kész, torrent folyamatban, torrent seed. Egy torrent egynek számít, akárhány fájl van benne.
+
 ## 3.2.5
 - Biztonság: az SFTP-szerver azonosítóját a Kapocs az első kapcsolódáskor megjegyzi. Ha később más azonosító jelentkezik, jelszót nem küld, és rákérdez. Ehhez az openssh csomag kell.
 - Biztonság: a közeli fájlküldés ellenőrzi, hogy tényleg az az eszköz válaszol-e, amelyik bejelentkezett. A „mindig elfogadott” eszköz új hálózati címről egyszer újra engedélyt kér.

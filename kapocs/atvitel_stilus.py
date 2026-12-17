@@ -5,7 +5,7 @@ import weakref
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QFrame, QLabel, QVBoxLayout
 
-from .common import glass_clear, glass_css, is_dark
+from .common import glass_clear, glass_css, is_dark, page_ink, page_look, page_pane, page_text
 from .elemek import button_qss
 
 # (az üveg árnyalata, a felirat színe)
@@ -25,9 +25,11 @@ _HEX = re.compile(r"#[0-9a-fA-F]{6}\b|\bwhite\b")
 
 def ink(color: str) -> str:
     """Egy világos felületre szánt betűszín; sötét módban ugyanaz az árnyalat világosan."""
+    c = QColor(color)
+    if page_ink() and _GLASS["on"] and c.lightness() < 190 and c.hslSaturation() < 90:
+        return page_text(color)                      # semleges felirat: a Beállításokban választott betűszín
     if not is_dark():
         return color
-    c = QColor(color)
     if c.lightness() > 190:
         return color
     hue, sat = max(0, c.hslHue()), c.hslSaturation()
@@ -51,7 +53,7 @@ def _surface(match):
     if is_dark():
         c = deep(match.group(0))
         return glass_css(c.red(), c.green(), c.blue(), 150, True) if _GLASS["on"] else c.name()
-    if not _GLASS["on"] or not glass_clear():
+    if not _GLASS["on"] or not (glass_clear() or page_look()["tint"] or page_pane()):
         return match.group(0)
     return glass_css(c.red(), c.green(), c.blue(), 235, False)
 
@@ -100,6 +102,9 @@ def base_style() -> str:
         field = ("QLineEdit, QPlainTextEdit {background:rgba(255,255,255,185); color:#192336;"
                  " border:1px solid #cbd4e1; border-radius:5px; padding:4px; selection-background-color:#3769cc;}")
         text = "QLabel {color:#212c3e; background:transparent;} QCheckBox {color:#273344; spacing:4px;}"
+    if page_ink() and _GLASS["on"]:
+        own = page_text("")
+        text = f"QLabel {{color:{own}; background:transparent;}} QCheckBox {{color:{own}; spacing:4px;}}"
     return text + field + button_qss(is_dark()) + "QPushButton {padding:4px 8px; min-height:0; font-size:12px;}"
 
 

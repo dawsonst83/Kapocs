@@ -40,7 +40,7 @@ DISK_SPAN = 4                    # egy külön meghajtókártya alapértelmezett
 
 def _hdr_icon_color() -> str:
     """A Kezdőlap jobb felső ikongombjainak színe az aktuális (világos/sötét) módhoz."""
-    return "#C9D3DA" if is_dark() else "#3B4350"
+    return page_icon("#C9D3DA" if is_dark() else "#3B4350")
 
 
 class TransferHistoryDelegate(QStyledItemDelegate):
@@ -627,6 +627,8 @@ class HomePage(QWidget):
         # időzítők: gépadatok 2 mp-enként, de csak amíg a Kezdőlap látszik
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
+        self.clock_timer = QTimer(self, interval=2000)   # az óra akkor is jár, ha a háttér szünetel
+        self.clock_timer.timeout.connect(self.show_time)
         self.alert_timer = QTimer(self)               # figyelmeztetések a háttérben is (1 perc)
         self.alert_timer.timeout.connect(self.check_alerts)
         self.alert_timer.start(60000)
@@ -885,6 +887,7 @@ class HomePage(QWidget):
         super().showEvent(e)
         self.tick()
         self.timer.start(2000)
+        self.clock_timer.start()
         self._sync_version_button()
         if not self.fetcher.cached() or time.time() - (self.fetcher.cached() or {}).get("fetched", 0) > 1800:
             self.refresh_weather()
@@ -892,9 +895,42 @@ class HomePage(QWidget):
     def hideEvent(self, e):
         super().hideEvent(e)
         self.timer.stop()
+        self.clock_timer.stop()
 
     # --- frissítés
-    def tick(self):
+    def _nvme_latest(self):
+        """A legutóbbi NVMe-hőfokok. Háttérszál olvassa, legfeljebb 10 mp-enként: egy energiatakarékos
+        állapotból ébredő SSD-nél a hőmérő olvasása 1 mp-nél is tovább tarthat."""
+        if not getattr(self, "_nvme_busy", False) and time.monotonic() - getattr(self, "_nvme_at", -1e9) > 10:
+            self._nvme_busy = True
+
+            def work():
+                try:
+                    self._nvme_last = nvme_temps()
+                finally:
+                    self._nvme_at = time.monotonic()
+                    self._nvme_busy = False
+            threading.Thread(target=work, name="kapocs-nvme", daemon=True).start()
+        return getattr(self, "_nvme_last", {})
+
+    def _gpu_latest(self):
+        """A legutóbbi GPU-minta; NVIDIA-nál háttérszál méri, mert az nvidia-smi megakasztaná az ablakot."""
+        if self.gpu.vendor != "NVIDIA":
+            return self.gpu.sample()
+        if not getattr(self, "_gpu_busy", False):
+            self._gpu_busy = True
+
+            def work():
+                try:
+                    self._gpu_last = self.gpu.sample()
+                finally:
+                    self._gpu_busy = False
+            threading.Thread(target=work, name="kapocs-gpu", daemon=True).start()
+        return getattr(self, "_gpu_last", None) or dict.fromkeys(
+            ("load", "temp", "vram_used", "vram_total", "fan_rpm", "fan_pct"))
+
+    def show_time(self):
+        """A köszöntés, a dátum és az óra."""
         now = datetime.now()
         name = str(self.ctrl.settings.value("home/name", "") or "") or user_first_name()
         self.hello.setText(f"{greeting(now.hour)}{', ' + name if name else ''}!")
@@ -902,6 +938,8 @@ class HomePage(QWidget):
         self.date.setText(f"{HU_DAYS[now.weekday()].capitalize()}, {HU_MONTHS[now.month - 1]} "
                           f"{now.day}. · {week}. hét · {now:%H:%M}")
 
+    def tick(self):
+        self.show_time()
         c = self.cpu.sample()
         self.cpu_cores.set_loads(self.cpu.per_core)
         if c is not None:
@@ -923,7 +961,7 @@ class HomePage(QWidget):
         case_rpm = rpm_text([by_key.get(k) for k in case_keys])
 
         if self.gpu.vendor:
-            g = self.gpu.sample()
+            g = self._gpu_latest()
             self.gpu_details.set_sample(g)
             if g["load"] is not None:
                 self.gpu_line.push(g["load"])
@@ -965,7 +1003,7 @@ class HomePage(QWidget):
 
         self.c_cool.request_refresh()
         self.rebuild_disks()
-        temps = nvme_temps()
+        temps = self._nvme_latest()
         for dc in self.disk_cards:
             dc.refresh(temps)
         self.refresh_history()                  # a folyamatban lévő átvitelek és letöltések állása
@@ -1002,7 +1040,7 @@ class HomePage(QWidget):
                 self.dash.rename_card(cid, d.label)
             ordered.append(dc)
         self.disk_cards = ordered
-        temps = nvme_temps()
+        temps = self._nvme_latest()
         for dc in self.disk_cards:
             dc.refresh(temps)
         self._reflow()
@@ -1704,7 +1742,7 @@ class HomePage(QWidget):
     def _health_done(self, data):
         self.health_busy = False
         self.health = data or {}
-        temps = nvme_temps()
+        temps = self._nvme_latest()
         for dc in self.disk_cards:
             dc.refresh(temps)
         self.alert_health()
@@ -1750,7 +1788,7 @@ class HomePage(QWidget):
     def check_alerts(self):
         if not self.ctrl.opt("alerts", True):
             return
-        temps = nvme_temps()
+        temps = self._nvme_latest()
         for d in usable_drives():
             if getattr(d, "network", "") or getattr(d, "cloud", False):
                 continue                     # NAS / felhő: a statvfs elakadhat, és a szabad hely nem a miénk

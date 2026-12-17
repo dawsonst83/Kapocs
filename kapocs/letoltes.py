@@ -1468,7 +1468,7 @@ class TorrentCard(DownloadCard):
         elif d.state == "seeding":
             parts += ["Kész", human_size(d.total), f"↑ {human_size(d.up_speed)}/s"]
             if cfg["mode"] == "ratio":
-                parts.append(f"arány {fmt_ratio(d.ratio)} / {fmt_ratio(cfg['ratio'])}")
+                parts.append(f"arány {fmt_ratio(d.ratio)}" + (f" / {fmt_ratio(cfg['ratio'])}" if cfg["ratio"] else ""))
                 left = seed_left(cfg, d.ratio, d.seeded, d.total, d.up_speed)
                 if left >= 0:
                     parts.append(f"a feltöltés még kb. {clock_time(left)}")

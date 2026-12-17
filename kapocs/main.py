@@ -21,6 +21,7 @@ from .telefon import *  # noqa: F401,F403
 from .letoltes import *  # noqa: F401,F403
 from .kepernyokep import ShotJob  # noqa: F401
 from .ertesitesek import NoticeCenter
+from .uveglap import load_ink
 from .ablak import *  # noqa: F401,F403
 
 def dark_palette():
@@ -53,6 +54,8 @@ class Controller:
         self.notification_page = None
         self.settings = QSettings(APP_ID, APP_ID)
         protect_settings(self.settings)
+        set_icon_style(self.settings.value(ICON_STYLE_KEY, "color"))     # az ikonok már ezzel a stílussal készülnek
+        load_page_look(self.settings)
         self.notices = NoticeCenter(self.settings)
         add_new_services(self.settings)             # pl. a Gmail egyszer bekapcsol a frissítés után
         self.services = [Service(**d) for d in enabled_services(self.settings)]
@@ -162,11 +165,11 @@ class Controller:
         self.pending_texts = []
         self._orig_style = app.style().name()
         self._decide_dark()                       # a főablak már a jó színekkel épül fel
+        self.apply_look()                         # az ablak előtt: így nem kell mindent kétszer stílusozni
         self.window = MainWindow(self)
         chat = self.window.remote_page.chat
         chat.unread_changed.connect(lambda _n: self.refresh_counts())
         chat.presence_changed.connect(self.refresh_counts)
-        self.apply_look()
         if self.opt("web_enabled", False):
             err = self.web.start()
             if err:
@@ -875,6 +878,7 @@ class Controller:
         set_dark(dark)
         set_glass_shade(self.settings.value(GLASS_SHADE_KEY, GLASS_SHADE_DEFAULT))
         set_glass_clear(self.settings.value(GLASS_CLEAR_KEY, GLASS_CLEAR_DEFAULT))
+        set_icon_style(self.settings.value(ICON_STYLE_KEY, "color"))
         return dark
 
     def apply_look(self):
@@ -896,6 +900,9 @@ class Controller:
             self.app.setPalette(dark_palette() if dark else self.app.style().standardPalette())
         set_glass_shade(self.settings.value(GLASS_SHADE_KEY, GLASS_SHADE_DEFAULT))
         set_glass_clear(self.settings.value(GLASS_CLEAR_KEY, GLASS_CLEAR_DEFAULT))
+        load_ink(self.settings)
+        load_page_look(self.settings)
+        set_icon_style(self.settings.value(ICON_STYLE_KEY, "color"))
         self.app.setStyleSheet(button_qss(dark))         # türkiz gombok mindenhol
         if hasattr(self, "window"):
             self.window.apply_glass()

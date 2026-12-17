@@ -240,3 +240,25 @@ def test_torrent_kartya_a_letoltesek_oldalon(app, tmp):
     m.remove(item)
     assert item.id not in page.cards_by_id
     m.shutdown()
+
+
+def test_korlatlan_feltoltesi_arany(app, shared_ctrl):
+    from kapocs.beallitasok import SettingsDialog
+    from kapocs.torrent import SEED_RATIO_KEY, seed_goal_reached, seed_left, seed_settings
+    cfg = dict(mode="ratio", ratio=0.0, minutes=60)
+    assert not seed_goal_reached(cfg, 50.0, 0) and seed_goal_reached(cfg, 0.0, 3600)   # csak az idő számít
+    assert seed_left(cfg, 50.0, 600, 10 ** 9, 10 ** 6) == 3000
+    assert not seed_goal_reached(dict(cfg, minutes=0), 50.0, 10 ** 7)                   # időkorlát sincs
+    st = shared_ctrl.settings
+    old = st.value(SEED_RATIO_KEY)
+    try:
+        st.setValue(SEED_RATIO_KEY, 0.0)
+        assert seed_settings(st)["ratio"] == 0
+        d = SettingsDialog(shared_ctrl)
+        assert d.seed_ratio.text() == "korlátlan"
+        d.seed_ratio.stepUp()
+        assert round(d.seed_ratio.value(), 1) == 0.1
+        d.reject()
+        d.deleteLater()
+    finally:
+        st.remove(SEED_RATIO_KEY) if old is None else st.setValue(SEED_RATIO_KEY, old)

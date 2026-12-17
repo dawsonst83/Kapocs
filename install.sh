@@ -238,6 +238,7 @@ if command -v ufw >/dev/null && sudo ufw status 2>/dev/null | grep -q "Status: a
     sudo ufw allow "$LS_PORT/udp" comment 'Kapocs - kozeli eszkozok' >/dev/null || true
     sudo ufw allow from 192.168.0.0/16 to any port "$WEB_PORT" proto tcp comment 'Kapocs - telefon bongeszo' >/dev/null || true
     sudo ufw allow from 10.0.0.0/8 to any port "$WEB_PORT" proto tcp comment 'Kapocs - telefon bongeszo' >/dev/null || true
+    sudo ufw allow in on tailscale0 to any port "$WEB_PORT" proto tcp comment 'Kapocs - telefon Tailscale' >/dev/null || true
 elif command -v firewall-cmd >/dev/null && sudo firewall-cmd --state >/dev/null 2>&1; then
     echo "==> Tűzfal (firewalld): az $LS_PORT-es port megnyitása a wifis fájlküldéshez"
     sudo firewall-cmd --permanent --add-port="$LS_PORT/tcp" --add-port="$LS_PORT/udp" --add-port="$WEB_PORT/tcp" >/dev/null || true

@@ -502,3 +502,25 @@ def test_kezdoelrendezes_es_alaphelyzet(app, tmp_path):
         dash.close()
     finally:
         kezdolap.COLS, kezdolap_racs.COLS, kezdolap_racs.SIZES, kezdolap_racs.SNAP = original
+
+
+def test_szunetnel_is_jar_az_ora(ctrl_home, tmp_path):
+    """A háttér szüneteltetése a gépadatokat megállítja, az órát nem."""
+    import time
+    from kapocs.desktop import add_pause_button
+    page, app = ctrl_home
+    button = add_pause_button(page, tmp_path / "futas", live_page=True)
+    try:
+        button.click()
+        assert not page.timer.isActive()
+        page.date.setText("régi")
+        end = time.monotonic() + 4
+        while page.date.text() == "régi" and time.monotonic() < end:
+            app.processEvents()
+            time.sleep(0.01)
+        assert "hét" in page.date.text()
+        button.click()
+        assert page.timer.isActive()
+    finally:
+        button.parentWidget() and button.hide()
+        button.deleteLater()

@@ -20,12 +20,22 @@ from .kozeli import *  # noqa: F401,F403
 from .fajlkezelo import *  # noqa: F401,F403
 from PyQt6.QtWidgets import QGridLayout
 from .csevego_uveg import clear_enabled, clear_key, ensure_style
-from PyQt6.QtWidgets import QDoubleSpinBox  # noqa: E402
+from .uveglap import (ICON_KEY, INK_DEFAULT, PAIRS, STRENGTH_DEFAULT, STRENGTH_KEY, TEXT_KEY, TINT_DEFAULT, TINT_KEY,
+                      TINTS, glass_swatch, icon_ink, sample_pane, set_ink, set_tint, text_ink, tint)
+from PyQt6.QtWidgets import QDoubleSpinBox, QMenu, QToolButton, QWidgetAction  # noqa: E402
 from .torrent import (torrent_available, torrent_install_hint, seed_settings, SEED_MODE_TEXT,  # noqa: E402
                       SEED_MODE_KEY, SEED_RATIO_KEY, SEED_MINUTES_KEY, UP_LIMIT_KEY, DOWN_LIMIT_KEY)
 
+# A színpaletta: 8 oszlop; felül a semleges színek, alatta nyolc szín négy árnyalatban
+PALETTE = [("Fehér", "#ffffff"), ("Törtfehér", "#fff8e7"), ("Világosszürke", "#dfe4ea"), ("Ezüst", "#b8c0ca"),
+           ("Szürke", "#8a929c"), ("Palaszürke", "#56606c"), ("Sötétszürke", "#2c333b"), ("Fekete", "#000000")]
+PALETTE += [(f"{tone} {name}", QColor.fromHsl(hue, sat, light).name())
+            for tone, sat, light in (("Halvány", 235, 222), ("Világos", 225, 186), ("Élénk", 215, 135), ("Sötét", 190, 72))
+            for name, hue in (("piros", 0), ("narancs", 28), ("sárga", 48), ("zöld", 125), ("türkiz", 178),
+                              ("kék", 212), ("lila", 268), ("rózsa", 330))]
+
 # ---------------------------------------------------------------- mentés / visszatöltés
-_SKIP_KEYS = ("vpn/", "geometry", "last", "lock/", "weather/last", "weather/geo/", "files/last/",
+_SKIP_KEYS = ("vpn/", "tailscale/", "geometry", "last", "lock/", "weather/last", "weather/geo/", "files/last/",
               "app/last_version", "update/", "history", "web/tabs/",
               # titkok és bizalmi adatok: ne kerüljenek a mentésbe, és idegen mentésből se jöjjenek be
               "web/pin", "web/sessions", "coolercontrol/", "ls/trusted", "ls/trusted_ips",
@@ -69,7 +79,7 @@ def import_settings(st, path: str) -> int:
 
 # ================================================================ beállítások
 class SettingsDialog(QDialog):
-    TABS = ("general", "home", "messaging", "send", "drives", "about", "vpn")
+    TABS = ("general", "home", "messaging", "send", "drives", "glass", "about", "vpn")
     TAB_ALIASES = {"messenger": "messaging", "remote": "send", "nearby": "send"}   # régi nevek
 
     def __init__(self, ctrl, parent=None, tab: str = None):
@@ -87,7 +97,7 @@ class SettingsDialog(QDialog):
         self.tabs = QTabWidget()
         lay.addWidget(self.tabs, 1)
 
-        self._pages = []
+        self._pages, self._tab_icons = [], []
 
         def new_tab(icon, title):
             # görgethető: kis kijelzőn / nagy skálázásnál se csússzon le a Mentés gomb
@@ -99,8 +109,9 @@ class SettingsDialog(QDialog):
             v = QVBoxLayout(w)
             v.setContentsMargins(12, 12, 12, 12)
             scroll.setWidget(w)
-            self.tabs.addTab(scroll, icon, title)
+            self.tabs.addTab(scroll, styled_icon(icon), title)
             self._pages.append(w)
+            self._tab_icons.append(icon)
             return v
 
         # ---------------------------------------------------- Általános
@@ -162,8 +173,8 @@ class SettingsDialog(QDialog):
         v.addWidget(self.badge)
         t.addWidget(box)
 
-        box = QGroupBox("Megjelenés")
-        v = QVBoxLayout(box)
+        self.look_box = QGroupBox("Megjelenés")                         # ez is az „Üveghatás” lapra kerül
+        v = QVBoxLayout(self.look_box)
         row = QHBoxLayout()
         row.addWidget(QLabel("Téma:"))
         self.look = QComboBox()
@@ -173,7 +184,22 @@ class SettingsDialog(QDialog):
         cur = str(ctrl.settings.value("look/mode", "system") or "system")
         self.look.setCurrentIndex(max(0, self.look.findData(cur)))
         row.addWidget(self.look, 1)
+        row.addSpacing(8)
+        row.addWidget(QLabel("Ikonok stílusa:"))
+        self.icon_look = QComboBox()
+        self.icon_look.setToolTip("A bal sáv ikonjain azonnal látszik, máshol a következő indításkor.\n"
+                                  "Egyszínű üvegnél a Kezdőlap kártyáinak pereme is megcsillan.\n"
+                                  "Egyszínű üvegnél a jelek színe az „Ikonok színe” gombbal választható.")
+        self._saved_icon_look = icon_style()
+        for key, label in ICON_STYLES:
+            self.icon_look.addItem(label, key)
+        self.icon_look.setCurrentIndex(max(0, self.icon_look.findData(self._saved_icon_look)))
+        self.icon_look.currentIndexChanged.connect(lambda _i: self._shade_timer.start())
+        row.addWidget(self.icon_look, 1)
         v.addLayout(row)
+        look = v
+        self.glass_pages = QGroupBox("Az oldalak üvege")                # az „Üveghatás” lapra kerül
+        v = QVBoxLayout(self.glass_pages)
         self.glass = QCheckBox("Üveg hatás: színes háttér az oldalak mögött, áttetsző kártyákkal")
         self.glass.setChecked(ctrl.opt("glass", True))
         v.addWidget(self.glass)
@@ -229,17 +255,18 @@ class SettingsDialog(QDialog):
         self._shade_timer = QTimer(self, singleShot=True, interval=60)
         self._shade_timer.timeout.connect(
             lambda: self._preview_glass(self.glass_shade.value(), self.glass_clear.value()))
+        v.addWidget(self._page_colors())
         self.glass_shade.valueChanged.connect(lambda _v: self._shade_timer.start())
         self.glass_clear.valueChanged.connect(lambda _v: self._shade_timer.start())
         self.rejected.connect(self._restore_shade)
         self.intro = QCheckBox("Megnyitáskor szétcsúszva indul, és összeáll (kattintásra azonnal)")
         self.intro.setChecked(ctrl.opt("intro", True))
-        v.addWidget(self.intro)
+        look.addWidget(self.intro)
         self.intro_sound = QCheckBox("   Gépi effekthang hozzá")
         self.intro_sound.setChecked(ctrl.opt("intro_sound", True))
         self.intro_sound.setEnabled(self.intro.isChecked())
         self.intro.toggled.connect(self.intro_sound.setEnabled)
-        v.addWidget(self.intro_sound)
+        look.addWidget(self.intro_sound)
         row = QHBoxLayout()
         row.addWidget(QLabel("Színválasztó"))
         self.bg_combo = QComboBox()
@@ -283,11 +310,18 @@ class SettingsDialog(QDialog):
         self.bg_blur.setEnabled(self.glass.isChecked())
         sync_blur()
         self.bg_preview = QLabel()
-        v.addWidget(self.bg_preview)
+        row = QHBoxLayout()
+        row.addWidget(self.bg_preview, 0, Qt.AlignmentFlag.AlignTop)
+        row.addStretch(1)
+        from .uvegminta import PageSample
+        self.page_sample = PageSample(desktop=getattr(ctrl, "desktop_area", None) == "szabad")
+        row.addWidget(self.page_sample, 3)
+        v.addLayout(row)
+        self.glass_image.textChanged.connect(self._bg_changed)
+        self.glass.toggled.connect(lambda on: self.page_sample.refresh(on))
         self.bg_combo.currentIndexChanged.connect(self._bg_changed)
         self.glass.toggled.connect(lambda on: (self.bg_combo.setEnabled(on), self.img_row.setEnabled(on)))
         self._bg_changed()
-        t.addWidget(box)
 
         from .desktop.programablak import QUICK_SHORTCUTS, quick_width, split_label
         from .kezdolap_web import PANEL_PCT_PRESETS
@@ -640,11 +674,13 @@ class SettingsDialog(QDialog):
         g.addWidget(self.seed_mode, 0, 1, 1, 3)
         g.addWidget(QLabel("Feltöltési arány:"), 1, 0)
         self.seed_ratio = QDoubleSpinBox()
-        self.seed_ratio.setRange(0.1, 10.0)
+        self.seed_ratio.setRange(0.0, 10.0)
+        self.seed_ratio.setSpecialValueText("korlátlan")
         self.seed_ratio.setSingleStep(0.1)
         self.seed_ratio.setDecimals(1)
         self.seed_ratio.setValue(cfg["ratio"])
-        self.seed_ratio.setToolTip("1,0: annyit tölt fel, amennyit letöltött")
+        self.seed_ratio.setToolTip("1,0: annyit tölt fel, amennyit letöltött. A 0,1 alatt: korlátlan, ilyenkor csak az idő számít.\n"
+                                   "Ha időkorlát sincs, addig tölt fel, amíg a Kapocs fut.")
         g.addWidget(self.seed_ratio, 1, 1)
         g.addWidget(QLabel("de legfeljebb:"), 1, 2)
         self.seed_minutes = QSpinBox()
@@ -688,6 +724,8 @@ class SettingsDialog(QDialog):
             w.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             g.addWidget(w, 4, 0, 1, 4)
         t.addWidget(box)
+
+        t.addWidget(self._tailscale_box())
 
         box = QGroupBox("Fájlküldés wifin (LocalSend-kompatibilis)")
         v = QVBoxLayout(box)
@@ -802,6 +840,51 @@ class SettingsDialog(QDialog):
             v.addWidget(w)
         t.addWidget(box)
 
+        # ---------------------------------------------------- Üveghatás
+        t = new_tab(QIcon(glass_swatch(TINT_DEFAULT, 64, 64)), "Üveghatás")
+        t.addWidget(self.look_box)
+        t.addWidget(self.glass_pages)
+        box = QGroupBox("Másolás, áthelyezés és törlés üvege")
+        v = QVBoxLayout(box)
+        hint = QLabel("Ezek a színek a másoláskor, áthelyezéskor és törléskor megjelenő üvegre vonatkoznak. "
+                      "A lenti pipával a Kezdőlap és a többi oldal is ugyanebből az üvegből lesz.")
+        hint.setWordWrap(True)
+        hint.setStyleSheet("color: palette(placeholder-text);")
+        v.addWidget(hint)
+        self.page_pane = QCheckBox("Ugyanez az üveg és ezek a színek a Kezdőlapon és a többi oldalon is")
+        self.page_pane.setToolTip("Az oldalak átlátszóságát és árnyalatát fent, „Az oldalak üvege” részben állíthatod.")
+        self._saved_pane = page_pane()
+        self.page_pane.setChecked(bool(self._saved_pane))
+        v.addWidget(self.page_pane)
+        v.addLayout(self._ink_rows())
+        self.page_pane.toggled.connect(lambda _on: (self._show_page(), self._shade_timer.start()))
+        self._show_page()
+        row = QHBoxLayout()
+        self.glass_break = QCheckBox("Üvegtörés, amikor fájlt vagy mappát törölsz")
+        self.glass_break.setChecked(ctrl.opt("glass_break", True))
+        row.addWidget(self.glass_break)
+        row.addStretch(1)
+        row.addWidget(QLabel("Kipróbálás:"))
+        self.copy_try, self.move_try = QPushButton("Másolás"), QPushButton("Áthelyezés")
+        for b, move in ((self.copy_try, False), (self.move_try, True)):
+            b.setToolTip("Megmutatja az üvegablakot a most választott színekkel, fájlhoz nem nyúl")
+            b.clicked.connect(lambda _=False, m=move: self._try_transfer(m))
+            row.addWidget(b)
+        self.break_try = QPushButton("Törlés")
+        self.break_try.setToolTip("Egy mintaképen mutatja meg, semmit nem töröl")
+        self.break_try.clicked.connect(self._try_glass_break)
+        row.addWidget(self.break_try)
+        self._demo_saved, self._demo_panel, self._demo_effect = None, None, None
+        self.rejected.connect(self._end_demo)
+        v.addLayout(row)
+        self.glass_break_sound = QCheckBox("   Üvegcsörömpölés hozzá")
+        self.glass_break_sound.setChecked(ctrl.opt("glass_break_sound", True))
+        self.glass_break_sound.setEnabled(self.glass_break.isChecked())
+        self.glass_break.toggled.connect(self.glass_break_sound.setEnabled)
+        v.addWidget(self.glass_break_sound)
+        t.addWidget(box)
+        t.addStretch(1)
+
         # ---------------------------------------------------- Névjegy
         t = new_tab(ctrl.app_icon, "Névjegy")
         row = QHBoxLayout()
@@ -860,6 +943,155 @@ class SettingsDialog(QDialog):
         home = getattr(getattr(self.ctrl, "window", None), "home_page", None)
         if home is not None:
             home.calendar_source_changed()
+
+    def _tailscale_box(self):
+        """Mihez férhet hozzá a telefon házon kívülről (Tailscale). A házi wifire ez nem vonatkozik."""
+        from .web import AWAY_KEY, AWAY_RIGHTS, away_folders, tailscale_ipv4
+        st = self.ctrl.settings
+        box = QGroupBox("Tailscale – mihez férhet hozzá a telefon házon kívülről?")
+        v = QVBoxLayout(box)
+        self.away_on = QCheckBox("Elérhető a Kapocs Tailscale-en keresztül")
+        self.away_on.setChecked(st.value(AWAY_KEY, True, type=bool))
+        v.addWidget(self.away_on)
+        inner = QWidget()
+        columns = QHBoxLayout(inner)
+        columns.setContentsMargins(22, 0, 0, 0)
+        columns.setSpacing(24)
+        iv = QVBoxLayout()
+        columns.addLayout(iv, 1)
+        columns.addLayout(self._away_cards_column(), 1)
+        self.away_checks = {}
+        self.away_list = QListWidget()
+        self.away_list.setFixedHeight(112)
+        chosen = {os.path.realpath(p): p for p in away_folders(st)}
+        for name, path in self.ctrl.web.roots():
+            label = name if path in name or short_path(path) in name else f"{name} ({short_path(path)})"
+            self._away_item(label, path, chosen.pop(os.path.realpath(path), None) is not None)
+        for path in chosen.values():                     # külön hozzáadott mappa, vagy most nem csatolt meghajtó
+            self._away_item(short_path(path) + ("" if os.path.isdir(path) else " (most nem elérhető)"), path, True)
+        for key, default, text in AWAY_RIGHTS:
+            check = QCheckBox(text)
+            check.setChecked(st.value(f"tailscale/{key}", default, type=bool))
+            self.away_checks[key] = check
+            iv.addWidget(check)
+            if key == "files":
+                iv.addWidget(self.away_list)
+                self.away_add = QPushButton("Mappa hozzáadása…")
+                self.away_add.clicked.connect(self._pick_away_folder)
+                iv.addWidget(self.away_add, 0, Qt.AlignmentFlag.AlignLeft)
+                hint = QLabel("Csak a kipipált mappák és a bennük lévők érhetők el. "
+                              "A hozzáadott mappa a pipa kivételével kerül le a listáról.")
+                hint.setWordWrap(True)
+                hint.setStyleSheet("color: palette(placeholder-text);")
+                iv.addWidget(hint)
+        iv.addStretch(1)
+        v.addWidget(inner)
+        self.away_checks["home"].toggled.connect(self.away_cards_box.setEnabled)
+        self.away_cards_box.setEnabled(self.away_checks["home"].isChecked())
+        files, upload = self.away_checks["files"], self.away_checks["upload"]
+        for w in (self.away_list, upload):
+            w.setEnabled(files.isChecked())
+            files.toggled.connect(w.setEnabled)
+        inner.setEnabled(self.away_on.isChecked())
+        self.away_on.toggled.connect(inner.setEnabled)
+        info = QLabel()
+        info.setWordWrap(True)
+        info.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        info.setStyleSheet("color: palette(placeholder-text);")
+        v.addWidget(info)
+
+        def show_state():
+            ip = tailscale_ipv4()
+            state = (f"✓ A Tailscale fut, a gép címe: {ip}" if ip else
+                     "A Tailscale most nem fut ezen a gépen. Telepítés: sudo pacman -S tailscale, majd "
+                     "sudo systemctl enable --now tailscaled és sudo tailscale up")
+            text = (state + "\nA Telefon oldalon a „Kapocs a telefon böngészőjében” is legyen bekapcsolva. "
+                    "A rejtett fájlok sosem érhetők el. A házi wifin a párosított telefon mindent elér.")
+            if info.text() != text:
+                info.setText(text)
+        show_state()
+        self.away_state_timer = QTimer(box, interval=3000)   # nyitva hagyott beállításoknál is a mostani állapot
+        self.away_state_timer.timeout.connect(lambda: show_state() if info.isVisible() else None)
+        self.away_state_timer.start()
+        return box
+
+    def _away_cards_column(self):
+        """A jobb oldali oszlop: a Kezdőlap minden kártyája (a rejtettek is), pipával."""
+        from .telefon_kartyak import card_choices, card_chosen, chosen_cards
+        self.away_cards_box = QWidget()
+        cv = QVBoxLayout(self.away_cards_box)
+        cv.setContentsMargins(0, 0, 0, 0)
+        cv.addWidget(QLabel("A Kezdőlap kártyái a telefonon:"))
+        self.away_cards = QListWidget()
+        self.away_cards.setMinimumHeight(260)
+        chosen = chosen_cards(self.ctrl.settings)
+        for cid, label in card_choices(self.ctrl):
+            it = QListWidgetItem(label)
+            it.setData(Qt.ItemDataRole.UserRole, cid)
+            it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            it.setCheckState(Qt.CheckState.Checked if card_chosen(cid, chosen) else Qt.CheckState.Unchecked)
+            self.away_cards.addItem(it)
+        # a most nem létező (pl. kihúzott meghajtó) kártyák pipája megmarad
+        known = {self.away_cards.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.away_cards.count())}
+        self.away_cards_missing = sorted((chosen or set()) - known)
+        cv.addWidget(self.away_cards, 1)
+        row = QHBoxLayout()
+        for text, state in (("Mind", Qt.CheckState.Checked), ("Egyik sem", Qt.CheckState.Unchecked)):
+            button = QPushButton(text)
+            button.clicked.connect(lambda _, value=state: [self.away_cards.item(i).setCheckState(value)
+                                                           for i in range(self.away_cards.count())])
+            row.addWidget(button)
+        row.addStretch(1)
+        cv.addLayout(row)
+        column = QVBoxLayout()
+        column.addWidget(self.away_cards_box)
+        return column
+
+    def _pick_away_folder(self):
+        path = QFileDialog.getExistingDirectory(self, "Melyik mappa legyen elérhető a telefonról?",
+                                                os.path.expanduser("~"))
+        if path:
+            error = self._add_away_folder(path)
+            if error:
+                QMessageBox.information(self, APP_NAME, error)
+
+    def _add_away_folder(self, path) -> str:
+        """Egy mappa felvétele kipipálva (ha már a listán van, csak a pipa); hibaüzenet vagy ""."""
+        real = os.path.realpath(path)
+        if real == "/" or any(part.startswith(".") for part in real.split(os.sep)):
+            return "A teljes fájlrendszer és a rejtett mappák nem tehetők elérhetővé, mert jelszavak és kulcsok lehetnek bennük."
+        item = next((it for it in map(self.away_list.item, range(self.away_list.count()))
+                     if os.path.realpath(it.data(Qt.ItemDataRole.UserRole)) == real), None)
+        if item is None:
+            self._away_item(short_path(path), path, True)
+            item = self.away_list.item(self.away_list.count() - 1)
+        item.setCheckState(Qt.CheckState.Checked)
+        self.away_checks["files"].setChecked(True)
+        self.away_list.scrollToItem(item)
+        return ""
+
+    def _away_item(self, label, path, checked):
+        it = QListWidgetItem(label)
+        it.setData(Qt.ItemDataRole.UserRole, path)
+        it.setToolTip(path)
+        it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+        it.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
+        self.away_list.addItem(it)
+
+    def _save_tailscale(self, st):
+        from .telefon_kartyak import CARDS_KEY
+        from .web import AWAY_FOLDERS_KEY, AWAY_KEY
+        st.setValue(AWAY_KEY, self.away_on.isChecked())
+        for key, check in self.away_checks.items():
+            st.setValue(f"tailscale/{key}", check.isChecked())
+        items = [self.away_list.item(i) for i in range(self.away_list.count())]
+        st.setValue(AWAY_FOLDERS_KEY, json.dumps([it.data(Qt.ItemDataRole.UserRole) for it in items
+                                                  if it.checkState() == Qt.CheckState.Checked], ensure_ascii=False))
+        cards = [self.away_cards.item(i) for i in range(self.away_cards.count())]
+        st.setValue(CARDS_KEY, json.dumps([it.data(Qt.ItemDataRole.UserRole) for it in cards
+                                           if it.checkState() == Qt.CheckState.Checked]
+                                          + self.away_cards_missing, ensure_ascii=False))
+        st.sync()                                        # a webszerver a következő kérésnél már ezt lássa
 
     def accept(self):
         """Mentés: az ablak maga menti a beállításokat (a hívónak nem kell külön)."""
@@ -935,16 +1167,299 @@ class SettingsDialog(QDialog):
             self.bg_preview.show()
         else:
             self.bg_preview.hide()
+        self.page_sample.set_background(m, n, self.glass_image.text())
+        self.page_sample.refresh(self.glass.isChecked())
 
-    def _preview_glass(self, shade, clear):
+    def _ink_rows(self):
+        """Az üvegablakok (másolás, áthelyezés, törlés) üvegének, szövegének és ikonjainak színe, kis mintával."""
+        self.ink = {"text": text_ink(), "icon": icon_ink()}
+        outer, side = QHBoxLayout(), QVBoxLayout()
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Üveg:"))
+        self.tint_combo = QComboBox()
+        self.tint_combo.setAccessibleName("Az üveg színe")
+        for name in TINTS:
+            self.tint_combo.addItem(QIcon(glass_swatch(name, 44, 24)), name, name)
+        self.tint_combo.addItem("Saját szín…", "")
+        self.tint_combo.setIconSize(QSize(44, 24))
+        row.addWidget(self.tint_combo, 1)
+        row.addSpacing(8)
+        row.addWidget(QLabel("Színerősség:"))
+        self.tint_strength = QSlider(Qt.Orientation.Horizontal)
+        self.tint_strength.setRange(0, 100)
+        self.tint_strength.setPageStep(10)
+        self.tint_strength.setAccessibleName("Az üveg színének erőssége")
+        self.tint_strength.setToolTip("Bal szélén füstös, középen halvány, jobbra egyre élénkebb")
+        row.addWidget(self.tint_strength, 1)
+        side.addLayout(row)
+        self.own_tint, strength = tint()
+        self.tint_strength.setValue(strength)
+        self._show_tint()
+        self.tint_combo.activated.connect(self._pick_tint)
+        self.tint_strength.valueChanged.connect(lambda _v: self._set_ink(**self.ink))
+        row = QHBoxLayout()
+        self.ink_buttons = {}
+        for key, label in (("text", "Szöveg"), ("icon", "Ikonok")):
+            b = QPushButton(label)
+            b.setToolTip(f"{label} színe az üvegen: kattints, és válassz a palettáról")
+            self._color_menu(b, "Szöveg színe" if key == "text" else "Ikonok színe",
+                             lambda color, k=key: self._set_ink(**{**self.ink, k: color}), lambda k=key: self.ink[k])
+            self.ink_buttons[key] = b
+            row.addWidget(b)
+        row.addStretch(1)
+        side.addLayout(row)
+        row = QHBoxLayout()
+        self.ink_pairs = QComboBox()
+        self.ink_pairs.setAccessibleName("Kész színpárok az üveghez")
+        self.ink_pairs.addItem("Kész színpárok…")
+        self.ink_pairs.setIconSize(QSize(44, 22))
+        for name, text, icon in PAIRS:
+            self.ink_pairs.addItem(QIcon(self._swatch(text, icon, 44, 22)), name, (text, icon))
+        self.ink_pairs.activated.connect(self._ink_pair)
+        row.addWidget(self.ink_pairs, 1)
+        b = QPushButton("Alaphelyzet")
+        b.clicked.connect(self._reset_ink)
+        row.addWidget(b)
+        side.addLayout(row)
+        side.addStretch(1)
+        outer.addLayout(side, 1)
+        self.ink_sample = QLabel()
+        self.ink_sample.setAccessibleName("Minta az üvegen lévő színekről")
+        outer.addWidget(self.ink_sample)
+        self._set_ink(**self.ink)
+        return outer
+
+    @staticmethod
+    def _swatch(left, right, size=20, height=0):
+        height = height or size
+        pix = QPixmap(size, height)
+        pix.fill(QColor(left))
+        p = QPainter(pix)
+        p.fillRect(size // 2, 0, size - size // 2, height, QColor(right))
+        p.setPen(QColor(90, 110, 122))
+        p.drawRect(0, 0, size - 1, height - 1)
+        p.end()
+        return pix
+
+    def _set_ink(self, text, icon):
+        """Csak a mintán látszik; a többi üvegre a Mentés viszi át."""
+        self.ink = {"text": text, "icon": icon}
+        if self.page_pane.isChecked():                   # az oldalakon is azonnal látszik
+            self._shade_timer.start()
+        for key, color in self.ink.items():
+            self.ink_buttons[key].setIcon(QIcon(self._swatch(color, color)))
+        self.ink_sample.setPixmap(sample_pane(260, 140, self.devicePixelRatioF(), "minta.mp4", text, icon,
+                                               self.own_tint, self.tint_strength.value()))
+
+    def _show_tint(self):
+        """A lenyíló a választott színre áll; saját színnél az utolsó sorra."""
+        index = self.tint_combo.findData(self.own_tint)
+        last = self.tint_combo.count() - 1
+        self.tint_combo.setItemIcon(last, QIcon() if index >= 0 else
+                                    QIcon(self._swatch(self.own_tint, self.own_tint)))
+        self.tint_combo.setCurrentIndex(index if index >= 0 else last)
+
+    def _pick_tint(self, index):
+        name = self.tint_combo.itemData(index)
+        if not name:
+            start = self.own_tint if self.own_tint.startswith("#") else "#8fa1aa"
+            name = self._ask_color(start, "Az üveg színe") or self.own_tint
+        self.own_tint = name
+        self._show_tint()
+        self._set_ink(**self.ink)
+
+    def _reset_ink(self):
+        self.own_tint = TINT_DEFAULT
+        self.tint_strength.setValue(STRENGTH_DEFAULT)
+        self._show_tint()
+        self._set_ink(INK_DEFAULT, INK_DEFAULT)
+
+    def _ask_color(self, start, title) -> str:
+        """Színválasztó: színmező, csúszka, pipetta, és beírható RGB-, HSV- és #-érték. "": mégse."""
+        from PyQt6.QtWidgets import QColorDialog
+        color = QColorDialog.getColor(QColor(start), self, title, QColorDialog.ColorDialogOption.DontUseNativeDialog)
+        return color.name() if color.isValid() else ""
+
+    def _color_menu(self, button, title, apply, current, theme=False):
+        """Színpaletta egy gombhoz: kattintásra kinyílik, a színre kattintva azonnal az lesz. apply(szín).
+        theme: legyen „A téma színe” is (üres szín)."""
+        menu = QMenu(button)
+        panel = QWidget()
+        grid = QGridLayout(panel)
+        grid.setContentsMargins(8, 8, 8, 4)
+        grid.setSpacing(4)
+
+        def pick(color):
+            menu.close()
+            apply(color)
+        for i, (name, color) in enumerate(PALETTE):
+            swatch = QToolButton()
+            swatch.setFixedSize(28, 28)
+            swatch.setToolTip(name)
+            swatch.setAccessibleName(name)
+            swatch.setStyleSheet(f"QToolButton {{ background: {color}; border: 1px solid rgba(127,127,127,170);"
+                                 " border-radius: 6px; } QToolButton:hover, QToolButton:focus"
+                                 " { border: 3px solid #F0A030; }")
+            swatch.clicked.connect(lambda _=False, c=color: pick(c))
+            grid.addWidget(swatch, i // 8, i % 8)
+        action = QWidgetAction(menu)
+        action.setDefaultWidget(panel)
+        menu.addAction(action)
+        menu.addSeparator()
+        if theme:
+            menu.addAction("A téma színe", lambda: apply(""))
+
+        def more():
+            color = self._ask_color(current() or ("#ffffff" if is_dark() else "#1f2933"), title)
+            if color:
+                apply(color)
+        menu.addAction("Több szín…", more)
+        button.setMenu(menu)
+
+    def _ink_pair(self, index):
+        pair = self.ink_pairs.itemData(index)
+        if pair:
+            self._set_ink(*pair)
+        self.ink_pairs.setCurrentIndex(0)
+
+    # --- kipróbálás: közben a még el nem mentett színek érvényesek
+    def _start_demo(self):
+        self._end_demo()
+        self._demo_saved = (text_ink(), icon_ink(), *tint())
+        set_ink(self.ink["text"], self.ink["icon"])
+        set_tint(self.own_tint, self.tint_strength.value())
+        for b in (self.copy_try, self.move_try, self.break_try):
+            b.setEnabled(False)
+
+    def _end_demo(self):
+        """A próba vége, vagy a Beállítások bezárása közben: a mentett színek vissza."""
+        saved, self._demo_saved = self._demo_saved, None
+        if saved is None:
+            return
+        panel, self._demo_panel = self._demo_panel, None
+        effect, self._demo_effect = self._demo_effect, None
+        if panel is not None:
+            panel.hide()
+        if effect is not None:
+            effect.stop()
+        set_ink(*saved[:2])
+        set_tint(*saved[2:])
+        for b in (self.copy_try, self.move_try, self.break_try):
+            b.setEnabled(True)
+
+    def _try_transfer(self, move):
+        from .atvitel import ProbaPanel
+        self._start_demo()
+        self._demo_panel = ProbaPanel(self.window(), move)
+        self._demo_panel.closed.connect(self._end_demo)
+
+    def _try_glass_break(self):
+        from .uvegtores import Kep, Uvegtores
+        window = self.window()
+        self._start_demo()
+        self._demo_effect = Uvegtores.play(window, [Kep.sample(window, self.mapTo(window, self.rect().center()))],
+                                           self.glass_break_sound.isChecked())
+        if self._demo_effect is None:
+            self._end_demo()
+        else:
+            self._demo_effect.finished.connect(self._end_demo)
+
+    def _page_colors(self):
+        """Az oldalak betűinek, ikonjainak és üvegének színe. Azonnal látszik, a Mégse visszaállítja."""
+        self._saved_page = page_look()
+        self.page_colors = page_look()
+        box = QWidget()
+        row = QHBoxLayout(box)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.page_buttons = {}
+        for key, label in (("text", "Betűk színe"), ("icon", "Ikonok színe")):
+            b = QPushButton(label)
+            b.setToolTip("A Kezdőlapon és a többi oldalon. A színes ikonok és a felugró ablakok nem változnak.")
+            self._color_menu(b, "Az oldalak betűinek színe" if key == "text" else "Az oldalak ikonjainak színe",
+                             lambda color, k=key: self._set_page(**{k: color}), lambda k=key: self.page_colors[k],
+                             theme=True)
+            self.page_buttons[key] = b
+            row.addWidget(b)
+        row.addSpacing(8)
+        row.addWidget(QLabel("Üveg színe:"))
+        self.page_tint = QComboBox()
+        self.page_tint.setAccessibleName("Az oldalak üvegének színe")
+        self.page_tint.setIconSize(QSize(20, 20))
+        self.page_tint.addItem("Eredeti", "")
+        for name, look in TINTS.items():
+            if look is not None and name != TINT_DEFAULT:
+                color = QColor.fromHsl(look[0], 150, 130).name()
+                self.page_tint.addItem(QIcon(self._swatch(color, color)), name, color)
+        self.page_tint.addItem("Saját szín…", None)
+        self.page_tint.activated.connect(self._pick_page_tint)
+        row.addWidget(self.page_tint, 1)
+        row.addWidget(QLabel("Színerősség:"))
+        self.page_strength = QSlider(Qt.Orientation.Horizontal)
+        self.page_strength.setRange(0, 100)
+        self.page_strength.setPageStep(10)
+        self.page_strength.setAccessibleName("Az oldalak üvegének színerőssége")
+        self.page_strength.setValue(self.page_colors["strength"])
+        self.page_strength.valueChanged.connect(lambda value: self._set_page(strength=value))
+        row.addWidget(self.page_strength, 1)
+        self.page_reset = QPushButton("Alaphelyzet")
+        self.page_reset.setToolTip("Vissza a téma saját színeire")
+        self.page_reset.clicked.connect(self._reset_page)
+        row.addWidget(self.page_reset)
+        box.setEnabled(self.glass.isChecked())
+        self.glass.toggled.connect(box.setEnabled)
+        self._show_page()
+        return box
+
+    def _show_page(self):
+        for key, b in self.page_buttons.items():
+            color = self.page_colors[key]
+            b.setIcon(QIcon(self._swatch(color, color)) if color else QIcon())
+        tint_color = self.page_colors["tint"]
+        index = self.page_tint.findData(tint_color)
+        last = self.page_tint.count() - 1
+        self.page_tint.setItemIcon(last, QIcon() if index >= 0 else QIcon(self._swatch(tint_color, tint_color)))
+        self.page_tint.setCurrentIndex(index if index >= 0 else last)
+        own = not (hasattr(self, "page_pane") and self.page_pane.isChecked())     # különben a másolás üvege az oldalaké is
+        self.page_tint.setEnabled(own)
+        self.page_strength.setEnabled(bool(tint_color) and own)
+
+    def _set_page(self, **changes):
+        self.page_colors.update(changes)
+        self._show_page()
+        self._shade_timer.start()
+
+    def _pick_page_tint(self, index):
+        name = self.page_tint.itemData(index)
+        if name is None:
+            name = (self._ask_color(self.page_colors["tint"] or "#3d8bd9", "Az oldalak üvegének színe")
+                    or self.page_colors["tint"])
+        self._set_page(tint=name)
+
+    def _reset_page(self):
+        self.page_strength.setValue(PAGE_DEFAULTS["strength"])
+        self._set_page(**PAGE_DEFAULTS)
+
+    def _pane_look(self):
+        if not self.page_pane.isChecked():
+            return {}
+        return dict(name=self.own_tint, strength=self.tint_strength.value(), **self.ink)
+
+    def _preview_glass(self, shade, clear, page=None, icons=None, pane=None):
+        set_page_pane(self._pane_look() if pane is None else pane)
+        set_page_look(**(page or self.page_colors))
+        set_icon_style(icons or self.icon_look.currentData())
+        for i, icon in enumerate(self._tab_icons):
+            self.tabs.setTabIcon(i, styled_icon(icon))
         set_glass_shade(shade)
         set_glass_clear(clear)
         self.ctrl.window.apply_glass()
+        self.page_sample.refresh(self.glass.isChecked())
 
     def _restore_shade(self):
         self._shade_timer.stop()
-        if (glass_shade(), glass_clear()) != (self._saved_shade, self._saved_clear):
-            self._preview_glass(self._saved_shade, self._saved_clear)
+        saved = (self._saved_shade, self._saved_clear, self._saved_page, self._saved_icon_look, self._saved_pane)
+        if (glass_shade(), glass_clear(), page_look(), icon_style(), page_pane()) != saved:
+            self._preview_glass(*saved)
 
     def _show_quick_width(self, pct):
         index = self.quick_width.findData(pct)
@@ -1000,6 +1515,7 @@ class SettingsDialog(QDialog):
 
     def save(self):
         from .vpn import PROFILE_KEY
+        self._end_demo()
         st = self.ctrl.settings
         if self.vpn_path.text():
             st.setValue(PROFILE_KEY, self.vpn_path.text())
@@ -1021,6 +1537,10 @@ class SettingsDialog(QDialog):
         st.setValue("opt/glass", self.glass.isChecked())
         st.setValue(GLASS_SHADE_KEY, self.glass_shade.value())
         st.setValue(GLASS_CLEAR_KEY, self.glass_clear.value())
+        for key, name in PAGE_KEYS.items():
+            st.setValue(name, self.page_colors[key])
+        st.setValue(ICON_STYLE_KEY, self.icon_look.currentData())
+        st.setValue(PAGE_PANE_KEY, self.page_pane.isChecked())
         st.setValue("opt/show_vacuum", self.show_vacuum.isChecked())
         for setting, edit in self.quick_keys.items():
             st.setValue(setting, edit.keySequence().toString(QKeySequence.SequenceFormat.PortableText))
@@ -1034,6 +1554,14 @@ class SettingsDialog(QDialog):
                 manager.bind_shortcuts()
         st.setValue("opt/intro", self.intro.isChecked())
         st.setValue("opt/intro_sound", self.intro_sound.isChecked())
+        st.setValue("opt/glass_break", self.glass_break.isChecked())
+        st.setValue("opt/glass_break_sound", self.glass_break_sound.isChecked())
+        st.setValue(TEXT_KEY, self.ink["text"])
+        st.setValue(ICON_KEY, self.ink["icon"])
+        set_ink(**self.ink)
+        st.setValue(TINT_KEY, self.own_tint)
+        st.setValue(STRENGTH_KEY, self.tint_strength.value())
+        set_tint(self.own_tint, self.tint_strength.value())
         st.setValue("look/mode", self.look.currentData())
         st.setValue("opt/lock_hide", self.lock_hide.isChecked())
         st.setValue("lock/idle", self.lock_idle.value())
@@ -1093,6 +1621,7 @@ class SettingsDialog(QDialog):
         dl = getattr(self.ctrl, "downloads", None)
         if dl is not None and dl._torrents is not None:
             dl._torrents.apply_limits(st)
+        self._save_tailscale(st)
         st.setValue("opt/clip_auto", self.clip_auto.isChecked())
         alias = self.alias.text().strip()
         if alias and alias != self.ctrl.ls_alias():

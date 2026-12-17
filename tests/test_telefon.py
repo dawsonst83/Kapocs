@@ -61,8 +61,7 @@ def test_parositas_es_vedelem(web, tmp):
     st, _, body = req("GET", "/", headers=ck)
     assert st == 200 and b"Kezd" in body
     csrf = re.search(rb'name="csrf" content="([0-9a-f]+)"', body).group(1).decode()
-    st, _, body = req("GET", "/api/status", headers=ck)
-    assert st == 200 and "cpu" in json.loads(body)
+    assert req("GET", "/api/status", headers=ck)[0] == 404         # a régi, szűretlen állapotlap megszűnt
 
     # útvonal-kitörés: a gyökéren kívül semmi
     for p in (os.path.join(tmp, "titok.txt"), os.path.join(tmp, "gyoker", "..", "titok.txt"), "/etc/passwd"):
@@ -100,10 +99,268 @@ def test_parositas_es_vedelem(web, tmp):
     assert st == 303
 
 
+def _fake_manager(tmp):
+    from kapocs.letoltes import DownloadManager
+    m = DownloadManager(store=os.path.join(tmp, "dl.json"), autostart=False)
+    m.schedule = lambda: None                        # a próba ne induljon el a hálózaton
+    return m
+
+
+def test_letoltes_inditasa_telefonrol(web, app, tmp):
+    import threading
+    from kapocs.web import downloads_html
+
+    web.ctrl.downloads = m = _fake_manager(tmp)
+    results = {}
+
+    def run(name, *a, **kw):                         # a kérés másik szálon, közben a fő szál kiszolgálja
+        t = threading.Thread(target=lambda: results.__setitem__(name, req(*a, **kw)))
+        t.start()
+        while t.is_alive():
+            app.processEvents()
+            t.join(0.01)
+        return results[name]
+
+    cookie = login()[1]
+    ck = {"Cookie": f"kapocs={cookie}"}
+    st, _, body = req("GET", "/letoltesek", headers=ck)
+    csrf = re.search(rb'name="csrf" content="([0-9a-f]+)"', body).group(1).decode()
+    assert st == 200 and "Letöltés indítása".encode() in body
+    assert r"/youtu\.?be/i" in downloads_html() and "esc(d.name)" in downloads_html()
+
+    good = json.dumps({"link": "Nézd meg: https://example.com/a/film.mkv"})
+    assert req("POST", "/api/letoltes", good)[0] == 403                   # párosítás nélkül
+    assert req("POST", "/api/letoltes", good, ck)[0] == 403               # CSRF nélkül
+    assert req("GET", "/api/letoltesek")[0] == 303 and m.items == []
+    full = dict(ck, **{"X-CSRF": csrf})
+    st, _, body = run("jo", "POST", "/api/letoltes", good, full)
+    assert st == 200 and json.loads(body)["error"] == ""
+    assert [d.url for d in m.items] == ["https://example.com/a/film.mkv"] and m.items[0].source == "telefon"
+
+    for bad in ("", "sima szöveg", "file:///etc/passwd", "javascript:alert(1)", "https://rapidgator.net/file/abc"):
+        st, _, body = run("rossz", "POST", "/api/letoltes", json.dumps({"link": bad}), full)
+        assert st == 200 and json.loads(body)["error"], bad
+    for broken in ("{", "[]"):
+        assert req("POST", "/api/letoltes", broken, full)[0] == 400
+    assert len(m.items) == 1
+
+    m.items[0].name, m.items[0].state, m.items[0].done, m.items[0].total = "film.mkv", "running", 50, 200
+    st, _, body = run("lista", "GET", "/api/letoltesek", headers=ck)
+    row = json.loads(body)[0]
+    assert row["name"] == "film.mkv" and row["pct"] == 25 and "Letöltés" in row["text"]
+
+
+def test_letoltes_telefonrol_magnet_es_youtube(app, tmp, monkeypatch):
+    from types import SimpleNamespace as N
+    from kapocs.web import start_download
+    calls = []
+    mgr = N(add_torrent=lambda *a, **k: calls.append(("torrent", a, k)) or N(name="T"),
+            add_video=lambda *a, **k: calls.append(("video", a, k)) or N(name=""))
+    magnet = "magnet:?xt=urn:btih:" + "a" * 40 + "&dn=Sorozat"
+    assert start_download(mgr, magnet) == ("T", "")
+    assert calls[-1][0] == "torrent" and calls[-1][1][0] == magnet
+    assert calls[-1][2]["priorities"] == []           # a gépen nem ugrik fel fájlválasztó
+    url = "https://youtu.be/abcdefghijk"
+    assert start_download(mgr, url, "mp3") == (url, "")
+    assert calls[-1][1] == (url, "mp3")
+
+    def fail(*a, **k):
+        raise ValueError("már a listán van")
+    mgr.add_torrent = fail
+    assert start_download(mgr, magnet) == ("", "már a listán van")
+
+
+def test_tailscale_csak_a_sajat_csatolon(monkeypatch):
+    from kapocs import web as w
+    monkeypatch.setattr(w, "tailscale_ipv4", lambda: "100.101.1.2")
+    assert w.peer_allowed("100.90.3.4", "100.101.1.2")
+    assert not w.peer_allowed("100.90.3.4", "192.168.1.10")    # ugyanez a tartomány más hálózatról
+    assert w.peer_allowed("192.168.1.20", "192.168.1.10") and w.peer_allowed("127.0.0.1", "127.0.0.1")
+    assert not w.peer_allowed("8.8.8.8", "100.101.1.2") and not w.peer_allowed("rossz", "")
+    monkeypatch.setattr(w, "tailscale_ipv4", lambda: "")
+    assert not w.peer_allowed("100.90.3.4", "")
+
+
+def test_tailscale_jogosultsagok(web, tmp):
+    """A „tailscale serve” által továbbított kérés is házon kívülinek számít: ezzel próbálható ki a korlátozás."""
+    st = web.st()
+    for key in st.allKeys():
+        if key.startswith("tailscale/"):
+            st.remove(key)
+    cookie = login()[1]
+    home = {"Cookie": f"kapocs={cookie}"}
+    away = dict(home, **{"X-Forwarded-For": "100.90.3.4"})
+    csrf = {"X-CSRF": re.search(rb'name="csrf" content="([0-9a-f]+)"', req("GET", "/", headers=home)[2]).group(1).decode()}
+    root = os.path.join(tmp, "gyoker")
+    file = os.path.join(root, "al", "a.txt")
+    open(file, "w").write("abc")
+
+    def codes(h):
+        return [req("GET", p, headers=h)[0] for p in ("/", "/letoltesek", "/tavvezerlo", "/api/vagolap", "/fajlok",
+                                                      "/letoltes?p=" + file)]
+    # alapból: csak a Kezdőlap és a letöltések
+    assert codes(away) == [200, 200, 403, 403, 403, 403]
+    assert b'href="/fajlok"' not in req("GET", "/", headers=away)[2]
+    for p in ("/api/vagolap", "/api/zar", "/api/kepernyozar"):
+        assert req("POST", p, b"x", dict(away, **csrf))[0] == 403
+    assert web.ctrl.locked is False
+    put = f"/feltoltes?p={root}/al&name=uj.txt"
+    assert req("PUT", put, b"x", dict(away, **csrf))[0] == 403
+    assert req("GET", "/letoltes?p=" + file, headers=home)[0] == 200      # a házi hálózaton minden megy
+
+    # fájlok igen, de csak a kijelölt mappából; feltöltés külön
+    st.setValue("tailscale/files", True)
+    st.setValue("tailscale/folders", "[]")
+    st.sync()
+    assert req("GET", "/letoltes?p=" + file, headers=away)[0] == 404
+    st.setValue("tailscale/folders", json.dumps([root]))
+    st.sync()
+    assert req("GET", "/letoltes?p=" + file, headers=away)[2] == b"abc"
+    body = req("GET", f"/fajlok?p={root}/al", headers=away)[2]
+    assert b"a.txt" in body and b"type=file" not in body
+    assert req("PUT", put, b"x", dict(away, **csrf))[0] == 403
+    st.setValue("tailscale/upload", True)
+    st.sync()
+    assert req("PUT", put, b"x", dict(away, **csrf))[0] == 200
+
+    # külön hozzáadott mappa: csak az érhető el, a szülője és a testvérei nem
+    st.setValue("tailscale/folders", json.dumps([root + "/al"]))
+    st.sync()
+    other = os.path.join(root, "masik.txt")
+    open(other, "w").write("nem")
+    assert req("GET", "/letoltes?p=" + file, headers=away)[0] == 200
+    for p in (other, os.path.join(root, "al", "..", "masik.txt"), os.path.join(tmp, "titok.txt")):
+        assert req("GET", "/letoltes?p=" + p, headers=away)[0] == 404, p
+    assert "nem érhető el".encode() in req("GET", "/fajlok?p=" + root, headers=away)[2]
+    assert f"p={root}/al".encode() in req("GET", "/fajlok", headers=away)[2]
+
+    # kezdőlap nélkül az első engedélyezett lap nyílik; teljesen kikapcsolva semmi, párosítás sem
+    st.setValue("tailscale/home", False)
+    st.sync()
+    code, headers, _ = req("GET", "/", headers=away)
+    assert code == 303 and headers["Location"] == "/letoltesek"
+    st.setValue("tailscale/enabled", False)
+    st.sync()
+    assert codes(away) == [403] * 6 and req("GET", "/parositas", headers=away)[0] == 403
+    assert req("POST", "/parositas", "pin=123456", {"X-Forwarded-For": "100.90.3.4"})[0] == 403
+    assert req("GET", "/", headers=home)[0] == 200
+    for key in st.allKeys():
+        if key.startswith("tailscale/"):
+            st.remove(key)
+
+
+def test_telefonos_kartyak(shared_ctrl, app):
+    from kapocs.telefon_kartyak import CARDS_KEY, READERS, card_choices, phone_cards
+    st, home = shared_ctrl.settings, shared_ctrl.window.home_page
+    st.remove(CARDS_KEY)
+    layout = home.dash.layout_data
+    before = list(layout["hidden"])
+    try:
+        # minden kártya választható, és mindegyikhez van telefonos változat
+        choices = dict(card_choices(shared_ctrl))
+        assert set(choices) == set(home.dash.cards)
+        for cid in choices:
+            assert cid in READERS or cid.startswith("disk:") or cid in home.web_cards, cid
+        ids = [c["id"] for c in phone_cards(shared_ctrl, True)["cards"]]
+        assert {"weather", "calendar", "cpu", "mem", "net"} <= set(ids) and "phone" not in ids
+        assert not {"messages", "programs", "history"} & set(ids)
+
+        # a gépen rejtett kártya is választható; a telefonon csak a kipipált látszik
+        layout["hidden"] = before + ["programs"]
+        assert "a gépen rejtett" in dict(card_choices(shared_ctrl))["programs"]
+        st.setValue(CARDS_KEY, json.dumps(["programs", "mem", "nincs-ilyen"]))
+        assert {c["id"] for c in phone_cards(shared_ctrl, True)["cards"]} == {"programs", "mem"}
+        assert "programs" not in {c["id"] for c in phone_cards(shared_ctrl, False)["cards"]}
+        mem = next(c for c in phone_cards(shared_ctrl, True)["cards"] if c["id"] == "mem")
+        assert mem["big"] and isinstance(mem["pct"], int) and "<" not in mem["big"]
+
+        # a naptárban a közelgő események látszanak, a múltbeliek nem
+        from datetime import datetime, timedelta
+        now = datetime.now()
+        home.cal_events = [dict(title="Régi", start=now - timedelta(days=3), allday=False, src="g"),
+                           dict(title="Fogorvos <b>", start=now + timedelta(days=2), allday=False, src="g")]
+        st.setValue(CARDS_KEY, json.dumps(["calendar"]))
+        rows = phone_cards(shared_ctrl, True)["cards"][0]["rows"]
+        assert [r[1] for r in rows if r[1] in ("Régi", "Fogorvos <b>")] == ["Fogorvos <b>"]
+        home.cal_events = []
+
+        # egyik kártya olvasása sem hibázik
+        layout["hidden"] = before
+        st.setValue(CARDS_KEY, json.dumps(list(home.dash.cards)))
+        cards = phone_cards(shared_ctrl, True)["cards"]
+        assert len(cards) >= 12 and json.dumps(cards)
+        assert not [c["id"] for c in cards if c["lines"] == ["Most nem olvasható."]]
+        for broken in ("", "{", "5"):
+            st.setValue(CARDS_KEY, broken)
+            assert phone_cards(shared_ctrl, True)["cards"] == []
+    finally:
+        layout["hidden"] = before
+        st.remove(CARDS_KEY)
+
+
+def test_tailscale_a_beallitasokban(shared_ctrl, app, tmp, monkeypatch):
+    from kapocs.beallitasok import SettingsDialog
+    from kapocs.common import Qt
+    from kapocs.web import away_folders, away_rights
+    st = shared_ctrl.settings
+    monkeypatch.setattr(shared_ctrl.web, "roots", lambda: [("Saját mappa", tmp), ("Filmek", "/nincs/Filmek")])
+    st.setValue("tailscale/folders", json.dumps(["/nincs/kihuzott"]))
+    d = SettingsDialog(shared_ctrl)
+    try:
+        assert d.away_on.isChecked() and not d.away_checks["files"].isChecked()
+        assert not d.away_list.isEnabled() and d.away_list.count() == 3
+        d.away_checks["files"].setChecked(True)
+        assert d.away_list.isEnabled()
+        d.away_list.item(1).setCheckState(Qt.CheckState.Checked)
+        d._save_tailscale(st)
+        assert away_rights(st) == {"downloads", "home", "files"}
+        assert away_folders(st) == ["/nincs/Filmek", "/nincs/kihuzott"]   # a kihúzott meghajtó pipája megmaradt
+        extra = os.path.join(tmp, "Sorozatok")
+        os.makedirs(extra)
+        d.away_checks["files"].setChecked(False)
+        assert d._add_away_folder(extra) == "" and d._add_away_folder(extra) == ""
+        assert d.away_list.count() == 4 and d.away_checks["files"].isChecked()     # kétszer nem kerül fel
+        assert d._add_away_folder("/") and d._add_away_folder(os.path.join(tmp, ".ssh"))
+        cards = {d.away_cards.item(i).data(Qt.ItemDataRole.UserRole): d.away_cards.item(i)
+                 for i in range(d.away_cards.count())}
+        assert cards["cpu"].checkState() == Qt.CheckState.Checked and "programs" in cards and "history" in cards
+        cards["cpu"].setCheckState(Qt.CheckState.Unchecked)
+        cards["programs"].setCheckState(Qt.CheckState.Checked)
+        d.away_checks["home"].setChecked(False)
+        assert not d.away_cards.isEnabled()
+        d._save_tailscale(st)
+        assert extra in away_folders(st)
+        saved = json.loads(st.value("tailscale/cards"))
+        assert "programs" in saved and "cpu" not in saved and "mem" in saved
+    finally:
+        d.reject()
+        d.deleteLater()
+        for key in st.allKeys():
+            if key.startswith("tailscale/"):
+                st.remove(key)
+
+
+def test_tailscale_cim_a_telefon_oldalon(shared_ctrl, monkeypatch):
+    from kapocs import web as w
+    assert w.tailscale_ipv4("nincsilyen0") == "" and w.tailscale_ipv4("lo") == ""
+    page, web = shared_ctrl.window.phone_page, shared_ctrl.web
+    monkeypatch.setattr(web, "httpd", object())
+    monkeypatch.setattr(web, "port", w.WEB_PORT, raising=False)
+    monkeypatch.setattr(w, "tailscale_ipv4", lambda: "100.101.1.2")
+    page.away_btn.setChecked(True)
+    assert "<b>https://100.101.1.2:53318</b>" in page.web_text.text()
+    assert not page.away_btn.isHidden()
+    page.away_btn.setChecked(False)
+    assert "<b>https://100.101.1.2:53318</b>" not in page.web_text.text()
+    monkeypatch.undo()
+    page.refresh_web()
+    assert page.away_btn.isHidden()
+
+
 def test_web_ellenorzesek_es_szalbiztonsag(web, tmp):
     import threading
     from urllib.parse import quote
-    from kapocs.web import files_html, JS_STATUS
+    from kapocs.web import files_html, JS_CARDS
 
     _, cookie, _ = login()
     ck = {"Cookie": f"kapocs={cookie}"}
@@ -122,7 +379,7 @@ def test_web_ellenorzesek_es_szalbiztonsag(web, tmp):
     os.makedirs(weird)
     html_out = files_html(web, weird)
     assert 'data-dir="' in html_out and 'onchange="up(this.dataset.dir)"' in html_out
-    assert "esc(d.name)" in JS_STATUS and "esc(e.day)" in JS_STATUS
+    assert all(x in JS_CARDS for x in ("esc(c.title)", "esc(l)", "esc(r[0])", "esc(r[1])", "esc(c.link)"))
 
     # Párhuzamos párosítások nem veszítik el egymás munkamenetét
     tokens = []

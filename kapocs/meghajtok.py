@@ -215,7 +215,6 @@ _FUSE_CLOUD = {"fuse.rclone", "fuse.google-drive-ocamlfuse", "fuse.gdfs"}
 
 def fuse_cloud_drives() -> list:
     """Az rclone-nal / google-drive-ocamlfuse-zal csatolt felhő-mappák (pl. ~/GoogleDrive)."""
-    from PyQt6.QtCore import QStorageInfo
     out = []
     try:
         with open("/proc/mounts", encoding="utf-8", errors="replace") as f:
@@ -226,10 +225,8 @@ def fuse_cloud_drives() -> list:
         if fs not in _FUSE_CLOUD:
             continue
         try:                                     # leállt rclone („Transport endpoint is not connected”)
-            st = QStorageInfo(root)
-            if not (st.isValid() and st.isReady()):
-                continue
-            total, free = st.bytesTotal(), st.bytesAvailable()
+            st = os.statvfs(root)                # (a QStorageInfo háttérszálból is megállítaná az ablakot)
+            total, free = st.f_blocks * st.f_frsize, st.f_bavail * st.f_frsize
         except Exception:                        # noqa: BLE001 – egy hibás csatolás ne vigye el a többit
             continue
         name = os.path.basename(root.rstrip("/")) or root
@@ -239,14 +236,40 @@ def fuse_cloud_drives() -> list:
     return out
 
 
+_FUSE = {"drives": [], "busy": False, "at": 0.0}
+
+
+def _fuse_scan():
+    drives = []
+    try:
+        drives = fuse_cloud_drives()
+    except Exception:                            # noqa: BLE001
+        pass
+    finally:
+        with _GD_LOCK:
+            _FUSE.update(drives=drives, busy=False, at=time.monotonic())
+
+
+def _fuse_latest() -> list:
+    """A legutóbb látott felhő-csatolások; háttérszál frissíti, mert a lekérdezésük a hálózatra várhat."""
+    th = None
+    with _GD_LOCK:
+        first = not _FUSE["at"]
+        if not _FUSE["busy"] and (first or time.monotonic() - _FUSE["at"] > 10):
+            _FUSE["busy"] = True
+            th = threading.Thread(target=_fuse_scan, name="kapocs-felho", daemon=True)
+            th.start()
+    if th is not None and first:
+        th.join(0.3)                             # induláskor rövid ideig megvárja, hogy az ikon azonnal meglegyen
+    with _GD_LOCK:
+        return list(_FUSE["drives"])
+
+
 def cloud_drives(wait: float = 0) -> list:
     """A Google Drive (KDE-fiók és rclone-csatolás) – csak ha be van kapcsolva. Nem blokkol."""
     if not gdrive_enabled():
         return []
-    try:
-        fuse = fuse_cloud_drives()
-    except Exception:
-        fuse = []
+    fuse = _fuse_latest()
     th = None
     with _GD_LOCK:
         if not _GD["busy"] and (not _GD["at"] or time.monotonic() - _GD["at"] > _GD_TTL):

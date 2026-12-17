@@ -411,7 +411,7 @@ def test_download_statistics_filters_and_handles_unknown_size(app, tmp_path):
                                       state=state, done=done, total=total))
     page = DownloadsPage(None, manager)
     try:
-        assert "3 db" in page.stats.legend.text() and "0 db" in page.stats.legend.text()
+        assert page.stats.ring.counts == (1, 1, 0, 0)          # a sorban álló nincs a gyűrűben
         assert [b.text() for b in page.stats.buttons] == ["Folyamatban", "Kész", "Összesen"]
         assert page.stats.values[2][0].text() == "3 db"        # a sorban álló is beleszámít
         assert page.stats.values[0][2].text() == "1,00 GB"

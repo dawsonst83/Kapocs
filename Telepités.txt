@@ -1,4 +1,4 @@
-KAPOCS 3.2.5 – ASZTALI MÓD (KDE PLASMA WAYLAND)
+KAPOCS 3.2.6 – ASZTALI MÓD (KDE PLASMA WAYLAND)
 
 Asztali telepítés: bash install.sh --desktop
 Automatikus indítással: bash install.sh --desktop --autostart
@@ -169,7 +169,7 @@ KEZDŐLAP
 MEGJELENÉS
 ----------
  - Üveg hatás: színes háttér az oldalak mögött, áttetsző kártyákkal. Beállítások →
-   Általános → Megjelenés. Háttérnek választható: 7 saját Kapocs-háttér (alapból Lagúna;
+   Üveghatás. Háttérnek választható: 7 saját Kapocs-háttér (alapból Lagúna;
    Hajnal, Óceán, Levendula, Erdő, Homok, Grafit), az asztali háttérkép elmosva, vagy saját kép.
  - Ikonok: saját Mac-stílusú csempék, bennük a Lucide ikonkészlet jelei
    (lucide.dev, ingyenes ISC licenc – a licenc a kapocs/ikonok mappában).
@@ -216,7 +216,7 @@ NAPTÁR (Kezdőlap, az időjárás mellett)
  - Értesítés az esemény előtt (alapból 10 perc; egész napos eseményről reggel).
 
 SÖTÉT MÓD
- - Beállítások → Általános → Megjelenés → Téma: Rendszer szerint (a KDE témáját élőben követi),
+ - Beállítások → Üveghatás → Megjelenés → Téma: Rendszer szerint (a KDE témáját élőben követi),
    Világos vagy Sötét. A hátterek sötétben esti változatot kapnak.
 
 VÁGÓLAP MEGOSZTÁSA
@@ -298,6 +298,9 @@ FTP / NAS – KÉTPANELES NÉZET (ÚJ A 2.1.1-BEN)
  - 3.2.5-től: a Szóköz kijelöl és továbblép, F2 átnevez, az F5/F6 kérdésében a név rögtön átírható.
    A bedugott külső meghajtó is ott van a listában; kihúzás előtt a bal sávban jobb klikk →
    „Leválasztás és leállítás”, és várd meg a „Kihúzható” értesítést.
+ - 3.2.6-tól: törlés után kiírja a felszabadult helyet. A törlés üvegtörés-effektje és a hangja
+   a Beállításokban külön kikapcsolható. A másolás és az áthelyezés üvegablakban látszik; az üveg,
+   a szöveg és az ikonok színe a Beállítások → Üveghatás lapon választható.
  - A csatlakoztatott szerver a bal sávban meghajtóként is megjelenik (a Kapocs fájlkezelőjében).
  - A ROUTER USB-S MEGHAJTÓJA (2.1.4-től): a routeren kapcsold be a Samba (Windows) megosztást
    (ASUS: USB alkalmazás → Kiszolgálóközpont → Hálózati hely (Samba) megosztás; ugyanott az FTP is).

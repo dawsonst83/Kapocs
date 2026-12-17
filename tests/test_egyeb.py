@@ -3,6 +3,7 @@ import io
 import json
 import os
 import tarfile
+import types
 
 
 def test_jelszo_lenyomat():
@@ -168,30 +169,16 @@ def test_hibafogo_naplozza_es_nem_allitja_le_a_programot(app, tmp, monkeypatch):
 
 def test_leallt_rclone_csatolas_nem_jelenik_meg(app, monkeypatch):
     """Leállt rclone („Transport endpoint is not connected”): kimarad, a többi felhő-mappa megmarad."""
-    import PyQt6.QtCore as qc
     from kapocs import meghajtok as m
     monkeypatch.setattr(m, "parse_mounts", lambda text: [
         ("gd", "/home/x/GoogleDrive", "fuse.rclone", ""), ("halott", "/mnt/halott", "fuse.rclone", ""),
         ("rossz", "/mnt/rossz", "fuse.rclone", ""), ("sda1", "/mnt/adat", "ext4", "")])
 
-    class Info:
-        def __init__(self, root):
-            if root == "/mnt/rossz":
-                raise OSError("Transport endpoint is not connected")
-            self.root = root
-
-        def isValid(self):
-            return True
-
-        def isReady(self):
-            return self.root != "/mnt/halott"
-
-        def bytesTotal(self):
-            return 100
-
-        def bytesAvailable(self):
-            return 40
-    monkeypatch.setattr(qc, "QStorageInfo", Info)
+    def statvfs(root):
+        if root != "/home/x/GoogleDrive":
+            raise OSError("Transport endpoint is not connected")
+        return types.SimpleNamespace(f_blocks=100, f_frsize=1, f_bavail=40)
+    monkeypatch.setattr(m.os, "statvfs", statvfs)
     drives = m.fuse_cloud_drives()
     assert [(d.path, d.label, d.cloud) for d in drives] == [("/home/x/GoogleDrive", "Google Drive", True)]
 

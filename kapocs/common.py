@@ -52,7 +52,7 @@ except ImportError:
 
 APP_ID = "kapocs"
 APP_NAME = "Kapocs"
-APP_VERSION = "3.2.5"
+APP_VERSION = "3.2.6"
 APP_AUTHORS = "Pezo"
 APP_PLATFORM = "CachyOS + KDE Plasma"          # erre a rendszerre készült (Kezdőlap fejléce, Névjegy)
 AUTOSTART_FILE = os.path.expanduser(f"~/.config/autostart/{APP_ID}.desktop")
@@ -436,14 +436,121 @@ def glass_clear() -> int:
     return _CLEAR["value"]
 
 
+# Az oldalak saját színei (Beállítások → Üveghatás); üresen a téma színei érvényesek
+PAGE_KEYS = {"text": "glass/page_text", "icon": "glass/page_icon", "tint": "glass/page_tint",
+             "strength": "glass/page_strength"}
+PAGE_DEFAULTS = {"text": "", "icon": "", "tint": "", "strength": 50}
+_PAGE = dict(PAGE_DEFAULTS)
+
+
+def set_page_look(text="", icon="", tint="", strength=50):
+    for key, value in (("text", text), ("icon", icon), ("tint", tint)):
+        color = QColor(str(value)) if str(value or "").startswith("#") else QColor()
+        _PAGE[key] = color.name() if color.isValid() else ""
+    try:
+        _PAGE["strength"] = max(0, min(100, int(strength)))
+    except (TypeError, ValueError):
+        _PAGE["strength"] = PAGE_DEFAULTS["strength"]
+
+
+def page_look() -> dict:
+    return dict(_PAGE)
+
+
+# „Ugyanez az üveg a többi oldalon is”: a másolás üvegének színe, betű- és ikonszíne az egész programban
+PAGE_PANE_KEY = "glass/page_pane"
+_PANE = {}
+
+
+def set_page_pane(look):
+    """look: dict(name, strength, text, icon) vagy None, ha az oldalaknak saját üvege van."""
+    _PANE.clear()
+    _PANE.update(look or {})
+
+
+def page_pane() -> dict:
+    return dict(_PANE)
+
+
+def page_ink() -> str:
+    """Az oldalak választott betűszíne; "" ha a téma színe érvényes."""
+    return _PAGE["text"] or _PANE.get("text", "")
+
+
+def load_page_look(settings):
+    from .uveglap import page_pane_of
+    set_page_look(**{key: settings.value(name, PAGE_DEFAULTS[key]) for key, name in PAGE_KEYS.items()})
+    set_page_pane(page_pane_of(settings) if settings.value(PAGE_PANE_KEY, False, type=bool) else None)
+
+
+def _pane_color(rgb, alpha: int, solid=False, least=0) -> QColor:
+    """Az üveglap egyik (füstös) színe a választott árnyalattal, az oldalak árnyalat- és átlátszóság-csúszkájával."""
+    from .uveglap import tinted
+    c = tinted(QColor(*rgb), (_PANE["name"], _PANE["strength"]))
+    shade = glass_shade()
+    goal, k = ((16, 20, 26), (shade - 50) / 50 * 0.6) if shade > 50 else ((255, 255, 255), (50 - shade) / 50 * 0.5)
+    full = max(alpha, 228)
+    return QColor(*(round(a + (b - a) * k) for a, b in zip((c.red(), c.green(), c.blue()), goal)),
+                  full if solid else max(min(least, full), round(full * (100 - glass_clear()) / 100)))
+
+
+def pane_css() -> str:
+    """Egy kártya háttere ugyanabból az üvegből, mint a másolás ablaka."""
+    stops = []
+    for at, rgb in ((0, (182, 197, 203)), (0.3, (171, 186, 194)), (0.7, (157, 173, 181)), (1, (144, 161, 169))):
+        c = _pane_color(rgb, 240)
+        stops.append(f"stop:{at} rgba({c.red()},{c.green()},{c.blue()},{c.alpha()})")
+    return f"qlineargradient(x1:0.35, y1:0, x2:0.65, y2:1, {', '.join(stops)})"
+
+
+def page_text(default: str, alpha: int = 255) -> str:
+    """Az oldalak betűszíne stíluslaphoz; alpha: a halványabb feliratoknak. Beállítás nélkül a default."""
+    if not page_ink():
+        return default
+    c = QColor(page_ink())
+    return c.name() if alpha == 255 else f"rgba({c.red()},{c.green()},{c.blue()},{alpha})"
+
+
+def page_icon(default: str) -> str:
+    return _PAGE["icon"] or _PANE.get("icon") or default
+
+
+def _page_tinted(color: QColor, dark: bool) -> QColor:
+    """Az üveg a választott színnel: sötét témában mély, világosban halvány árnyalat, hogy a szöveg olvasható maradjon."""
+    if not _PAGE["tint"] or not _PAGE["strength"]:
+        return color
+    own = QColor(_PAGE["tint"])
+    goal = QColor.fromHsl(max(0, own.hslHue()), own.hslSaturation(), 62 if dark else 208)
+    k = 0.8 * _PAGE["strength"] / 100
+    return QColor(*(round(a + (b - a) * k) for a, b in ((color.red(), goal.red()), (color.green(), goal.green()),
+                                                        (color.blue(), goal.blue()))), color.alpha())
+
+
+# Világos témában sötét a betű: ha az üveg mögött az asztal vagy egy kép van (ami sötét is lehet), az üveg
+# ennyire világos marad fekete háttér fölött is, különben a feliratok olvashatatlanok lennének.
+LIGHT_GLASS_MIN = 163
+_BACKDROP = {"any": False}
+
+
+def set_any_backdrop(flag: bool):
+    """Igaz, ha az üveg mögött nem a Kapocs saját színes háttere van, hanem az asztal vagy egy kép."""
+    _BACKDROP["any"] = bool(flag)
+
+
 def glass_color(r: int, g: int, b: int, a: int, dark: bool = None, solid: bool = False, least: int = 0) -> QColor:
     """Egy üvegszín a beállított árnyalattal és átlátszósággal. Az árnyalat skálája úgy korlátos, hogy a
     szöveg olvasható maradjon. solid: más tartalom fölé nyíló felület, ezt az átlátszóság nem érinti.
     least: ennyi fedés mindig marad (apró szövegű listák alatt)."""
-    color = _shaded(r, g, b, a, dark)
+    dark = is_dark() if dark is None else dark
+    if _PANE:
+        return _pane_color((182, 197, 203) if r + g + b > 135 else (144, 161, 169), a, solid, least)
+    color = _page_tinted(_shaded(r, g, b, a, dark), dark)
     if not solid:
         full = color.alpha()
         color.setAlpha(max(min(least, full), round(full * (100 - glass_clear()) / 100)))
+        if _BACKDROP["any"] and not dark and not (page_ink() and QColor(page_ink()).lightness() > 128):
+            tone = max(1, round((color.red() + color.green() + color.blue()) / 3))
+            color.setAlpha(max(color.alpha(), min(255, round(255 * LIGHT_GLASS_MIN / tone))))
     return color
 
 
@@ -676,26 +783,175 @@ def squircle_path(x: float, y: float, size: float, n: float = 5.0, steps: int = 
     return path
 
 
-GLASS_ICONS = [False]         # üveg csempék: kipróbálva, a sima változat maradt
-
-
+# Az ikoncsempék stílusa (Beállítások → Üveghatás → Megjelenés)
+ICON_STYLE_KEY = "glass/icon_style"
+ICON_STYLES = (("color", "Színes"), ("glass", "Üveg, egyszínű"), ("tinted", "Üveg, színes"))
+_ICON_STYLE = {"value": "color"}
 _tile_cache = {}
+_tile_args = {}                 # ikon (cacheKey) → a csempe adatai: stílusváltáskor ebből rajzolható újra
+_tile_done = set()              # ezeken már rajta van a stílus (pl. számjelvénnyel)
+_wrapped = {}
+
+
+def set_icon_style(value):
+    _ICON_STYLE["value"] = value if value in dict(ICON_STYLES) else "color"
+
+
+def icon_style() -> str:
+    return _ICON_STYLE["value"]
+
+
+def styled_icon(icon: QIcon) -> QIcon:
+    """Egy kész ikon a most beállított stílusban: a csempék újrarajzolva, a programok saját ikonja egyszínű
+    üvegnél fehéren, üvegcsempére téve."""
+    key = icon.cacheKey()
+    if key in _tile_args:
+        return mac_tile_icon(*_tile_args[key])
+    if icon.isNull() or key in _tile_done or icon_style() != "glass":
+        return icon
+    cached = (key, page_icon("#ffffff"), is_dark())
+    if cached not in _wrapped:
+        if len(_wrapped) > 300:                          # a meghajtók ikonja időnként újra készül
+            _wrapped.clear()
+        pm, p = _canvas()
+        _glass_tile(p, 4, 2, 56)
+        p.drawPixmap(15, 13, _one_color(icon.pixmap(34, 34), page_icon("#ffffff")))
+        p.end()
+        _wrapped[cached] = QIcon(pm)
+    return _wrapped[cached]
+
+
+_RIM = {"on": False}
+
+
+def set_glass_rim(flag: bool):
+    """Egyszínű üvegnél a kártyák pereme is megcsillan, mint az ikonoké."""
+    _RIM["on"] = bool(flag)
+
+
+def paint_glass_rim(widget, radius: float = 14):
+    """Vékony üvegperem: két átellenes sarkán megtörik a fény, a bal felső sarokból halvány fény ömlik be."""
+    if not _RIM["on"]:
+        return
+    from PyQt6.QtCore import QPointF, QRectF
+    from PyQt6.QtGui import QLinearGradient, QPainterPath, QRadialGradient
+    r = QRectF(widget.rect()).adjusted(0.9, 0.9, -0.9, -0.9)
+    p = QPainter(widget)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    path = QPainterPath()
+    path.addRoundedRect(r, radius, radius)
+    reach = min(260.0, max(r.width(), r.height()))
+    for corner, alpha in ((r.topLeft(), 34), (r.bottomRight(), 20)):
+        glow = QRadialGradient(corner, reach)
+        glow.setColorAt(0, QColor(255, 255, 255, alpha))
+        glow.setColorAt(1, QColor(255, 255, 255, 0))
+        p.fillPath(path, glow)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    if _PANE:                                            # vastag, halvány belső perem, mint a másolás lapjain
+        p.setPen(QPen(QColor(255, 255, 255, 30), 7))
+        p.drawRoundedRect(r.adjusted(3.5, 3.5, -3.5, -3.5), radius - 3, radius - 3)
+    edge = QLinearGradient(r.topLeft(), QPointF(r.right(), r.bottom()))
+    for at, alpha in ((0, 250), (0.16, 150), (0.5, 62), (0.84, 130), (1, 235)):
+        edge.setColorAt(at, QColor(255, 255, 255, alpha))
+    p.setPen(QPen(edge, 1.7))
+    p.drawPath(path)
+    p.end()
+
+
+def _one_color(pm: QPixmap, color: str) -> QPixmap:
+    """Az ikon egyetlen színnel: a világosabb részei teltebbek, így a rajzolata megmarad."""
+    from PyQt6.QtGui import QImage
+    img = pm.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    own = QColor(color)
+    for y in range(img.height()):
+        for x in range(img.width()):
+            c = img.pixelColor(x, y)
+            if c.alpha():
+                light = (c.red() * 30 + c.green() * 59 + c.blue() * 11) / 25500
+                img.setPixelColor(x, y, QColor(own.red(), own.green(), own.blue(),
+                                               round(c.alpha() * (0.35 + 0.65 * light))))
+    out = QPixmap.fromImage(img)
+    out.setDevicePixelRatio(pm.devicePixelRatio())
+    return out
+
+
+def _glass_tile(p, x, y, sz):
+    """Áttetsző, füstös üveglap vékony, sarkosan megcsillanó peremmel."""
+    from PyQt6.QtCore import QPointF
+    from PyQt6.QtGui import QLinearGradient, QRadialGradient
+    path = squircle_path(x, y, sz)
+    body = QLinearGradient(QPointF(x, y), QPointF(x, y + sz))
+    body.setColorAt(0, QColor(16, 20, 26, 70 if is_dark() else 150))
+    body.setColorAt(1, QColor(16, 20, 26, 110 if is_dark() else 185))
+    p.fillPath(path, body)
+    for cx, cy, size, alpha in ((x + sz * 0.22, y + sz * 0.1, 0.75, 70), (x + sz * 0.85, y + sz, 0.6, 46)):
+        glow = QRadialGradient(QPointF(cx, cy), sz * size)
+        glow.setColorAt(0, QColor(255, 255, 255, alpha))
+        glow.setColorAt(1, QColor(255, 255, 255, 0))
+        p.fillPath(path, glow)
+    edge = QLinearGradient(QPointF(x, y), QPointF(x + sz, y + sz))
+    for at, alpha in ((0, 235), (0.3, 120), (0.55, 60), (0.8, 120), (1, 215)):
+        edge.setColorAt(at, QColor(255, 255, 255, alpha))
+    p.setPen(QPen(edge, 1.7))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawPath(squircle_path(x + 0.9, y + 0.9, sz - 1.8))
+
+
+def _faded_glyph(pm: QPixmap) -> QPixmap:
+    """A jel felül telt, lefelé kissé áttűnik, mint a fényt áteresztő üvegen."""
+    from PyQt6.QtCore import QPointF
+    from PyQt6.QtGui import QLinearGradient
+    out = QPixmap(pm)
+    p = QPainter(out)
+    p.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+    fade = QLinearGradient(QPointF(0, 0), QPointF(0, out.height()))
+    fade.setColorAt(0, QColor(0, 0, 0, 255))
+    fade.setColorAt(0.45, QColor(0, 0, 0, 250))
+    fade.setColorAt(1, QColor(0, 0, 0, 165))
+    p.fillRect(out.rect(), fade)
+    p.end()
+    return out
+
+
+def _mono_tile(glyph: QPixmap, letter: str) -> QIcon:
+    if glyph is None:
+        glyph = QPixmap(56, 56)
+        glyph.fill(Qt.GlobalColor.transparent)
+        q = QPainter(glyph)
+        q.setRenderHint(QPainter.RenderHint.Antialiasing)
+        f = QFont()
+        f.setBold(True)
+        f.setPixelSize(30)
+        q.setFont(f)
+        q.setPen(QColor(page_icon("#ffffff")))
+        q.drawText(glyph.rect(), Qt.AlignmentFlag.AlignCenter, (letter or "?")[:2])
+        q.end()
+    pm, p = _canvas()
+    _glass_tile(p, 4, 2, 56)
+    p.drawPixmap(4 + (56 - glyph.width()) // 2, 2 + (56 - glyph.height()) // 2, _faded_glyph(glyph))
+    p.end()
+    return QIcon(pm)
 
 
 def mac_tile_icon(glyph: str = None, color: str = "#0A7CFF", letter: str = None, fallback=None,
                   glass: bool = None) -> QIcon:
     """Modern, Mac-stílusú csempe: színátmenet, finom árnyék és fény, fehér jel vagy betű.
     Üveg módban áttetsző, színezett „üveglap” fényes peremmel."""
-    if glass is None:
-        glass = GLASS_ICONS[0]
-    key = (glyph, color, (letter or "")[:2], bool(glass))
+    style = icon_style()
+    mono = glass is None and style == "glass"
+    glass = style == "tinted" if glass is None else glass
+    key = (glyph, color, (letter or "")[:2], bool(glass)) + ((page_icon("#ffffff"), is_dark()) if mono else ())
     if key in _tile_cache:                               # a bal sáv 3 mp-enként újraépül: ne rajzolja újra
         return _tile_cache[key]
     from PyQt6.QtGui import QLinearGradient
     from PyQt6.QtCore import QPointF
-    pm_glyph = lucide_pixmap(glyph, 34, "#FFFFFF", 2.1) if glyph else None
+    pm_glyph = lucide_pixmap(glyph, 34, page_icon("#ffffff") if mono else "#FFFFFF", 2.1) if glyph else None
     if glyph and pm_glyph is None and letter is None:
         return fallback() if fallback else QIcon()
+    if mono:
+        icon = _tile_cache[key] = _mono_tile(pm_glyph, letter)
+        _tile_args[icon.cacheKey()] = (glyph, color, letter)
+        return icon
     base = QColor(color)
     pm, p = _canvas()
     x, y, sz = 4, 2, 56
@@ -735,13 +991,14 @@ def mac_tile_icon(glyph: str = None, color: str = "#0A7CFF", letter: str = None,
     p.end()
     icon = QIcon(pm)
     _tile_cache[key] = icon
+    _tile_args[icon.cacheKey()] = (glyph, color, letter)
     return icon
 
 
 def badge_icon(base: QIcon, count: int) -> QIcon:
     if not count:
         return base
-    pm = base.pixmap(64, 64)
+    pm = styled_icon(base).pixmap(64, 64)
     p = QPainter(pm)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setPen(Qt.PenStyle.NoPen)
@@ -755,7 +1012,11 @@ def badge_icon(base: QIcon, count: int) -> QIcon:
     p.drawText(30, 0, 34, 34, Qt.AlignmentFlag.AlignCenter,
                str(count) if count < 100 else "99+")
     p.end()
-    return QIcon(pm)
+    icon = QIcon(pm)
+    if len(_tile_done) > 2000:
+        _tile_done.clear()
+    _tile_done.add(icon.cacheKey())
+    return icon
 
 
 def load_app_icon() -> QIcon:

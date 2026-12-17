@@ -10,6 +10,7 @@ import html
 
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
+from .uvegtores import freed_text, list_break
 from .fajlkezelo import FileOps, HuFileModel, filter_names, IconNameDelegate, ask_name, move_to_trash  # noqa: F401
 from .utkozes import FolderDrop, ask_transfer, transfer
 from .atvitel import TransferPanel
@@ -135,6 +136,7 @@ class FilePanel(QFrame):
         self.root, self.root_name = "", ""   # ennél feljebb nem lehet lépni (a szerver gyökere)
         self.send_label, self.can_send = send_label, True
         self.mode = "rows"
+        self.freed = None                    # a legutóbbi törléssel felszabadult bájtok (None: nem tudni)
         self.page = None                     # az egész oldal: a kérdések ennek a közepén nyílnak
         self.marking = False                 # szóközzel jelölget: a nyilak ilyenkor nem bontják a kijelölést
         lay = QVBoxLayout(self)
@@ -577,6 +579,17 @@ class FilePanel(QFrame):
         if cur and cur != (self.root or "/"):
             self.go(os.path.dirname(cur))
 
+    def mouse_back(self) -> bool:
+        """Az egér vissza gombja: egy mappával feljebb, legfeljebb a hely gyökeréig. Az előre gomb visszavisz."""
+        cur = self.current() if self.showing() else ""
+        if not cur or cur == (self.root or "/"):
+            return False
+        future = self.future + [(cur, self.root)]
+        self.up()
+        self.future = future
+        self._notify.start()
+        return True
+
     def refresh(self):
         cur = self.current()
         if cur and self.showing():
@@ -639,6 +652,8 @@ class FilePanel(QFrame):
                        center=self.page or self):
             return
         bad = 0
+        ctrl = getattr(self.page, "ctrl", None)
+        glass = list_break(ctrl, self.view(), paths)      # a törlés előtt, amíg a sorok a helyükön vannak
         for p in paths:
             try:
                 if os.path.isdir(p) and not os.path.islink(p):
@@ -647,6 +662,9 @@ class FilePanel(QFrame):
                     os.remove(p)
             except OSError:
                 bad += 1
+        self.freed = glass.freed()
+        glass.play(hasattr(ctrl, "opt") and ctrl.opt("glass_break_sound", True))
+        self.update_space()
         if bad:
             QMessageBox.warning(self, APP_NAME, f"{bad} elemet nem sikerült törölni.")
 
@@ -1971,7 +1989,7 @@ class FtpPage(QWidget):
         gone = [p for p in before if not os.path.lexists(p)]
         if gone:
             self._log(f"🗑 Törölve ({len(gone)} elem): " + ", ".join(os.path.basename(p) for p in gone[:5])
-                      + (" …" if len(gone) > 5 else ""))
+                      + (" …" if len(gone) > 5 else "") + freed_text(panel.freed))
 
     def open_terminal(self):
         """F9: terminál az aktív panel mappájában."""

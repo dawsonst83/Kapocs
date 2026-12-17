@@ -11,6 +11,7 @@ from configparser import ConfigParser, Error as ConfigError
 from PyQt6.QtCore import QMimeDatabase
 from PyQt6.QtWidgets import QStyledItemDelegate, QStyle, QStyleOptionViewItem  # noqa: E402
 from PyQt6.QtGui import QTextLayout, QTextOption, QPalette  # noqa: E402
+from .uvegtores import freed_text, list_break  # noqa: E402
 from PyQt6.QtCore import QPointF, QRect, QVariantAnimation as _QVA, QEasingCurve as _QEC, QDir as _QDir  # noqa: E402
 from .meghajtok import *  # noqa: F401,F403
 from .tulajdonsagok import PropertiesDialog, _desktop_dirs, _default_desktop_id  # noqa: E402
@@ -614,10 +615,10 @@ class _TreeHandle(QWidget):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(255, 255, 255, 30) if dark else QColor(0, 0, 0, 14))
         p.drawRoundedRect(QRectF(self.rect()).adjusted(2, 2, -2, -2), 6, 6)
-        pm = lucide_pixmap("folder-open", 14, "#9FE8DD" if dark else "#17838F", 2)
+        pm = lucide_pixmap("folder-open", 14, page_icon("#9FE8DD" if dark else "#17838F"), 2)
         if pm is not None:
             p.drawPixmap((self.width() - 14) // 2, 10, pm)
-        p.setPen(QColor("#C9D3DA") if dark else QColor("#50565E"))
+        p.setPen(QColor(page_text("#C9D3DA" if dark else "#50565E")))
         p.translate(self.width() / 2 + 4, 34)
         p.rotate(90)
         p.drawText(0, 0, "Mappák")
@@ -689,6 +690,9 @@ class FolderTreePanel(QFrame):
         dark = is_dark()
         bg, border, text = (("#1B2027", "rgba(255,255,255,35)", "#E6EAEE") if dark
                             else ("#F6FAFB", "rgba(0,0,0,40)", "#1D2B33"))
+        if page_pane() and self.page.ctrl.opt("glass", True):      # a tartalom fölé nyílik: tömör, de ugyanaz az üveg
+            c = glass_color(255, 255, 255, 250, dark, solid=True)
+            bg, border, text = c.name(), "rgba(255,255,255,150)", page_text(text)
         self.setStyleSheet(
             f"QFrame#ftree {{ background: {bg}; border: 1px solid {border};"
             " border-top-left-radius: 10px; border-bottom-left-radius: 10px; }"
@@ -844,6 +848,8 @@ class PathBreadcrumbBar(QFrame):
         dark = is_dark()
         bg = "rgba(255,255,255,0.06)" if dark else "rgba(255,255,255,0.72)"
         border = "rgba(255,255,255,0.16)" if dark else "rgba(0,0,0,0.14)"
+        if page_pane():
+            bg, border = glass_css(255, 255, 255, 170, dark), "rgba(255,255,255,0.55)"
         self.setStyleSheet(
             f"QFrame#crumb_bar {{ background: {bg}; border: 1px solid {border}; border-radius: 8px; }}"
         )
@@ -1292,6 +1298,17 @@ class FilesPage(QWidget):
             if idx.isValid():
                 self.view.setCurrentIndex(idx)
 
+    def mouse_back(self) -> bool:
+        """Az egér vissza gombja: egy mappával feljebb, legfeljebb a meghajtó gyökeréig. Az előre gomb visszavisz."""
+        cur = os.path.normpath(self.current())
+        if cur == "/" or (self.drive is not None and cur == os.path.normpath(self.drive.path)):
+            return False
+        future = self.future + [cur]
+        self.up()
+        self.future = future
+        self._update_nav()
+        return True
+
     def go_drive_root(self):
         if self.drive is not None:
             self.go(self.drive.path)
@@ -1626,12 +1643,14 @@ class FilesPage(QWidget):
         what = os.path.basename(sel[0]) if len(sel) == 1 else f"{len(sel)} elem"
         if not confirm(self.window(), f"Kukába teszed: {what}?", center=self):
             return
+        glass = self._glass(sel)
         bad = [p for p in sel if not move_to_trash(p)]
+        self._break(glass, trash=True)
         for p in sel:
             if p not in bad:
                 self.thumb_loader.forget(p)
         if not bad:
-            self._set_status(f"🗑 Kukába téve: {what}")
+            self._set_status(f"🗑 Kukába téve: {what}{freed_text(glass.freed(), trash=True)}")
             return
         names = "\n".join("• " + os.path.basename(p) for p in bad[:10])
         if len(bad) > 10:
@@ -1675,8 +1694,16 @@ class FilesPage(QWidget):
         box.exec()
         return box.clickedButton() == yes
 
+    def _glass(self, paths):
+        """A törlés előtt: a törlendők mérete és képe az üvegtöréshez."""
+        return list_break(self.ctrl, self.icons if self.icons.isVisible() else self.tree, paths)
+
+    def _break(self, glass, trash=False):
+        glass.play(self.ctrl.opt("glass_break_sound", True), trash)
+
     def _delete_paths(self, paths):
         bad = []
+        glass = self._glass(paths)
         for p in paths:
             try:
                 if os.path.isdir(p) and not os.path.islink(p):
@@ -1686,11 +1713,12 @@ class FilesPage(QWidget):
                 self.thumb_loader.forget(p)
             except OSError as e:
                 bad.append(f"{os.path.basename(p)}: {e.strerror or e}")
+        self._break(glass)
         if bad:
             QMessageBox.warning(self.window(), APP_NAME,
                                 "Ezeket nem sikerült törölni:\n" + "\n".join(bad[:10]))
         else:
-            self._set_status(f"❌ Véglegesen törölve: {len(paths)} elem")
+            self._set_status(f"❌ Véglegesen törölve: {len(paths)} elem{freed_text(glass.freed())}")
 
     def copy(self, cut):
         sel = self.selected()

@@ -1,20 +1,31 @@
-"""Kapocs a telefon/tablet böngészőjében: kis, biztonságos weboldal a házi wifin.
-Kezdőlap kicsiben, fájlok böngészése/letöltése/feltöltése a gép meghajtóiról, távirányító.
+"""Kapocs a telefon/tablet böngészőjében: kis, biztonságos weboldal a házi wifin, házon kívül Tailscale-lel.
+Kezdőlap kicsiben, letöltés indítása linkről, fájlok böngészése/letöltése/feltöltése, távirányító.
 
-Biztonság: csak helyi hálózatról (privát IP), HTTPS (a Kapocs saját tanúsítványával),
+Biztonság: csak helyi hálózatról (privát IP) vagy a gép saját Tailscale-hálózatáról, HTTPS (a Kapocs saját tanúsítványával),
 párosítás PIN-kóddal (a QR-kód a gép képernyőjén tartalmazza), utána hosszú életű,
 csak a lenyomatával tárolt munkamenet-süti; minden módosító kérés CSRF-tokennel."""
 from .naptar import *  # noqa: F401,F403
 
 import html as _html
+import fcntl as _fcntl
 import hmac as _hmac
 import ipaddress as _ip
+import struct as _struct
 from urllib.parse import quote as _quote, unquote as _unquote
-from datetime import date as _wdate, timedelta as _wtd
 
 WEB_PORT = 53318
 COOKIE = "kapocs"
 SESSION_DAYS = 90                # ennyi nap használat nélkül újra párosítani kell
+TAILSCALE_IF = "tailscale0"       # a Tailscale hálózati csatolója
+TAILSCALE_NET = _ip.ip_network("100.64.0.0/10")      # ebből a tartományból kapnak címet a Tailscale-eszközök
+# Mihez férhet hozzá a Tailscale-en csatlakozó telefon: (kulcs, alapérték, felirat) – Beállítások → Fájlküldés
+AWAY_KEY, AWAY_FOLDERS_KEY = "tailscale/enabled", "tailscale/folders"
+AWAY_RIGHTS = (("downloads", True, "Letöltés indítása és a letöltések állapota"),
+               ("home", True, "Kezdőlap (csak a jobb oldalt kipipált kártyák)"),
+               ("remote", False, "Távirányító (vágólap olvasása és írása, zárolás)"),
+               ("files", False, "Fájlok megnézése és letöltése, csak ezekből a mappákból:"),
+               ("upload", False, "Feltöltés is a telefonról ezekbe a mappákba"))
+ALL_RIGHTS = frozenset(key for key, _default, _text in AWAY_RIGHTS)
 PIN_TOTAL_FAILS, PIN_PAUSE = 20, 900      # bármennyi eszközről összesen ennyi hiba után szünetel a párosítás (mp)
 
 
@@ -28,6 +39,49 @@ def _sha(s: str) -> str:
 
 def lan_url(port: int = WEB_PORT) -> str:
     return f"https://{local_ipv4() or '127.0.0.1'}:{port}"
+
+
+def tailscale_ipv4(interface: str = TAILSCALE_IF) -> str:
+    """A gép saját címe a Tailscale-hálózaton; "" ha nincs telepítve vagy nincs bekapcsolva."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            raw = _fcntl.ioctl(s.fileno(), 0x8915, _struct.pack("256s", interface.encode()[:15]))   # SIOCGIFADDR
+        ip = socket.inet_ntoa(raw[20:24])
+    except OSError:
+        return ""
+    return ip if _ip.ip_address(ip) in TAILSCALE_NET else ""
+
+
+def away_rights(st) -> frozenset:
+    """A Tailscale-en engedélyezett részek; üres, ha az egész ki van kapcsolva."""
+    if not st.value(AWAY_KEY, True, type=bool):
+        return frozenset()
+    rights = {key for key, default, _t in AWAY_RIGHTS if st.value(f"tailscale/{key}", default, type=bool)}
+    if "files" not in rights:
+        rights.discard("upload")
+    return frozenset(rights)
+
+
+def away_folders(st) -> list:
+    """A Tailscale-en megnyitható mappák; alapból csak a letöltések / kapott fájlok mappája."""
+    try:
+        chosen = json.loads(str(st.value(AWAY_FOLDERS_KEY, "") or "null"))
+    except ValueError:
+        chosen = []
+    return [str(p) for p in chosen] if isinstance(chosen, list) else [save_dir()]
+
+
+def peer_allowed(peer: str, local: str) -> bool:
+    """Helyi hálózati cím, vagy olyan Tailscale-eszköz, amelyik a gép Tailscale-címére csatlakozott.
+    A 100.64.0.0/10 tartományt szolgáltatók is használják, ezért a feladó címe egyedül nem elég."""
+    try:
+        ip = _ip.ip_address(peer)
+    except ValueError:
+        return False
+    if ip.version == 4 and ip in TAILSCALE_NET:
+        own = tailscale_ipv4()
+        return bool(own) and local == own
+    return ip.is_private or ip.is_loopback or ip.is_link_local
 
 
 def qr_pixmap(text: str, px: int = 220):
@@ -106,7 +160,6 @@ class WebCompanion:
         self.httpd = None
         self.fails = {}                              # ip -> (db, tiltás vége)
         self.total_fails, self.pause_until = 0, 0.0  # minden cím együtt: a címét váltogató próbálkozó ellen
-        self.cpu, self.net = CpuMeter(), NetMeter()
         self.lock = threading.RLock()
 
     # --- beállítások (szálbiztos QSettings-példány kérésenként)
@@ -139,8 +192,13 @@ class WebCompanion:
         with self.lock:
             self.st().setValue("web/sessions", json.dumps(d, ensure_ascii=False))
 
-    def pair_url(self) -> str:
-        return f"{lan_url(self.port)}/parositas?pin={self.pin()}"
+    def pair_url(self, base: str = "") -> str:
+        return f"{base or lan_url(self.port)}/parositas?pin={self.pin()}"
+
+    def tailscale_url(self) -> str:
+        """A házon kívül is működő cím; "" ha a gépen nem fut a Tailscale."""
+        ip = tailscale_ipv4()
+        return f"https://{ip}:{self.port}" if ip else ""
 
     # --- indítás / leállítás
     def start(self, port=WEB_PORT):
@@ -226,6 +284,15 @@ class WebCompanion:
     def csrf(session_key: str) -> str:
         return _hmac.new(session_key.encode(), b"csrf", hashlib.sha256).hexdigest()[:32]
 
+    # --- letöltések (a letöltéskezelő a fő szálon él)
+    def add_download(self, text: str, fmt: str = "mp4"):
+        """A telefonról küldött link letöltése: (név, hiba)."""
+        out = self.bridge.call(lambda: start_download(self.ctrl.downloads, text, fmt), timeout=20)
+        return out or ("", "A Kapocs most nem válaszolt. Nézd meg a listában, hogy elindult-e.")
+
+    def downloads(self):
+        return self.bridge.call(lambda: download_rows(self.ctrl.downloads)) or []
+
     # --- adatok
     def roots(self):
         """A böngészhető helyek: Saját mappa, a mentési mappa és a sávba kitett meghajtók."""
@@ -243,12 +310,18 @@ class WebCompanion:
                 out.append((d.label, d.path))
         return out
 
-    def allowed(self, path: str):
+    def away_roots(self):
+        """A Tailscale-en engedélyezett helyek: a kipipált böngészhető helyek és a külön hozzáadott mappák."""
+        chosen = {os.path.realpath(p): p for p in away_folders(self.st())}
+        out = [(n, p) for n, p in self.roots() if chosen.pop(os.path.realpath(p), None) is not None]
+        return out + [(os.path.basename(p.rstrip("/")) or p, p) for p in chosen.values() if os.path.isdir(p)]
+
+    def allowed(self, path: str, roots=None):
         """A valódi útvonal, ha a böngészhető helyek valamelyikén van; különben None.
         Rejtett fájl és mappa (.ssh, .config, böngészőprofil…) kézzel beírt címmel sem érhető el:
         onnan kulcsokat lehetne elvinni, oda pedig bejelentkezéskor lefutó fájlt lehetne tenni."""
         real = os.path.realpath(path)
-        for _n, r in self.roots():
+        for _n, r in self.roots() if roots is None else roots:
             rr = os.path.realpath(r)
             if real == rr:
                 return real
@@ -257,49 +330,60 @@ class WebCompanion:
                 return real
         return None
 
-    def status(self) -> dict:
-        with self.lock:
-            cpu = self.cpu.sample()
-            net = self.net.sample()
-        total, used, _cache = memory()
-        st = self.st()
-        try:
-            w = json.loads(str(st.value("weather/last", "null") or "null"))
-        except ValueError:
-            w = None
-        events = []
-        try:
-            cal = [event_from_json(d) for d in json.loads(str(st.value("cal/cache", "[]") or "[]"))]
-        except ValueError:
-            cal = []
-        evs = sorted([e for e in cal if e] + local_reminders(st), key=ev_sort_key)
-        today = _wdate.today()
-        for e in evs:
-            if ev_date(e) >= today and len(events) < 6:
-                d = ev_date(e)
-                lbl = "Ma" if d == today else "Holnap" if d == today + _wtd(days=1) else f"{d:%m.%d.}"
-                events.append(dict(day=lbl, time="" if e.get("allday") else f"{e['start']:%H:%M}",
-                                   title=e.get("title", ""), local=e.get("src") == "local"))
-        drives = []
-        for d in usable_drives():
-            try:
-                sv = os.statvfs(d.path)
-            except OSError:
-                continue
-            if d.key == HOME_KEY or not sv.f_blocks:
-                continue
-            drives.append(dict(name=d.label, free=human_size(sv.f_bavail * sv.f_frsize),
-                               total=human_size(sv.f_blocks * sv.f_frsize),
-                               pct=round(100 * (1 - sv.f_bavail / sv.f_blocks))))
-        now = datetime.now()
-        return dict(
-            hello=greeting(now.hour), date=f"{now:%Y.%m.%d.} · {now.isocalendar()[1]}. hét · {now:%H:%M}",
-            cpu=None if cpu is None else round(cpu), cpu_temp=(lambda t: round(t) if t else None)(cpu_temp()),
-            mem=f"{human_size(used)} / {human_size(total)}", mem_pct=round(100 * used / total) if total else 0,
-            net=None if net is None else f"↓ {human_rate(net[0])} · ↑ {human_rate(net[1])}",
-            weather=None if not w else dict(place=w.get("place"), temp=fmt_temp(w.get("temp")),
-                                            desc=w.get("desc", "")),
-            events=events, drives=drives)
+    def cards(self, away: bool):
+        """A telefonos Kezdőlap kártyái (a Kezdőlap a fő szálon él); None: a Kapocs nem válaszolt."""
+        from .telefon_kartyak import phone_cards
+        return self.bridge.call(lambda: phone_cards(self.ctrl, away))
+
+
+LINK_RE = re.compile(r"(?:https?://|magnet:\?)\S+", re.I)
+
+
+def start_download(mgr, text: str, fmt: str = "mp4"):
+    """Link, magnet vagy YouTube-link letöltése, a gépen felugró kérdés nélkül: (név, hiba).
+    A szövegben más is lehet a link mellett (megosztáskor sok alkalmazás a címet is elküldi)."""
+    from .fajltarhely import is_hoster_url
+    from .torrent import FOLDER_KEY, is_magnet
+    from .video import is_video_url
+    m = LINK_RE.search(text or "")
+    if not m or len(m.group(0)) > 8192:
+        return "", "Ebben nincs letölthető link (https://… vagy magnet:…)."
+    url = m.group(0)
+    try:
+        if is_magnet(url):
+            folder = str(QSettings(APP_ID, APP_ID).value(FOLDER_KEY, "") or "")
+            if not os.path.isdir(folder):
+                folder = save_dir()
+            item = mgr.add_torrent(url, folder, priorities=[], source_tag="telefon")   # []: minden fájl kell
+        elif is_video_url(url):
+            item = mgr.add_video(url, fmt, source="telefon")
+        elif is_hoster_url(url):
+            return "", "Ennél a fájltárhelynél a gépen kell ellenőrzőkódot megadni, ezért telefonról nem indítható."
+        else:
+            item = mgr.add(url, source="telefon")
+    except ValueError as e:
+        return "", str(e)
+    return item.name or url, ""
+
+
+def download_rows(mgr, limit: int = 30) -> list:
+    """A legutóbbi letöltések a telefonos oldalnak, a legújabb elöl."""
+    from .letoltes import STATE_TEXT
+    words = dict(STATE_TEXT, seeding="Kész, visszaoszt", seed_wait="Kész, visszaosztásra vár")
+    rows = []
+    for d in [d for d in mgr.items if d.state != "cancelled"][:limit]:
+        complete = d.state in ("done", "seeding", "seed_wait")
+        pct = 100 if complete else min(99, int(100 * d.done / d.total)) if d.total > 0 else None
+        parts = [d.error if d.state == "error" and d.error else words.get(d.state, d.state)]
+        if d.state == "running":
+            if pct is not None:
+                parts.append(f"{pct}%")
+            parts.append(human_size(d.done) + (f" / {human_size(d.total)}" if d.total else ""))
+            parts.append(f"{human_size(d.speed)}/s")
+        elif complete and d.total:
+            parts.append(human_size(d.total))
+        rows.append(dict(name=d.name or d.url, text=" · ".join(parts), pct=pct, error=d.state == "error"))
+    return rows
 
 
 def greeting(hour: int) -> str:
@@ -320,7 +404,7 @@ background:var(--card);border:1px solid var(--bd);white-space:nowrap;color:var(-
 nav a.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 main{padding:0 12px 40px;max-width:760px;margin:0 auto}.card{background:var(--card);border:1px solid var(--bd);
 border-radius:16px;padding:14px 16px;margin-bottom:12px}.mut{color:var(--mut);font-size:14px}
-.big{font-size:28px;font-weight:700}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.big{font-size:28px;font-weight:700;overflow-wrap:anywhere}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .bar{height:8px;background:var(--bd);border-radius:4px;overflow:hidden;margin-top:6px}
 .bar i{display:block;height:100%;background:var(--acc)}
 .row{display:flex;align-items:center;gap:12px;padding:11px 4px;border-bottom:1px solid var(--bd);color:var(--txt)}
@@ -336,8 +420,12 @@ background:#e8f5e9;color:#1e6b33;margin-bottom:10px}.err{background:#fdecea;colo
 """
 
 
-def page(title, body, active="", authed=True, csrf=""):
-    tabs = [("/", "Kezdőlap", "house"), ("/fajlok", "Fájlok", "folder"), ("/tavvezerlo", "Távirányító", "radio")]
+TABS = (("/", "Kezdőlap", "house", "home"), ("/letoltesek", "Letöltések", "download", "downloads"),
+        ("/fajlok", "Fájlok", "folder", "files"), ("/tavvezerlo", "Távirányító", "radio", "remote"))
+
+
+def page(title, body, active="", authed=True, csrf="", rights=ALL_RIGHTS):
+    tabs = [(href, name, icon) for href, name, icon, right in TABS if right in rights]
     nav = "".join(f'<a class="{"on" if active == href else ""}" href="{href}">{_svg(ic, size=16)} {t}</a>'
                   for href, t, ic in tabs) if authed else ""
     logout = (f'<form method=post action=/kilepes style="margin:0">'
@@ -351,31 +439,55 @@ def page(title, body, active="", authed=True, csrf=""):
             f'<nav>{nav}</nav><main>{body}</main></body></html>')
 
 
-JS_STATUS = """
+JS_CARDS = """
 <script>
 const esc=v=>String(v??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-async function t(){try{const r=await fetch('/api/status');if(!r.ok)return;const s=await r.json();
-const $=id=>document.getElementById(id);
-$('hello').textContent=s.hello+'!';$('date').textContent=s.date;
-$('cpu').textContent=(s.cpu??'–')+'%';$('cput').textContent=s.cpu_temp?s.cpu_temp+' °C':'';
-$('mem').textContent=s.mem;$('memb').style.width=(Number(s.mem_pct)||0)+'%';$('net').textContent=s.net||'–';
-if(s.weather){$('w').textContent=s.weather.temp;$('wd').textContent=s.weather.place+' · '+s.weather.desc}
-$('ev').innerHTML=s.events.length?s.events.map(e=>`<div class=ev><b>${esc(e.day)}</b><span>${e.time?esc(e.time)+' ':''}${esc(e.title)}</span></div>`).join(''):'<span class=mut>Nincs közelgő esemény.</span>';
-$('dr').innerHTML=s.drives.map(d=>`<div style="margin:8px 0"><b>${esc(d.name)}</b> <span class=mut>${esc(d.free)} szabad / ${esc(d.total)}</span><div class=bar><i style="width:${Math.max(0,Math.min(100,Number(d.pct)||0))}%"></i></div></div>`).join('');
-}catch(e){}}
+const bar=p=>p===null||p===undefined?'':`<div class=bar><i style="width:${Math.max(0,Math.min(100,Number(p)||0))}%"></i></div>`;
+const card=c=>`<div class=card><div style="display:flex;gap:10px"><b style="flex:1;overflow-wrap:anywhere">${esc(c.title)}</b><span class=mut>${esc(c.side)}</span></div>`
++(c.big?`<div class=big>${esc(c.big)}</div>`:'')+bar(c.pct)
++c.lines.map(l=>`<div class=mut style="margin-top:4px;overflow-wrap:anywhere">${esc(l)}</div>`).join('')
++c.rows.map(r=>`<div style="margin-top:8px"><div style="display:flex;gap:10px"><span style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(r[0])}</span><span class=mut style="text-align:right;max-width:60%">${esc(r[1])}</span></div>${bar(r[2])}</div>`).join('')
++(c.link?`<p style="margin:10px 0 0"><a class=btn style="display:block;text-align:center" target=_blank rel="noopener noreferrer" href="${esc(c.link)}">Megnyitás</a></p>`:'')+'</div>';
+let last='';
+async function t(){try{const r=await fetch('/api/kartyak');if(!r.ok)return;const s=await r.json();
+document.getElementById('hello').textContent=s.hello;document.getElementById('date').textContent=s.date;
+const h=s.cards.map(card).join('')||'<div class=card><span class=mut>Nincs kiválasztott kártya. A gépen: Beállítások → Fájlküldés → Tailscale.</span></div>';
+if(h!==last){last=h;document.getElementById('cards').innerHTML=h}}catch(e){}}
 t();setInterval(t,3000);
 </script>"""
 
 
 def dashboard_html():
-    return ('<div class=card><div class=big id=hello>…</div><div class=mut id=date></div></div>'
-            '<div class=card><div class=mut>Időjárás</div><div class=big id=w>–</div><div class=mut id=wd></div></div>'
-            '<div class=card><div class=mut>Naptár</div><div id=ev></div></div>'
-            '<div class=grid><div class=card><div class=mut>Processzor <span id=cput></span></div>'
-            '<div class=big id=cpu>–</div></div><div class=card><div class=mut>Memória</div>'
-            '<div style="font-weight:700;margin-top:6px" id=mem>–</div><div class=bar><i id=memb style="width:0"></i>'
-            '</div></div></div><div class=card><div class=mut>Hálózat</div><div style="font-weight:700" id=net>–</div>'
-            '</div><div class=card><div class=mut>Tárolók</div><div id=dr></div></div>' + JS_STATUS)
+    return '<div class=card><div class=big id=hello>…</div><div class=mut id=date></div></div><div id=cards></div>' + JS_CARDS
+
+
+def downloads_html():
+    return ('<div class=card><b>Új letöltés a gépre</b><p class=mut>Illeszd be a fájl linkjét, egy magnet linket '
+            'vagy egy YouTube-linket. Torrentnél minden fájl letöltődik.</p>'
+            '<textarea id=u placeholder="https://… vagy magnet:?…" autocapitalize=off autocorrect=off '
+            'spellcheck=false oninput="yt()"></textarea>'
+            '<p id=fmt hidden><label><input type=radio name=f value=mp4 checked style="width:auto"> MP4 videó</label> '
+            '&nbsp; <label><input type=radio name=f value=mp3 style="width:auto"> MP3 hang</label></p>'
+            '<p><button class=pri id=go style="width:100%" onclick="add()">Letöltés indítása</button></p>'
+            '<div id=m></div></div><div class=card><b>Letöltések</b><div id=l class=mut>…</div></div>'
+            """<script>
+const csrf=document.querySelector('meta[name=csrf]').content,$=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function yt(){$('fmt').hidden=!/youtu\\.?be/i.test($('u').value)}
+function msg(t,bad){$('m').className='msg'+(bad?' err':'');$('m').textContent=t}
+async function add(){const v=$('u').value.trim();if(!v)return;$('go').disabled=true;
+try{const r=await fetch('/api/letoltes',{method:'POST',body:JSON.stringify({link:v,
+format:document.querySelector('input[name=f]:checked').value}),
+headers:{'X-CSRF':csrf,'Content-Type':'application/json'}});
+if(!r.ok)throw 0;const j=await r.json();
+if(j.error)msg(j.error,true);else{msg('A letöltések közé került: '+j.name);$('u').value='';yt()}}
+catch(e){msg('Nem sikerült elküldeni a gépnek. Nézd meg a listában, mielőtt újra küldöd.',true)}
+$('go').disabled=false;list()}
+async function list(){try{const r=await fetch('/api/letoltesek');if(!r.ok)return;const a=await r.json();
+$('l').innerHTML=a.length?a.map(d=>`<div style="margin:12px 0"><div style="color:var(--txt);overflow-wrap:anywhere">${esc(d.name)}</div><div${d.error?' style="color:#c0392b"':''}>${esc(d.text)}</div>${d.pct===null?'':`<div class=bar><i style="width:${Number(d.pct)||0}%"></i></div>`}</div>`).join(''):'Még nincs letöltés.'}
+catch(e){}}
+list();setInterval(list,3000);
+</script>""")
 
 
 JS_UPLOAD = """
@@ -389,12 +501,14 @@ st.textContent='Kész!';setTimeout(()=>location.reload(),600)}
 </script>"""
 
 
-def files_html(app, path):
+def files_html(app, path, roots=None, upload=True):
+    roots = app.roots() if roots is None else roots
     if not path:
         rows = "".join(f'<a class=row href="/fajlok?p={_quote(p)}">{_svg("hard-drive")}'
-                       f'<span class=n>{_esc(n)}</span><span class=mut>›</span></a>' for n, p in app.roots())
+                       f'<span class=n>{_esc(n)}</span><span class=mut>›</span></a>' for n, p in roots)
+        rows = rows or "<span class=mut>Nincs engedélyezett mappa.</span>"
         return f'<div class=card>{rows}</div><p class=mut>Csak a Kapocs sávjába kitett meghajtók látszanak.</p>'
-    real = app.allowed(path)
+    real = app.allowed(path, roots)
     if not real or not os.path.isdir(real):
         return '<div class="msg err">Ez a mappa nem érhető el.</div>'
     try:
@@ -402,7 +516,7 @@ def files_html(app, path):
     except OSError as e:
         return f'<div class="msg err">Nem olvasható: {_esc(e)}</div>'
     up = os.path.dirname(real)
-    rows = [f'<a class=row href="/fajlok{"?p=" + _quote(up) if app.allowed(up) else ""}">'
+    rows = [f'<a class=row href="/fajlok{"?p=" + _quote(up) if app.allowed(up, roots) else ""}">'
             f'{_svg("arrow-up")}<span class=n>Vissza</span></a>']
     for n in names:
         if n.startswith("."):
@@ -418,7 +532,10 @@ def files_html(app, path):
                 size = ""
             rows.append(f'<a class=row href="/letoltes?p={_quote(full)}">{_svg("download")}'
                         f'<span class=n>{_esc(n)}</span><span class=mut>{size}</span></a>')
-    return (f'<div class=mut style="margin:0 4px 8px">{_esc(real)}</div>'
+    listing = f'<div class=mut style="margin:0 4px 8px">{_esc(real)}</div>'
+    if not upload:
+        return listing + f'<div class=card>{"".join(rows[:2000])}</div>'
+    return (listing +
             f'<div class=card><label class=btn style="display:block;text-align:center">'
             f'{_svg("upload")} Feltöltés ide a telefonról<input id=f type=file multiple hidden '
             f'data-dir="{_esc(real)}" onchange="up(this.dataset.dir)"></label><div class=mut id=st style="margin-top:8px"></div></div>'
@@ -458,6 +575,15 @@ def login_html(pin="", err=""):
 
 
 # ---------------------------------------------------------------- kéréskezelő
+# melyik címhez melyik engedély kell (Tailscale-en; a házi hálózaton minden engedélyezett)
+GET_RIGHTS = {"/": "home", "/api/kartyak": "home", "/letoltesek": "downloads", "/api/letoltesek": "downloads",
+              "/fajlok": "files", "/letoltes": "files", "/tavvezerlo": "remote", "/api/vagolap": "remote"}
+POST_RIGHTS = {"/api/letoltes": "downloads", "/api/vagolap": "remote", "/api/zar": "remote",
+               "/api/kepernyozar": "remote"}
+NOT_ALLOWED = ("<div class=card><b>Ez Tailscale-en nincs engedélyezve.</b><p class=mut>A gépen, a Kapocsban: "
+               "Beállítások → Fájlküldés → Tailscale.</p></div>")
+
+
 class _WebHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "Kapocs"
@@ -477,10 +603,21 @@ class _WebHandler(BaseHTTPRequestHandler):
 
     def _lan_only(self):
         try:
-            ip = _ip.ip_address(self.client_address[0])
-            return ip.is_private or ip.is_loopback or ip.is_link_local
-        except ValueError:
+            return peer_allowed(self.client_address[0], self.connection.getsockname()[0])
+        except OSError:
             return False
+
+    def _away(self) -> bool:
+        """Tailscale-en jött-e a kérés. A „tailscale serve” a gépen belülről, továbbított kérésként érkezik."""
+        ip = _ip.ip_address(self.client_address[0])
+        return ip in TAILSCALE_NET or (ip.is_loopback and bool(self.headers.get("X-Forwarded-For")))
+
+    def _rights(self) -> frozenset:
+        """Mihez férhet hozzá ez a kérés: a házi hálózatról mindenhez, Tailscale-en a beállítottakhoz."""
+        return away_rights(self.app.st()) if self._away() else ALL_RIGHTS
+
+    def _roots(self):
+        return self.app.away_roots() if self._away() else self.app.roots()
 
     def _token(self):
         for part in (self.headers.get("Cookie") or "").split(";"):
@@ -535,33 +672,52 @@ class _WebHandler(BaseHTTPRequestHandler):
     # --- GET
     def do_GET(self):
         if not self._lan_only():
-            return self._send(403, "Csak a helyi hálózatról érhető el.")
+            return self._send(403, "Csak a helyi hálózatról vagy Tailscale-en érhető el.")
+        rights = self._rights()
+        if not rights:
+            return self._send(403, "A Tailscale-hozzáférés ki van kapcsolva a Kapocsban.")
         path, q = self._query()
         if path == "/parositas":
             return self._send(200, page("Párosítás", login_html(q.get("pin", "")), authed=False))
         auth = self._auth()
         if not auth:
             return self._redirect("/parositas")
+        if path == "/" and "home" not in rights:         # az első engedélyezett lap nyíljon meg
+            first = next((href for href, _n, _i, right in TABS if right in rights), "")
+            if first:
+                return self._redirect(first)
+        need = GET_RIGHTS.get(path)
+        if need and need not in rights:
+            return self._send(403, page("Nincs engedélyezve", NOT_ALLOWED, csrf=auth[1], rights=rights))
         if path == "/":
-            return self._send(200, page("Kezdőlap", dashboard_html(), "/", csrf=auth[1]))
-        if path == "/api/status":
-            return self._send(200, json.dumps(self.app.status(), ensure_ascii=False),
-                              "application/json; charset=utf-8")
+            return self._send(200, page("Kezdőlap", dashboard_html(), "/", csrf=auth[1], rights=rights))
+        if path == "/api/kartyak":
+            data = self.app.cards(self._away())
+            if data is None:
+                return self._send(503, "A Kapocs most nem válaszol.", "text/plain; charset=utf-8")
+            return self._send(200, json.dumps(data, ensure_ascii=False), "application/json; charset=utf-8")
         if path == "/fajlok":
-            return self._send(200, page("Fájlok", files_html(self.app, q.get("p", "")), "/fajlok", csrf=auth[1]))
+            body = files_html(self.app, q.get("p", ""), self._roots(), "upload" in rights)
+            return self._send(200, page("Fájlok", body, "/fajlok", csrf=auth[1], rights=rights))
+        if path == "/letoltesek":
+            return self._send(200, page("Letöltések", downloads_html(), "/letoltesek", csrf=auth[1], rights=rights))
+        if path == "/api/letoltesek":
+            return self._send(200, json.dumps(self.app.downloads(), ensure_ascii=False),
+                              "application/json; charset=utf-8")
         if path == "/letoltes":
             return self._download(q.get("p", ""))
         if path == "/tavvezerlo":
-            return self._send(200, page("Távirányító", remote_html(), "/tavvezerlo", csrf=auth[1]))
+            return self._send(200, page("Távirányító", remote_html(), "/tavvezerlo", csrf=auth[1], rights=rights))
         if path == "/api/vagolap":
             text = self.app.bridge.call(lambda: QApplication.clipboard().text()) or ""
             return self._send(200, text, "text/plain; charset=utf-8")
         if path == "/kilepes":
             return self._send(405, "A kijelentkezéshez POST kérés szükséges.", headers={"Allow": "POST"})
-        return self._send(404, page("Nincs ilyen", "<div class=card>Nincs ilyen oldal.</div>", csrf=auth[1]))
+        return self._send(404, page("Nincs ilyen", "<div class=card>Nincs ilyen oldal.</div>", csrf=auth[1],
+                                    rights=rights))
 
     def _download(self, p):
-        real = self.app.allowed(p)
+        real = self.app.allowed(p, self._roots())
         if not real or not os.path.isfile(real):
             return self._send(404, "Nem érhető el.")
         try:
@@ -586,7 +742,10 @@ class _WebHandler(BaseHTTPRequestHandler):
     # --- POST / PUT
     def do_POST(self):
         if not self._lan_only():
-            return self._send(403, "Csak a helyi hálózatról érhető el.")
+            return self._send(403, "Csak a helyi hálózatról vagy Tailscale-en érhető el.")
+        rights = self._rights()
+        if not rights:
+            return self._send(403, "A Tailscale-hozzáférés ki van kapcsolva a Kapocsban.")
         path, q = self._query()
         try:
             if path == "/parositas":
@@ -610,10 +769,20 @@ class _WebHandler(BaseHTTPRequestHandler):
                 return self._redirect("/parositas", {"Set-Cookie": f"{COOKIE}=; Max-Age=0; Path=/; Secure; HttpOnly"})
             if not self._csrf_ok(auth):
                 return self._send(403, "Nincs jogosultság.")
+            need = POST_RIGHTS.get(path)
+            if need and need not in rights:
+                return self._send(403, "Tailscale-en ez nincs engedélyezve.")
             if path == "/api/vagolap":
                 text = self._body(1024 * 1024).decode("utf-8", "replace")
                 self.app.bridge.call(lambda: QApplication.clipboard().setText(text))
                 return self._send(200, "ok", "text/plain")
+            if path == "/api/letoltes":
+                data = json.loads(self._body(64 * 1024).decode("utf-8"))
+                if not isinstance(data, dict):
+                    raise ValueError("hibás adat")
+                name, err = self.app.add_download(str(data.get("link") or ""), str(data.get("format") or "mp4"))
+                return self._send(200, json.dumps(dict(name=name, error=err), ensure_ascii=False),
+                                  "application/json; charset=utf-8")
             if path == "/api/zar":
                 self.app.bridge.call(self.app.ctrl.lock)
                 return self._send(200, "ok", "text/plain")
@@ -626,12 +795,12 @@ class _WebHandler(BaseHTTPRequestHandler):
 
     def do_PUT(self):
         if not self._lan_only():
-            return self._send(403, "Csak a helyi hálózatról érhető el.")
+            return self._send(403, "Csak a helyi hálózatról vagy Tailscale-en érhető el.")
         path, q = self._query()
         auth = self._auth()
-        if not auth or not self._csrf_ok(auth) or path != "/feltoltes":
+        if not auth or not self._csrf_ok(auth) or path != "/feltoltes" or "upload" not in self._rights():
             return self._send(403, "Nincs jogosultság.")
-        folder = self.app.allowed(q.get("p", ""))
+        folder = self.app.allowed(q.get("p", ""), self._roots())
         name = os.path.basename(_unquote(q.get("name", "")).replace("\\", "/")).strip()
         if not folder or not os.path.isdir(folder) or not name or name.startswith("."):
             return self._send(400, "Hibás cél.")

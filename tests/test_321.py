@@ -164,18 +164,26 @@ def test_esemeny_ertesitese_eloterben_is_megjon(shared_ctrl, monkeypatch):
     assert sent == ["Fájl megérkezett"]
 
 
-def test_letoltesi_gyuru_aranya(app):
+def test_letoltesi_gyuru_negy_resze(app):
     from types import SimpleNamespace as N
     from kapocs.letoltes_statisztika import DownloadStatistics
     stats = DownloadStatistics(lambda _s: None)
-    item = lambda kind, done: N(kind=kind, done=done, total=done, state="done")
+    item = lambda kind, state, done=1: N(kind=kind, done=done, total=done, state=state)
     stats.refresh([], None)
-    assert stats.ring.shares is None
-    stats.refresh([item("", 3 * 1024**3), item("torrent", 1024**3)], None)
-    assert stats.ring.shares == (75, 25)
-    assert "3,00 GB" in stats.legend.text() and "1,00 GB" in stats.legend.text()
-    stats.refresh([item("", 1), item("torrent", 10**12)], None)
-    assert stats.ring.shares == (1, 99)
+    assert stats.ring.counts == (0, 0, 0, 0)
+    # a darabszám számít, a méret nem; a videó is HTTP-letöltés
+    stats.refresh([item("", "running"), item("video", "done"), item("", "done"),
+                   item("torrent", "running", 10**12), item("torrent", "seeding", 10**12),
+                   item("torrent", "seed_wait"), item("torrent", "seeding")], None)
+    assert stats.ring.counts == (1, 2, 1, 3)
+    assert "2 fut éppen" in stats.heading.text()
+    for part in ("HTTP folyamatban <b>1 db", "HTTP kész <b>2 db", "Torrent folyamatban <b>1 db", "Torrent seed <b>3 db"):
+        assert part in stats.legend.text()
+    stats.grab()                                 # a kirajzolás sem hibázik
+    # ami egyik részbe sem illik, az kimarad
+    stats.refresh([item(k, s) for k in ("", "torrent") for s in ("queued", "paused", "error", "cancelled")]
+                  + [item("torrent", "done")], None)
+    assert stats.ring.counts == (0, 0, 0, 0) and "0 fut éppen" in stats.heading.text()
 
 
 def test_letoltesi_statisztika_feltoltve(app):

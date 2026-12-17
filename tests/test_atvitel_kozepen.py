@@ -125,7 +125,7 @@ def test_sebesseggorbe_a_kezdolap_stilusaban(app, monkeypatch):
     from kapocs.atvitel import SpeedGraph
     g, bubbles = SpeedGraph(), []
     g.resize(591, g.height())
-    monkeypatch.setattr(ke.Sparkline, "_bubble", lambda self, p, pt, text, *a: bubbles.append((round(pt.x()), text)))
+    monkeypatch.setattr(SpeedGraph, "_bubble", lambda self, p, pt, text, *a: bubbles.append((round(pt.x()), text)))
     monkeypatch.setattr(ke, "FANCY_CHARTS", [True])
     g.grab()                                                       # adat nélkül sem hibázik
     for i in range(300):

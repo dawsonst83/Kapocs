@@ -180,7 +180,7 @@ def shutdown_profiles():
 
 
 def _icon_color():
-    return "#E6F4F5" if is_dark() else "#5D6166"
+    return page_icon("#E6F4F5" if is_dark() else "#5D6166")
 
 
 def address_url(text: str) -> QUrl:

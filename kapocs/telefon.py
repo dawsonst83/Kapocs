@@ -285,7 +285,7 @@ class PhonePage(QWidget):
         lay.addWidget(QLabel("<b>Kapocs a telefon böngészőjében</b>"))
         self.web_card = HCard()
         wl = self.web_card.lay
-        self.web_on = QCheckBox("Bekapcsolva: a házi wifin a telefonról/tabletről is elérhető")
+        self.web_on = QCheckBox("Bekapcsolva: a házi wifin (Tailscale-lel házon kívül is) elérhető a telefonról/tabletről")
         self.web_on.setChecked(ctrl.opt("web_enabled", False))
         self.web_on.toggled.connect(self._toggle_web)
         wl.addWidget(self.web_on)
@@ -306,6 +306,12 @@ class PhonePage(QWidget):
         self.new_pin_btn.setToolTip("Új PIN – a már párosított eszközök ettől még működnek")
         self.new_pin_btn.clicked.connect(self._new_pin)
         brow.addWidget(self.new_pin_btn)
+        self.away_btn = QPushButton("QR-kód házon kívülre")
+        self.away_btn.setCheckable(True)
+        self.away_btn.setToolTip("A QR-kód a Tailscale-címet mutassa: az otthon és úton is működik, "
+                                 "ha a telefonon be van kapcsolva a Tailscale")
+        self.away_btn.toggled.connect(lambda _on: self.refresh_web())
+        brow.addWidget(self.away_btn)
         brow.addStretch(1)
         col.addLayout(brow)
         col.addStretch(1)
@@ -393,14 +399,18 @@ class PhonePage(QWidget):
     def refresh_web(self):
         on = self.ctrl.web.httpd is not None
         self.new_pin_btn.setEnabled(on)
+        away = self.ctrl.web.tailscale_url() if on else ""
+        self.away_btn.setVisible(bool(away))
         if not on:
             self.qr.clear()
             self.qr.setText("")
             self.web_text.setText("Kapcsold be, és a telefonod vagy tableted böngészőjéből eléred a Kapocs "
                                   "Kezdőlapját, a gép fájljait (letöltés és feltöltés is), és egy kis "
-                                  "távirányítót (zárolás, vágólap). Csak a házi wifin működik, PIN-kóddal.")
+                                  "távirányítót (zárolás, vágólap), és linkről letöltést indíthatsz a gépen. "
+                                  "A házi wifin működik, PIN-kóddal; házon kívül a Tailscale programmal.")
         else:
-            url = self.ctrl.web.pair_url()
+            base = away if away and self.away_btn.isChecked() else lan_url(self.ctrl.web.port)
+            url = self.ctrl.web.pair_url(base)
             pm = qr_pixmap(url, 196)
             if pm is not None:
                 self.qr.setPixmap(pm)
@@ -408,10 +418,13 @@ class PhonePage(QWidget):
                 self.qr.setText("(QR-kódhoz:\nsudo pacman -S\npython-qrcode)")
             self.web_text.setText(
                 f"<b>1.</b> Olvasd be a QR-kódot a telefon kamerájával, vagy nyisd meg ezt a címet:<br>"
-                f"<span style='font-size:15px'><b>{lan_url(self.ctrl.web.port)}</b></span><br>"
+                f"<span style='font-size:15px'><b>{base}</b></span><br>"
                 f"<b>2.</b> PIN-kód: <span style='font-size:20px;letter-spacing:3px'><b>{self.ctrl.web.pin()}</b>"
                 f"</span><br><b>3.</b> A böngésző első alkalommal figyelmeztet, mert a Kapocs saját "
-                f"tanúsítványt használ: „Speciális” → „Tovább a webhelyre”. Ez a házi hálózaton rendben van.")
+                f"tanúsítványt használ: „Speciális” → „Tovább a webhelyre”. Ez a saját hálózatodon rendben van."
+                + (f"<br><b>Házon kívül:</b> {away} (a telefonon is fusson a Tailscale; ezen a címen "
+                   f"egyszer külön párosítani kell). Hogy ott mihez férhet hozzá: Beállítások → Fájlküldés → Tailscale." if away else
+                   "<br><b>Házon kívül:</b> a Tailscale programmal érhető el, ha a gépen és a telefonon is fut."))
         self.sess_list.clear()
         for key, s in sorted(self.ctrl.web.sessions().items(), key=lambda kv: -kv[1].get("last", 0)):
             last = datetime.fromtimestamp(s.get("last", 0))

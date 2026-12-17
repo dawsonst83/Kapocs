@@ -5,7 +5,7 @@ minden példány ki van jelölve, arra külön figyelmeztet."""
 import html
 from .kezdolap import *  # noqa: F401,F403
 from .fajlkezelo import *  # noqa: F401,F403
-from . import vagott_videok
+from . import uvegtores, vagott_videok
 import hashlib as _hashlib
 from PyQt6.QtWidgets import QTreeWidget, QTreeWidgetItem, QHeaderView, QComboBox, QGridLayout
 
@@ -301,6 +301,7 @@ class DupCard(HCard):
         self.bridge.done.connect(self._done)
         self.bridge.thumb.connect(self._thumb_ready)
         self.tiles, self.preview_gen = [], 0
+        self.breaking = None                          # a most futó üvegtörés
         hint = QLabel("Add meg, hol keressen: egy mappát vagy egy egész meghajtót. "
                       "A fájlokat tartalom szerint hasonlítja össze, így az átnevezett másolatokat is megtalálja.")
         hint.setProperty("muted", True)
@@ -420,6 +421,7 @@ class DupCard(HCard):
 
     # --- keresés
     def start(self):
+        self._stop_breaking()
         root = os.path.expanduser(self.path.text().strip())
         if not os.path.isdir(root):
             self.status.setText("⚠ Nincs ilyen mappa.")
@@ -549,6 +551,8 @@ class DupCard(HCard):
         self.tree.show()
         self.actions.show()
         self.build_gallery()
+        if self.ctrl.opt("glass_break", True) and self.ctrl.opt("glass_break_sound", True):
+            uvegtores.prepare_sound()
         same, text = len(groups) - cut_groups, []
         if same:
             text.append(f"{same} csoport egyforma fájl – {human_size(waste)} foglalnak a fölösleges példányok. "
@@ -724,6 +728,8 @@ class DupCard(HCard):
                  + "\n\n" + q)
         if not confirm(self.window(), q):
             return
+        self._stop_breaking()
+        shots = self._shots(paths)                       # a törlés előtt, amíg a képek a helyükön vannak
         ok, freed, errs = trash_or_delete(paths, permanent)
         # a törölt sorok eltűnnek; az egy példányra fogyott csoportok is
         for i in reversed(range(self.tree.topLevelItemCount())):
@@ -736,14 +742,70 @@ class DupCard(HCard):
             else:                                        # a fejléc darabszáma is frissül
                 first = top.child(0).data(0, Qt.ItemDataRole.UserRole)
                 top.setText(0, f"{top.childCount()} példány · {os.path.basename(first)}")
-        self.build_gallery()
+        if not self._break_glass(shots):
+            self.build_gallery()
         where = "véglegesen törölve" if permanent else "a Kukában"
         self.status.setText(f"✅ {ok} fájl {where} ({human_size(freed)})."
                             + (f"\n⚠ {len(errs)} nem sikerült: " + "; ".join(errs[:3]) if errs else ""))
         self._update_sel()
+        if self.breaking is None:
+            self._hide_if_empty()
+
+    def _hide_if_empty(self):
         if not self.tree.topLevelItemCount():
             self.tree.hide()
             self.actions.hide()
+
+    # --- üvegtörés a törölt képek helyén
+    def _shots(self, paths):
+        """{útvonal: pillanatkép} a legalább félig látszó törlendő képekről."""
+        if not self.ctrl.opt("glass_break", True) or not self.isVisible():
+            return {}
+        out = {}
+        for p in paths:
+            t = self.tile_by_path.get(p)
+            if t is None or not t.isVisible() or len(out) >= uvegtores.MAX_TILES:
+                continue
+            seen = t.visibleRegion().boundingRect()
+            if seen.width() * seen.height() * 2 >= t.width() * t.height():
+                out[p] = uvegtores.Kep(t, "+" + human_size(int(t.item.data(0, SIZE_ROLE) or 0)))
+        return out
+
+    def _break_glass(self, shots) -> bool:
+        """Csak a ténylegesen törölteket töri. A többi kép addig a helyén marad, a végén rendeződik át a lista."""
+        gone = {p: shot for p, shot in shots.items() if not os.path.lexists(p)}
+        if not gone:
+            return False
+        effect = uvegtores.Uvegtores.play(self.window(), list(gone.values()), self.ctrl.opt("glass_break_sound", True))
+        if effect is None:
+            return False
+        for p in gone:
+            tile = self.tile_by_path[p]
+            policy = tile.sizePolicy()
+            policy.setRetainSizeWhenHidden(True)
+            tile.setSizePolicy(policy)
+            tile.hide()
+        self.tiles = [t for t in self.tiles if os.path.lexists(t.path)]
+        self.tile_by_path = {t.path: t for t in self.tiles}
+        self.breaking = effect
+        self.status.setMinimumHeight(self.status.height())         # rövidebb szövegtől se csússzon fel a kép
+        effect.finished.connect(self._glass_done)
+        return True
+
+    def _glass_done(self):
+        self.breaking = None
+        self.status.setMinimumHeight(0)
+        self._hide_if_empty()
+        self.build_gallery()
+
+    def _stop_breaking(self):
+        effect, self.breaking = self.breaking, None
+        if effect is not None and not sip.isdeleted(effect):
+            effect.stop()
+
+    def hideEvent(self, e):
+        super().hideEvent(e)
+        self._stop_breaking()                            # másik oldalra váltott: ott ne hulljon tovább
 
 
 # a többi modul innen importál mindent (az aláhúzásos neveket is)

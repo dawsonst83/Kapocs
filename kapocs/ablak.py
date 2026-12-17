@@ -32,6 +32,9 @@ from PyQt6.QtGui import QLinearGradient, QRadialGradient as _QRadialGradient
 from PyQt6.QtCore import QPointF as _QPointF
 from PyQt6.QtCore import QVariantAnimation, QEasingCurve, QEvent
 from PyQt6.QtGui import QImageReader, QPalette
+from weakref import WeakSet
+
+from PyQt6 import sip
 
 SIDE_NARROW = 58        # a bal sáv szélessége (csak ikonok)
 SIDE_WIDE = 230         # kicsúszva (ikon + név)
@@ -253,6 +256,7 @@ def glass_qss(dark: bool) -> str:
     # a Beállítások lapjai és csoportjai is üvegek, ne a rendszer tömör felületei
     tone, line, text = (((24, 28, 34), "rgba(255,255,255,70)", "#F1F5F9") if dark
                         else ((255, 255, 255), "rgba(0,0,0,45)", "#1F2933"))
+    text = page_text(text)
     pane = glass_css(*tone, 150, dark, LIST_COVER)
     scrollbars += (
         f"QWidget#settingsPage QTabWidget::pane {{ background: {pane}; border: 1px solid {line}; border-radius: 8px; }}"
@@ -292,6 +296,8 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.ctrl = ctrl
         self.settings = QSettings(APP_ID, APP_ID)
+        self._theme_palette = None
+        self._theme_windows = WeakSet()          # a téma színeit megtartó felugró ablakok (_keep_theme_colors)
         self.setWindowTitle(APP_NAME)
         self.setWindowIcon(ctrl.app_icon)
 
@@ -767,11 +773,8 @@ class MainWindow(QMainWindow):
                     self.files_page.forward()
                 else:
                     self._nav_forward()
-            else:
-                if self.files_page.history:
-                    self.files_page.back()
-                else:
-                    self._nav_back()
+            elif not self.files_page.mouse_back():      # a meghajtó gyökerében: az előző oldal
+                self._nav_back()
             return True
         if cur is getattr(self, "ftp_page", None):
             panel = self.ftp_page.panel_at(obj)
@@ -783,11 +786,8 @@ class MainWindow(QMainWindow):
                         panel.forward()
                     else:
                         self._nav_forward()
-                else:
-                    if panel.history:
-                        panel.back()
-                    else:
-                        self._nav_back()
+                elif not panel.mouse_back():
+                    self._nav_back()
                 return True
         svc = self.current_service()
         if svc is not None and hasattr(svc, "view"):
@@ -850,13 +850,22 @@ class MainWindow(QMainWindow):
                 self.programs_index: "general", self.ftp_index: "drives",
                 self.router_index: "general", self.vacuum_index: "general"}.get(i, "messaging")
 
-    def _sync_faint_text(self, bright: bool):
-        """Átlátszó, sötét üvegen a halvány feliratok (éjszakai hőmérséklet, hetek száma…) világosabbak."""
-        if not bright and not getattr(self, "_faint_bright", False):
+    def _sync_palette(self, bright: bool, page: str):
+        """bright: átlátszó, sötét üvegen a halvány feliratok (éjszakai hőmérséklet, hetek száma…) világosabbak.
+        page: az oldalak választott betűszíne. A felugró ablakok és a menük a téma színeit tartják meg
+        (_keep_theme_colors), a beviteli mezők is (_field_text), mert azok háttere nem üveg."""
+        app = QApplication.instance()
+        self._field_text = getattr(self, "_field_text", "")
+        if not bright and not page and not getattr(self, "_own_palette", False):
+            return
+        state = (bright, page, is_dark(), bool(getattr(self.ctrl, "_forced", False)))
+        if state == getattr(self, "_palette_state", None) and app.palette() == self._palette_now:
             return
         from .main import dark_palette
-        self._faint_bright = bright
-        app = QApplication.instance()
+        for window in list(self._theme_windows):         # a korábban visszaszínezett felugró ablakok
+            if not sip.isdeleted(window):
+                for w in (window, *window.findChildren(QWidget)):
+                    w.setPalette(QPalette())
         if getattr(self.ctrl, "_forced", False):         # a Kapocs saját palettája van érvényben
             pal = dark_palette() if is_dark() else app.style().standardPalette()
         else:
@@ -864,15 +873,55 @@ class MainWindow(QMainWindow):
         if bright:
             pal.setColor(QPalette.ColorRole.PlaceholderText, QColor("#CBD5DD"))
         app.setPalette(pal)
+        self._own_palette = bool(bright or page)
+        self._theme_palette, self._field_text = None, ""
+        if page:
+            theme, self._theme_palette = app.palette(), QPalette()
+            for group in (QPalette.ColorGroup.Active, QPalette.ColorGroup.Inactive, QPalette.ColorGroup.Disabled):
+                for role in (QPalette.ColorRole.WindowText, QPalette.ColorRole.Text, QPalette.ColorRole.PlaceholderText):
+                    self._theme_palette.setColor(group, role, theme.color(group, role))
+            normal = theme.color(QPalette.ColorRole.Text).name()
+            self._field_text = ("QLineEdit, QComboBox, QAbstractSpinBox, QTextEdit, QPlainTextEdit"
+                                f" {{ color: {normal}; }}")
+            color, soft, off = QColor(page), QColor(page), QColor(page)
+            soft.setAlpha(190)
+            off.setAlpha(120)
+            for role in (QPalette.ColorRole.WindowText, QPalette.ColorRole.Text):
+                pal.setColor(role, color)
+                pal.setColor(QPalette.ColorGroup.Disabled, role, off)
+            pal.setColor(QPalette.ColorRole.PlaceholderText, soft)
+            app.setPalette(pal)
+        self._palette_state, self._palette_now = state, app.palette()
+
+    def _keep_theme_colors(self, window):
+        """Egy most megnyíló párbeszédablak, menü vagy lenyíló lista a téma eredeti színeivel."""
+        self._theme_windows.add(window)
+        for w in (window, *window.findChildren(QWidget)):
+            w.setPalette(self._theme_palette)
 
     def apply_glass(self):
         on = self.ctrl.opt("glass", True)
         st = self.settings
         mode = str(st.value("glass/mode", "theme") or "theme")
+        desktop_behind = getattr(self.ctrl, "desktop_area", None) == "szabad"
+        set_any_backdrop(on and (desktop_behind or mode != "theme"))
         self.central.configure(on, mode, str(st.value("glass/theme", DEFAULT_THEME) or DEFAULT_THEME),
                                str(st.value("glass/image", "") or ""), background_blur(st, mode))
-        self.setStyleSheet(glass_qss(is_dark()) if on else "")
+        self._sync_palette(on and is_dark() and glass_clear() > 30, page_ink() if on else "")
+        self.setStyleSheet((glass_qss(is_dark()) if on else "") + self._field_text)
+        if self._theme_palette is not None:              # a stíluslap a most nyitva lévő ablakokat is átszínezte
+            for window in list(self._theme_windows):
+                if not sip.isdeleted(window) and window.isVisible():
+                    self._keep_theme_colors(window)
         self.side.set_glass(on)
+        set_glass_rim(on and bool(page_pane()) or on and icon_style() == "glass"
+                      and (is_dark() or QColor(page_text("#000000")).lightness() > 128))
+        if icon_style() != getattr(self, "_icon_style", "color"):
+            self._icon_style = icon_style()
+            if getattr(self.ctrl, "window", None) is self:       # induláskor az ablak még épül
+                self.ctrl.refresh_counts()               # a számjelvényes ikonok is az új stílussal
+            for button in self.side.findChildren(SideButton):
+                button.update()
         self.lock_screen.apply_look()
         self.side.update()
         self.home_page.apply_style(on)
@@ -880,6 +929,8 @@ class MainWindow(QMainWindow):
         if getattr(self, "_quick_windows", None) is not None:
             self._quick_windows.show_frame()
         self.phone_page.apply_style(on)
+        self.files_page.crumb._apply_style()
+        self.files_page.ftree._style()
         self.clean_page.apply_style(on)
         self.ftp_page.apply_style()
         transfer_style = home_style(on, theme=str(st.value("glass/theme", DEFAULT_THEME) or DEFAULT_THEME))
@@ -891,7 +942,6 @@ class MainWindow(QMainWindow):
         for svc in self.ctrl.services:
             if getattr(svc, "glass", None) is not None:
                 svc.glass.apply(free)
-        self._sync_faint_text(on and is_dark() and glass_clear() > 30)
         self.side_line.setVisible(not on)
 
     def rebuild_drives(self, force=False):
@@ -1023,10 +1073,9 @@ class MainWindow(QMainWindow):
             button.setCheckable(False)
             button.setFixedWidth(self.side.width() - 14)
             button.clicked.connect(lambda _checked=False, entry=item: self._launch_quick_action(entry))
-            if item["kind"] == "app" and hasattr(self, "desktop_content_row"):
-                button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-                button.customContextMenuRequested.connect(
-                    lambda pos, b=button, entry=item: self._quick_action_menu(b, pos, entry))
+            button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            button.customContextMenuRequested.connect(
+                lambda pos, b=button, entry=item: self._quick_action_menu(b, pos, entry))
             col.addWidget(button)
             self.quick_order.add(button, item)
 
@@ -1035,8 +1084,26 @@ class MainWindow(QMainWindow):
         menu = QMenu(self)
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         menu.addAction("Megnyitás", lambda: self._launch_quick_action(item))
-        fill_width_menu(menu.addMenu("Képernyő leosztása"), self)
+        if item["kind"] == "app" and hasattr(self, "desktop_content_row"):
+            fill_width_menu(menu.addMenu("Képernyő leosztása"), self)
+        menu.addSeparator()
+        # a menü bezárulása után: a gomb, amelyikhez tartozik, ekkor tűnik el
+        menu.addAction(lucide_icon("trash-2", "#D9453A"), "Eltávolítás a bal sávból",
+                       lambda: QTimer.singleShot(0, lambda: self.remove_quick_action(item)))
         menu.popup(button.mapToGlobal(pos))
+
+    def remove_quick_action(self, item):
+        """Egy felvett program, mappa vagy profil levétele a bal sávról. Maga a program vagy a mappa megmarad."""
+        entries = self.settings.value(QUICK_ACTIONS_KEY, [], type=list)
+        left = [e for e in entries if e != item]
+        if len(left) == len(entries):
+            return
+        self.settings.setValue(QUICK_ACTIONS_KEY, left)
+        card = getattr(self.settings_form, "quick_actions", None)
+        if card is not None:                             # a nyitott Beállítások listája is kövesse
+            card.favorites.entries = list(left)
+            card.favorites._refresh()
+        self.rebuild_quick_actions()
 
     def _launch_quick_action(self, item):
         if self.ctrl.locked:
@@ -1138,6 +1205,10 @@ class MainWindow(QMainWindow):
     # --- kicsúszó bal sáv
     def eventFilter(self, obj, event):
         t = event.type()
+        if (t == QEvent.Type.Show and self._theme_palette is not None and isinstance(obj, QWidget)
+                and obj.isWindow() and obj is not self
+                and (isinstance(obj, QDialog) or obj.windowType() == Qt.WindowType.Popup)):
+            self._keep_theme_colors(obj)
         if t in (QEvent.Type.MouseButtonPress, QEvent.Type.FocusIn) and isinstance(obj, QWidget):
             self.web_panel.remember(obj)
         if t in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease):

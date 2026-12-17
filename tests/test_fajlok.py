@@ -188,7 +188,8 @@ def test_masolas_szunet_es_adatok_a_panelnek(app, tmp, monkeypatch):
 
 def test_atvitel_panel(app, monkeypatch):
     from kapocs import atvitel
-    from kapocs.atvitel import TransferPanel, COPY_COLOR, MOVE_COLOR
+    from kapocs.atvitel import TransferPanel
+    from kapocs.uveglap import icon_ink
     p = TransferPanel()
     seen = []
     p.pause_requested.connect(seen.append)
@@ -199,7 +200,9 @@ def test_atvitel_panel(app, monkeypatch):
     assert p.active and p.isHidden()          # rövid műveletnél nem villan fel
     p._open_now()
     assert not p.isHidden() and "Áthelyezés" in p.windowTitle()
-    assert p.graph.color.name().lower() == MOVE_COLOR.lower()
+    assert p.graph.color.name() == icon_ink() and p.glass.move_mode
+    assert p.glass.target == pytest.approx(521 * 100 / 2560) and "MB/s" in p.speed.text()
+    assert p.left.text() == "57 mp" and p.percent.text() == "20%"
     assert "2 / 4 fájl" in p.amount.text() and "/mnt/samsung" in p.sub.text()
     assert p.source.text() == "Honnan: /a"
     assert "van hátra" in p.eta.text() and "20%" in p.eta.text()
@@ -212,7 +215,7 @@ def test_atvitel_panel(app, monkeypatch):
     p._pause_clicked()
     assert seen == [True, False]
     p.update_stats(dict(st, move=False, verb="Másolás"))
-    assert p.graph.color.name().lower() == COPY_COLOR.lower()
+    assert not p.glass.move_mode
     p._hider.setInterval(10)
     p.finish("✅ Másolás kész (4 elem).")
     assert not p.active and p.pause_btn.isHidden() and p.cancel_btn.text() == "Bezárás"
@@ -336,3 +339,42 @@ def test_sorban_allo_masolas_nem_ir_felul(app, tmp):
     found = sorted(open(os.path.join(dest, n)).read() for n in os.listdir(dest))
     assert found == ["egy", "ketto"]
     assert len([n for n in os.listdir(tmp) if n.endswith(".zip")]) == 2
+
+
+def test_eger_vissza_gombja_feljebb_lep(shared_ctrl, app, tmp, monkeypatch):
+    from types import SimpleNamespace as N
+    from kapocs.common import Qt
+    w, page = shared_ctrl.window, shared_ctrl.window.files_page
+    root = os.path.join(tmp, "meghajto")
+    deep = os.path.join(root, "projekt", "v3")
+    other = os.path.join(root, "masik")
+    os.makedirs(deep)
+    os.makedirs(other)
+    drive = N(key=root, label="Teszt", path=root, network="", usable=True, online=True)
+    old_drive, old_index, left = page.drive, w.stack.currentIndex(), []
+    monkeypatch.setattr(w, "_nav_back", lambda: left.append(1))
+    press = lambda b: w._handle_mouse_nav(page, b)
+    back, fwd = Qt.MouseButton.BackButton, Qt.MouseButton.ForwardButton
+    try:
+        page.open_drive(drive)
+        w.stack.setCurrentWidget(page)
+        page.go(other)
+        page.go(deep)                                  # az előző mappa a „masik”, mégis a szülő jön
+        assert press(back) and page.current() == os.path.join(root, "projekt")
+        assert press(back) and page.current() == root and not left
+        assert press(back) and page.current() == root and left == [1]      # feljebb nem megy: az előző oldal
+        assert press(fwd) and page.current() == os.path.join(root, "projekt")
+        assert press(fwd) and page.current() == deep
+
+        panel = w.ftp_page.active                      # az FTP / NAS oldal panelje ugyanígy
+        place = panel.root
+        panel.set_root(root)
+        panel.go(other)
+        panel.go(deep)
+        assert panel.mouse_back() and panel.current() == os.path.join(root, "projekt")
+        assert panel.mouse_back() and not panel.mouse_back() and panel.current() == root
+        assert panel.forward() and panel.current() == os.path.join(root, "projekt")
+        panel.set_root(place)
+    finally:
+        page.drive = old_drive
+        w.stack.setCurrentIndex(old_index)

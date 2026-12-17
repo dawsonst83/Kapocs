@@ -293,7 +293,7 @@ class SideButton(QToolButton):
         p.drawRoundedRect(r, 9, 9)
         isz = self.iconSize().width()
         off = (SIDE_ICON_COL - isz) // 2
-        self.icon().paint(p, QRect(off, (self.height() - isz) // 2, isz, isz))
+        styled_icon(self.icon()).paint(p, QRect(off, (self.height() - isz) // 2, isz, isz))
         # név: csak ha a gomb szélesebb az ikonoszlopnál (kicsúszott sáv)
         room = self.width() - SIDE_ICON_COL - 10
         if room > 12:

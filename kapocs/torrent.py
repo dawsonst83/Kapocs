@@ -21,7 +21,7 @@ except Exception:                              # noqa: BLE001 – ImportError, v
 TORRENT_DIR = os.path.join(DATA_DIR, "torrentek")
 LISTEN_PORT = 6881
 SEED_MODE_KEY = "torrent/seed_mode"            # stop | ratio | always
-SEED_RATIO_KEY = "torrent/seed_ratio"          # ennyiszer töltse fel (1,0 = amennyit letöltött)
+SEED_RATIO_KEY = "torrent/seed_ratio"          # ennyiszer töltse fel (1,0 = amennyit letöltött; 0: korlátlan)
 SEED_MINUTES_KEY = "torrent/seed_minutes"      # de legfeljebb ennyi percig (0: nincs időkorlát)
 UP_LIMIT_KEY = "torrent/up_limit_kb"           # feltöltés sebességkorlátja KB/s (0: nincs)
 DOWN_LIMIT_KEY = "torrent/down_limit_kb"       # letöltés sebességkorlátja KB/s (0: nincs)
@@ -96,7 +96,7 @@ def seed_settings(settings=None) -> dict:
     except (TypeError, ValueError):
         minutes = SEED_DEFAULTS["minutes"]
     return dict(mode=mode if mode in ("stop", "ratio", "always") else SEED_DEFAULTS["mode"],
-                ratio=max(0.1, min(10.0, ratio)), minutes=max(0, min(7 * 24 * 60, minutes)))
+                ratio=0.0 if ratio <= 0 else max(0.1, min(10.0, ratio)), minutes=max(0, min(7 * 24 * 60, minutes)))
 
 
 def seed_goal_reached(cfg: dict, ratio: float, seeded_secs: float) -> bool:
@@ -105,7 +105,7 @@ def seed_goal_reached(cfg: dict, ratio: float, seeded_secs: float) -> bool:
         return True
     if cfg["mode"] == "always":
         return False
-    if ratio >= cfg["ratio"]:
+    if cfg["ratio"] > 0 and ratio >= cfg["ratio"]:
         return True
     return cfg["minutes"] > 0 and seeded_secs >= cfg["minutes"] * 60
 
@@ -115,7 +115,7 @@ def seed_left(cfg: dict, ratio: float, seeded_secs: float, total: int, up_rate: 
     if cfg["mode"] != "ratio":
         return -1
     by_time = cfg["minutes"] * 60 - seeded_secs if cfg["minutes"] > 0 else -1
-    by_ratio = (cfg["ratio"] - ratio) * total / up_rate if up_rate > 0 and total else -1
+    by_ratio = (cfg["ratio"] - ratio) * total / up_rate if cfg["ratio"] > 0 and up_rate > 0 and total else -1
     cands = [x for x in (by_time, by_ratio) if x >= 0]
     return max(0.0, min(cands)) if cands else -1
 

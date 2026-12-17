@@ -125,26 +125,36 @@ class DownloadSpeedChart(QWidget):
                           f"{datetime.fromtimestamp(when):%H:%M:%S} · {human_size(speed)}/s", self)
 
 
+# A gyűrű négy része: (kulcs, felirat, szín, az oldalfal sötétebb színe)
+SHARES = (("http_running", "HTTP folyamatban", "#4f8fe8", "#2f5d9e"),
+          ("http_done", "HTTP kész", "#3fb56b", "#257243"),
+          ("torrent_running", "Torrent folyamatban", "#f7a52b", "#b87312"),
+          ("torrent_seed", "Torrent seed", "#a774e6", "#6c44a3"))
+
+
+def share_kind(item):
+    """Melyik részbe tartozik a letöltés; None: sorban áll, szünetel, hibás vagy már nem seedelő torrent."""
+    torrent = getattr(item, "kind", "") == "torrent"
+    if item.state == "running":
+        return "torrent_running" if torrent else "http_running"
+    if torrent:
+        return "torrent_seed" if item.state in ("seeding", "seed_wait") else None
+    return "http_done" if item.state == "done" else None
+
+
 class DownloadShareRing(QWidget):
-    """A letöltött mennyiség megoszlása egy térbeli gyűrűn: hány % HTTPS és hány % torrent."""
-    COLORS = {"https": ("#4f8fe8", "#2f5d9e"), "torrent": ("#f7a52b", "#b87312")}
+    """A letöltések darabszáma négy részre bontva egy térbeli gyűrűn (egy torrent egynek számít)."""
 
     def __init__(self):
         super().__init__()
-        self.shares = None                       # (HTTPS %, torrent %) egész számként, összegük 100
+        self.counts = (0,) * len(SHARES)         # darabszámok a SHARES sorrendjében
         self.setFixedSize(150, 112)
-        self.setAccessibleName("HTTPS- és torrentletöltések aránya")
+        self.setAccessibleName("HTTP- és torrentletöltések darabszáma állapot szerint")
 
-    def set_amounts(self, https, torrent):
-        total = https + torrent
-        shares = None
-        if total > 0:
-            part = round(100 * https / total)
-            if https and torrent:                # ami nem nulla, az ne tűnjön 0%-nak
-                part = max(1, min(99, part))
-            shares = (part, 100 - part)
-        if shares != self.shares:
-            self.shares = shares
+    def set_counts(self, counts):
+        counts = tuple(counts)
+        if counts != self.counts:
+            self.counts = counts
             self.update()
 
     def paintEvent(self, event):
@@ -155,32 +165,26 @@ class DownloadShareRing(QWidget):
         hole = 0.6
         inner = QRectF(0, 0, outer.width() * hole, outer.height() * hole)
         inner.moveCenter(outer.center())
-        parts = [(90, -360, "#d3dce6", "#a9b7c6")]
-        if self.shares:
-            sweep = 3.6 * self.shares[0]
-            parts = [(start, size, *self.COLORS[kind])
-                     for start, size, kind in ((90, -sweep, "https"), (90 - sweep, sweep - 360, "torrent")) if size]
+        total = sum(self.counts)
+        parts = [] if total else [(90, -360, "#d3dce6", "#a9b7c6")]
+        start = 90.0                             # fentről, az óramutató járásával
+        for count, (_key, _name, top, side) in zip(self.counts, SHARES):
+            if count:
+                sweep = 360 * count / total
+                parts.append((start, -sweep, top, side))
+                start -= sweep
         for shift in range(depth, -1, -1):       # lefelé eltolt, sötétebb rétegek: ettől térbeli
-            for start, size, top, side in parts:
-                path = Donut._segment(outer.translated(0, shift), inner.translated(0, shift), start, size)
+            for begin, size, top, side in parts:
+                path = Donut._segment(outer.translated(0, shift), inner.translated(0, shift), begin, size)
                 p.fillPath(path, QColor(side if shift else top))
         p.setPen(QPen(QColor(255, 255, 255, 120), 1.2))
         p.drawArc(outer.adjusted(1, 1, -1, -1), 20 * 16, 140 * 16)
         font = p.font()
         font.setBold(True)
-        font.setPixelSize(16)
+        font.setPixelSize(18)
         p.setFont(font)
-        if not self.shares:
-            p.setPen(QColor(ink("#4a5a6e")))
-            p.drawText(outer, Qt.AlignmentFlag.AlignCenter, "—")
-            return
-        shown = [(f"{value}%", self.COLORS[kind][1]) for value, kind in zip(self.shares, ("https", "torrent")) if value]
-        height = 19
-        y = outer.center().y() - height * len(shown) / 2 + 2
-        for text, color in shown:
-            p.setPen(QColor(ink(color)))
-            p.drawText(QRectF(inner.left(), y, inner.width(), height), Qt.AlignmentFlag.AlignCenter, text)
-            y += height
+        p.setPen(QColor(ink("#4a5a6e")))
+        p.drawText(outer, Qt.AlignmentFlag.AlignCenter, f"{total} db" if total else "—")
 
 
 def gb(value):
@@ -229,18 +233,17 @@ class DownloadStatistics(QFrame):
             self.values.append(fields)
 
     def _refresh_shares(self, items):
-        kinds = {"https": [], "torrent": []}
-        for item in items:
-            kinds["torrent" if getattr(item, "kind", "") == "torrent" else "https"].append(item)
-        done = {kind: sum(max(0, d.done) for d in group) for kind, group in kinds.items()}
-        self.ring.set_amounts(done["https"], done["torrent"])
-        text = "<br>".join(
-            f"<span style='color:{DownloadShareRing.COLORS[kind][0]}'>■</span> {name} <b>{gb(done[kind])}</b>"
-            f"<br><span style='color:{ink('#5b6b7f')}'>&nbsp;&nbsp;&nbsp;&nbsp;{len(kinds[kind])} db</span>"
-            for kind, name in (("https", "HTTPS"), ("torrent", "Torrent")))
+        kinds = [share_kind(item) for item in items]
+        counts = [kinds.count(key) for key, *_ in SHARES]
+        self.ring.set_counts(counts)
+        running = sum(item.state == "running" for item in items)
+        self.heading.setText(f"Letöltési statisztika   ·   {running} fut éppen")
+        text = "<br>".join(f"<span style='color:{color}'>■</span> {name} <b>{count} db</b>"
+                           for count, (_key, name, color, _side) in zip(counts, SHARES))
         if self.legend.text() != text:
             self.legend.setText(text)
-            tip = "A letöltött mennyiség megoszlása a listában lévő letöltések között"
+            tip = ("A letöltések darabszáma; egy torrent egynek számít, akárhány fájl van benne.\n"
+                   "A sorban álló, szünetelő, hibás és már nem seedelő elemek nincsenek benne.")
             self.ring.setToolTip(tip)
             self.legend.setToolTip(tip)
 
@@ -264,8 +267,6 @@ class DownloadStatistics(QFrame):
                     remaining += size - downloaded
                 else:
                     unknown += 1
-            if status is None:
-                self.heading.setText("Letöltési statisztika   ·   " + gb(total) + (" + ?" if unknown else " összesen"))
             self.buttons[i].setChecked(selected == status)
             suffix = " + ?" if unknown else ""
             texts = (f"{count} db", gb(uploaded), gb(done), gb(remaining)+suffix, gb(total)+suffix)

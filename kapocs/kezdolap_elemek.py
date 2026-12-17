@@ -55,6 +55,9 @@ def home_style(glass: bool, dark: bool = None, theme="") -> str:
         if glass and (glass_shade() > 50 or glass_clear() > 30):      # sötétebb, átlátszóbb üvegen erősebb feliratok
             muted, blue, green, pink, warn = "#343A42", "#12496F", "#14592F", "#7D2353", "#7F3711"
             amber, red = "#74490B", "#8C231A"
+    light_ink = glass and not dark and QColor(page_text("#000000")).lightness() > 128
+    if light_ink:                                        # világos témában is világos betű: a kiemelések is azok
+        blue, green, pink, warn, amber, red = "#A5D8FB", "#98EDB8", "#FBB2DA", "#FFC594", "#FFDD8F", "#FFB0B0"
     accents = GLASS_ACCENTS.get(theme) if glass else None
     if accents:
         ink, lit = accents
@@ -66,9 +69,16 @@ def home_style(glass: bool, dark: bool = None, theme="") -> str:
             bg = ("qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 " + glass_css(255, 255, 255, 205, False)
                   + ", stop:1 " + glass_css(255, 255, 255, 113, False) + ")")
             border = "rgba(255,255,255,220)"
-            blue = ink
+            blue = lit if light_ink else ink
     if glass and dark and glass_clear():                  # kitöltés nélkül a keret jelzi a kártya szélét
         border = f"rgba(255,255,255,{76 + round(glass_clear() * 0.6)})"
+    muted = page_text(muted, 200) if glass else muted
+    if glass and icon_style() == "glass" and (dark or light_ink):      # a csillanó peremet a kártya rajzolja
+        border = "rgba(255,255,255,0)"
+    if glass and page_pane():                            # ugyanaz az üveg, mint a másolásnál
+        bg, border = pane_css(), "rgba(255,255,255,150)"
+        muted = page_text(muted, 225)
+        blue = green = pink = page_text(blue)
     return (f"QFrame#hcard {{ background: {bg}; border: 1px solid {border}; border-radius: 14px; }}"
             "QFrame#hcard QLabel { background: transparent; }"
             f"QFrame#pchip {{ background: {bg}; border: 1px solid {border}; border-radius: 12px; }}"
@@ -108,12 +118,16 @@ class HCard(QFrame):
 
     def _update_icon(self):
         """A fejléc ikonja: sötét módban világosabb (különben alig látszik), témaváltáskor újraszínez."""
-        if self._icon_lbl is None or not self._icon_name or self._icon_dark == is_dark():
+        if self._icon_lbl is None or not self._icon_name or self._icon_dark == (is_dark(), page_icon("")):
             return
-        self._icon_dark = is_dark()
-        pm = lucide_pixmap(self._icon_name, 18, "#C9D3DA" if self._icon_dark else "#5D6166", 2)
+        self._icon_dark = (is_dark(), page_icon(""))
+        pm = lucide_pixmap(self._icon_name, 18, page_icon("#C9D3DA" if is_dark() else "#5D6166"), 2)
         if pm is not None:
             self._icon_lbl.setPixmap(pm)
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        paint_glass_rim(self)
 
     def changeEvent(self, e):
         super().changeEvent(e)

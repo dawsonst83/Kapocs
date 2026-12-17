@@ -1,15 +1,18 @@
-"""Átvitel-ablak: másolás / áthelyezés kis felugró ablakban, gyűrűvel és sebességgörbével.
+"""Átvitel-ablak: másolás / áthelyezés kis felugró üvegablakban, két üveglappal és sebességgörbével.
 
 A FileOps másolószála adatokat küld (sig_stats: dict); az ablak ezekből fél másodpercenként egy pontot
 tesz a grafikonra. A grafikon a teljes átvitelt mutatja az elejétől (nem gördül ki belőle semmi);
 ha sok a pont, kettesével összevonja őket.
 """
+import math
+
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
+from .uveglap import Csuszka, Uvegatvitel, faded, icon_ink, ink_bus, paint_backdrop, paint_frame, text_ink
 
 from PyQt6.QtCore import QPointF, QRectF  # noqa: E402
 from PyQt6.QtGui import QPainterPath, QPalette, QPen  # noqa: E402
-from PyQt6.QtWidgets import QSizePolicy  # noqa: E402
+from PyQt6.QtWidgets import QGraphicsDropShadowEffect, QSizePolicy  # noqa: E402
 
 COPY_COLOR = "#2563EB"          # másolás: kék
 MOVE_COLOR = "#E11D48"          # áthelyezés: piros
@@ -18,7 +21,8 @@ MAX_POINTS = 480                # ennél több pontnál kettesével összevonja 
 OPEN_AFTER_MS = 500             # ennél rövidebb műveletnél nem villan fel az ablak
 HIDE_AFTER_MS = 2000            # a kész / megszakított művelet ablaka ennyi idő után bezárul
 AUTOCLOSE_KEY = "files/transfer_autoclose"
-WINDOW_W = 615
+WINDOW_W = 740
+FRAME_GAP = 12                  # az üvegkeret ennyivel van beljebb az ablak szélénél
 # a fejléc füleinek közös kinézete (programok, webkártyák, másolás)
 HEADER_TAB_QSS = (
     "QToolButton { border: 1px solid transparent; border-radius: 6px; padding: 3px; }"
@@ -53,7 +57,7 @@ class SpeedGraph(QWidget):
         self.avg = 0.0
         self.color = QColor(COPY_COLOR)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.setFixedHeight(118)
+        self.setFixedHeight(78)
 
     def set_color(self, color: str):
         self.color = QColor(color)
@@ -134,28 +138,28 @@ class SpeedGraph(QWidget):
             # a csúcs buboréka csak akkor kell, ha nem érne össze a mostani értékével
             room = p.fontMetrics().horizontalAdvance(rate_text(mx)) + 24
             if values[peak] > 0 and pts[-1].x() - pts[peak].x() > room:
-                Sparkline._bubble(self, p, pts[peak], rate_text(values[peak]), self.color, bottom)
-            Sparkline._bubble(self, p, pts[-1], rate_text(values[-1]), self.color, bottom)
+                self._bubble(p, pts[peak], rate_text(values[peak]), bottom)
+            self._bubble(p, pts[-1], rate_text(values[-1]), bottom)
         p.end()
 
-
-class _Swatch(QWidget):
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.color = QColor(COPY_COLOR)
-        self.setFixedSize(12, 12)
-
-    def set_color(self, c):
-        self.color = QColor(c)
-        self.update()
-
-    def paintEvent(self, _e):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    def _bubble(self, p, pt, text, bottom):
+        """Felirat egy pont fölött; a betű sötét vagy fehér, ahogy a választott színen jobban olvasható."""
+        f = self.font()
+        f.setPixelSize(10)
+        f.setBold(True)
+        p.setFont(f)
+        tw, th = p.fontMetrics().horizontalAdvance(text) + 10, p.fontMetrics().height() + 3
+        box = QRectF(max(0.0, min(self.width() - tw, pt.x() - tw / 2)), max(0.0, pt.y() - th - 7), tw, th)
+        p.setPen(QPen(self.color, 1, Qt.PenStyle.DotLine))
+        p.drawLine(QPointF(pt.x(), pt.y() + 4), QPointF(pt.x(), bottom))
         p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(faded(self.color, 70))
+        p.drawEllipse(pt, 5.5, 5.5)
         p.setBrush(self.color)
-        p.drawRoundedRect(QRectF(1, 1, 10, 10), 2, 2)
-        p.end()
+        p.drawEllipse(pt, 3, 3)
+        p.drawRoundedRect(box, 6, 6)
+        p.setPen(QColor("#22343E" if self.color.lightness() > 140 else "#FFFFFF"))
+        p.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
 
 
 class TransferPanel(QDialog):
@@ -171,9 +175,8 @@ class TransferPanel(QDialog):
     changed = pyqtSignal()                           # állapot, százalék vagy láthatóság
 
     def __init__(self, parent=None, may_show=lambda: True, use_strip=True):
-        from .kezdolap_elemek import Donut           # itt, mert az a modul közvetve erre épül
-
         super().__init__(parent)
+        self.setObjectName("transferGlass")
         self.use_strip = use_strip
         self.opened = False                          # elég hosszú ahhoz, hogy ablaka és füle legyen
         self.may_show = may_show                     # zárolt Kapocsnál nem jelenhet meg (fájlnevek)
@@ -187,51 +190,59 @@ class TransferPanel(QDialog):
         self._keep_hidden = False                    # a sor következő eleme is a háttérben indul
         self.stats = {}
         self._stats_t = 0.0
+        self._shades = []
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(12, 10, 12, 10)
-        lay.setSpacing(6)
+        lay.setContentsMargins(FRAME_GAP + 14, FRAME_GAP + 10, FRAME_GAP + 14, FRAME_GAP + 12)
+        lay.setSpacing(3)
         lay.setSizeConstraint(QVBoxLayout.SizeConstraint.SetFixedSize)
+        self._inner = WINDOW_W - 2 * (FRAME_GAP + 14)
 
+        # fent: honnan – mi történik – hova
         head = QHBoxLayout()
-        head.setSpacing(12)
-        self.ring = Donut(COPY_COLOR, 76)
-        head.addWidget(self.ring)
-        info = QVBoxLayout()
-        info.setSpacing(1)
-        self.title = QLabel()
-        f = self.title.font()
-        f.setBold(True)
-        self.title.setFont(f)
-        self.title.setTextFormat(Qt.TextFormat.PlainText)
-        self.source = QLabel()
+        head.setSpacing(10)
+        self.source, self.title, self.sub = QLabel(), QLabel(), QLabel()
         self.source.setTextFormat(Qt.TextFormat.PlainText)
-        self.sub = QLabel()
+        self.title.setTextFormat(Qt.TextFormat.PlainText)
+        self.title.setObjectName("glassTitle")
+        self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.sub.setTextFormat(Qt.TextFormat.RichText)
+        self.sub.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.sub.linkActivated.connect(lambda _l: self.open_dest.emit(self.stats.get("dest", "")))
-        self.amount = QLabel()
-        self.eta = QLabel()
-        self.eta.setStyleSheet("color: palette(placeholder-text);")
-        self.eta.setWordWrap(True)
-        for label in (self.title, self.source, self.sub, self.amount, self.eta):
-            info.addWidget(label)
-        head.addLayout(info, 1)
+        head.addWidget(self.source, 1)
+        head.addWidget(self.title)
+        head.addWidget(self.sub, 1)
         lay.addLayout(head)
 
-        self.graph = SpeedGraph(self)
-        self.graph.setFixedWidth(WINDOW_W - 24)
-        lay.addWidget(self.graph)
+        self.glass = Uvegatvitel(self)
+        lay.addWidget(self.glass)
+        self.slider = Csuszka(self)
+        lay.addWidget(self.slider)
 
-        srow = QHBoxLayout()
-        srow.setSpacing(5)
-        self.swatch = _Swatch(self)
-        srow.addWidget(self.swatch)
-        self.speed = QLabel()
-        srow.addWidget(self.speed)
-        srow.addSpacing(12)
-        self.avg = QLabel()
-        srow.addWidget(self.avg)
-        srow.addStretch(1)
-        lay.addLayout(srow)
+        # alatta három adat: sebesség, százalék, hátralévő idő
+        facts = QHBoxLayout()
+        facts.setContentsMargins(12, 0, 12, 0)
+        self.speed, self.avg, self.percent, self.amount, self.left, self.left_note = (QLabel() for _ in range(6))
+        for big, small, side in ((self.speed, self.avg, Qt.AlignmentFlag.AlignLeft),
+                                 (self.percent, self.amount, Qt.AlignmentFlag.AlignHCenter),
+                                 (self.left, self.left_note, Qt.AlignmentFlag.AlignRight)):
+            column = QVBoxLayout()
+            column.setSpacing(0)
+            big.setObjectName("glassBig")
+            for label in (big, small):
+                label.setAlignment(side)
+                column.addWidget(label)
+            facts.addLayout(column, 1)
+        lay.addLayout(facts)
+        # az állapot egy mondatban: menet közben a sáv és a fül írja ki, a végén itt is látszik
+        self.eta = QLabel()
+        self.eta.setWordWrap(True)
+        self.eta.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.eta.hide()
+        lay.addWidget(self.eta)
+
+        self.graph = SpeedGraph(self)
+        self.graph.setFixedWidth(self._inner)
+        lay.addWidget(self.graph)
 
         # a sorban álló műveletek
         self.queue_row = QWidget()
@@ -243,7 +254,6 @@ class TransferPanel(QDialog):
         self.queue_btn.setToolTip("A várakozó műveletek elmaradnak, a most futó folytatódik")
         self.queue_btn.setAutoDefault(False)
         self.queue_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)    # véletlen szóköz ne törölje a sort
-        self.queue_btn.setStyleSheet("padding: 2px 8px;")
         qrow.addWidget(self.queue_btn)
         self.queue_row.hide()
         lay.addWidget(self.queue_row)
@@ -264,9 +274,16 @@ class TransferPanel(QDialog):
         self.cancel_btn.clicked.connect(self._cancel_clicked)
         for b in (self.back_btn, self.pause_btn, self.cancel_btn):
             b.setAutoDefault(False)
-            b.setStyleSheet("padding: 3px 8px;")
             brow.addWidget(b)
+        lay.addSpacing(5)
         lay.addLayout(brow)
+        for label in (self.source, self.title, self.sub, self.speed, self.avg, self.percent, self.amount, self.left,
+                      self.left_note, self.eta, self.queue_text):
+            shade = QGraphicsDropShadowEffect(label)                # világos betű az üvegen is olvasható legyen
+            shade.setBlurRadius(5)
+            shade.setOffset(0, 1)
+            label.setGraphicsEffect(shade)
+            self._shades.append(shade)
 
         # a háttérbe tett művelet sávja: a fájlkezelő teszi ki az aljára
         self.strip = QFrame()
@@ -287,7 +304,42 @@ class TransferPanel(QDialog):
         self._opener.timeout.connect(self._open_now)
         self._hider = QTimer(self, singleShot=True, interval=HIDE_AFTER_MS)
         self._hider.timeout.connect(self._hide_now)
+        ink_bus().changed.connect(self.apply_ink)
+        self.apply_ink()
+
+    def apply_ink(self):
+        """A Beállításokban választott szöveg- és ikonszín."""
+        text, icon = QColor(text_ink()), QColor(icon_ink())
+
+        def css(alpha):
+            return f"rgba({text.red()},{text.green()},{text.blue()},{alpha})"
+        self.setStyleSheet(f"""
+            QDialog#transferGlass QLabel, QDialog#transferGlass QCheckBox {{color:{css(255)}; background:transparent;}}
+            QDialog#transferGlass QLabel#glassTitle {{font-size:17px; font-weight:600;}}
+            QDialog#transferGlass QLabel#glassBig {{font-size:18px; font-weight:600;}}
+            QDialog#transferGlass QPushButton {{color:{css(255)}; background:rgba(255,255,255,44);
+                border:1px solid rgba(255,255,255,115); border-radius:14px; padding:4px 14px; min-height:18px;}}
+            QDialog#transferGlass QPushButton:hover {{background:rgba(255,255,255,80);}}
+            QDialog#transferGlass QPushButton:pressed {{background:rgba(255,255,255,30);}}
+            QDialog#transferGlass QPushButton:focus {{border:1px solid {css(255)};}}
+        """)
+        for shade in self._shades:
+            shade.setColor(QColor(20, 35, 45, 170 if text.lightness() > 120 else 0))
+        pal = self.graph.palette()
+        pal.setColor(QPalette.ColorRole.PlaceholderText, faded(text, 215))
+        self.graph.setPalette(pal)
+        self.graph.set_color(icon.name())
         self._set_buttons()
+        if self.stats and self.active:
+            self._refresh()
+        self.update()
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        paint_backdrop(p, self.rect())
+        paint_frame(p, QRectF(self.rect()).adjusted(FRAME_GAP, FRAME_GAP - 2, -FRAME_GAP, -FRAME_GAP))
+        p.end()
 
     def bind(self, ops):
         """Egy FileOps gombjai és sora."""
@@ -358,6 +410,9 @@ class TransferPanel(QDialog):
         self._keep_hidden = False
         self.stats = {}
         self.graph.clear()
+        self.glass.reset()
+        self.slider.set_percent(0)
+        self.eta.hide()
         self.strip.setVisible(self.background and self.use_strip)
         self._set_buttons()
         self._sampler.start()
@@ -370,9 +425,6 @@ class TransferPanel(QDialog):
             self.begin()
         self.stats = dict(st)
         self._stats_t = time.monotonic()
-        color = MOVE_COLOR if st.get("move") else COPY_COLOR
-        self.graph.set_color(color)
-        self.swatch.set_color(color)
         self._refresh()
         if self.isVisible() and not self.may_show():
             self.to_background()
@@ -392,12 +444,17 @@ class TransferPanel(QDialog):
         pct = int(done * 100 / total) if total else 0
         verb = st.get("verb", "Másolás")
         self.setWindowTitle(f"{verb} – {pct}%")
-        self.ring.set(pct)
-        room = WINDOW_W - 24 - 12 - self.ring.width()
-        name = os.path.basename(os.path.normpath(st.get("src", ""))) if st.get("src") else verb
-        self.title.setText(self.title.fontMetrics().elidedText(name, Qt.TextElideMode.ElideMiddle, room))
-        self.title.setToolTip(st.get("src", ""))
-        origin, dest = os.path.dirname(st.get("src", "")), st.get("dest", "")
+        src = st.get("src", "")
+        name = os.path.basename(os.path.normpath(src)) if src else verb
+        self.glass.set_item(name, False, bool(st.get("move")))
+        self.glass.setToolTip(src)
+        exact = done * 100 / total if total else 0
+        self.glass.set_percent(exact)
+        self.slider.set_percent(exact)
+        self.title.setText(verb)
+        self.title.setToolTip(src)
+        room = (self._inner - self.title.sizeHint().width()) // 2 - 20
+        origin, dest = os.path.dirname(src), st.get("dest", "")
         fm = self.sub.fontMetrics()
 
         def fitted(lead, path):                      # a hosszú út eleje marad el: a vége a lényeg
@@ -405,17 +462,24 @@ class TransferPanel(QDialog):
                                  room - fm.horizontalAdvance(lead) - 4)
         self.source.setText("Honnan: " + fitted("Honnan: ", origin))
         self.source.setToolTip(origin)
-        self.sub.setText(f"Hova: <a href='#'>{_esc(fitted('Hova: ', dest))}</a>")
+        self.sub.setText(f"Hova: <a href='#' style='color:{text_ink()}'>{_esc(fitted('Hova: ', dest))}</a>")
         self.sub.setToolTip(dest)
         if self.paused:
             self.eta.setText(f"Szüneteltetve · {pct}%")
+            self.left.setText("Szünetel")
+            self.left_note.setText(" ")
         elif st.get("eta", -1) >= 0 and st.get("speed", 0) > 0:
             self.eta.setText(f"{human_time(st['eta'])} van hátra · {pct}%")
+            self.left.setText(human_time(st["eta"]))
+            self.left_note.setText("van hátra")
         else:
             self.eta.setText(f"{pct}%")
+            self.left.setText("…")
+            self.left_note.setText("van hátra")
         self.strip_text.setText(f"{verb} · {self.eta.text()}" + (f" · még {self.queued} vár" if self.queued else ""))
-        self.speed.setText(f"Sebesség <b>{rate_text(0 if self.paused else st.get('speed', 0))}</b>")
-        self.avg.setText(f"Átlag <b>{rate_text(st.get('avg', 0))}</b>")
+        self.percent.setText(f"{pct}%")
+        self.speed.setText(rate_text(0 if self.paused else st.get("speed", 0)))
+        self.avg.setText(f"sebesség  ·  átlag {rate_text(st.get('avg', 0))}")
         self.amount.setText(f"{human_size(done)} / {human_size(total)}  ·  "
                             f"{st.get('n', 0)} / {st.get('count', 0)} fájl")
 
@@ -434,12 +498,19 @@ class TransferPanel(QDialog):
         head = text.lstrip("✅⚠️⛔❌ ").split(" (")[0] if text else "Kész"
         self.setWindowTitle(self.stats.get("verb", "Másolás"))
         self.title.setText(self.title.fontMetrics().elidedText(
-            head, Qt.TextElideMode.ElideRight, WINDOW_W - 36 - self.ring.width()))
+            head, Qt.TextElideMode.ElideRight, self._inner // 2))
         self.title.setToolTip(text)
         self.eta.setText(text)
         if text.startswith("✅"):
-            self.ring.set(100)
-        self.speed.setText(f"Sebesség <b>{rate_text(0)}</b>")
+            self.glass.set_percent(100)
+            self.slider.set_percent(100)
+            self.percent.setText("100%")
+            self.left.setText("Kész")
+        else:                                        # hiba vagy megszakítás: a teljes üzenet is kell
+            self.eta.show()
+            self.left.setText("–")
+        self.left_note.setText(" ")
+        self.speed.setText(rate_text(0))
         self._set_buttons()
         if hidden:
             self.finished_hidden.emit(text)
@@ -458,7 +529,10 @@ class TransferPanel(QDialog):
         self.back_btn.setVisible(self.active)
         self.pause_btn.setText("Folytatás" if self.paused else "Szünet")
         self.pause_btn.setIcon(lucide_icon("play" if self.paused else "pause",
-                                           "#E6E9ED" if is_dark() else "#5D6166", 40))
+                                           icon_ink(), 40))
+        self.back_btn.setIcon(lucide_icon("chevron-down", icon_ink(), 40))
+        self.cancel_btn.setIcon(lucide_icon("x", icon_ink(), 40))
+        self.queue_btn.setIcon(lucide_icon("x", icon_ink(), 40))
         self.cancel_btn.setText("Mégse" if self.active else "Bezárás")
         self.cancel_btn.setToolTip("Leállítás: a félkész fájl törlődik, az eredeti megmarad" if self.active else "")
 
@@ -474,6 +548,53 @@ class TransferPanel(QDialog):
         self.pause_requested.emit(self.paused)
         if self.stats:
             self._refresh()
+
+
+class ProbaPanel(TransferPanel):
+    """Kipróbálás a Beállításokból: ugyanaz az ablak kitalált adatokkal, fájlhoz nem nyúl.
+    closed: bezárták, háttérbe tették vagy lefutott."""
+    closed = pyqtSignal()
+    LENGTH = 6.0                                     # ennyi mp alatt ér végig
+
+    def __init__(self, parent, move=False):
+        super().__init__(parent, use_strip=False)
+        self.back_btn.setEnabled(False)
+        self.moving = move
+        self.at = 0.0
+        self._ended = False
+        self._feeder = QTimer(self, interval=100)
+        self._feeder.timeout.connect(lambda: self.advance(0.1))
+        self.cancel_requested.connect(self.hide)
+        self.begin()
+        self._opener.stop()
+        self.advance(0)
+        self._center()
+        self.show()
+        self._feeder.start()
+
+    def advance(self, dt):
+        if self.paused or not self.active:
+            return
+        self.at = min(self.LENGTH, self.at + dt)
+        total, part = 4_200_000_000, self.at / self.LENGTH
+        avg = total / self.LENGTH
+        self.update_stats(dict(
+            verb="Áthelyezés (próba)" if self.moving else "Másolás (próba)", move=self.moving,
+            src=os.path.expanduser("~/Videók/minta.mp4"), dest=os.path.expanduser("~/Mentés"),
+            total=total, done=int(total * part), avg=avg, speed=avg * (1 + 0.25 * math.sin(self.at * 3)),
+            eta=self.LENGTH - self.at, n=1 if part >= 1 else 0, count=1))
+        if part >= 1:
+            self._feeder.stop()
+            self.finish("✅ Próba kész, fájl nem változott")
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        if not self._ended:
+            self._ended = True
+            for timer in (self._feeder, self._sampler, self._opener, self._hider):
+                timer.stop()
+            self.closed.emit()
+            self.deleteLater()
 
 
 class TransferTab(QToolButton):
