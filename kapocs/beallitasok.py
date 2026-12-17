@@ -6,6 +6,8 @@ from PyQt6.QtWidgets import QKeySequenceEdit
 from .frissites import *  # noqa: F401,F403
 from .zar import *  # noqa: F401,F403
 from .kezdolap_gyors import QuickActionsCard
+from .desktop import RUN_MODE_KEY
+from .letoltes_vezerlok import BY_TYPE_KEY, TYPE_FOLDERS
 from .elo_beszelgetes import READ_MINUTES_KEY, read_minutes
 from .naptar import HU_HOLIDAYS  # noqa: F401
 from .naptar_iras import CalendarLinkDialog, linked
@@ -69,7 +71,7 @@ def import_settings(st, path: str) -> int:
     n = 0
     for k, v in vals.items():
         if isinstance(k, str) and not _skip(k):
-            if k == "save/dir" and v and not safe_download_folder(os.path.expanduser(str(v))):
+            if (k == "save/dir" or k.startswith("save/type/")) and v and not safe_download_folder(os.path.expanduser(str(v))):
                 continue                           # rejtett vagy rendszermappába ne kerüljenek a kapott fájlok
             st.setValue(k, v)
             n += 1
@@ -79,8 +81,9 @@ def import_settings(st, path: str) -> int:
 
 # ================================================================ beállítások
 class SettingsDialog(QDialog):
-    TABS = ("general", "home", "messaging", "send", "drives", "glass", "about", "vpn")
-    TAB_ALIASES = {"messenger": "messaging", "remote": "send", "nearby": "send"}   # régi nevek
+    TABS = ("general", "home", "messaging", "send", "drives", "glass", "about")
+    TAB_ALIASES = {"messenger": "messaging", "remote": "send", "nearby": "send",      # régi nevek
+                   "vpn": "send"}                          # a Fájlküldés lap egyik része (show_tab odagörget)
 
     def __init__(self, ctrl, parent=None, tab: str = None):
         super().__init__(parent)
@@ -155,6 +158,21 @@ class SettingsDialog(QDialog):
 
         box = QGroupBox("Ablak")
         v = QVBoxLayout(box)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("A Kapocs megjelenése:"))
+        self.run_mode = QComboBox()
+        self.run_mode.addItem("Háttérként, az asztal helyén", "desktop")
+        self.run_mode.addItem("Saját ablakban", "window")
+        self._saved_mode = "desktop" if getattr(ctrl, "desktop_area", None) else "window"
+        self.run_mode.setCurrentIndex(self.run_mode.findData(self._saved_mode))
+        possible = ctrl.desktop_possible()
+        self.run_mode.setEnabled(possible)
+        self.run_mode.setToolTip("A váltáshoz a Kapocs újraindul. A két mód Kezdőlapjának külön elrendezése van, "
+                                 "egyik sem vész el." if possible else
+                                 "A háttérként futó módhoz KDE Plasma Wayland munkamenet kell.")
+        row.addWidget(self.run_mode)
+        row.addStretch(1)
+        v.addLayout(row)
         self.side_expand = QCheckBox("Kicsúszó bal sáv: egérrávitelre a nevek is látszanak")
         self.side_expand.setChecked(ctrl.opt("side_expand", True))
         v.addWidget(self.side_expand)
@@ -189,7 +207,7 @@ class SettingsDialog(QDialog):
         self.icon_look = QComboBox()
         self.icon_look.setToolTip("A bal sáv ikonjain azonnal látszik, máshol a következő indításkor.\n"
                                   "Egyszínű üvegnél a Kezdőlap kártyáinak pereme is megcsillan.\n"
-                                  "Egyszínű üvegnél a jelek színe az „Ikonok színe” gombbal választható.")
+                                  "Egyszínű üvegnél a jelek színe az „Ikonok” gombbal választható.")
         self._saved_icon_look = icon_style()
         for key, label in ICON_STYLES:
             self.icon_look.addItem(label, key)
@@ -360,9 +378,11 @@ class SettingsDialog(QDialog):
 
         box = QGroupBox(f"Frissítés – jelenlegi verzió: {APP_VERSION}")
         v = QVBoxLayout(box)
-        self.update_on_exit = QCheckBox("Telepítse az elérhető frissítést kilépéskor")
+        self.update_on_exit = QCheckBox("Telepítse az elérhető frissítést kilépéskor, és a gép újraindítása vagy leállítása előtt")
         self.update_on_exit.setChecked(ctrl.opt("update_on_exit", False))
-        self.update_on_exit.setToolTip("Akkor fut, ha a Kapocs ténylegesen kilép és nincs folyamatban átvitel vagy letöltés.")
+        self.update_on_exit.setToolTip("Kilépéskor akkor fut, ha a Kapocs ténylegesen kilép, és nincs folyamatban átvitel vagy letöltés.\n"
+                                       "Újraindításnál és leállításnál a Kezdőlap gombjaira vonatkozik. Ha a frissítés nem sikerül\n"
+                                       "vagy másfél percnél tovább tart a letöltése, a gép nélküle indul újra vagy áll le.")
         v.addWidget(self.update_on_exit)
         row = QHBoxLayout()
         b = QPushButton("Frissítés most")
@@ -412,6 +432,35 @@ class SettingsDialog(QDialog):
         reset.clicked.connect(lambda: self.save_dir.setText(downloads_dir()))
         row.addWidget(reset)
         v.addLayout(row)
+        self.by_type = QCheckBox("A letöltések típus szerint külön mappába kerüljenek")
+        self.by_type.setChecked(ctrl.settings.value(BY_TYPE_KEY, False, type=bool))
+        v.addWidget(self.by_type)
+        self.type_box = QWidget()
+        grid = QGridLayout(self.type_box)
+        grid.setContentsMargins(22, 0, 0, 0)
+        self.type_dirs = {}
+        for i, (kind, key) in enumerate(TYPE_FOLDERS):
+            field = self.type_dirs[key] = QLineEdit(str(ctrl.settings.value(key, "") or ""))
+            field.setReadOnly(True)
+            field.setPlaceholderText("az általános mappába")
+            field.setAccessibleName(f"{kind} mappája")
+            grid.addWidget(QLabel(f"{kind}:"), i, 0)
+            grid.addWidget(field, i, 1)
+            pick = QPushButton("Tallózás…")
+            pick.clicked.connect(lambda _=False, f=field, k=kind: self._browse_type_dir(f, k))
+            grid.addWidget(pick, i, 2)
+            back = QPushButton("Kiürítés")
+            back.setToolTip("Ez a típus is az általános mappába kerüljön (a mappához nem nyúl)")
+            back.clicked.connect(field.clear)
+            grid.addWidget(back, i, 3)
+        hint = QLabel("Az új letöltésekre vonatkozik. Ha egy letöltésnek külön helyet adsz, az marad. A torrent továbbra is "
+                      "megkérdezi a helyet, de ezt ajánlja fel. Ha a mappa épp nem érhető el, az általánosba kerül.")
+        hint.setWordWrap(True)
+        hint.setStyleSheet("color: palette(placeholder-text);")
+        grid.addWidget(hint, len(TYPE_FOLDERS), 0, 1, 4)
+        self.type_box.setVisible(self.by_type.isChecked())
+        self.by_type.toggled.connect(self.type_box.setVisible)
+        v.addWidget(self.type_box)
         t.addWidget(box)
         t.addStretch(1)
 
@@ -725,7 +774,10 @@ class SettingsDialog(QDialog):
             g.addWidget(w, 4, 0, 1, 4)
         t.addWidget(box)
 
-        t.addWidget(self._tailscale_box())
+        from .vpn import settings_section
+        self.vpn_box = QGroupBox("VPN a Kapocs böngészőjéhez")
+        self.vpn_path = settings_section(QVBoxLayout(self.vpn_box), ctrl.settings)
+        t.addWidget(self.vpn_box)
 
         box = QGroupBox("Fájlküldés wifin (LocalSend-kompatibilis)")
         v = QVBoxLayout(box)
@@ -910,11 +962,7 @@ class SettingsDialog(QDialog):
         t.addLayout(brow)
         t.addStretch(1)
 
-        from .vpn import settings_tab
-        self.vpn_path = settings_tab(new_tab(mac_tile_icon("lock", "#187a60"), "VPN"), ctrl.settings)
-        tab = self.TAB_ALIASES.get(tab, tab)
-        if tab in self.TABS:
-            self.tabs.setCurrentIndex(self.TABS.index(tab))
+        self.show_tab(tab)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
                                    | QDialogButtonBox.StandardButton.Cancel)
@@ -924,6 +972,18 @@ class SettingsDialog(QDialog):
         buttons.rejected.connect(self.reject)
         lay.addWidget(buttons)
         self._fit_to_screen()
+
+    def show_tab(self, tab):
+        """Lap megnyitása név szerint; a „vpn” a Fájlküldés lapon a VPN részhez görget."""
+        name = self.TAB_ALIASES.get(tab, tab)
+        if name not in self.TABS:
+            return
+        self.tabs.setCurrentIndex(self.TABS.index(name))
+        if tab == "vpn":
+            timer = QTimer(self, singleShot=True, interval=50)      # előbb a lap elrendezése készül el
+            timer.timeout.connect(lambda: self.tabs.currentWidget().verticalScrollBar().setValue(self.vpn_box.y() - 8))
+            timer.timeout.connect(timer.deleteLater)
+            timer.start()
 
     def _fit_to_screen(self):
         """A görgethető fülek miatt a magasságot nekünk kell megadni: a legmagasabb fül, de
@@ -944,155 +1004,6 @@ class SettingsDialog(QDialog):
         if home is not None:
             home.calendar_source_changed()
 
-    def _tailscale_box(self):
-        """Mihez férhet hozzá a telefon házon kívülről (Tailscale). A házi wifire ez nem vonatkozik."""
-        from .web import AWAY_KEY, AWAY_RIGHTS, away_folders, tailscale_ipv4
-        st = self.ctrl.settings
-        box = QGroupBox("Tailscale – mihez férhet hozzá a telefon házon kívülről?")
-        v = QVBoxLayout(box)
-        self.away_on = QCheckBox("Elérhető a Kapocs Tailscale-en keresztül")
-        self.away_on.setChecked(st.value(AWAY_KEY, True, type=bool))
-        v.addWidget(self.away_on)
-        inner = QWidget()
-        columns = QHBoxLayout(inner)
-        columns.setContentsMargins(22, 0, 0, 0)
-        columns.setSpacing(24)
-        iv = QVBoxLayout()
-        columns.addLayout(iv, 1)
-        columns.addLayout(self._away_cards_column(), 1)
-        self.away_checks = {}
-        self.away_list = QListWidget()
-        self.away_list.setFixedHeight(112)
-        chosen = {os.path.realpath(p): p for p in away_folders(st)}
-        for name, path in self.ctrl.web.roots():
-            label = name if path in name or short_path(path) in name else f"{name} ({short_path(path)})"
-            self._away_item(label, path, chosen.pop(os.path.realpath(path), None) is not None)
-        for path in chosen.values():                     # külön hozzáadott mappa, vagy most nem csatolt meghajtó
-            self._away_item(short_path(path) + ("" if os.path.isdir(path) else " (most nem elérhető)"), path, True)
-        for key, default, text in AWAY_RIGHTS:
-            check = QCheckBox(text)
-            check.setChecked(st.value(f"tailscale/{key}", default, type=bool))
-            self.away_checks[key] = check
-            iv.addWidget(check)
-            if key == "files":
-                iv.addWidget(self.away_list)
-                self.away_add = QPushButton("Mappa hozzáadása…")
-                self.away_add.clicked.connect(self._pick_away_folder)
-                iv.addWidget(self.away_add, 0, Qt.AlignmentFlag.AlignLeft)
-                hint = QLabel("Csak a kipipált mappák és a bennük lévők érhetők el. "
-                              "A hozzáadott mappa a pipa kivételével kerül le a listáról.")
-                hint.setWordWrap(True)
-                hint.setStyleSheet("color: palette(placeholder-text);")
-                iv.addWidget(hint)
-        iv.addStretch(1)
-        v.addWidget(inner)
-        self.away_checks["home"].toggled.connect(self.away_cards_box.setEnabled)
-        self.away_cards_box.setEnabled(self.away_checks["home"].isChecked())
-        files, upload = self.away_checks["files"], self.away_checks["upload"]
-        for w in (self.away_list, upload):
-            w.setEnabled(files.isChecked())
-            files.toggled.connect(w.setEnabled)
-        inner.setEnabled(self.away_on.isChecked())
-        self.away_on.toggled.connect(inner.setEnabled)
-        info = QLabel()
-        info.setWordWrap(True)
-        info.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        info.setStyleSheet("color: palette(placeholder-text);")
-        v.addWidget(info)
-
-        def show_state():
-            ip = tailscale_ipv4()
-            state = (f"✓ A Tailscale fut, a gép címe: {ip}" if ip else
-                     "A Tailscale most nem fut ezen a gépen. Telepítés: sudo pacman -S tailscale, majd "
-                     "sudo systemctl enable --now tailscaled és sudo tailscale up")
-            text = (state + "\nA Telefon oldalon a „Kapocs a telefon böngészőjében” is legyen bekapcsolva. "
-                    "A rejtett fájlok sosem érhetők el. A házi wifin a párosított telefon mindent elér.")
-            if info.text() != text:
-                info.setText(text)
-        show_state()
-        self.away_state_timer = QTimer(box, interval=3000)   # nyitva hagyott beállításoknál is a mostani állapot
-        self.away_state_timer.timeout.connect(lambda: show_state() if info.isVisible() else None)
-        self.away_state_timer.start()
-        return box
-
-    def _away_cards_column(self):
-        """A jobb oldali oszlop: a Kezdőlap minden kártyája (a rejtettek is), pipával."""
-        from .telefon_kartyak import card_choices, card_chosen, chosen_cards
-        self.away_cards_box = QWidget()
-        cv = QVBoxLayout(self.away_cards_box)
-        cv.setContentsMargins(0, 0, 0, 0)
-        cv.addWidget(QLabel("A Kezdőlap kártyái a telefonon:"))
-        self.away_cards = QListWidget()
-        self.away_cards.setMinimumHeight(260)
-        chosen = chosen_cards(self.ctrl.settings)
-        for cid, label in card_choices(self.ctrl):
-            it = QListWidgetItem(label)
-            it.setData(Qt.ItemDataRole.UserRole, cid)
-            it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            it.setCheckState(Qt.CheckState.Checked if card_chosen(cid, chosen) else Qt.CheckState.Unchecked)
-            self.away_cards.addItem(it)
-        # a most nem létező (pl. kihúzott meghajtó) kártyák pipája megmarad
-        known = {self.away_cards.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.away_cards.count())}
-        self.away_cards_missing = sorted((chosen or set()) - known)
-        cv.addWidget(self.away_cards, 1)
-        row = QHBoxLayout()
-        for text, state in (("Mind", Qt.CheckState.Checked), ("Egyik sem", Qt.CheckState.Unchecked)):
-            button = QPushButton(text)
-            button.clicked.connect(lambda _, value=state: [self.away_cards.item(i).setCheckState(value)
-                                                           for i in range(self.away_cards.count())])
-            row.addWidget(button)
-        row.addStretch(1)
-        cv.addLayout(row)
-        column = QVBoxLayout()
-        column.addWidget(self.away_cards_box)
-        return column
-
-    def _pick_away_folder(self):
-        path = QFileDialog.getExistingDirectory(self, "Melyik mappa legyen elérhető a telefonról?",
-                                                os.path.expanduser("~"))
-        if path:
-            error = self._add_away_folder(path)
-            if error:
-                QMessageBox.information(self, APP_NAME, error)
-
-    def _add_away_folder(self, path) -> str:
-        """Egy mappa felvétele kipipálva (ha már a listán van, csak a pipa); hibaüzenet vagy ""."""
-        real = os.path.realpath(path)
-        if real == "/" or any(part.startswith(".") for part in real.split(os.sep)):
-            return "A teljes fájlrendszer és a rejtett mappák nem tehetők elérhetővé, mert jelszavak és kulcsok lehetnek bennük."
-        item = next((it for it in map(self.away_list.item, range(self.away_list.count()))
-                     if os.path.realpath(it.data(Qt.ItemDataRole.UserRole)) == real), None)
-        if item is None:
-            self._away_item(short_path(path), path, True)
-            item = self.away_list.item(self.away_list.count() - 1)
-        item.setCheckState(Qt.CheckState.Checked)
-        self.away_checks["files"].setChecked(True)
-        self.away_list.scrollToItem(item)
-        return ""
-
-    def _away_item(self, label, path, checked):
-        it = QListWidgetItem(label)
-        it.setData(Qt.ItemDataRole.UserRole, path)
-        it.setToolTip(path)
-        it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-        it.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
-        self.away_list.addItem(it)
-
-    def _save_tailscale(self, st):
-        from .telefon_kartyak import CARDS_KEY
-        from .web import AWAY_FOLDERS_KEY, AWAY_KEY
-        st.setValue(AWAY_KEY, self.away_on.isChecked())
-        for key, check in self.away_checks.items():
-            st.setValue(f"tailscale/{key}", check.isChecked())
-        items = [self.away_list.item(i) for i in range(self.away_list.count())]
-        st.setValue(AWAY_FOLDERS_KEY, json.dumps([it.data(Qt.ItemDataRole.UserRole) for it in items
-                                                  if it.checkState() == Qt.CheckState.Checked], ensure_ascii=False))
-        cards = [self.away_cards.item(i) for i in range(self.away_cards.count())]
-        st.setValue(CARDS_KEY, json.dumps([it.data(Qt.ItemDataRole.UserRole) for it in cards
-                                           if it.checkState() == Qt.CheckState.Checked]
-                                          + self.away_cards_missing, ensure_ascii=False))
-        st.sync()                                        # a webszerver a következő kérésnél már ezt lássa
-
     def accept(self):
         """Mentés: az ablak maga menti a beállításokat (a hívónak nem kell külön)."""
         try:
@@ -1100,6 +1011,14 @@ class SettingsDialog(QDialog):
         except OSError as e:
             QMessageBox.warning(self, APP_NAME, f"Nem sikerült menteni az automatikus indítást:\n{e}")
         super().accept()
+
+    def _browse_type_dir(self, field, kind):
+        from .letoltes import safe_download_folder
+        d = QFileDialog.getExistingDirectory(self, f"Hova kerüljön: {kind}", field.text() or self.save_dir.text())
+        if d and not safe_download_folder(d):
+            QMessageBox.warning(self, APP_NAME, "Ebbe a mappába nem lehet letölteni.")
+        elif d:
+            field.setText(d)
 
     def _browse_dir(self):
         d = QFileDialog.getExistingDirectory(self, "Hova kerüljenek a kapott fájlok?",
@@ -1245,6 +1164,7 @@ class SettingsDialog(QDialog):
         """Csak a mintán látszik; a többi üvegre a Mentés viszi át."""
         self.ink = {"text": text, "icon": icon}
         if self.page_pane.isChecked():                   # az oldalakon is azonnal látszik
+            self._show_page()
             self._shade_timer.start()
         for key, color in self.ink.items():
             self.ink_buttons[key].setIcon(QIcon(self._swatch(color, color)))
@@ -1372,9 +1292,10 @@ class SettingsDialog(QDialog):
         row = QHBoxLayout(box)
         row.setContentsMargins(0, 0, 0, 0)
         self.page_buttons = {}
-        for key, label in (("text", "Betűk színe"), ("icon", "Ikonok színe")):
+        for key, label in (("text", "Szöveg"), ("icon", "Ikonok")):
             b = QPushButton(label)
-            b.setToolTip("A Kezdőlapon és a többi oldalon. A színes ikonok és a felugró ablakok nem változnak.")
+            b.setAccessibleName("Az oldalak betűinek színe" if key == "text" else "Az oldalak ikonjainak színe")
+            b.setToolTip("A szöveg vagy az ikonok színe a Kezdőlapon és a többi oldalon. A színes ikonok és a felugró ablakok nem változnak.")
             self._color_menu(b, "Az oldalak betűinek színe" if key == "text" else "Az oldalak ikonjainak színe",
                              lambda color, k=key: self._set_page(**{k: color}), lambda k=key: self.page_colors[k],
                              theme=True)
@@ -1411,9 +1332,11 @@ class SettingsDialog(QDialog):
         return box
 
     def _show_page(self):
-        for key, b in self.page_buttons.items():
-            color = self.page_colors[key]
-            b.setIcon(QIcon(self._swatch(color, color)) if color else QIcon())
+        shared = getattr(self, "ink", {}) if hasattr(self, "page_pane") and self.page_pane.isChecked() else {}
+        theme = {"text": self.palette().text().color().name(), "icon": "#C9D3DA" if is_dark() else "#5D6166"}
+        for key, b in self.page_buttons.items():             # választás nélkül is a most látható szín van rajta
+            color = self.page_colors[key] or shared.get(key) or theme[key]
+            b.setIcon(QIcon(self._swatch(color, color)))
         tint_color = self.page_colors["tint"]
         index = self.page_tint.findData(tint_color)
         last = self.page_tint.count() - 1
@@ -1522,6 +1445,9 @@ class SettingsDialog(QDialog):
         else:
             st.remove(PROFILE_KEY)
         d = os.path.normpath(self.save_dir.text().strip() or downloads_dir())
+        st.setValue(BY_TYPE_KEY, self.by_type.isChecked())
+        for key, field in self.type_dirs.items():
+            st.setValue(key, field.text())
         st.setValue("save/dir", "" if d == os.path.normpath(downloads_dir()) else d)
         self.ctrl.save_dir_changed()
         self.ctrl.set_trusted_devices(self.trusted)
@@ -1621,7 +1547,6 @@ class SettingsDialog(QDialog):
         dl = getattr(self.ctrl, "downloads", None)
         if dl is not None and dl._torrents is not None:
             dl._torrents.apply_limits(st)
-        self._save_tailscale(st)
         st.setValue("opt/clip_auto", self.clip_auto.isChecked())
         alias = self.alias.text().strip()
         if alias and alias != self.ctrl.ls_alias():
@@ -1653,7 +1578,18 @@ class SettingsDialog(QDialog):
             for svc in self.ctrl.services:
                 svc.view.setZoomFactor(new_zoom)
                 st.setValue(f"zoom/{svc.key}", new_zoom)
+        mode_changed = self.run_mode.currentData() != self._saved_mode
+        if mode_changed:
+            st.setValue(RUN_MODE_KEY, self.run_mode.currentData())
+            st.sync()
+            self.ctrl.mode_changed = True
         self.ctrl.set_autostart(self.autostart.isChecked(), self.hidden.isChecked())
+        if mode_changed:
+            self._saved_mode = self.run_mode.currentData()
+            if confirm(self, "A Kapocs az újraindítása után " + ("háttérként" if self._saved_mode == "desktop"
+                                                                 else "saját ablakban") + " fut.\nÚjraindítod most?"):
+                QTimer.singleShot(200, self.ctrl.restart_after_settings)
+            return
         if svc_changed:
             # a csevegők listája induláskor épül fel: újraindítás kell hozzá
             if confirm(self, "A bal sáv csevegői a Kapocs újraindítása után változnak.\n"

@@ -31,13 +31,22 @@ def test_profile():
 
 
 def test_settings(shared_ctrl, tmp_path):
+    from PyQt6.QtCore import QPoint
+    from PyQt6.QtTest import QTest
     from kapocs.vpn import PROFILE_KEY
     from kapocs.beallitasok import SettingsDialog, export_settings
     ctrl = shared_ctrl
     path = tmp_path / "vpn.conf"
     path.write_text(config())
     form = SettingsDialog(ctrl, None, "vpn")
-    assert form.tabs.tabText(form.tabs.currentIndex()) == "VPN"
+    form.resize(900, 500)
+    form.show()
+    assert form.tabs.currentIndex() == form.TABS.index("send")               # már nem külön lap
+    assert "VPN" not in [form.tabs.tabText(i) for i in range(form.tabs.count())]
+    assert form.tabs.count() == len(form.TABS)
+    QTest.qWait(150)
+    view = form.tabs.currentWidget().viewport()
+    assert 0 <= form.vpn_box.mapTo(view, QPoint(0, 0)).y() < view.height() / 2       # oda is görgetett
     form.vpn_path.setText(str(path))
     form.accept()
     assert ctrl.settings.value(PROFILE_KEY) == str(path)

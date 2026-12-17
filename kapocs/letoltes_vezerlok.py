@@ -20,12 +20,38 @@ def category(item):
     if kind == "torrent":
         return "Torrent"
     name = getattr(item, "final_name", "") or item.name or urlsplit(item.url).path
+    return "Videó" if kind == "video" else category_of_name(name)
+
+
+def category_of_name(name):
     name = name.lower()
-    if kind == "video" or name.endswith((".mp4", ".mkv", ".avi", ".mov", ".webm", ".m4v", ".wmv")):
+    if name.endswith((".mp4", ".mkv", ".avi", ".mov", ".webm", ".m4v", ".wmv")):
         return "Videó"
     if name.endswith((".zip", ".rar", ".7z", ".tar", ".gz", ".xz", ".bz2", ".tgz", ".zst")):
         return "Archívum"
     return "Egyéb"
+
+
+# Választható: a letöltések típus szerint külön mappába (Beállítások → Általános)
+BY_TYPE_KEY = "save/by_type"
+TYPE_FOLDERS = (("Videó", "save/type/video"), ("Archívum", "save/type/archive"), ("Torrent", "save/type/torrent"))
+
+
+def type_folder(kind: str) -> str:
+    """A típushoz választott mappa; "" ha nincs ilyen, ki van kapcsolva, vagy most nem írható (pl. lecsatolt lemez)."""
+    from .letoltes import safe_download_folder
+    st = QSettings(APP_ID, APP_ID)
+    key = dict(TYPE_FOLDERS).get(kind)
+    if key is None or not st.value(BY_TYPE_KEY, False, type=bool):
+        return ""
+    return safe_download_folder(str(st.value(key, "") or ""))
+
+
+def sorted_folder(folder: str, name: str) -> str:
+    """Hova kerüljön egy fájl: csak az általános mentési mappába szánt letöltést rendezi, a külön megadott hely marad."""
+    if os.path.realpath(folder) != os.path.realpath(save_dir()):
+        return folder
+    return type_folder(category_of_name(name)) or folder
 
 
 class DownloadGrid(QScrollArea):
@@ -238,5 +264,6 @@ class DownloadTools(QFrame):
         if success and not getattr(self.page.ctrl, "locked", False):
             if confirm(self.window(), "A letöltések elkészültek. Leállítod a számítógépet? A visszaosztás is leáll."):
                 from .rendszer import power_action
-                if not mgr.active() and not mgr.closing and not power_action("shutdown"):
+                power = getattr(self.page.ctrl, "power", power_action)      # a vezérlő előbb frissíti a Kapocsot, ha kell
+                if not mgr.active() and not mgr.closing and not power("shutdown"):
                     QMessageBox.warning(self, APP_NAME, "A leállítás nem sikerült.")

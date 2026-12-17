@@ -118,14 +118,13 @@ class Probe(QObject):
             self.proc.waitForFinished(1000)
 
 
-def settings_tab(layout, settings):
+def settings_section(layout, settings):
     def note(text):
         label = QLabel(text)
         label.setWordWrap(True)
         layout.addWidget(label)
         return label
 
-    note("<h2>VPN a Kapocs böngészőjéhez</h2>")
     note("A webkártya VPN gombja külön ablakot nyit. Csak az abban megnyitott lapok és "
          "letöltések használják a VPN-t. A normál kártyák és a gép többi programja változatlanul működik.")
     note("<b>Kaspersky Premium</b> • My Kaspersky → VPN → Otthoni hálózat → "
@@ -176,7 +175,6 @@ def settings_tab(layout, settings):
     refresh()
     note("A Mentés csak az elérési utat tárolja. Az Elfelejtés a fájlt nem törli. "
          "A Kaspersky profilja 24 óra inaktivitás után lejárhat. Ilyenkor készíts újat.")
-    layout.addStretch()
     return field
 
 
@@ -188,7 +186,7 @@ def start(card):
     path = str(card.settings.value(PROFILE_KEY, "") or "")
     error = check(path)
     if error:
-        QMessageBox.information(card, "VPN beállítása", error + "\nBeállítások → VPN")
+        QMessageBox.information(card, "VPN beállítása", error + "\nBeállítások → Fájlküldés → VPN")
         window = card.window()
         if hasattr(window, "open_settings"):
             window.open_settings("vpn")

@@ -298,42 +298,53 @@ def test_telefonos_kartyak(shared_ctrl, app):
         st.remove(CARDS_KEY)
 
 
-def test_tailscale_a_beallitasokban(shared_ctrl, app, tmp, monkeypatch):
+def test_tailscale_a_telefon_oldalon(shared_ctrl, app, tmp, monkeypatch):
     from kapocs.beallitasok import SettingsDialog
-    from kapocs.common import Qt
+    from kapocs.telefon_tailscale import TailscaleCard
     from kapocs.web import away_folders, away_rights
-    st = shared_ctrl.settings
+    st, w = shared_ctrl.settings, shared_ctrl.window
+    lay = w.phone_page.lay
+    assert lay.indexOf(w.phone_page.web_card) < lay.indexOf(w.phone_page.tailscale) < lay.indexOf(w.vacuum_page)
     monkeypatch.setattr(shared_ctrl.web, "roots", lambda: [("Saját mappa", tmp), ("Filmek", "/nincs/Filmek")])
     st.setValue("tailscale/folders", json.dumps(["/nincs/kihuzott"]))
-    d = SettingsDialog(shared_ctrl)
+    d = TailscaleCard(shared_ctrl)
     try:
+        app.processEvents()
+        assert st.value("tailscale/cards") is None and st.value("tailscale/home") is None    # a betöltés nem ment
         assert d.away_on.isChecked() and not d.away_checks["files"].isChecked()
-        assert not d.away_list.isEnabled() and d.away_list.count() == 3
+        assert not d.away_list.isEnabled() and len(d.away_list.rows) == 3
         d.away_checks["files"].setChecked(True)
         assert d.away_list.isEnabled()
-        d.away_list.item(1).setCheckState(Qt.CheckState.Checked)
-        d._save_tailscale(st)
+        d.away_list.rows[1].setChecked(True)
+        app.processEvents()                                               # nincs Mentés gomb: magától mentődik
         assert away_rights(st) == {"downloads", "home", "files"}
         assert away_folders(st) == ["/nincs/Filmek", "/nincs/kihuzott"]   # a kihúzott meghajtó pipája megmaradt
+        assert st.value("tailscale/cards") is None                        # a kártyákhoz nem nyúltunk
         extra = os.path.join(tmp, "Sorozatok")
         os.makedirs(extra)
         d.away_checks["files"].setChecked(False)
-        assert d._add_away_folder(extra) == "" and d._add_away_folder(extra) == ""
-        assert d.away_list.count() == 4 and d.away_checks["files"].isChecked()     # kétszer nem kerül fel
-        assert d._add_away_folder("/") and d._add_away_folder(os.path.join(tmp, ".ssh"))
-        cards = {d.away_cards.item(i).data(Qt.ItemDataRole.UserRole): d.away_cards.item(i)
-                 for i in range(d.away_cards.count())}
-        assert cards["cpu"].checkState() == Qt.CheckState.Checked and "programs" in cards and "history" in cards
-        cards["cpu"].setCheckState(Qt.CheckState.Unchecked)
-        cards["programs"].setCheckState(Qt.CheckState.Checked)
+        assert d.add_folder(extra) == "" and d.add_folder(extra) == ""
+        assert len(d.away_list.rows) == 4 and d.away_checks["files"].isChecked()     # kétszer nem kerül fel
+        assert d.add_folder("/") and d.add_folder(os.path.join(tmp, ".ssh"))
+        cards = {row.key: row for row in d.away_cards.rows}
+        assert cards["cpu"].isChecked() and "programs" in cards and "history" in cards
+        cards["cpu"].setChecked(False)
+        cards["programs"].setChecked(True)
         d.away_checks["home"].setChecked(False)
         assert not d.away_cards.isEnabled()
-        d._save_tailscale(st)
-        assert extra in away_folders(st)
+        d.load()                                                          # az újratöltés előbb elmenti a függőt
+        assert extra in away_folders(st) and not d.away_checks["home"].isChecked()
         saved = json.loads(st.value("tailscale/cards"))
         assert "programs" in saved and "cpu" not in saved and "mem" in saved
+        d.away_on.setChecked(False)                                       # a tiltás is rögtön érvényes
+        app.processEvents()
+        assert away_rights(st) == frozenset() and not d.inner.isEnabled()
+        before = {k: st.value(k) for k in st.allKeys() if k.startswith("tailscale/")}
+        s = SettingsDialog(shared_ctrl)                                   # a Beállítások már nem írja felül
+        s.save()
+        s.deleteLater()
+        assert before == {k: st.value(k) for k in st.allKeys() if k.startswith("tailscale/")}
     finally:
-        d.reject()
         d.deleteLater()
         for key in st.allKeys():
             if key.startswith("tailscale/"):

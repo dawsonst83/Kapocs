@@ -1,13 +1,13 @@
-"""Duplikált fájlok keresése egy megadott mappában vagy egész meghajtón (képek, videók vagy minden).
+"""Duplikált fájlok keresése egy vagy több mappában, akár egész meghajtókon (képek, videók vagy minden).
 Tartalom szerint hasonlít: előbb méret, aztán az eleje+vége, végül a teljes fájl ellenőrzőösszege
-(BLAKE2) – így az átnevezett másolatokat is megtalálja. A törlés végleges; ha egy csoportból
+(BLAKE2) – így az átnevezett másolatokat is megtalálja. A törlés a Kukába vagy végleges; ha egy csoportból
 minden példány ki van jelölve, arra külön figyelmeztet."""
 import html
 from .kezdolap import *  # noqa: F401,F403
 from .fajlkezelo import *  # noqa: F401,F403
 from . import uvegtores, vagott_videok
 import hashlib as _hashlib
-from PyQt6.QtWidgets import QTreeWidget, QTreeWidgetItem, QHeaderView, QComboBox, QGridLayout
+from PyQt6.QtWidgets import QTreeWidget, QTreeWidgetItem, QHeaderView, QComboBox, QGridLayout, QAbstractItemView, QListView, QTreeView
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".heif", ".bmp", ".tif", ".tiff",
              ".raw", ".cr2", ".cr3", ".nef", ".arw", ".dng", ".orf", ".rw2", ".avif", ".jxl"}
@@ -18,6 +18,7 @@ KINDS = [("Képek", IMAGE_EXT, 1),
          ("Minden fájl (100 KB fölött)", None, 100 * 1024)]
 SKIP_DIRS = {"/proc", "/sys", "/dev", "/run", "/tmp", "/var/lib/docker"}
 PART = 64 * 1024
+ROWS_SHOWN = 3                   # ennyi sor előnézet és ennyi csoport látszik egyszerre, a többihez görgetni kell
 TILE_COLS = 4                    # az előnézetben soronként ennyi példány (a többi új sorba kerül)
 SIZE_ROLE = Qt.ItemDataRole.UserRole + 1
 NOTE_ROLE = Qt.ItemDataRole.UserRole + 2
@@ -58,16 +59,28 @@ def _hash(path, part=False):
     return h.hexdigest()
 
 
-def collect_files(root, exts=None, min_size=1, progress=None, stop=None):
-    """[(útvonal, méret, módosítás)] a root alatt; a hard linkek közül csak az egyik. None: megállították."""
+def _walk_roots(roots):
+    """os.walk több helyen egymás után; az egymásba eső helyek közös részét csak egyszer járja be."""
+    seen = set()
+    for root in roots:
+        root = os.path.normpath(root)
+        if root in seen:
+            continue
+        skip = SKIP_DIRS | foreign_mounts(root)      # külső lemez, mentés: csak ha külön is kiválasztották
+        for dirpath, dirs, files in os.walk(root, onerror=lambda e: None):
+            seen.add(dirpath)
+            dirs[:] = [d for d in dirs if (p := os.path.join(dirpath, d)) not in skip and p not in seen
+                       and not os.path.islink(p)]
+            yield dirpath, files
+
+
+def collect_files(roots, exts=None, min_size=1, progress=None, stop=None):
+    """[(útvonal, méret, módosítás)] a roots alatt (egy útvonal vagy több listában); a hard linkek közül csak
+    az egyik. None: megállították."""
     out, seen_inode = [], set()
-    root = os.path.normpath(root)
-    skip = SKIP_DIRS | foreign_mounts(root)          # külső lemez, mentés: nem hasonlítjuk a rendszerhez
-    for dirpath, dirs, files in os.walk(root, onerror=lambda e: None):
+    for dirpath, files in _walk_roots([roots] if isinstance(roots, str) else roots):
         if stop is not None and stop.is_set():
             return None
-        dirs[:] = [d for d in dirs if os.path.join(dirpath, d) not in skip
-                   and not os.path.islink(os.path.join(dirpath, d))]
         for n in files:
             if exts is not None and os.path.splitext(n)[1].lower() not in exts:
                 continue
@@ -88,11 +101,12 @@ def collect_files(root, exts=None, min_size=1, progress=None, stop=None):
     return out
 
 
-def find_duplicates(root, exts=None, min_size=1, progress=None, stop=None):
-    """Duplikátum-csoportok: [[útvonal, …], …] – minden csoportban azonos tartalmú fájlok,
+def find_duplicates(roots, exts=None, min_size=1, progress=None, stop=None):
+    """Duplikátum-csoportok: [[útvonal, …], …] – minden csoportban azonos tartalmú fájlok
+    (a roots egy útvonal vagy több listában: a különböző helyeken lévőket egymással is összeveti),
     a legrégebbi (módosítási idő), azon belül a legrövidebb útvonal elöl.
     progress(szöveg, kész, összes); stop: threading.Event a megszakításhoz."""
-    found = collect_files(root, exts, min_size, progress, stop)
+    found = collect_files(roots, exts, min_size, progress, stop)
     if found is None:
         return []
     by_size = {}
@@ -283,6 +297,23 @@ class _Tile(QFrame):
         open_file(self.path)
 
 
+def pick_folders(parent, title, start):
+    """Mappaválasztó, amelyben Ctrl-lal vagy Shifttel egyszerre több mappa is kijelölhető. A rendszer saját ablaka
+    ezt mappáknál nem engedi, ezért ez a Qt-é."""
+    dialog = QFileDialog(parent, title, start)
+    dialog.setFileMode(QFileDialog.FileMode.Directory)
+    dialog.setOptions(QFileDialog.Option.DontUseNativeDialog | QFileDialog.Option.ShowDirsOnly)
+    label = QFileDialog.DialogLabel
+    for which, text in ((label.Accept, "Kiválasztás"), (label.Reject, "Mégse"), (label.LookIn, "Hely:"),
+                        (label.FileName, "Mappák:"), (label.FileType, "Típus:")):
+        dialog.setLabelText(which, text)
+    for view in dialog.findChildren(QListView, "listView") + dialog.findChildren(QTreeView, "treeView"):
+        view.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+    picked = dialog.selectedFiles() if dialog.exec() else []
+    dialog.deleteLater()
+    return picked
+
+
 class _DupBridge(QObject):
     progress = pyqtSignal(str, int, int)
     done = pyqtSignal(list)
@@ -302,21 +333,32 @@ class DupCard(HCard):
         self.bridge.thumb.connect(self._thumb_ready)
         self.tiles, self.preview_gen = [], 0
         self.breaking = None                          # a most futó üvegtörés
-        hint = QLabel("Add meg, hol keressen: egy mappát vagy egy egész meghajtót. "
+        hint = QLabel("Add meg, hol keressen: egy vagy több mappát, akár egész meghajtókat. A Tallózásnál Ctrl-lal vagy "
+                      "Shifttel egyszerre több mappát is kijelölhetsz. "
                       "A fájlokat tartalom szerint hasonlítja össze, így az átnevezett másolatokat is megtalálja.")
         hint.setProperty("muted", True)
         hint.setWordWrap(True)
         self.lay.addWidget(hint)
 
+        self.places = []                              # a listához adott helyek; üresen csak a mező számít
+        self.places_box = QWidget()
+        self.places_lay = QVBoxLayout(self.places_box)
+        self.places_lay.setContentsMargins(0, 0, 0, 0)
+        self.places_lay.setSpacing(2)
+        self.places_box.hide()
+        self.lay.addWidget(self.places_box)
+
         row = QHBoxLayout()
         self.path = QLineEdit(os.path.expanduser("~"))
         self.path.setPlaceholderText("Mappa vagy meghajtó, pl. /mnt/samsung")
+        self.path.setToolTip("Enter: hozzáadás a keresési helyekhez")
+        self.path.returnPressed.connect(self._add_typed)
         row.addWidget(self.path, 1)
         b = QPushButton("Tallózás…")
         b.clicked.connect(self._browse)
         row.addWidget(b)
         self.drive = QComboBox()
-        self.drive.setToolTip("Egy egész meghajtó kiválasztása")
+        self.drive.setToolTip("Egy egész meghajtó hozzáadása")
         self.drive.activated.connect(self._pick_drive)
         row.addWidget(self.drive)
         self.lay.addLayout(row)
@@ -348,6 +390,21 @@ class DupCard(HCard):
         self.bar.hide()
         self.lay.addWidget(self.bar)
 
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(QLabel("Ez maradjon meg:"))
+        self.keep = QComboBox()
+        self.keep.setToolTip("A csoportokból melyik példány maradjon. Ha egy csoportnak nincs példánya a választott "
+                             "mappában,\nabból a legrégebbi marad. Váltáskor a pipák újra beállnak.")
+        self.keep.activated.connect(self._keep_chosen)
+        self.keep_folder = ""                         # "": a legrégebbi marad
+        row.addWidget(self.keep)
+        row.addStretch(1)
+        self.keep_row = QWidget()
+        self.keep_row.setLayout(row)
+        self.keep_row.hide()
+        self.lay.addWidget(self.keep_row)
+
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels(["Fájl", "Méret", "Módosítva"])
         self.tree.setMinimumHeight(170)
@@ -371,8 +428,6 @@ class DupCard(HCard):
         self.prev_scroll = QScrollArea()
         self.prev_scroll.setWidgetResizable(True)
         self.prev_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.prev_scroll.setMinimumHeight(THUMB_H + 160)
-        self.prev_scroll.setMaximumHeight(2 * (THUMB_H + 140))
         self.prev_scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
         self.prev_body = QWidget()
         self.prev_col = QVBoxLayout(self.prev_body)
@@ -387,6 +442,10 @@ class DupCard(HCard):
         self.sel = QLabel("")
         self.sel.setProperty("muted", True)
         row.addWidget(self.sel, 1)
+        self.trash_btn = QPushButton("Kijelöltek a Kukába")
+        self.trash_btn.setToolTip("Onnan visszahozhatók. A hely a Kuka ürítésekor szabadul fel.")
+        self.trash_btn.clicked.connect(lambda: self.remove(False))
+        row.addWidget(self.trash_btn)
         self.del_btn = QPushButton("Kijelöltek végleges törlése")
         self.del_btn.clicked.connect(lambda: self.remove())
         row.addWidget(self.del_btn)
@@ -406,33 +465,82 @@ class DupCard(HCard):
     def _pick_drive(self, i):
         p = self.drive.itemData(i)
         if p:
-            self.path.setText(p)
+            self.add_places([p])
         self.drive.setCurrentIndex(0)
 
     def _browse(self):
-        d = QFileDialog.getExistingDirectory(self.window(), "Hol keressek duplikátumokat?",
-                                             self.path.text() or os.path.expanduser("~"))
-        if d:
-            self.path.setText(d)
+        start = os.path.expanduser(self.path.text().strip())
+        if not start and self.places:
+            start = os.path.dirname(self.places[-1])      # az előző mellett folytatja
+        self.add_places(pick_folders(self.window(), "Hol keressek duplikátumokat? (Ctrl: több mappa)",
+                                     start or os.path.expanduser("~")))
+
+    def add_places(self, paths):
+        """Helyek a listához. A mezőbe kézzel beírt mappa is megmarad, csak az induló érték tűnik el."""
+        if not paths:
+            return
+        typed = os.path.expanduser(self.path.text().strip())
+        if typed and self.path.isModified() and os.path.isdir(typed):
+            paths = [typed, *paths]
+        self._set_places(self.places + list(paths))
+
+    def _add_typed(self):
+        typed = os.path.expanduser(self.path.text().strip())
+        if not typed:
+            return
+        if os.path.isdir(typed):
+            self._set_places(self.places + [typed])
+        else:
+            self.status.setText(f"⚠ Nincs ilyen mappa: {typed}")
+
+    def _set_places(self, paths):
+        self.places = list(dict.fromkeys(os.path.abspath(p) for p in paths))
+        while self.places_lay.count():
+            w = self.places_lay.takeAt(0).widget()
+            w.hide()
+            w.deleteLater()
+        for p in self.places:
+            line = QWidget()
+            h = QHBoxLayout(line)
+            h.setContentsMargins(0, 0, 0, 0)
+            name = QLabel(p)
+            name.setTextFormat(Qt.TextFormat.PlainText)
+            name.setWordWrap(True)
+            h.addWidget(name, 1)
+            b = QPushButton("Eltávolítás")
+            b.setToolTip("Itt ne keressen (a mappához nem nyúl)")
+            b.clicked.connect(lambda _c=False, p=p: self._set_places([x for x in self.places if x != p]))
+            h.addWidget(b)
+            self.places_lay.addWidget(line)
+        self.places_box.setVisible(bool(self.places))
+        self.path.setText("" if self.places else os.path.expanduser("~"))
+        self.path.setPlaceholderText("Még egy mappa (nem kötelező)" if self.places else
+                                     "Mappa vagy meghajtó, pl. /mnt/samsung")
 
     def showEvent(self, e):
         super().showEvent(e)
         self._fill_drives()
+        if self.breaking is None:
+            self._fit_heights()                      # a keresés máshol járva is véget érhetett
 
     # --- keresés
     def start(self):
         self._stop_breaking()
-        root = os.path.expanduser(self.path.text().strip())
-        if not os.path.isdir(root):
-            self.status.setText("⚠ Nincs ilyen mappa.")
+        typed = os.path.expanduser(self.path.text().strip())
+        roots = self.places + ([typed] if typed else [])
+        missing = [p for p in roots if not os.path.isdir(p)]
+        if missing or not roots:                         # pl. közben lecsatolt meghajtó: ne keressen félig
+            self.status.setText("⚠ Nincs ilyen mappa" + (": " + ", ".join(missing) if missing else "."))
             return
         _n, exts, min_size = KINDS[self.kind.currentIndex()]
         self.videos = exts is VIDEO_EXT
         cuts = self.videos and vagott_videok.available()
         self.notes, self.unread = {}, 0
+        self.searched = [os.path.abspath(p) for p in roots]
         self.stop_ev = threading.Event()
         self.tree.clear()
         self.tree.hide()
+        self.keep_row.hide()
         self.actions.hide()
         self.preview_gen += 1
         self.prev_scroll.hide()
@@ -451,9 +559,9 @@ class DupCard(HCard):
         def work():
             groups = []
             try:
-                groups = find_duplicates(root, exts, min_size, tell, ev)
+                groups = find_duplicates(roots, exts, min_size, tell, ev)
                 if cuts and not ev.is_set():
-                    files = collect_files(root, exts, min_size, tell, ev) or []
+                    files = collect_files(roots, exts, min_size, tell, ev) or []
                     self.looked = len(files)
                     found, notes, self.unread = vagott_videok.find_cuts([f[0] for f in files], tell, ev)
                     groups = merge_groups(groups, found, notes)
@@ -541,13 +649,15 @@ class DupCard(HCard):
                 ch.setData(0, NOTE_ROLE, note)
                 ch.setData(0, Qt.ItemDataRole.UserRole, p)
                 ch.setData(0, SIZE_ROLE, size)               # összesítéshez: ne kelljen a lemezhez nyúlni
-                ch.setToolTip(0, p + (f"\n{note}" if cuts else "\n(megtartandó – a legrégebbi)" if i == 0 else ""))
+                ch.setToolTip(0, p + (f"\n{note}" if cuts else "\n(a legrégebbi)" if i == 0 else ""))
                 ch.setFlags(ch.flags() | Qt.ItemFlag.ItemIsUserCheckable)
                 ch.setCheckState(0, Qt.CheckState.Unchecked if i == 0 or cuts else Qt.CheckState.Checked)
                 top.addChild(ch)
             self.tree.addTopLevelItem(top)
             top.setExpanded(True)
         self.tree.blockSignals(False)
+        self._fill_keep()
+        self._apply_keep()
         self.tree.show()
         self.actions.show()
         self.build_gallery()
@@ -556,12 +666,53 @@ class DupCard(HCard):
         same, text = len(groups) - cut_groups, []
         if same:
             text.append(f"{same} csoport egyforma fájl – {human_size(waste)} foglalnak a fölösleges példányok. "
-                        "Mindegyikből a legrégebbi marad meg (nincs bepipálva); ezt átállíthatod.")
+                        "Mindegyikből egy példány marad meg (nincs bepipálva); ezt átállíthatod.")
+        self.keep_row.setVisible(bool(same))
         if cut_groups:
             text.append(f"{cut_groups} csoport ugyanaz a felvétel, másképp vágva. A leghosszabb van elöl. Ezekből "
                         "törlésre semmi nincs kijelölve: nézd meg őket, és pipáld be, ami nem kell.")
         self.status.setText("\n".join(text) + extra)
         self._update_sel()
+
+    # --- melyik példány maradjon
+    def _fill_keep(self, extra=""):
+        places = list(dict.fromkeys([p for p in getattr(self, "searched", []) if p != "/"] + [extra or self.keep_folder]))
+        self.keep.clear()
+        self.keep.addItem("a legrégebbi példány", "")
+        for p in places:
+            if p:
+                self.keep.addItem(f"ebben a mappában: {p}", p)
+        self.keep.addItem("Másik mappa…", None)
+        self.keep.setCurrentIndex(max(0, self.keep.findData(self.keep_folder)))
+
+    def _keep_chosen(self, index):
+        folder = self.keep.itemData(index)
+        if folder is None:
+            folder = QFileDialog.getExistingDirectory(self.window(), "Melyik mappában maradjon meg a példány?",
+                                                      self.keep_folder or os.path.expanduser("~"))
+            if not folder:
+                self.keep.setCurrentIndex(max(0, self.keep.findData(self.keep_folder)))
+                return
+        self.keep_folder = os.path.abspath(folder) if folder else ""
+        self._fill_keep()
+        self._apply_keep()
+        self._update_sel()
+
+    def _apply_keep(self):
+        """Csoportonként egy példány marad: a választott mappában lévők közül a legrégebbi, vagy ha ott nincs, akkor
+        az egész csoportból. A másképp vágott videókhoz nem nyúl: azokból te választasz."""
+        inside = self.keep_folder.rstrip("/") + "/"
+        self.tree.blockSignals(True)
+        for i in range(self.tree.topLevelItemCount()):
+            top = self.tree.topLevelItem(i)
+            rows = [top.child(j) for j in range(top.childCount())]
+            paths = [ch.data(0, Qt.ItemDataRole.UserRole) for ch in rows]
+            if not rows or any(p in self.notes for p in paths):
+                continue
+            stay = next((j for j, p in enumerate(paths) if self.keep_folder and p.startswith(inside)), 0)
+            for j, ch in enumerate(rows):
+                ch.setCheckState(0, Qt.CheckState.Unchecked if j == stay else Qt.CheckState.Checked)
+        self.tree.blockSignals(False)
 
     # --- előnézet: a találatok után kattintás nélkül, csoportonként egy sorban
     GALLERY_MAX = 60                                     # ennyi csoport előnézete készül el magától
@@ -578,7 +729,37 @@ class DupCard(HCard):
             self._add_block(self.tree.topLevelItem(i))
         self.prev_col.addStretch(1)
         self.prev_scroll.setVisible(n > 0)
+        self._fit_heights()
         self._load([t.path for t in self.tiles])
+
+    def _fit_heights(self):
+        """A lista és az előnézet akkora, hogy az első három csoport, illetve képsor görgetés nélkül kiférjen.
+        Kevesebb találatnál kisebb. Üvegtörés közben nem hívódik: ott a képeknek a helyükön kell maradniuk."""
+        n = self.tree.topLevelItemCount()
+        if not n:
+            return
+        lines = [self.tree.topLevelItem(i) for i in range(min(n, ROWS_SHOWN))]
+        line = max(self.tree.sizeHintForRow(0), self.tree.fontMetrics().height() + 4)
+        count = sum(1 + min(top.childCount(), TILE_COLS) for top in lines)
+        self.tree.setFixedHeight(max(120, self.tree.header().sizeHint().height() + count * line
+                                     + 2 * self.tree.frameWidth() + 4))
+        margins, height, rows = self.prev_col.contentsMargins(), 0, 0
+        for i in range(self.prev_col.count()):
+            box = self.prev_col.itemAt(i).widget()
+            if box is None or rows >= ROWS_SHOWN:
+                break
+            lay = box.layout()
+            grid = lay.itemAt(1).layout()
+            height += (self.prev_col.spacing() if i else 0) + lay.itemAt(0).sizeHint().height() + lay.spacing()
+            tiles = [grid.itemAt(j).widget() for j in range(grid.count())]
+            for start in range(0, len(tiles), TILE_COLS):
+                if rows >= ROWS_SHOWN:
+                    break
+                height += (grid.verticalSpacing() if start else 0) + max(
+                    t.heightForWidth(t.sizeHint().width()) if t.hasHeightForWidth() else t.sizeHint().height()
+                    for t in tiles[start:start + TILE_COLS])
+                rows += 1
+        self.prev_scroll.setFixedHeight(height + margins.top() + margins.bottom())
 
     def _add_block(self, top, at=None):
         box = QWidget()
@@ -703,6 +884,7 @@ class DupCard(HCard):
                     size += int(ch.data(0, SIZE_ROLE) or 0)
         self.sel.setText(f"Kijelölve: {len(paths)} fájl, {human_size(size)}")
         self.del_btn.setEnabled(bool(paths))
+        self.trash_btn.setEnabled(bool(paths))
 
     def _open_item(self, item, _col):
         p = item.data(0, Qt.ItemDataRole.UserRole)
@@ -746,6 +928,7 @@ class DupCard(HCard):
             self.build_gallery()
         where = "véglegesen törölve" if permanent else "a Kukában"
         self.status.setText(f"✅ {ok} fájl {where} ({human_size(freed)})."
+                            + ("" if permanent or not ok else " A hely a Kuka ürítésekor szabadul fel.")
                             + (f"\n⚠ {len(errs)} nem sikerült: " + "; ".join(errs[:3]) if errs else ""))
         self._update_sel()
         if self.breaking is None:
@@ -754,6 +937,7 @@ class DupCard(HCard):
     def _hide_if_empty(self):
         if not self.tree.topLevelItemCount():
             self.tree.hide()
+            self.keep_row.hide()
             self.actions.hide()
 
     # --- üvegtörés a törölt képek helyén

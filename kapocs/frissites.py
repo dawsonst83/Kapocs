@@ -209,12 +209,14 @@ def backup_version():
         return None
 
 
-def restart_command(show: bool = True, argv=None) -> list:
+def restart_command(show: bool = True, argv=None, drop_mode: bool = False) -> list:
     """Az újraindítás parancsa. show: az új példány ablakkal induljon (a felhasználó kérte), vagy
-    rejtve, a tálcán (háttérben frissült, miközben az ablak nem látszott)."""
+    rejtve, a tálcán (háttérben frissült, miközben az ablak nem látszott).
+    drop_mode: a --window / --desktop kapcsoló nélkül, mert a Beállításokban most választott mód az érvényes."""
     import shlex as _shlex  # noqa: F401
     argv = list(sys.argv if argv is None else argv)
-    args = [a for a in argv[1:] if a != "--hidden"] + ([] if show else ["--hidden"])
+    args = [a for a in argv[1:] if a != "--hidden" and not (
+        drop_mode and (a in ("--window", "--desktop") or a.startswith("--desktop=")))] + ([] if show else ["--hidden"])
     prog = os.path.realpath(argv[0]) if argv else ""
     if prog and not prog.startswith(PKG_DIR + os.sep):
         return [sys.executable, prog] + args              # indító (~/.local/bin/kapocs, inditas.py)
@@ -223,10 +225,10 @@ def restart_command(show: bool = True, argv=None) -> list:
     return [sys.executable, "-c", code] + args
 
 
-def restart_app(show: bool = True):
+def restart_app(show: bool = True, drop_mode: bool = False):
     """Újraindítás: a régi példány kilép, az új 2 mp múlva indul (az egypéldányos zár miatt)."""
     import shlex as _shlex
-    cmd = "sleep 2; exec " + " ".join(_shlex.quote(x) for x in restart_command(show))
+    cmd = "sleep 2; exec " + " ".join(_shlex.quote(x) for x in restart_command(show, drop_mode=drop_mode))
     QProcess.startDetached("sh", ["-c", cmd])
 
 
@@ -237,12 +239,29 @@ class Updater(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.busy = False
+        self._swap = threading.Lock()
+        self._cancelled = self._installing = False
 
     def check(self, install: bool):
         if self.busy:
             return
         self.busy = True
+        self._cancelled = self._installing = False
         threading.Thread(target=self._work, args=(install,), daemon=True).start()
+
+    def cancel(self) -> bool:
+        """A letöltés eldobása. Hamis, ha már a programfájlok cseréje tart: azt meg kell várni, mert félbehagyva
+        a Kapocs nem indulna el."""
+        with self._swap:
+            if self._installing:
+                return False
+            self._cancelled = True
+            return True
+
+    def _begin_swap(self) -> bool:
+        with self._swap:
+            self._installing = not self._cancelled
+            return self._installing
 
     def _emit(self, *a):
         try:
@@ -273,7 +292,10 @@ class Updater(QObject):
                 elif not install or not is_installed_copy():
                     self._emit("available", rv, "")
                 else:
-                    v = _install_from_tarball(_signed_release(rv), expected_version=rv)
+                    data = _signed_release(rv)
+                    if not self._begin_swap():
+                        return                       # közben letelt a várakozás, a gép már leáll
+                    v = _install_from_tarball(data, expected_version=rv)
                     self._emit("installed", v, "")
         except _py_compile.PyCompileError:
             self._emit("error", "", "A letöltött új verzió hibás, ezért nem telepítettem. "

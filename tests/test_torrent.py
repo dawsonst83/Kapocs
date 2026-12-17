@@ -225,7 +225,7 @@ def test_torrent_kartya_a_letoltesek_oldalon(app, tmp):
     page = DownloadsPage(None, m)
     item = m.add_torrent(tpath, dst)
     card = page.cards_by_id[item.id]
-    assert isinstance(card, TorrentCard) and card.badge.text() == "torrent"
+    assert isinstance(card, TorrentCard) and card.badge.text() == "Torrent"
     _wait(app, lambda: item.phase, 3)
     card.refresh()
     assert card.pause_btn.text() == "Szünet" and card.close_btn.text() == "Mégse"
@@ -234,7 +234,7 @@ def test_torrent_kartya_a_letoltesek_oldalon(app, tmp):
     assert card.pause_btn.text() == "Folytatás" and "Szüneteltetve" in card.detail.text()
     item.state = "seeding"
     card.refresh()
-    assert card.badge.text() == "feltöltés" and card.pause_btn.text() == "Leállítás"
+    assert card.badge.text() == "Torrent" and card.pause_btn.text() == "Leállítás" and "feltölt" in card.detail.text()
     assert card.close_btn.text() == "Törlés" and "arány" in card.detail.text()
     item.state = "paused"
     m.remove(item)

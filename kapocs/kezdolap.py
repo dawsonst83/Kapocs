@@ -1585,9 +1585,11 @@ class HomePage(QWidget):
     }
 
     def _power(self, action):
-        if not confirm(self.window(), self.POWER_ASK[action]):
+        version = self.ctrl.power_update(action)
+        first = f"\n\nElőbb feltelepül a Kapocs új verziója ({version})." if version else ""
+        if not confirm(self.window(), self.POWER_ASK[action] + first):
             return
-        if not power_action(action):
+        if not self.ctrl.power(action):
             QMessageBox.warning(self.window(), APP_NAME, "Ezt most nem sikerült végrehajtani.")
 
     # --- tisztítás kártya

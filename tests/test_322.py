@@ -412,6 +412,40 @@ def test_f2_atnevezes(app, tmp, page, monkeypatch):
     assert calls == [(page.local, f"{folder}/egy.txt"), "tomeges"]
 
 
+def test_f2_billentyu_es_a_jobb_klikkes_menu(app, tmp, page, monkeypatch):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from kapocs import ftp_oldal
+    folder = os.path.join(tmp, "nevek")
+    _file(f"{folder}/egy.txt", b"1")
+    _file(f"{folder}/ketto.txt", b"2")
+    page.local.open_place(folder)
+    page.set_active(page.local)
+    calls, labels = [], []
+    monkeypatch.setattr(ftp_oldal.FilePanel, "rename", lambda panel, path: calls.append(path))
+    monkeypatch.setattr(page, "bulk_rename", lambda: calls.append("tomeges"))
+
+    class Menu(ftp_oldal.QMenu):
+        def exec(self, *_):
+            action = next(a for a in self.actions() if "tnevezés" in a.text())
+            labels.append(action.text())
+            action.trigger()
+    monkeypatch.setattr(ftp_oldal, "QMenu", Menu)
+    page.show()
+    page.window().activateWindow()
+    view = page.local.view()
+    view.setFocus()
+    index = page.local.model.index(f"{folder}/egy.txt")
+    assert _wait(app, lambda: view.hasFocus() and view.visualRect(index).isValid())
+    for names, expected in ((["egy.txt"], f"{folder}/egy.txt"), (["egy.txt", "ketto.txt"], "tomeges")):
+        _pick(page.local, *names)
+        QTest.keyClick(view, Qt.Key.Key_F2)
+        page.local._menu(view.visualRect(index).center())
+        assert calls == [expected] * 2
+        calls.clear()
+    assert labels == ["Átnevezés…\tF2", "Tömeges átnevezés…\tF2"]
+
+
 def test_nem_csatlakoztatott_szerverre_nem_ment(app, tmp, page):
     """A szerver csatolási mappája kapcsolat nélkül egy üres helyi mappa: oda nem kerülhet kép."""
     mp = os.path.join(tmp, "m", "NAS")

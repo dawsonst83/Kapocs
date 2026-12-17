@@ -20,6 +20,7 @@ from .web import *  # noqa: F401,F403
 from .telefon import *  # noqa: F401,F403
 from .letoltes import *  # noqa: F401,F403
 from .kepernyokep import ShotJob  # noqa: F401
+from .desktop import RUN_MODE_KEY
 from .ertesitesek import NoticeCenter
 from .uveglap import load_ink
 from .ablak import *  # noqa: F401,F403
@@ -194,6 +195,8 @@ class Controller:
         self.update_peek = False
         self.restart_pending = False
         self.update_on_exit = False
+        self.mode_changed = False                   # a Beállításokban másik megjelenési módot választottak
+        self.power_after = ""                       # frissítés után ez következik: reboot / shutdown
         # Induláskor és futás közben csak ellenőrizzük, hogy van-e új verzió.
         QTimer.singleShot(10000, self.peek_update)
         self.peek_timer = QTimer()
@@ -783,7 +786,7 @@ class Controller:
             return
         prog = os.path.realpath(sys.argv[0])
         exec_line = f'"{prog}"' if os.access(prog, os.X_OK) else f'"{sys.executable}" "{prog}"'
-        if self.desktop_area:
+        if self.desktop_area and not self.settings.value(RUN_MODE_KEY, ""):
             exec_line += f" --desktop={self.desktop_area}"
         if hidden:
             exec_line += " --hidden"
@@ -961,6 +964,9 @@ class Controller:
             state = "latest"
         manual, self.update_manual = self.update_manual, False
         peek, self.update_peek = self.update_peek, False
+        if self.power_after:
+            self._power_after_update(state, version, msg)
+            return
         if self.update_on_exit:
             self.update_on_exit = False
             if state == "installed":
@@ -1048,9 +1054,20 @@ class Controller:
             return
         self._restart_now()
 
+    def restart_after_settings(self):
+        """Újraindítás egy olyan beállítás miatt, amely csak induláskor érvényesül."""
+        self.restart_pending = True
+        if self._busy():
+            self._notify("A Kapocs később indul újra", "Amint véget ér a folyamatban lévő átvitel vagy letöltés.",
+                         self.app_icon, 6000)
+        self._restart_if_idle()
+
+    def desktop_possible(self) -> bool:
+        return bool(self.desktop_area) or _desktop_possible(self.app)
+
     def _restart_now(self):
         self.restart_pending = False
-        restart_app(show=self.window.isVisible())     # tálcán futott: rejtve is marad
+        restart_app(show=self.window.isVisible(), drop_mode=self.mode_changed)     # tálcán futott: rejtve is marad
         self.quitting = True
         if not self.desktop_area:
             self.window.settings.setValue("geometry", self.window.saveGeometry())
@@ -1067,7 +1084,7 @@ class Controller:
         self._restart_if_idle()
 
     def quit(self):
-        if self.quitting or self.update_on_exit or (self.updater.busy and self.update_manual):
+        if self.quitting or self.update_on_exit or self.power_after or (self.updater.busy and self.update_manual):
             return
         if getattr(self.window, "vpn_process", None) and not confirm(
                 self._dialog_parent(), "A VPN-ablak is bezárul, és az ott futó letöltések megszakadnak. Kilépsz?"):
@@ -1087,6 +1104,50 @@ class Controller:
             return
         self._finish_quit()
 
+    # --- a gép újraindítása / leállítása, előtte a Kapocs frissítése
+    POWER_WAIT_MS = 90_000                           # ennyit vár legfeljebb a letöltésre, aztán frissítés nélkül megy tovább
+
+    def power_update(self, action) -> str:
+        """Melyik Kapocs-verzió települne előbb; "" ha nem kell vagy nem lehet frissíteni."""
+        if (action in ("reboot", "shutdown") and self.opt("update_on_exit", False) and is_installed_copy()
+                and not self.updater.busy and not self.restart_pending and not self.update_on_exit):
+            return self.window.home_page.app_version or ""
+        return ""
+
+    def power(self, action) -> bool:
+        """A Kezdőlap gombjai és a „Leállítás kész után”. Hamis, ha nem sikerült végrehajtani."""
+        if self.power_after:
+            return True                              # már fut a frissítés, utána jön a korábbi kérés
+        version = self.power_update(action)
+        if not version:
+            return power_action(action)
+        self.power_after, self.update_confirmed = action, False
+        self._notify(f"A Kapocs {version} telepítése", "Utána a gép magától "
+                     + ("újraindul." if action == "reboot" else "leáll."), self.app_icon, 10000)
+        self.power_timer = QTimer(self.window, singleShot=True, interval=self.POWER_WAIT_MS)
+        self.power_timer.timeout.connect(self._power_wait_over)
+        self.power_timer.start()
+        self.updater.check(install=True)
+        return True
+
+    def _power_wait_over(self):
+        if self.power_after and self.updater.cancel():   # ha már a fájlcsere tart, az eredmény indítja a leállást
+            self._power_after_update("error", "", "A letöltés túl sokáig tartott.")
+
+    def _power_after_update(self, state, version, msg):
+        action, self.power_after = self.power_after, ""
+        self.power_timer.stop()
+        if state == "installed":
+            self.window.home_page.set_app_update(None)
+            self.restart_pending = True              # kilépéskor ne telepítse még egyszer
+            # ha a leállítást egy másik program megakasztja, a Kapocs akkor is az új verzióval menjen tovább
+            QTimer.singleShot(3 * 60_000, self._restart_if_idle)
+        elif state != "latest":
+            self._notify("A Kapocs frissítése most elmaradt", msg or "Legközelebb újra megpróbálja.",
+                         self.app_icon, 7000)
+        if not power_action(action):
+            QMessageBox.warning(self._dialog_parent(), APP_NAME, "Ezt most nem sikerült végrehajtani.")
+
     def _finish_quit(self):
         self.quitting = True
         if not self.desktop_area:
@@ -1095,12 +1156,14 @@ class Controller:
 
     def shutdown(self):
         """Az oldalakat a profilok előtt kell törölni, különben a QtWebEngine figyelmeztet."""
+        self.app.removeEventFilter(self.window)
         if self.tray is not None:
             self.tray.hide()
         vpn = getattr(self.window, "vpn_process", None)
         if vpn is not None:
             vpn.terminate()
             vpn.waitForFinished(1500)
+        self.window.phone_page.screen_card.stop(wait=True)      # a felvétel is rendben lezárul
         self.downloads.shutdown()             # a félbemaradt letöltések a következő induláskor folytatódnak
         self.web.stop()
         self.window.remote_page.chat.stop()
@@ -1193,8 +1256,12 @@ def install_error_handlers(log_path: str = ERROR_LOG):
     return hook
 
 
+def _desktop_possible(app) -> bool:
+    return app.platformName().startswith("wayland") and "KDE" in os.environ.get("XDG_CURRENT_DESKTOP", "").upper()
+
+
 def main():
-    from .desktop import desktop_arguments, saved_desktop_area
+    from .desktop import choose_area, desktop_arguments
 
     force_window = "--window" in sys.argv[1:]
     try:
@@ -1209,12 +1276,8 @@ def main():
     app.setDesktopFileName(APP_ID)
     app.setQuitOnLastWindowClosed(False)
     cmd, paths = command_from_argv(argv)
-    if force_window:
-        desktop_area = None
-    explicit_desktop = desktop_area is not None
-    if not force_window and not explicit_desktop and cmd == "show" and app.platformName().startswith("wayland"):
-        if "KDE" in os.environ.get("XDG_CURRENT_DESKTOP", "").upper():
-            desktop_area = saved_desktop_area()
+    mode = str(QSettings(APP_ID, APP_ID).value(RUN_MODE_KEY, "") or "")
+    desktop_area, explicit_desktop = choose_area(desktop_area, force_window, mode, _desktop_possible(app), cmd)
 
     # Csak egy példány fusson: ha már fut, annak adjuk át a feladatot
     sock = QLocalSocket()
@@ -1231,6 +1294,7 @@ def main():
         return 0
 
     desktop_runtime = desktop_attach = None
+    desktop_error = ""
     if desktop_area:
         if not app.platformName().startswith("wayland"):
             print("Az asztali módhoz KDE Plasma Wayland munkamenet szükséges.", file=sys.stderr)
@@ -1243,10 +1307,18 @@ def main():
         except (OSError, subprocess.CalledProcessError) as error:
             print(f"Az asztali réteg nem indítható. Ellenőrizd a telepítő --desktop opcióját. ({error})",
                   file=sys.stderr)
-            return 1
-        apply_desktop_widgets(desktop_area)
+            if mode != "desktop":
+                return 1
+            desktop_area, desktop_error = None, str(error)      # a Beállításokban választotta: ablakban azért elindul
+        else:
+            apply_desktop_widgets(desktop_area)
 
     ctrl = Controller(app, desktop_area, desktop_runtime, desktop_attach)
+
+    if desktop_error:
+        QTimer.singleShot(1500, lambda: QMessageBox.warning(
+            ctrl._dialog_parent(), APP_NAME, "A háttérként futó mód nem indítható, ezért a Kapocs most ablakban nyílt meg."
+            f"\nEllenőrizd a telepítő --desktop opcióját.\n\n{desktop_error}"))
 
     QLocalServer.removeServer(APP_ID)
     server = QLocalServer()

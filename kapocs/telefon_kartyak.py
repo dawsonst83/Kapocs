@@ -55,7 +55,7 @@ def _ordered(home) -> list:
 
 
 def card_choices(ctrl) -> list:
-    """Minden kártya a Beállításokhoz: (azonosító, felirat) – a gépen rejtettek is."""
+    """Minden kártya a Telefon oldal Tailscale részéhez: (azonosító, felirat) – a gépen rejtettek is."""
     home = _home(ctrl)
     if home is None:
         return []
@@ -223,7 +223,7 @@ def _percent(text):
 
 
 def phone_cards(ctrl, away: bool) -> dict:
-    """A telefonos Kezdőlap adatai. Tailscale-en (away) csak a Beállításokban kipipált kártyák, a házi
+    """A telefonos Kezdőlap adatai. Tailscale-en (away) csak a Telefon oldalon kipipált kártyák, a házi
     hálózaton ugyanazok, amelyek a gép Kezdőlapján is látszanak."""
     home = _home(ctrl)
     if home is None:

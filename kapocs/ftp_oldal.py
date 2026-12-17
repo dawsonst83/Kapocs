@@ -683,7 +683,9 @@ class FilePanel(QFrame):
                 m.addSeparator()
             if len(sel) == 1:
                 m.addAction("Megnyitás", lambda: self._activated(self.model.index(sel[0])))
-                m.addAction("Átnevezés…", lambda: self.rename(sel[0]))
+                m.addAction("Átnevezés…\tF2", lambda: self.rename(sel[0]))
+            elif self.page is not None:
+                m.addAction("Tömeges átnevezés…\tF2", self.page.bulk_rename)
             m.addAction("Törlés…", lambda: self.delete(sel))
             m.addSeparator()
         m.addAction("Új mappa…", self.new_folder)

@@ -35,6 +35,8 @@ CATALOG = [
         App("audacity", "Audacity", "Hangszerkesztő, hangfelvétel", "audacity", "audacity"),
         App("handbrake", "HandBrake", "Videók átalakítása, tömörítése", "fr.handbrake.ghb",
             "handbrake", binary="ghb"),
+        App("losslesscut", "LosslessCut", "Videók és hangfájlok vágása újratömörítés nélkül", "losslesscut", "",
+            aur="losslesscut-bin"),
     ]),
     ("Internet", "globe", [
         App("firefox", "Firefox", "Böngésző", "firefox", "firefox"),
@@ -52,6 +54,8 @@ CATALOG = [
             "libreoffice-fresh", binary="libreoffice"),
         App("openoffice", "Apache OpenOffice", "Irodai programcsomag (a LibreOffice elődje)", "openoffice4-base", "",
             binary="/opt/openoffice4/program/soffice", aur="openoffice-bin"),
+        App("onlyoffice", "ONLYOFFICE", "Szövegszerkesztő, táblázatkezelő, bemutató; Word- és Excel-fájlokhoz is",
+            "onlyoffice-desktopeditors", "", binary="onlyoffice-desktopeditors", aur="onlyoffice-bin"),
         App("kate", "Kate", "Szövegszerkesztő programozáshoz is", "kate", "kate"),
         App("okular", "Okular", "PDF- és dokumentumnéző", "okular", "okular"),
         App("keepassxc", "KeePassXC", "Jelszókezelő", "keepassxc", "keepassxc"),
@@ -401,7 +405,7 @@ class AppCard(QFrame):
         t = text.strip().lower()
         if t and t not in (self.app.name + " " + self.app.desc + " " + self.app.key).lower():
             return False
-        if only_installed and self.app.pkg not in self.page.installed:
+        if only_installed and (self.app.pkg or self.app.aur) not in self.page.installed:
             return False
         return True
 

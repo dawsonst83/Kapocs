@@ -139,3 +139,136 @@ def test_kereses_mas_oldalon_is_fut_es_szol(shared_ctrl, app, tmp, monkeypatch):
         card.actions.hide()
         card.build_gallery()
         w.stack.setCurrentIndex(start)
+
+
+def test_tobb_mappa_egyszerre(tmp, monkeypatch):
+    from kapocs import duplikatum
+    from kapocs.duplikatum import collect_files, find_duplicates
+    _w(f"{tmp}/egy/a.jpg", b"x" * 900, 1_600_000_000)
+    _w(f"{tmp}/ketto/mely/b.jpg", b"x" * 900)
+    _w(f"{tmp}/harom/c.jpg", b"x" * 900)                     # ezt a mappát nem választottuk ki
+    assert find_duplicates([f"{tmp}/egy", f"{tmp}/ketto"]) == [[f"{tmp}/egy/a.jpg", f"{tmp}/ketto/mely/b.jpg"]]
+    # egymásba eső vagy kétszer megadott helyek: egy fájl nem lehet a saját másolata, bármi a sorrend
+    for roots in ([tmp, f"{tmp}/ketto"], [f"{tmp}/ketto/mely", f"{tmp}/ketto/", tmp], [tmp, tmp]):
+        assert sorted(f[0] for f in collect_files(roots)) == [
+            f"{tmp}/egy/a.jpg", f"{tmp}/harom/c.jpg", f"{tmp}/ketto/mely/b.jpg"]
+    os.symlink(f"{tmp}/egy", f"{tmp}/link")
+    assert find_duplicates([f"{tmp}/egy", f"{tmp}/link"]) == []
+    # a külső lemez kimarad a szülőjéből, de külön kiválasztva sorra kerül
+    monkeypatch.setattr(duplikatum, "foreign_mounts", lambda r: {f"{tmp}/ketto"} if r == tmp else set())
+    assert len(collect_files([tmp])) == 2 and len(collect_files([tmp, f"{tmp}/ketto"])) == 3
+
+
+def test_mappalista_a_kartyan(shared_ctrl, app, tmp, monkeypatch):
+    import time
+    from PyQt6.QtWidgets import QPushButton
+    from kapocs import duplikatum
+    card = shared_ctrl.window.clean_page.dup
+    a, b, c = (f"{tmp}/{n}" for n in ("egy", "ketto", "harom"))
+    for d in (a, b, c):
+        _w(f"{d}/kep.jpg", b"y" * 700)
+    monkeypatch.setattr(duplikatum, "load_thumb", lambda p: None)
+    card.kind.setCurrentText("Képek")
+    try:
+        card._set_places([])
+        monkeypatch.setattr(duplikatum, "pick_folders", lambda *_a: [a, b])
+        card._browse()
+        card._browse()                                       # másodszor sem kerül be kétszer
+        assert card.places == [a, b] and card.path.text() == "" and not card.places_box.isHidden()
+        monkeypatch.setattr(duplikatum, "pick_folders", lambda *_a: [])
+        card._browse()                                       # Mégse: semmi nem változik
+        assert card.places == [a, b]
+        card.path.setText(c)                                 # a mezőbe írt mappa is számít
+        card.start()
+        end = time.monotonic() + 10
+        while not card.go.isEnabled() and time.monotonic() < end:
+            app.processEvents()
+            time.sleep(0.01)
+        assert card.tree.topLevelItemCount() == 1 and card.tree.topLevelItem(0).childCount() == 3
+        card.path.setText(f"{tmp}/nincs")
+        card.start()
+        assert f"{tmp}/nincs" in card.status.text() and card.go.isEnabled()
+        card.path.setText(c)
+        card.path.returnPressed.emit()
+        assert card.places == [a, b, c] and card.path.text() == ""
+        card.places_lay.itemAt(0).widget().findChild(QPushButton).click()
+        assert card.places == [b, c] and os.path.exists(f"{a}/kep.jpg")
+        card._set_places([])
+        assert card.places_box.isHidden() and card.path.text() == os.path.expanduser("~")
+    finally:
+        card._set_places([])
+        card.tree.clear()
+        card.tree.hide()
+        card.actions.hide()
+        card.build_gallery()
+
+
+def test_mappavalaszto_tobbet_is_enged(app, tmp):
+    from PyQt6.QtCore import Qt, QTimer
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication, QFileDialog, QListView, QTreeView
+    from kapocs.duplikatum import pick_folders
+    for n in ("egy", "ket to", "harom"):
+        os.makedirs(f"{tmp}/{n}")
+
+    def choose():
+        dialog = QApplication.activeModalWidget()
+        view = dialog.findChild(QListView, "listView")
+        shown = view if view.isVisible() else dialog.findChild(QTreeView, "treeView")
+        root = view.rootIndex()
+        model = view.model()
+        rows = [model.index(i, 0, root) for i in range(model.rowCount(root))]
+        if len(rows) < 3:                                    # a mappát háttérszál olvassa be
+            QTimer.singleShot(50, choose)
+            return
+        for index in rows:                                   # valódi Ctrl+kattintás a látható nézetben
+            if index.data() != "harom":
+                shown.scrollTo(index)
+                QTest.mouseClick(shown.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier,
+                                 shown.visualRect(index).center())
+        QFileDialog.accept(dialog)
+    QTimer.singleShot(100, choose)
+    assert sorted(pick_folders(None, "Próba", tmp)) == [f"{tmp}/egy", f"{tmp}/ket to"]
+
+
+def test_harom_sor_latszik_gorgetes_nelkul(shared_ctrl, app, tmp, monkeypatch):
+    from PyQt6.QtCore import QPoint
+    from PyQt6.QtTest import QTest
+    from kapocs import duplikatum
+    w = shared_ctrl.window
+    card, start = w.clean_page.dup, w.stack.currentIndex()
+    monkeypatch.setattr(duplikatum, "load_thumb", lambda p: None)
+
+    def groups(n, copies=2):
+        out = []
+        for i in range(n):
+            out.append([f"{tmp}/{n}-{copies}/csoport{i}/egy hosszabb nevu kep {j}.jpg" for j in range(copies)])
+            for p in out[-1]:
+                _w(p, b"k" * (100 + i))
+        return out
+
+    def rows_seen():
+        """Hány képsor fér ki teljes magasságában, és mennyi üres hely marad alattuk."""
+        view = card.prev_scroll.viewport()
+        bottoms = sorted({t.mapTo(card.prev_body, QPoint(0, t.height())).y() for t in card.tiles})
+        seen = [b for b in bottoms if b <= view.height()]
+        return len(seen), view.height() - seen[-1]
+    w.show()
+    w.stack.setCurrentWidget(w.clean_page)
+    try:
+        for n, copies, expected, scrolls in ((5, 2, 3, True), (3, 2, 3, False), (1, 2, 1, False), (1, 18, 3, True)):
+            card.tree.clear()                                # a keresés indítása is ezzel kezd
+            card._done(groups(n, copies))
+            QTest.qWait(80)
+            seen, spare = rows_seen()
+            assert seen == expected and spare <= 12, (n, copies, seen, spare)
+            assert (card.prev_scroll.verticalScrollBar().maximum() > 0) == scrolls
+            if copies == 2:
+                last = card.tree.topLevelItem(min(n, 3) - 1).child(1)
+                assert card.tree.visualItemRect(last).bottom() <= card.tree.viewport().height()
+    finally:
+        card.tree.clear()
+        card.tree.hide()
+        card.actions.hide()
+        card.build_gallery()
+        w.stack.setCurrentIndex(start)

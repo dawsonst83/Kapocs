@@ -289,7 +289,8 @@ def test_webkartya_gombjai(card, app):
                       if card.lay.itemAt(i).layout() and card.lay.itemAt(i).layout().indexOf(card.home_btn) >= 0)
     at = navigation.indexOf(card.home_btn)
     assert navigation.indexOf(card.reload_btn) == at + 1
-    names = [navigation.itemAt(at + 2 + i).widget().accessibleName() for i in range(3)]
+    names = [navigation.itemAt(at + 4 + i).widget().accessibleName() for i in range(3)]
+    assert navigation.indexOf(card.drive_btn) == at + 2 and navigation.indexOf(card.new_tab_btn) == at + 3
     assert [n.split()[0] for n in names] == ["Gemini", "Claude", "ChatGPT"]
     assert card.menu_btn.text() == "Beállítások" and card.menu_btn.minimumWidth() >= 120
     assert card.bookmark_bar.add("hvg.hu", "HVG")              # a kártya tetején, a cím és a Beállítások között

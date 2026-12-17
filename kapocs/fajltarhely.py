@@ -14,6 +14,7 @@ lejár, akkor a fájl oldalát kell újra megnyitni.
 """
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
+from .letoltes_vezerlok import sorted_folder
 from .letoltes import Download, SPENT_LINK_HTTP, safe_name, name_from_url, valid_url, web_download_name
 
 from PyQt6.QtWebEngineCore import QWebEngineUrlRequestInterceptor, QWebEngineUrlRequestInfo
@@ -235,6 +236,7 @@ class WebDownload(Download):
     def attach(self, req):
         """Átveszi a QWebEngineDownloadRequest-et: a .part fájlba tölt, a mappa a Kapocs letöltési mappája."""
         name = web_download_name(req)
+        self.folder = sorted_folder(self.folder, name)
         os.makedirs(self.folder, exist_ok=True)
         self.path = self.mgr.reserve_path(self.folder, name)
         self.name = os.path.basename(self.path)

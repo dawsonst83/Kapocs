@@ -359,12 +359,14 @@ class WebCard(HCard):
             if not icon.isNull():
                 self._line_icons.pop()
                 self.drive_btn.setIcon(icon)
-            navigation.addWidget(self.drive_btn)
+            navigation.insertWidget(navigation.indexOf(self.reload_btn) + 1, self.drive_btn)
             login = web_profile().google_login
             login.changed.connect(self._sync_drive)
             self._sync_drive()
             webikonok.bus().changed.connect(self._site_icon_changed)
-        navigation.addWidget(self._navigation_button("plus", "Új lap", self._open_new_tab))
+        self.new_tab_btn = self._navigation_button("plus", "Új lap", self._open_new_tab)
+        before = self.drive_btn if private_profile is None else self.reload_btn
+        navigation.insertWidget(navigation.indexOf(before) + 1, self.new_tab_btn)
         self.lay.addLayout(navigation)
 
         self.tabs = BookmarkTabs(self.settings)

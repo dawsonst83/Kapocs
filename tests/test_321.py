@@ -196,9 +196,9 @@ def test_letoltesi_statisztika_feltoltve(app):
     run = N(kind="torrent", done=gib, total=4 * gib, state="running", uploaded=gib // 2)
     stats.refresh([http, seed, run], None)
     texts = [[field.text() for field in row] for row in stats.values]
-    assert texts == [["1 db", "0,50 GB", "1,00 GB", "3,00 GB", "4,00 GB"],
-                     ["2 db", "3,00 GB", "3,00 GB", "0,00 GB", "3,00 GB"],
-                     ["3 db", "3,50 GB", "4,00 GB", "3,00 GB", "7,00 GB"]]
+    assert texts == [["1 db", "0,50 GB", "1,00 GB", "3,00 GB"],
+                     ["2 db", "3,00 GB", "3,00 GB", "0,00 GB"],
+                     ["3 db", "3,50 GB", "4,00 GB", "3,00 GB"]]
 
 
 def test_letoltesek_oldal_felkepernyore_huzhato(app, tmp_path):

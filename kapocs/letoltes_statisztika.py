@@ -213,7 +213,7 @@ class DownloadStatistics(QFrame):
         table.setHorizontalSpacing(8)
         row.addLayout(table, 1)
         box.addLayout(row)
-        for col, word in enumerate(("Darab", "Feltöltve", "Letöltve", "Hátralévő", "Összesen"), 1):
+        for col, word in enumerate(("Darab", "Feltöltve", "Letöltve", "Hátralévő"), 1):
             table.addWidget(QLabel(word), 0, col, Qt.AlignmentFlag.AlignRight)
         self.buttons = []
         self.values = []
@@ -226,11 +226,26 @@ class DownloadStatistics(QFrame):
             button.clicked.connect(lambda _, value=status: set_filter(value))
             self.buttons.append(button)
             table.addWidget(button, i+1, 0)
-            fields = [QLabel() for _ in range(5)]
+            fields = [QLabel() for _ in range(4)]
             for col, field in enumerate(fields, 1):
                 field.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 table.addWidget(field, i+1, col)
             self.values.append(fields)
+
+    def fit(self, width):
+        """Ha a színmagyarázattal nem férne el ennyi helyen, az elbújik (a gyűrű súgójában ott van): így a két felső
+        kártya mindig egyforma széles."""
+        need = self.layout().minimumSize().width()
+        if self.legend.isHidden():
+            need += self.legend.sizeHint().width() + 10
+        self.legend.setVisible(need <= width)
+
+    def minimumSizeHint(self):
+        """Mindig a színmagyarázat nélküli méret: az magától elbújik, ne attól függjön, hogy most épp látszik-e."""
+        size = super().minimumSizeHint()
+        if not self.legend.isHidden():
+            size.setWidth(size.width() - self.legend.minimumSizeHint().width() - 10)
+        return size
 
     def _refresh_shares(self, items):
         kinds = [share_kind(item) for item in items]
@@ -244,7 +259,8 @@ class DownloadStatistics(QFrame):
             self.legend.setText(text)
             tip = ("A letöltések darabszáma; egy torrent egynek számít, akárhány fájl van benne.\n"
                    "A sorban álló, szünetelő, hibás és már nem seedelő elemek nincsenek benne.")
-            self.ring.setToolTip(tip)
+            self.ring.setToolTip("\n".join(f"{name}: {count} db" for count, (_k, name, _c, _s) in zip(counts, SHARES))
+                                 + "\n\n" + tip)
             self.legend.setToolTip(tip)
 
     def refresh(self, items, selected):
@@ -256,20 +272,18 @@ class DownloadStatistics(QFrame):
                 groups[download_status(item)].append(item)
         for i, (_label, status) in enumerate(ROWS):
             group = sum(groups, []) if status is None else groups[status]
-            count, uploaded, done, remaining, total, unknown = len(group), 0, 0, 0, 0, 0
+            count, uploaded, done, remaining, unknown = len(group), 0, 0, 0, 0
             for item in group:
                 uploaded += max(0, getattr(item, "uploaded", 0))      # csak a torrent tölt fel
                 downloaded = max(0, item.done)
-                size = max(downloaded, item.total)
                 done += downloaded
                 if item.total > 0 or download_status(item) == 2:
-                    total += size
-                    remaining += size - downloaded
+                    remaining += max(0, item.total - downloaded)
                 else:
                     unknown += 1
             self.buttons[i].setChecked(selected == status)
             suffix = " + ?" if unknown else ""
-            texts = (f"{count} db", gb(uploaded), gb(done), gb(remaining)+suffix, gb(total)+suffix)
+            texts = (f"{count} db", gb(uploaded), gb(done), gb(remaining)+suffix)
             for field, value in zip(self.values[i], texts):
                 if field.text() != value:
                     field.setText(value)

@@ -1,5 +1,31 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.2.7
+- A duplikált fájlok keresője egyszerre több mappában és meghajtón is keres, és a különböző helyeken lévő fájlokat egymással is összeveti. A Tallózásnál Ctrl-lal vagy Shifttel több mappa is kijelölhető.
+- A duplikált fájlok a Kukába is tehetők; a végleges törlés is megmaradt. Választható az is, melyik mappában maradjon meg a példány, például a Képekben, és a mentésekben lévő másolat legyen törlésre jelölve.
+- A duplikált fájlok találataiból az első három csoport és az első három képsor görgetés nélkül látszik, a többihez görgetni kell. Kevesebb találat kisebb helyet foglal.
+- Új, alacsony letöltéskártyák: maga a kártya a folyamatjelző, balról jobbra telik meg. A név és az állapot egy sorban van; ha nem fér ki minden, csak a név rövidül, a technikai adat teljes marad. A gombok sorában látszik a letöltés típusa is: HTTP, Torrent, MP4 videó vagy MP3 hang.
+- A kész archívumok letöltéskártyáján új a Kibontás gomb: saját mappába bontja ki, az archívum mellé. Jelszavas archívumnál a jelszót is kéri.
+- Választható, hogy a letöltések típus szerint külön mappába kerüljenek: Beállítások → Általános → Kapott fájlok helye. Külön mappa adható a videóknak, az archívumoknak és a torrenteknek.
+- A fájlkezelőben új a Megnyitás ezzel menü: egy fájl egyszer más programmal is megnyitható, az alapértelmezett program nem változik.
+- A Telefon és tablet oldalon új „A telefon képernyője a gépen” rész: az Androidos telefon képe külön ablakban látszik, és egérrel, billentyűzettel vezérelhető, USB-n vagy wifin. Az scrcpy programot használja, amely innen telepíthető.
+- A fájlkezelő jobb klikkes menüjében a tömörítés és a kibontás a menü aljára, a Tulajdonságok elé került.
+- A fájlkezelőben a Program hozzárendelése jobbra nyíló almenü: a fájltípushoz való programok ikonnal, egy kattintással választhatók, és látszik a mostani. A Másik program… a teljes listát mutatja.
+- A Letöltések oldal két oszlopa fentről lefelé egy vonalban van. A statisztikából kikerült az Összesen oszlop; az Összesen sor megmaradt.
+- A letöltés közbeni átnevezés ablaka háromszor olyan széles, így a hosszabb fájlnevek is jobban kiférnek.
+- Az FTP / NAS oldal jobb klikkes menüjében az átnevezés mellett látszik az F2, és több kijelölt elemnél a tömeges átnevezés is elérhető.
+- A Tailscale beállításai (mihez férhet hozzá a telefon házon kívülről) a Beállítások Fájlküldés lapjáról a Telefon és tablet oldalra kerültek, a robotporszívó elé. Itt nem kell menteni, minden pipa azonnal érvényes.
+- A VPN beállításai a külön VPN lapról a Beállítások Fájlküldés lapjára kerültek.
+- A Beállítások → Üveghatás lapon, „Az oldalak üvege” részben a szöveg és az ikonok színének gombja ugyanúgy néz ki, mint a másolás üvegénél: Szöveg és Ikonok a neve, és mindig látszik rajta a mostani szín.
+- A „Telepítse az elérhető frissítést kilépéskor” beállítás a Kezdőlap Újraindítás és Leállítás gombjára is érvényes: előbb feltelepül az új Kapocs, utána indul újra vagy áll le a gép. Ha a frissítés nem sikerül, a gép nélküle megy tovább.
+- A Beállítások → Általános lapon választható, hogy a Kapocs háttérként, az asztal helyén vagy saját ablakban fusson. A váltáshoz a Kapocs újraindul.
+- Javítva: a háttérként futó Kapocs eltűnt a tálcára, amikor a monitor elaludt vagy kikapcsolt. Most a monitor visszakapcsolása után magától visszajön.
+- Javítva: miután az ablak egyszer a tálcára került, az egér vissza és előre gombja a következő indításig nem működött.
+- A webkártyán a Google Drive és az Új lap gomb közvetlenül a Frissítés gomb után van.
+- Javítva: sérült archívum kibontásakor a fájlkezelő örökre a kibontásnál maradt. Most kiírja a hibát.
+- Új programok a Programok oldalon: ONLYOFFICE és LosslessCut. Mindkettő közösségi (AUR) csomag, a CachyOS csomagtelepítőjével telepíthető.
+- Javítva: a Programok oldalon a „Csak a telepítettek” szűrő elrejtette az AUR-ból telepített programokat.
+
 ## 3.2.6
 - Új üvegablak a másoláshoz és az áthelyezéshez: a bal oldali üveglapból kockánként csúszik át a fájl a jobb oldalira, egy kocka 1%. Áthelyezésnél a bal oldali elfogy, másolásnál megmarad. Látszik a sebesség, az átlag és a hátralévő idő is.
 - A törlés üvegtörése ugyanilyen füstös üvegből van, és a szilánkok esés közben forognak.

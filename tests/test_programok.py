@@ -112,3 +112,26 @@ def test_telepitett_program_inditasa(app, tmp, monkeypatch):
     mpv.open_btn.click()
     assert started == ["mpv", "mpv"]
     page.deleteLater()
+
+
+def test_onlyoffice_es_losslesscut(app, tmp, monkeypatch):
+    from kapocs import programok as P
+    monkeypatch.setattr(P, "installed_packages", lambda fam, pkgs: set())
+    page = P.ProgramsPage(None, osr={"ID": "cachyos", "ID_LIKE": "arch"})
+    cards = {c.app.key: c for c in page.cards}
+    opened = []
+    monkeypatch.setattr(page, "open_store", lambda: opened.append(P.QApplication.clipboard().text()))
+    for key, pkg, entry, command in (
+            ("onlyoffice", "onlyoffice-bin", "onlyoffice-desktopeditors", "onlyoffice-desktopeditors"),
+            ("losslesscut", "losslesscut-bin", "losslesscut-bin", "losslesscut")):
+        card = cards[key]
+        card.btn.click()
+        assert opened.pop() == pkg and "AUR" in card.status.text()
+        with open(f"{tmp}/{entry}.desktop", "w") as f:
+            f.write(f"[Desktop Entry]\nExec=/usr/bin/{command} %U\n")
+        assert P.find_desktop(card.app, (tmp,)) == f"{tmp}/{entry}.desktop"
+    page._on_checked({"onlyoffice-bin"})
+    page.only_installed.setChecked(True)                  # az AUR-ból telepített is telepített
+    assert not cards["onlyoffice"].isHidden() and not cards["onlyoffice"].open_btn.isHidden()
+    assert cards["losslesscut"].isHidden()
+    page.deleteLater()

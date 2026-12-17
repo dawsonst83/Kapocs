@@ -49,7 +49,7 @@ def test_filters_and_clipboard(app, tmp_path):
     page = DownloadsPage(None, mgr)
     try:
         card = page.cards_by_id[torrent.id]
-        assert "Feltöltők: 4" in card.peer_counts.text() and "Letöltők: 7" in card.peer_counts.text()
+        assert "Feltöltők: 4" in card.info.text() and "Letöltők: 7" in card.info.text()
         page.tools.filters.button(2).click()
         assert card.isHidden() and not page.cards_by_id[mgr.items[1].id].isHidden()
         page.tools.filters.button(3).click()

@@ -37,7 +37,7 @@ def test_letoltes_a_firefoxtol(ctrl, app, tmp):
 
 
 @pytest.mark.parametrize("tab", ["general", "home", "messaging", "send", "drives", "about",
-                                 "messenger", "remote", "nearby"])          # a régi nevek is működnek
+                                 "messenger", "remote", "nearby", "vpn"])          # a régi nevek is működnek
 def test_beallitasok_fulek(ctrl, app, tab):
     from kapocs.beallitasok import SettingsDialog
     d = SettingsDialog(ctrl, None, tab)
@@ -602,6 +602,15 @@ def test_szinpaletta(shared_ctrl, app):
         theme = next(a for a in d.page_buttons["text"].menu().actions() if a.text() == "A téma színe")
         theme.trigger()
         assert d.page_colors["text"] == "" and d.page_colors["icon"]
+        # ugyanaz a két gomb, mint a másolás üvegénél, és választás nélkül is látszik rajta a mostani szín
+        assert [b.text() for b in d.page_buttons.values()] == [b.text() for b in d.ink_buttons.values()] == ["Szöveg", "Ikonok"]
+
+        def shown(key):
+            return d.page_buttons[key].icon().pixmap(20, 20).toImage().pixelColor(10, 10).name()
+        assert shown("text") == d.palette().text().color().name() and shown("icon") == dict(PALETTE)["Élénk zöld"]
+        d.page_pane.setChecked(True)
+        d._set_ink("#123456", "#654321")
+        assert shown("text") == "#123456" and shown("icon") == dict(PALETTE)["Élénk zöld"]     # a saját szín az erősebb
         assert not [a for a in d.ink_buttons["text"].menu().actions() if a.text() == "A téma színe"]
     finally:
         d.reject()

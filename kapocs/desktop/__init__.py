@@ -395,6 +395,21 @@ def desktop_arguments(argv):
     return area, rest
 
 
+RUN_MODE_KEY = "opt/run_mode"                # "" (mint eddig) | "desktop" | "window" – Beállítások → Általános
+
+
+def choose_area(flag, force_window, mode, desktop_possible, command="show"):
+    """(asztali terület vagy None, a parancssor kérte-e). A Beállításokban választott mód erősebb az indítóban lévő
+    --desktop kapcsolónál, különben a menüből mindig a régi mód nyílna meg; a --window mindig érvényes."""
+    if force_window or mode == "window":
+        return None, False
+    if mode == "desktop":
+        return (flag or saved_desktop_area() or DEFAULT_AREA if desktop_possible else None), False
+    if flag:
+        return flag, True
+    return (saved_desktop_area() if desktop_possible and command == "show" else None), False
+
+
 def saved_desktop_area():
     """Az előző asztali próba elrendezése, a szabad nézetet előnyben részesítve."""
     from PyQt6.QtCore import QSettings

@@ -110,6 +110,28 @@ def ask_name(parent, title, label, text, stem_only=False, center=None):
     return dlg.textValue(), ok
 
 
+def open_with_command(launcher: str, paths: list, which=shutil.which) -> list:
+    """Egy program indítása a megadott fájlokkal a menübejegyzése (.desktop) alapján; [] ha nem indítható."""
+    if which("gio"):
+        return ["gio", "launch", launcher, *paths]
+    import shlex
+    config = ConfigParser(interpolation=None, strict=False)
+    try:
+        with open(launcher, encoding="utf-8") as entry:
+            config.read_file(entry)
+        words = shlex.split(config["Desktop Entry"].get("Exec", ""))
+    except (OSError, ValueError, KeyError, ConfigError):
+        return []
+    out, placed = [], False
+    for word in words:
+        if word in ("%f", "%F", "%u", "%U"):
+            out += paths if word in ("%F", "%U") else paths[:1]
+            placed = True
+        elif not re.fullmatch(r"%[a-zA-Z]", word):
+            out.append(word.replace("%%", "%"))
+    return out + ([] if placed else paths) if out and which(out[0]) else []
+
+
 class FileOps(QObject):
     """Másolás/áthelyezés a háttérben, hogy a nagy fájloknál se fagyjon le az ablak."""
     sig_progress = pyqtSignal(str)
@@ -290,7 +312,7 @@ class FileOps(QObject):
                     except RuntimeError:
                         pass
                     continue
-                except (OSError, ValueError, EOFError) as e:
+                except Exception as e:                  # noqa: BLE001 – sérült archívum (BadZipFile, TarError, zlib…)
                     bad += 1
                     self._emit(self.sig_progress, f"⚠ {os.path.basename(a)}: {e}")
                     continue
@@ -912,9 +934,11 @@ class PathBreadcrumbBar(QFrame):
                 self._crumb_lay.addWidget(sep)
 
         self._crumb_lay.addStretch(1)
-        QTimer.singleShot(0, lambda: self._scroll.horizontalScrollBar().setValue(
-            self._scroll.horizontalScrollBar().maximum()
-        ))
+        timer = QTimer(self._scroll, singleShot=True, interval=0)          # az útvonalsávval együtt szűnik meg
+        timer.timeout.connect(lambda: self._scroll.horizontalScrollBar().setValue(
+            self._scroll.horizontalScrollBar().maximum()))
+        timer.timeout.connect(timer.deleteLater)
+        timer.start()
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton and not self._editing:
@@ -1478,9 +1502,11 @@ class FilesPage(QWidget):
         except OSError as e:
             QMessageBox.warning(self.window(), APP_NAME, f"Nem sikerült létrehozni:\n{e}")
 
-    def _choose_application(self, title, prompt, mime=""):
-        applications = {}
-        seen = set()
+    @staticmethod
+    def _applications(mimes=()):
+        """A telepített programok: [(név, azonosító, útvonal, ikon, illeszkedés)]. Az illeszkedés a mimes lista sorszáma
+        (0: pontosan ehhez a típushoz való), vagy None, ha a program nem jelzi, hogy megnyitja."""
+        found, seen = [], set()
         for directory in _desktop_dirs():
             for root, _, files in os.walk(directory):
                 for name in sorted(files):
@@ -1502,44 +1528,122 @@ class FilesPage(QWidget):
                     data = config["Desktop Entry"]
                     if data.get("Type") != "Application" or data.get("Hidden", "").lower() == "true":
                         continue
-                    app_name = data.get("Name")
+                    app_name = data.get("Name[hu]") or data.get("Name")
                     if not app_name:
                         continue
-                    supported = mime in data.get("MimeType", "").split(";")
-                    if supported or data.get("NoDisplay", "").lower() != "true":
-                        applications[f"{app_name} ({desktop_id})"] = (desktop_id, path, supported)
+                    offered = data.get("MimeType", "").split(";")
+                    match = next((i for i, mime in enumerate(mimes) if mime in offered), None)
+                    if match is not None or data.get("NoDisplay", "").lower() != "true":
+                        found.append((app_name, desktop_id, path, data.get("Icon", ""), match))
+        return sorted(found, key=lambda app: (app[4] is None, app[4] or 0, app[0].casefold(), app[1]))
+
+    def _choose_application(self, title, prompt, mime=""):
+        applications = {f"{name} ({desktop_id})": (desktop_id, path)
+                        for name, desktop_id, path, _icon, _match in self._applications([mime] if mime else [])}
         if not applications:
             QMessageBox.information(self.window(), APP_NAME, "Nem található választható alkalmazás.")
             return None, None
-        labels = sorted(applications, key=lambda label: (not applications[label][2], label.casefold()))
+        labels = list(applications)
         current_id = _default_desktop_id(mime) if mime else ""
         current = next((i for i, label in enumerate(labels) if applications[label][0] == current_id), 0)
         choice, ok = QInputDialog.getItem(self.window(), title, prompt, labels, current, False)
-        return applications[choice][:2] if ok else (None, None)
+        return applications[choice] if ok else (None, None)
+
+    @staticmethod
+    def _mime_chain(path):
+        """A fájl típusa és az általánosabb típusok (pl. Python-kód → sima szöveg); üres, ha nem azonosítható."""
+        database = QMimeDatabase()
+        file_type = database.mimeTypeForFile(path)
+        if not file_type.isValid() or file_type.isDefault():
+            return []
+        return [file_type.name()] + [m for m in file_type.allAncestors() if m != "application/octet-stream"]
+
+    def _add_associate_menu(self, menu, path):
+        """Program hozzárendelése: jobbra nyílik, felül a fájltípushoz való programok, a mostani megjelölve."""
+        return self._add_app_menu(menu, "Program hozzárendelése", "layout-grid", path,
+                                  lambda mimes, app: self._set_default_app(app[1], mimes[0], app[0]),
+                                  lambda: self._associate_application(path), always=True)
+
+    def _add_open_with_menu(self, menu, paths):
+        """Megnyitás ezzel: csak most, az alapértelmezett program nem változik."""
+        def other():
+            _id, launcher = self._choose_application("Megnyitás ezzel", "Melyik programmal nyíljon meg most?",
+                                                     (self._mime_chain(paths[0]) or [""])[0])
+            if launcher:
+                self._open_with(launcher, paths)
+        return self._add_app_menu(menu, "Megnyitás ezzel", "external-link", paths[0],
+                                  lambda _mimes, app: self._open_with(app[2], paths), other)
+
+    def _open_with(self, launcher, paths):
+        command = open_with_command(launcher, paths)
+        if not command or not QProcess.startDetached(command[0], command[1:])[0]:
+            QMessageBox.warning(self.window(), APP_NAME, "A programot nem sikerült elindítani.")
+
+    def _add_app_menu(self, menu, title, menu_icon, path, chosen, other, always=False):
+        """Jobbra nyíló programlista. always: a választás minden ilyen fájlra szól (ezt a fejléc is kimondja)."""
+        sub = menu.addMenu(lucide_icon(menu_icon, "#5D6166"), title)
+        sub.addAction("…").setEnabled(False)
+
+        def fill():
+            sub.clear()
+            mimes = self._mime_chain(path)
+            if not mimes:
+                if always:
+                    sub.addAction("A fájltípus nem azonosítható.").setEnabled(False)
+                else:
+                    sub.addAction("Másik program…", other)
+                return
+            if always:
+                ext = os.path.splitext(path)[1].lower()
+                sub.addAction(f"Ezzel nyíljon meg minden {ext or mimes[0]} fájl:").setEnabled(False)
+                sub.addSeparator()
+            current = next((found for found in map(_default_desktop_id, mimes) if found), "")
+            apps = self._applications(mimes)
+            names = [app[0] for app in apps]
+            for found in apps:
+                name, desktop_id, _path, icon, match = found
+                if match is None and desktop_id != current:
+                    continue
+                label = f"{name} ({desktop_id[:-8]})" if names.count(name) > 1 else name
+                picture = QIcon(icon) if os.path.isabs(icon) else QIcon.fromTheme(icon)
+                action = sub.addAction(picture if not picture.isNull() else lucide_icon("layout-grid", "#5D6166"),
+                                       label.replace("&", "&&") + (("   ✓ mostani" if always else "   (alapértelmezett)") if desktop_id == current else ""))
+                if desktop_id == current:
+                    font = action.font()
+                    font.setBold(True)
+                    action.setFont(font)
+                action.triggered.connect(lambda _=False, app=found: chosen(mimes, app))
+            if sub.actions() and not sub.actions()[-1].isSeparator():
+                sub.addSeparator()
+            sub.addAction("Másik program…", other)
+
+        sub.aboutToShow.connect(fill)
+        return sub
 
     def _associate_application(self, path):
+        mimes = self._mime_chain(path)
+        if not mimes:
+            QMessageBox.warning(self.window(), APP_NAME, "A fájltípus nem azonosítható.")
+            return
+        desktop_id, launcher = self._choose_application(
+            "Program hozzárendelése", f"Alapértelmezett alkalmazás minden ilyen típusú fájlhoz ({mimes[0]}):", mimes[0])
+        if desktop_id:
+            name = next((app[0] for app in self._applications() if app[2] == launcher), desktop_id)
+            self._set_default_app(desktop_id, mimes[0], name)
+
+    def _set_default_app(self, desktop_id, mime, name):
         tool = shutil.which("xdg-mime")
         if not tool:
             QMessageBox.warning(self.window(), APP_NAME, "A társításhoz az xdg-mime szükséges.")
-            return
-        file_type = QMimeDatabase().mimeTypeForFile(path)
-        mime = file_type.name()
-        if not file_type.isValid() or file_type.isDefault():
-            QMessageBox.warning(self.window(), APP_NAME, "A fájltípus nem azonosítható.")
-            return
-        title = "Program hozzárendelése"
-        desktop_id, _ = self._choose_application(
-            title, f"Alapértelmezett alkalmazás minden ilyen típusú fájlhoz ({mime}):", mime)
-        if not desktop_id:
             return
         try:
             subprocess.run([tool, "default", desktop_id, mime], capture_output=True, check=True, timeout=5)
             if _default_desktop_id(mime) != desktop_id:
                 raise RuntimeError("A rendszer nem alkalmazta a kiválasztott társítást.")
         except (OSError, RuntimeError, subprocess.SubprocessError) as e:
-            QMessageBox.warning(self.window(), title, f"Nem sikerült beállítani a társítást:\n{e}")
+            QMessageBox.warning(self.window(), "Program hozzárendelése", f"Nem sikerült beállítani a társítást:\n{e}")
             return
-        self._set_status(f"Alapértelmezett alkalmazás beállítva ({mime}).")
+        self._set_status(f"Mostantól ezzel nyílik meg: {name} ({mime}).")
 
     def _new_item(self, kind, extension="", contents=b""):
         folder = self.current()
@@ -1784,6 +1888,8 @@ class FilesPage(QWidget):
         if sel:
             if len(sel) == 1:
                 m.addAction("Megnyitás", lambda: self._open_path(sel[0]))
+            if all(os.path.isfile(p) for p in sel):
+                self._add_open_with_menu(m, sel)
             torrents = [p for p in sel if p.lower().endswith(".torrent") and os.path.isfile(p)]
             if torrents and len(torrents) == len(sel):
                 m.addAction(lucide_icon("download", "#5D6166"), "Letöltés torrentként (Kapocs)",
@@ -1805,16 +1911,6 @@ class FilesPage(QWidget):
                 m.addAction(lucide_icon("send", "#5D6166"),
                             "Kisebb másolat küldéshez (Full HD JPG, helyadat nélkül)",
                             lambda: self.shrink_images(pics))
-            m.addSeparator()
-            sub = m.addMenu(lucide_icon("download", "#5D6166"), "Tömörítés")
-            sub.addAction("ZIP-be (Windowson, telefonon is megnyílik)", lambda: self.compress(sel, "zip"))
-            sub.addAction("TAR.GZ-be (Linuxos, megtartja a jogosultságokat)",
-                          lambda: self.compress(sel, "tar.gz"))
-            arcs = [p for p in sel if is_archive(p)]
-            if arcs and len(arcs) == len(sel):
-                m.addAction(lucide_icon("folder-open", "#5D6166"),
-                            "Kibontás saját mappába", lambda: self.ops.extract(arcs, self.current(), True))
-                m.addAction("Kibontás ide", lambda: self.ops.extract(arcs, self.current(), False))
             m.addSeparator()
             m.addAction("Másolás\tCtrl+C", lambda: self.copy(False))
             m.addAction("Kivágás\tCtrl+X", lambda: self.copy(True))
@@ -1841,7 +1937,7 @@ class FilesPage(QWidget):
                         lambda: QApplication.clipboard().setText("\n".join(sel)))
         self._add_new_menu(m)
         if len(sel) == 1 and os.path.isfile(sel[0]):
-            m.addAction("Program hozzárendelése…", lambda: self._associate_application(sel[0]))
+            self._add_associate_menu(m, sel[0])
         target = sel[0] if len(sel) == 1 and os.path.isdir(sel[0]) else (None if sel else self.current())
         if target:
             m.addAction(lucide_icon("hard-drive", "#5D6166"), "Mi foglalja a helyet?",
@@ -1850,6 +1946,17 @@ class FilesPage(QWidget):
         m.addAction("Megnyitás a Dolphinban", lambda: open_file(folder))
         m.addAction(QIcon.fromTheme("utilities-terminal"), "Megnyitás Konsole terminálban",
                     lambda: self._open_konsole(folder))
+        if sel:
+            m.addSeparator()
+            sub = m.addMenu(lucide_icon("download", "#5D6166"), "Tömörítés")
+            sub.addAction("ZIP-be (Windowson, telefonon is megnyílik)", lambda: self.compress(sel, "zip"))
+            sub.addAction("TAR.GZ-be (Linuxos, megtartja a jogosultságokat)",
+                          lambda: self.compress(sel, "tar.gz"))
+            arcs = [p for p in sel if is_archive(p)]
+            if arcs and len(arcs) == len(sel):
+                m.addAction(lucide_icon("folder-open", "#5D6166"),
+                            "Kibontás saját mappába", lambda: self.ops.extract(arcs, self.current(), True))
+                m.addAction("Kibontás ide", lambda: self.ops.extract(arcs, self.current(), False))
         m.addSeparator()
         m.addAction(QIcon.fromTheme("document-properties"), "Tulajdonságok\tAlt+Enter",
                     lambda: self.properties(sel or [self.current()]))

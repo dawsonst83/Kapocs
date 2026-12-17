@@ -4,6 +4,8 @@ QR-kódja és a párosított böngészők."""
 from .kezdolap import *  # noqa: F401,F403
 from .web import *  # noqa: F401,F403
 from .kdeconnect import *  # noqa: F401,F403
+from .telefon_kepernyo import ScreenCard
+from .telefon_tailscale import TailscaleCard
 from PyQt6.QtWidgets import QSlider  # noqa: E402
 
 
@@ -281,6 +283,11 @@ class PhonePage(QWidget):
         shot.addStretch(1)
         lay.addLayout(shot)
 
+        # --- a telefon képernyője a gépen
+        lay.addWidget(QLabel("<b>A telefon képernyője a gépen</b>"))
+        self.screen_card = ScreenCard(ctrl)
+        lay.addWidget(self.screen_card)
+
         # --- webes társoldal
         lay.addWidget(QLabel("<b>Kapocs a telefon böngészőjében</b>"))
         self.web_card = HCard()
@@ -326,6 +333,11 @@ class PhonePage(QWidget):
         b.clicked.connect(self._remove_session)
         wl.addWidget(b, 0, Qt.AlignmentFlag.AlignLeft)
         lay.addWidget(self.web_card)
+
+        # --- házon kívül (a porszívó szakaszát a főablak teszi ez alá)
+        lay.addWidget(QLabel("<b>Tailscale – mihez férhet hozzá a telefon házon kívülről?</b>"))
+        self.tailscale = TailscaleCard(ctrl)
+        lay.addWidget(self.tailscale)
         lay.addStretch(1)
 
         self.setStyleSheet(home_style(ctrl.opt("glass", True)))
@@ -335,6 +347,10 @@ class PhonePage(QWidget):
 
     def apply_style(self, glass):
         self.setStyleSheet(home_style(glass))
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.tailscale.fit_width(e.size().width())
 
     def showEvent(self, e):
         super().showEvent(e)
@@ -423,7 +439,7 @@ class PhonePage(QWidget):
                 f"</span><br><b>3.</b> A böngésző első alkalommal figyelmeztet, mert a Kapocs saját "
                 f"tanúsítványt használ: „Speciális” → „Tovább a webhelyre”. Ez a saját hálózatodon rendben van."
                 + (f"<br><b>Házon kívül:</b> {away} (a telefonon is fusson a Tailscale; ezen a címen "
-                   f"egyszer külön párosítani kell). Hogy ott mihez férhet hozzá: Beállítások → Fájlküldés → Tailscale." if away else
+                   f"egyszer külön párosítani kell). Hogy ott mihez férhet hozzá, lejjebb, a Tailscale részben állíthatod." if away else
                    "<br><b>Házon kívül:</b> a Tailscale programmal érhető el, ha a gépen és a telefonon is fut."))
         self.sess_list.clear()
         for key, s in sorted(self.ctrl.web.sessions().items(), key=lambda kv: -kv[1].get("last", 0)):

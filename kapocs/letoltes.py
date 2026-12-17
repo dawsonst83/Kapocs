@@ -11,11 +11,11 @@ from .video import *  # noqa: F401,F403
 
 from urllib.parse import unquote as _unquote
 from PyQt6.QtCore import QPointF, QRectF
-from PyQt6.QtGui import QLinearGradient
+from PyQt6.QtGui import QPainterPath
 from PyQt6.QtWidgets import QBoxLayout, QSizePolicy
 
-from .atvitel_stilus import _GLASS, accent, base_style, ink, panel, themed, translate
-from .letoltes_vezerlok import DownloadGrid, DownloadTools, category, folded_width
+from .atvitel_stilus import _GLASS, accent, base_style, glass_fill, ink, panel, themed, translate
+from .letoltes_vezerlok import DownloadGrid, DownloadTools, category, folded_width, sorted_folder, type_folder
 from .tarhely_nev import provider
 from .letoltes_statisztika import DownloadSpeedChart, DownloadStatistics, download_status
 from PyQt6.QtNetwork import (QNetworkAccessManager, QNetworkRequest, QNetworkReply,  # noqa: E402
@@ -370,6 +370,7 @@ class Download(QObject):
                 response = _response_name(r, self.url)
                 if not _opaque_name(response) or not os.path.splitext(name)[1]:
                     name = response
+            self.folder = sorted_folder(self.folder, self.final_name or name)
             try:
                 os.makedirs(self.folder, exist_ok=True)
             except OSError as e:
@@ -870,7 +871,7 @@ class DownloadManager(QObject):
                     and i.fmt == fmt and (i.active or i.state == "paused")), None)
         if dup is not None:
             raise ValueError(f"Ez a videó már a listán van: {dup.name or url}")
-        folder = safe_download_folder(folder) or save_dir()
+        folder = safe_download_folder(folder) or (type_folder("Videó") if fmt == "mp4" else "") or save_dir()
         item = self._wrap(VideoItem(self, url=url, fmt=fmt, folder=folder, source=source))
         self.items.insert(0, item)
         self.added.emit(item)
@@ -1090,6 +1091,12 @@ class DownloadBarLabel(QLabel):
         self.setTextFormat(Qt.TextFormat.PlainText)
         self.setAlignment(alignment | Qt.AlignmentFlag.AlignVCenter)
         self.elide = elide
+        self.short = ()                                   # egyre rövidebb változatok, ha a teljes szöveg nem fér el
+
+    def set_texts(self, text, *short):
+        self.short = short
+        self.setText(text)
+        self.update()
 
     def minimumSizeHint(self):
         return QSize(0, super().minimumSizeHint().height())
@@ -1097,63 +1104,72 @@ class DownloadBarLabel(QLabel):
     def paintEvent(self, event):
         rect = self.contentsRect()
         painter = QPainter(self)
-        painter.setPen(self.palette().text().color())
-        painter.drawText(rect, int(self.alignment()), self.fontMetrics().elidedText(
-            self.text(), self.elide, max(0, rect.width())))
+        texts = (self.text(), *self.short)
+        text = next((t for t in texts if self.fontMetrics().horizontalAdvance(t) <= rect.width()), texts[-1])
+        text = self.fontMetrics().elidedText(text, self.elide, max(0, rect.width()))
+        own, card = self.palette().text().color(), self.parentWidget()
+        if not isinstance(card, DownloadCard):
+            painter.setPen(own)
+            painter.drawText(rect, int(self.alignment()), text)
+            return
+        # a kitöltés széle a szövegen is átmehet: a két oldalán külön, a háttérhez illő színnel
+        edge = max(0, min(self.width(), card.fill_width() - self.mapTo(card, QPoint()).x()))
+        track, fill = card.colors()
+        for left, width, back in ((0, edge, fill), (edge, self.width() - edge, track)):
+            if width > 0:
+                painter.setClipRect(left, 0, width, self.height())
+                painter.setPen(readable(back, own))
+                painter.drawText(rect, int(self.alignment()), text)
+
+
+def _luminance(color: QColor) -> float:
+    r, g, b = (c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+               for c in (color.redF(), color.greenF(), color.blueF()))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(one: QColor, other: QColor) -> float:
+    a, b = sorted((_luminance(one), _luminance(other)))
+    return (b + 0.05) / (a + 0.05)
+
+
+def readable(back: QColor, own: QColor) -> QColor:
+    """A választott betűszín, ha ezen a háttéren olvasható; különben a jobban látszó sötét vagy fehér."""
+    if contrast(back, own) >= 5:
+        return own
+    return max(QColor("#141c28"), QColor("#ffffff"), key=lambda c: contrast(back, c))
 
 
 class DownloadProgress(QProgressBar):
-    def __init__(self):
-        super().__init__()
-        self.setFixedHeight(29)
-        self.setTextVisible(False)
-        self.setAccessibleName("Letöltés állapota")
-        self.colors = ("#5145ed", "#00a8ea")
-        self.complete = False
+    """A haladás értéke. Nem látszik: a kártya háttere mutatja (DownloadCard.paintEvent)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.hide()
 
     def percentage(self):
         value, maximum = self.value(), self.maximum()
         return 100 * value // maximum if maximum and value >= 0 else None
 
-    def paintEvent(self, event):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        inset = p.fontMetrics().horizontalAdvance("100%") / 2 + 3
-        r = QRectF(inset, 20, max(1, self.width() - 2 * inset), 6)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(255, 255, 255, 60) if is_dark() else QColor("#dcefe1" if self.complete else "#fff0bb"))
-        p.drawRoundedRect(r, 4, 4)
-        percent = self.percentage()
-        if percent is None:
-            return
-        filled = QRectF(r)
-        filled.setWidth(r.width() * self.value() / self.maximum())
-        if filled.width() > 0:
-            gradient = QLinearGradient(filled.topLeft(), filled.topRight())
-            for stop, color in enumerate(self.colors):
-                gradient.setColorAt(stop, QColor(color))
-            p.setBrush(gradient)
-            p.drawRoundedRect(filled, 4, 4)
-        p.setPen(QPen(QColor("#ffffff"), 1.5))
-        p.setBrush(QColor(self.colors[-1]))
-        p.drawEllipse(QPointF(filled.right(), r.center().y()), 6, 6)
-        badge = QRectF(filled.right() - inset, 0, 2 * inset, 17)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.drawRoundedRect(badge, 4, 4)
-        p.setPen(QColor("white"))
-        p.drawText(badge,
-                   Qt.AlignmentFlag.AlignCenter, f"{percent}%")
+
+# állapot: (a kártya alapszíne, a kitöltés színe) világos és sötét módban
+CARD_COLORS = {"blue": (("#fdeebb", "#4a70d0"), ("#39352a", "#3a5cb4")),
+               "orange": (("#ffeadc", "#f3b58a"), ("#3d2f27", "#8a4a1c")),
+               "green": (("#edf5ec", "#cfebd9"), ("#26332c", "#22543f"))}
 
 
 class DownloadCard(QFrame):
+    ONE_ROW = 64                                          # ennyi karakternyi szélességtől fér egy sorba a név és az állapot
+
     def __init__(self, page, item: Download):
         super().__init__()
         card_frame(self)
-        self.page, self.item = page, item
+        self.page, self.item, self._tone = page, item, "blue"
         lay = QVBoxLayout(self)
-        lay.setSpacing(2)
-        lay.setContentsMargins(8, 6, 8, 6)
-        head = QHBoxLayout()
+        lay.setSpacing(5)
+        lay.setContentsMargins(11, 7, 11, 7)
+        self.head = head = QHBoxLayout()
+        head.setSpacing(12)
         self.title = DownloadBarLabel(Qt.AlignmentFlag.AlignLeft, Qt.TextElideMode.ElideRight)
         title_font = self.title.font()
         title_font.setBold(True)
@@ -1162,15 +1178,18 @@ class DownloadCard(QFrame):
         self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         head.addWidget(self.title, 1)
         self.detail = DownloadBarLabel(Qt.AlignmentFlag.AlignRight, Qt.TextElideMode.ElideMiddle)
-        self.percent = QLabel()
-        head.addWidget(self.percent)
+        self.detail.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        head.addWidget(self.detail)
         lay.addLayout(head)
-        self.detail.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        lay.addWidget(self.detail)
-        actions = QHBoxLayout()
-        self.bar = DownloadProgress()
-        lay.addWidget(self.bar)
-        actions.addStretch()
+        self.actions = actions = QHBoxLayout()
+        actions.setSpacing(4)
+        self.bar = DownloadProgress(self)
+        self.info = DownloadBarLabel(Qt.AlignmentFlag.AlignLeft, Qt.TextElideMode.ElideRight)      # a gombok előtt, kisebb betűvel
+        small = self.info.font()
+        small.setPixelSize(11)
+        self.info.setFont(small)
+        self.info.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        actions.addWidget(self.info, 1)
         self.pause_btn = QPushButton()
         self.pause_btn.clicked.connect(self._primary)
         self.folder_btn = QPushButton("Mappa")
@@ -1182,6 +1201,17 @@ class DownloadCard(QFrame):
         for button in (self.pause_btn, self.folder_btn, self.close_btn):
             button.setFixedSize(button_width, 27)
             actions.addWidget(button)
+        self.extract_btn = QPushButton("Kibontás")        # csak kész archívumnál, és ha elfér
+        self.extract_btn.setFixedSize(button_width, 27)
+        self.extract_btn.setToolTip("Kibontás saját mappába, az archívum mellé. Az archívum megmarad.")
+        self.extract_btn.clicked.connect(lambda: self.page.extract(self.item))
+        actions.insertWidget(1, self.extract_btn)
+        accent(self.extract_btn, "purple")
+        self.extract_btn.hide()
+        self.badge = QLabel()                             # a letöltés típusa, a gombokkal egy sorban, a Mégse előtt
+        self.badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        actions.insertWidget(actions.indexOf(self.close_btn), self.badge)
+        self._set_type("HTTP", (150, 188, 226), "#33485F")
         self.setToolTip("Jobb kattintás a további műveletekhez")
         lay.addLayout(actions)
         self.check = QLabel()
@@ -1189,6 +1219,80 @@ class DownloadCard(QFrame):
         self.check.hide()
         lay.addWidget(self.check)
         self.refresh()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_head()
+
+    def _set_type(self, text, rgb, dark_ink):
+        self.badge.setText(text)
+        self.badge.setToolTip("A letöltés típusa")
+        themed(self.badge, lambda: f"QLabel {{color:{'#FFFFFF' if is_dark() else dark_ink}; border:1px solid "
+               f"rgba({rgb[0]},{rgb[1]},{rgb[2]},150); border-radius:7px; background:{glass_fill(rgb)}; font-size:12px;}}")
+
+    # --- a kártya maga a folyamatjelző
+    def colors(self):
+        return tuple(map(QColor, CARD_COLORS[self._tone][1 if is_dark() else 0]))
+
+    def fill_width(self) -> int:
+        bar = self.bar
+        return round(self.width() * max(0, bar.value()) / bar.maximum()) if bar.maximum() else 0
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        shape = QPainterPath()
+        shape.addRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 10, 10)
+        track, fill = self.colors()
+        painter.fillPath(shape, track)
+        if self.fill_width() > 0:
+            painter.setClipRect(0, 0, self.fill_width(), self.height())
+            painter.fillPath(shape, fill)
+            painter.setClipping(False)
+        # a gombok üvege alatt egyszínű alap: ne látsszon át rajtuk a kitöltés széle
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#2b3038") if is_dark() else QColor("#ffffff"))
+        for button in (self.extract_btn, self.pause_btn, self.folder_btn, self.badge, self.close_btn):
+            if not button.isHidden():
+                painter.drawRoundedRect(QRectF(button.geometry()).adjusted(0.5, 0.5, -0.5, -0.5), 7, 7)
+        painter.end()
+        super().paintEvent(event)                        # a keret
+
+    def can_extract(self) -> bool:
+        from .archivum import is_archive
+        return isinstance(self.item, Download) and self.item.state == "done" and is_archive(self.item.path)
+
+    def _fit_head(self):
+        """Az állapot a név mellett, jobbra; keskeny kártyán alatta. Csak a kártya szélessége dönt, hogy letöltés
+        közben, a változó számoktól ne ugráljon."""
+        width, button = self.contentsRect().width() - 22, self.close_btn.width()
+        one_row = width >= self.ONE_ROW * self.fontMetrics().averageCharWidth()
+        if one_row != (self.head.indexOf(self.detail) >= 0):
+            if one_row:
+                self.layout().removeWidget(self.detail)
+                self.head.insertWidget(1, self.detail)
+            else:
+                self.head.removeWidget(self.detail)
+                self.layout().insertWidget(1, self.detail)
+        roomy = width >= round(4.7 * button)                 # elfér-e a típus és a kis szöveg a gombok sorában
+        if roomy != (self.actions.indexOf(self.badge) >= 0):
+            if roomy:
+                self.head.removeWidget(self.badge)
+                self.layout().removeWidget(self.info)
+                self.actions.insertWidget(0, self.info, 1)
+                self.actions.insertWidget(self.actions.indexOf(self.close_btn), self.badge)
+            else:
+                self.actions.removeWidget(self.badge)
+                self.head.addWidget(self.badge)
+                self.actions.removeWidget(self.info)
+                self.layout().insertWidget(self.layout().indexOf(self.actions), self.info)
+        self.info.setVisible(roomy or bool(self.info.text()))
+        self.badge.setFixedSize(button if roomy else self.badge.fontMetrics().horizontalAdvance(self.badge.text()) + 18,
+                                self.close_btn.height() if roomy else 19)
+        self.extract_btn.setVisible(self.can_extract() and width >= 6 * self.extract_btn.width())
+        # a technikai adat mindig teljes: ha nem fér ki minden, csak a név rövidül
+        name = min(self.title.sizeHint().width(), 48)
+        self.detail.setMaximumWidth(max(40, width - name - 12) if one_row else 16777215)
 
     def refresh(self):
         d = self.item
@@ -1239,33 +1343,37 @@ class DownloadCard(QFrame):
         self.pause_btn.setText("Megnyitás" if done else "Szünet" if d.active
                                else "Újra" if d.state == "error" and not d.done else "Folytatás")
         self.folder_btn.setEnabled(bool(d.folder))
+        share = self.bar.percentage()
+        self.info.set_texts(*((f"{share}%  ·  ↓ Letöltve: {human_size(d.done)}", f"{share}%")
+                              if d.total and not done and d.done else ("",)))
+        self._fit_head()
         self._refresh_check()
         self.close_btn.setText("Törlés" if d.finished else "Mégse")
         self.close_btn.setToolTip("Törlés a listából (a fájl megmarad)" if d.finished
                                   else "A letöltés megszakítása")
 
     def _progress_style(self, done):
-        self.bar.complete = done
         warning = self.item.state in ("error", "waiting")
         tone = "green" if done else "orange" if warning else "blue"
-        if getattr(self, "_tone", None) != tone:
-            self._tone = tone
-            panel(self, "#edf5ec" if done else "#ffeadc" if warning else "#f1f6fb")
-            self.bar.colors = (("#299976", "#4bb28e") if done else
-                               ("#f19a54", "#d57232") if warning else ("#536dcb", "#398ec3"))
-            self.percent.setStyleSheet(f"background:{self.bar.colors[-1]}; color:white; padding:2px 6px; border-radius:4px;")
+        if not getattr(self, "_styled", False) or self._tone != tone:
+            self._tone, self._styled = tone, True
             accent(self.folder_btn, "orange")
             accent(self.close_btn, "red")
             accent(self.pause_btn, "green" if done else "blue")
-        value = self.bar.percentage()
-        self.percent.setText("…" if value is None else f"{value}%")
-        self.bar.update()
+        self._fit_head()
+        self.update()
 
     def _rename(self):
         item = self.item
         current = item.final_name or item.name or name_from_url(item.url)
-        text, accepted = QInputDialog.getText(self, "Letöltés átnevezése",
-                                              "A kész fájl neve:", text=current)
+        dialog = QInputDialog(self)
+        dialog.setWindowTitle("Letöltés átnevezése")
+        dialog.setLabelText("A kész fájl neve:")
+        dialog.setTextValue(current)
+        size = dialog.sizeHint()                          # háromszoros szélesség: a hosszú fájlnevek is kiférjenek
+        dialog.resize(min(3 * size.width(), self.screen().availableGeometry().width() * 9 // 10), size.height())
+        accepted, text = dialog.exec(), dialog.textValue()
+        dialog.deleteLater()
         if not accepted:
             return
         name = self.page.custom_name(text, current)
@@ -1367,6 +1475,8 @@ class DownloadCard(QFrame):
             m.addSeparator()
         if isinstance(self.item, Download) and not self.item.finished:
             m.addAction("Átnevezés…", self._rename)
+        if self.can_extract():
+            m.addAction("Kibontás saját mappába", lambda: self.page.extract(self.item))
         m.addAction("Ellenőrzőösszeg (SHA256) megadása…", self._ask_checksum)
         if self.item.checksum and self.item.state == "done":
             m.addAction("Ellenőrzés újra", lambda: self.page.mgr.verify(self.item))
@@ -1398,32 +1508,16 @@ TORRENT_COLOR = "#F59E0B"                 # a torrent kártya folyamatjelzője: 
 SEED_COLOR = "#1E8449"
 
 
-def _pill(text: str, bg: str, fg: str) -> QLabel:
-    lab = QLabel(text)
-    lab.setStyleSheet(f"background: {bg}; color: {fg}; border-radius: 6px; padding: 1px 8px; font-size: 11px;")
-    return lab
-
-
 class TorrentCard(DownloadCard):
     """Egy torrent a Letöltések között: seedek/peerek, le- és feltöltési sebesség, arány, Fájlok gomb."""
 
     def __init__(self, page, item):
         self._ready = False
         super().__init__(page, item)
-        self.peer_counts = QLabel()
-        self.peer_counts.setToolTip("Csatlakozott / a hálózaton ismert partnerek. Feltöltő: a teljes torrent megvan neki. "
-                                    "Letöltő: még tölti.")
-        self.amounts = QLabel()
-        self.amounts.setToolTip("Ennyit töltöttél le és fel ennél a torrentnél")
-        numbers = QHBoxLayout()
-        numbers.setSpacing(14)
-        for label in (self.peer_counts, self.amounts):
-            themed(label, "font-size:11px; font-weight:600; color:#33415c;")
-            numbers.addWidget(label)
-        numbers.addStretch(1)
-        self.layout().insertLayout(self.layout().indexOf(self.bar) + 1, numbers)
-        self.badge = _pill("torrent", "#FDEFD3", "#8A5300")
-        self.layout().itemAt(0).layout().insertWidget(1, self.badge)
+        self.info.setToolTip("Feltöltő: a teljes torrent megvan neki. Letöltő: még tölti.\n"
+                             "Csatlakozott / a hálózaton ismert partnerek, aztán ennyit töltöttél le és fel.\n"
+                             "Szűk helyen rövidítve: Partner: feltöltők/letöltők.")
+        self._set_type("Torrent", (240, 190, 110), "#6B4300")
         self._ready = True
         self.refresh()
 
@@ -1435,14 +1529,6 @@ class TorrentCard(DownloadCard):
         self.title.setText(d.name)
         self.title.setToolTip(short_path(d.path) if d.path else "")
         running = d.state == "running"
-        if d.state == "seeding":
-            self.badge.setText("feltöltés")
-            self.badge.setStyleSheet("background: #E3F4EA; color: #1E6B3C; border-radius: 6px; "
-                                     "padding: 1px 8px; font-size: 11px;")
-        else:
-            self.badge.setText("torrent")
-            self.badge.setStyleSheet("background: #FDEFD3; color: #8A5300; border-radius: 6px; "
-                                     "padding: 1px 8px; font-size: 11px;")
         if running and d.phase == "metadata":
             self.bar.setRange(0, 0)
         else:
@@ -1466,7 +1552,7 @@ class TorrentCard(DownloadCard):
                 parts.append(clock_time(eta))
 
         elif d.state == "seeding":
-            parts += ["Kész", human_size(d.total), f"↑ {human_size(d.up_speed)}/s"]
+            parts += ["Kész, feltölt", human_size(d.total), f"↑ {human_size(d.up_speed)}/s"]
             if cfg["mode"] == "ratio":
                 parts.append(f"arány {fmt_ratio(d.ratio)}" + (f" / {fmt_ratio(cfg['ratio'])}" if cfg["ratio"] else ""))
                 left = seed_left(cfg, d.ratio, d.seeded, d.total, d.up_speed)
@@ -1495,8 +1581,11 @@ class TorrentCard(DownloadCard):
         self.pause_btn.setEnabled(d.state != "cancelled")
         known = [f"{now}" + (f" / {swarm}" if swarm > now else "")
                  for now, swarm in ((d.seeds, d.swarm_seeds), (d.peers, d.swarm_peers))]
-        self.peer_counts.setText(f"Feltöltők: {known[0]}   ·   Letöltők: {known[1]}")
-        self.amounts.setText(f"↓ Letöltve: {human_size(d.done)}   ·   ↑ Feltöltve: {human_size(d.uploaded)}")
+        self.info.set_texts(f"Feltöltők: {known[0]}  ·  Letöltők: {known[1]}  ·  ↓ Letöltve: {human_size(d.done)}  ·  "
+                            f"↑ Feltöltve: {human_size(d.uploaded)}",
+                            f"Partner: {d.seeds}/{d.peers} · ↓ {human_size(d.done)} · ↑ {human_size(d.uploaded)}",
+                            f"Partner: {d.seeds}/{d.peers}")
+        self._fit_head()
         self.pause_btn.setText({"queued": "Szünet", "seed_wait": "Leállítás", "running": "Szünet", "seeding": "Leállítás", "done": "Megnyitás",
                                 "error": "Újra"}.get(d.state, "Folytatás"))
         self.pause_btn.setToolTip("Feltöltés leállítása" if d.state == "seeding" else "")
@@ -1551,8 +1640,7 @@ class VideoCard(DownloadCard):
     def __init__(self, page, item):
         self._ready = False
         super().__init__(page, item)
-        self.badge = _pill(item.label, "#FDE2E7", "#9F1239")
-        self.layout().itemAt(0).layout().insertWidget(1, self.badge)
+        self._set_type(item.label, (240, 150, 175), "#8A1238")
         self._ready = True
         self.refresh()
 
@@ -1565,7 +1653,8 @@ class VideoCard(DownloadCard):
         self.title.setToolTip(plain_html(self.title.text() + "\n" + url_tooltip(d.url)))
         if d.state == "running" and d.note:                   # átalakítás: nincs mit mérni
             self.bar.setRange(0, 0)
-            self.percent.setText("…")
+            self.info.set_texts("")
+            self.update()
         self.check.hide()
 
     def _menu(self):
@@ -1675,6 +1764,8 @@ class DownloadsPage(QWidget):
         super().__init__(parent)
         self.ctrl, self.mgr = ctrl, mgr
         self.cards_by_id = {}
+        self._extract_ops, self._extracting = None, None
+        self._extract_error, self._extract_locked = "", (False, False)
         self.selected_status = None
         self.setAcceptDrops(True)
         lay = QVBoxLayout(self)
@@ -1762,6 +1853,8 @@ class DownloadsPage(QWidget):
         self.overview.addWidget(graph_card, 1)
         self.stats = DownloadStatistics(self._filter_downloads)
         self.overview.addWidget(self.stats, 1)
+        for row in (self.overview, self.input_panels):    # a rés egy vonalban legyen a letöltések két oszlopa közöttivel
+            row.setSpacing(8)
 
         panel(self.stats, "#f4f8fc")
         self.clear_btn = QPushButton("✓ Kész letöltések levétele a listáról")
@@ -1799,6 +1892,7 @@ class DownloadsPage(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self.stats.fit((event.size().width() - 32) // 2)
         wide = event.size().width() >= max(1080, self._needed_width(side_by_side=True))
         direction = QBoxLayout.Direction.LeftToRight if wide else QBoxLayout.Direction.TopToBottom
         self.input_panels.setDirection(direction)
@@ -1867,6 +1961,54 @@ class DownloadsPage(QWidget):
             name += ext
         return name
 
+    # --- kibontás a kártyáról
+    def extract(self, item, password=None):
+        from .archivum import is_archive
+        from .fajlkezelo import FileOps
+        if self._extracting is not None:
+            QMessageBox.information(self, APP_NAME, "Előbb az előző kibontás fejeződjön be.")
+            return
+        if not is_archive(item.path):
+            QMessageBox.information(self, APP_NAME, "Ez a fájl már nincs meg ezen a helyen.")
+            return
+        if self._extract_ops is None:
+            self._extract_ops = ops = FileOps(self)
+            ops.sig_percent.connect(lambda pct: self._extract_label(f"{pct}%"))
+            ops.sig_progress.connect(self._extract_note)
+            ops.sig_password.connect(lambda _a, _f, _own, wrong: setattr(self, "_extract_locked", (True, wrong)))
+            ops.sig_done.connect(self._extract_done)
+        self._extracting, self._extract_error, self._extract_locked = item, "", (False, False)
+        self._extract_label("Kibontás…")
+        self._extract_ops.extract([item.path], os.path.dirname(item.path), True, password)
+
+    def _extract_label(self, text):
+        card = self.cards_by_id.get(self._extracting.id) if self._extracting is not None else None
+        if card is not None:
+            card.extract_btn.setText(text or "Kibontás")
+            card.extract_btn.setEnabled(not text)
+
+    def _extract_note(self, text):
+        if text.startswith("⚠"):
+            self._extract_error = text[1:].strip()
+
+    def _extract_done(self, _text):
+        self._extract_label("")
+        item, self._extracting = self._extracting, None
+        if item is None:
+            return
+        name = os.path.basename(item.path)
+        locked, wrong = self._extract_locked
+        if locked:
+            password, ok = QInputDialog.getText(
+                self, "Jelszavas archívum", "Hibás jelszó. Próbáld újra:" if wrong else
+                f"A(z) „{name}” jelszóval védett.\nAdd meg a jelszót:", QLineEdit.EchoMode.Password)
+            if ok and password:
+                self.extract(item, password)
+        elif self._extract_error:
+            QMessageBox.warning(self, APP_NAME, f"A kibontás nem sikerült.\n\n{self._extract_error}")
+        elif self.ctrl is not None:
+            self.ctrl.notify("Kibontás kész", f"{name}: a tartalma az archívum melletti mappában van.")
+
     # --- torrent
     def _open_torrent_file(self):
         path, _f = QFileDialog.getOpenFileName(self, "Torrent fájl megnyitása", save_dir(),
@@ -1877,7 +2019,7 @@ class DownloadsPage(QWidget):
     def ask_torrent_folder(self, name: str) -> str:
         """Hova töltse le? Mappaválasztó (új mappa is létrehozható); "": mégse."""
         st = QSettings(APP_ID, APP_ID)
-        start = str(st.value(FOLDER_KEY, "") or "")
+        start = type_folder("Torrent") or str(st.value(FOLDER_KEY, "") or "")
         if not os.path.isdir(start):
             start = save_dir()
         title = f"Hova töltsem le? – {name}" if name else "Hova töltsem le a torrentet?"

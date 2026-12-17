@@ -425,3 +425,92 @@ def test_download_statistics_filters_and_handles_unknown_size(app, tmp_path):
     finally:
         page.close()
         page.deleteLater()
+
+
+def test_az_atnevezo_ablak_haromszor_olyan_szeles(app, tmp_path):
+    from types import SimpleNamespace
+    from PyQt6.QtCore import QTimer
+    from PyQt6.QtWidgets import QApplication, QInputDialog, QWidget
+    from kapocs.letoltes import DownloadCard
+
+    class Card(QWidget):                          # csak az átnevezéshez kellő részek
+        _rename = DownloadCard._rename
+    names, seen = [], []
+    card = Card()
+    card.item = SimpleNamespace(final_name="", name="regi.mp4", url="", folder=str(tmp_path), path="",
+                                mgr=SimpleNamespace(reserved=set()),
+                                rename_on_completion=lambda name: names.append(name) or True)
+    card.page = SimpleNamespace(custom_name=lambda text, _current: text)
+
+    def answer(accept):
+        dialog = QApplication.activeModalWidget()
+        seen.append((dialog.width(), dialog.sizeHint().width(), dialog.textValue()))
+        dialog.setTextValue("uj.mp4")
+        dialog.accept() if accept else dialog.reject()
+    for accept in (False, True):
+        QTimer.singleShot(50, lambda accept=accept: answer(accept))
+        card._rename()
+    limit = card.screen().availableGeometry().width() * 9 // 10
+    assert all(w == min(3 * hint, limit) and w > 2 * hint and text == "regi.mp4" for w, hint, text in seen), seen
+    assert names == ["uj.mp4"]                    # a Mégse nem nevez át
+
+
+def test_kartya_maga_a_folyamatjelzo(app):
+    from types import SimpleNamespace
+    from PyQt6.QtGui import QColor
+    from kapocs.letoltes import Download, DownloadCard, contrast, readable
+    item = Download(None, url="https://pelda.hu/x")
+    item.name, item.state, item.done, item.total = "Nagyon.Hosszu.Fajlnev." * 8 + "rar", "running", 40, 100
+    card = DownloadCard(SimpleNamespace(ctrl=None), item)
+    card.show()
+    for width, one_row, roomy in ((1000, True, True), (470, False, True), (330, False, False), (1000, True, True)):
+        card.resize(width, card.sizeHint().height())
+        app.processEvents()
+        title, detail, badge = card.title.geometry(), card.detail.geometry(), card.badge.geometry()
+        assert (title.center().y() == detail.center().y()) == one_row, width
+        assert (abs(badge.center().y() - card.pause_btn.geometry().center().y()) <= 1) == roomy, width
+        assert detail.right() <= card.width() and badge.right() <= card.width()
+        # a technikai adat teljes, csak a név rövidül
+        assert card.detail.width() >= card.detail.fontMetrics().horizontalAdvance(card.detail.text()) or width == 330
+        assert card.title.width() < card.title.sizeHint().width()
+    assert card.folder_btn.x() < card.badge.x() < card.close_btn.x() and card.badge.text() == "HTTP"
+    assert card.fill_width() == 400 and "40%" in card.info.text() and card.info.x() < card.pause_btn.x()
+    picture = card.grab().toImage()
+    ratio = picture.width() / card.width()
+    track, fill = card.colors()
+    at = lambda x: picture.pixelColor(round(x * ratio), round(3 * ratio))
+    assert at(395) == fill and at(405) == track
+    item.state, item.done = "done", 100
+    card.refresh()
+    assert card.fill_width() == 1000 and card.info.text() == "" and card.colors()[1] != fill
+    card.hide()
+    # a felirat minden alapon olvasható, akkor is, ha a választott betűszín beleolvadna
+    for own in ("#000000", "#ffffff", "#fdeebb"):
+        for back in ("#fdeebb", "#4a70d0", "#f3b58a", "#cfebd9", "#22543f"):
+            assert contrast(QColor(back), readable(QColor(back), QColor(own))) >= 4.5
+
+
+def test_a_ket_oszlop_vegig_egy_vonalban(app, tmp_path):
+    from PyQt6.QtCore import QPoint
+    from kapocs.letoltes import Download, DownloadManager, DownloadsPage
+    mgr = DownloadManager(store=str(tmp_path / "dl.json"), autostart=False)
+    page = DownloadsPage(None, mgr)
+    try:
+        for n in range(2):
+            mgr.items.append(Download(mgr, url="https://pelda.hu/x", name=f"{n}.bin", state="paused", total=10))
+            page._added(mgr.items[-1])
+        page.show()
+        for width, legend in ((1700, True), (1120, False), (1700, True)):
+            page.resize(width, 800)
+            page._update_summary()
+            for _ in range(5):
+                app.processEvents()
+            place = lambda w: (w.mapTo(page, QPoint(0, 0)).x(), w.width())
+            rows = [[place(box.itemAt(i).widget()) for i in range(2)] for box in (page.overview, page.input_panels)]
+            rows.append(sorted(place(card) for card in page.cards_by_id.values()))
+            assert rows[0] == rows[1] == rows[2] and rows[0][0][1] == rows[0][1][1], (width, rows)
+            assert page.stats.legend.isHidden() != legend
+        assert len(page.stats.values[0]) == 4                  # az Összesen oszlop kikerült, a sor maradt
+    finally:
+        mgr.shutdown()
+        page.deleteLater()

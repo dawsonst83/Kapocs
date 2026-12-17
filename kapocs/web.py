@@ -18,10 +18,10 @@ COOKIE = "kapocs"
 SESSION_DAYS = 90                # ennyi nap használat nélkül újra párosítani kell
 TAILSCALE_IF = "tailscale0"       # a Tailscale hálózati csatolója
 TAILSCALE_NET = _ip.ip_network("100.64.0.0/10")      # ebből a tartományból kapnak címet a Tailscale-eszközök
-# Mihez férhet hozzá a Tailscale-en csatlakozó telefon: (kulcs, alapérték, felirat) – Beállítások → Fájlküldés
+# Mihez férhet hozzá a Tailscale-en csatlakozó telefon: (kulcs, alapérték, felirat) – telefon_tailscale.py
 AWAY_KEY, AWAY_FOLDERS_KEY = "tailscale/enabled", "tailscale/folders"
 AWAY_RIGHTS = (("downloads", True, "Letöltés indítása és a letöltések állapota"),
-               ("home", True, "Kezdőlap (csak a jobb oldalt kipipált kártyák)"),
+               ("home", True, "Kezdőlap (csak a kipipált kártyák)"),
                ("remote", False, "Távirányító (vágólap olvasása és írása, zárolás)"),
                ("files", False, "Fájlok megnézése és letöltése, csak ezekből a mappákból:"),
                ("upload", False, "Feltöltés is a telefonról ezekbe a mappákba"))
@@ -351,7 +351,8 @@ def start_download(mgr, text: str, fmt: str = "mp4"):
     url = m.group(0)
     try:
         if is_magnet(url):
-            folder = str(QSettings(APP_ID, APP_ID).value(FOLDER_KEY, "") or "")
+            from .letoltes_vezerlok import type_folder
+            folder = type_folder("Torrent") or str(QSettings(APP_ID, APP_ID).value(FOLDER_KEY, "") or "")
             if not os.path.isdir(folder):
                 folder = save_dir()
             item = mgr.add_torrent(url, folder, priorities=[], source_tag="telefon")   # []: minden fájl kell
@@ -451,7 +452,7 @@ const card=c=>`<div class=card><div style="display:flex;gap:10px"><b style="flex
 let last='';
 async function t(){try{const r=await fetch('/api/kartyak');if(!r.ok)return;const s=await r.json();
 document.getElementById('hello').textContent=s.hello;document.getElementById('date').textContent=s.date;
-const h=s.cards.map(card).join('')||'<div class=card><span class=mut>Nincs kiválasztott kártya. A gépen: Beállítások → Fájlküldés → Tailscale.</span></div>';
+const h=s.cards.map(card).join('')||'<div class=card><span class=mut>Nincs kiválasztott kártya. A gépen: Telefon és tablet → Tailscale.</span></div>';
 if(h!==last){last=h;document.getElementById('cards').innerHTML=h}}catch(e){}}
 t();setInterval(t,3000);
 </script>"""
@@ -581,7 +582,7 @@ GET_RIGHTS = {"/": "home", "/api/kartyak": "home", "/letoltesek": "downloads", "
 POST_RIGHTS = {"/api/letoltes": "downloads", "/api/vagolap": "remote", "/api/zar": "remote",
                "/api/kepernyozar": "remote"}
 NOT_ALLOWED = ("<div class=card><b>Ez Tailscale-en nincs engedélyezve.</b><p class=mut>A gépen, a Kapocsban: "
-               "Beállítások → Fájlküldés → Tailscale.</p></div>")
+               "Telefon és tablet → Tailscale.</p></div>")
 
 
 class _WebHandler(BaseHTTPRequestHandler):

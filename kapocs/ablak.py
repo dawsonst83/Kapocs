@@ -671,7 +671,7 @@ class MainWindow(QMainWindow):
             form.finished.connect(self._finish_settings)
             self.settings_form = form
         if tab == "vpn":
-            self.settings_form.tabs.setCurrentIndex(SettingsDialog.TABS.index(tab))
+            self.settings_form.show_tab(tab)
         self.stack.setCurrentIndex(self.settings_index)
         self.gear_btn.setChecked(True)
 
@@ -1402,10 +1402,16 @@ class MainWindow(QMainWindow):
         self.settings.setValue(f"zoom/{svc.key}", z)
 
     def closeEvent(self, event):
-        app = QApplication.instance()
-        if app is not None:
-            app.removeEventFilter(self)
         self.settings.setValue("geometry", self.saveGeometry())
+        resume = getattr(self, "desktop_resume", None)
+        if resume is not None and not self.ctrl.quitting:
+            # A háttérréteget nem a felhasználó zárta be, hanem a rendszer: elaludt vagy kikapcsolt a monitor.
+            event.ignore()
+            self.hide()
+            if self.ctrl.lock_enabled() and self.ctrl.opt("lock_hide", True):
+                self.ctrl.lock()
+            resume.dismissed()
+            return
         if (self.ctrl.tray is not None and not self.ctrl.quitting
                 and self.ctrl.opt("close_to_tray", True)):
             event.ignore()
