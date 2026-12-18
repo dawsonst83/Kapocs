@@ -1,4 +1,4 @@
-# Kapocs 3.3.0
+# Kapocs 3.3.1
 
 [Részletes, képes leírás kitalált adatokkal](docs/Kapocs-3.2.8-leiras.html) – letöltés után böngészőben nyisd meg.
 
@@ -40,7 +40,7 @@ A Kapocs egy kis asztali program KDE-re (és más Linux-asztalokra): egy helyen 
 - **⬇ Letöltések** – a Firefox letöltései a Kapocs letöltő bővítménnyel a Kapocsba kerülnek: szünet, folytatás, és megszakadás (vagy újraindítás) után ott folytatja, ahol abbamaradt. A letöltési sebesség diagramon követhető, az állapotok szerint szűrhető statisztika pedig darabszámot és fájlméreteket mutat. A kész archívum egy gombbal kibontható, és a videóknak, archívumoknak, torrenteknek külön mappa adható.
 - **🔗 Fájltárhelyek** – Rapidgator, Nitroflare, 1fichier és társai: a link a Kapocs saját kis ablakában nyílik meg, ott megoldod a captchát, és a letöltés a Kapocsban fut tovább; a hirdetéseket és a felugró ablakokat kiszűri.
 - **🧲 Torrent** – magnet link és .torrent fájl a Letöltések között ([libtorrent](https://libtorrent.org/)): előbb megkérdezi, hova töltse le, több fájlnál kiválaszthatod, mi kell; seedek, peerek, le- és feltöltési sebesség, és beállítható, meddig töltsön fel.
-- **▶ YouTube-videó** – a Letöltések oldalra beillesztett YouTube-link MP4 videóként vagy MP3 hangként töltődik le ([yt-dlp](https://github.com/yt-dlp/yt-dlp) és ffmpeg), szünettel és folytatással.
+- **▶ Videó letöltése** – a Letöltések oldal videómezőjébe a YouTube, a Vimeo, a TikTok vagy más támogatott oldal videólinkje illeszthető. A videó MP4 videóként vagy MP3 hangként töltődik le ([yt-dlp](https://github.com/yt-dlp/yt-dlp) és ffmpeg), szünettel és folytatással.
 - **☁ Google Drive** – választhatóan a bal sávban is (KDE Online fiókok vagy rclone).
 - **🔄 Frissítés** – a Kapocs jelzi, ha új verzió érhető el. A telepítés a Kezdőlapról vagy a Beállításokból indítható, és az Általános beállításokban kilépésre is időzíthető. A frissítéshez sikeres GitHub Actions-próbák kellenek. Az előző verzió visszaállítható.
 

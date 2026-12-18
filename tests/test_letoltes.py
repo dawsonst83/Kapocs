@@ -531,3 +531,25 @@ def test_a_ket_oszlop_vegig_egy_vonalban(app, tmp_path):
     finally:
         mgr.shutdown()
         page.deleteLater()
+
+
+def test_http_torrent_szuro(app, tmp_path):
+    from kapocs.letoltes import Download, DownloadManager, DownloadsPage, TorrentItem, VideoItem
+    manager = DownloadManager(store=str(tmp_path / "downloads.json"), autostart=False)
+    for cls, key, url in ((Download, "a.zip", "http://example.org/a.zip"),
+                          (Download, "b.mp4", "https://example.org/b.mp4"),
+                          (TorrentItem, "torrent", "https://example.org/a.torrent"),
+                          (VideoItem, "video", "https://vimeo.com/123")):
+        manager.items.append(cls(manager, id=key, name=key, url=url, state="paused", folder=str(tmp_path)))
+    page = DownloadsPage(None, manager)
+    try:
+        buttons = {b.text(): b for b in page.tools.filters.buttons()}
+        for label, expected in (("HTTP", {"a.zip", "b.mp4"}), ("Torrent", {"torrent"}),
+                                ("Archívum", {"a.zip"}), ("Videó", {"b.mp4", "video"}),
+                                ("Összes", {"a.zip", "b.mp4", "torrent", "video"})):
+            buttons[label].click()
+            assert {k for k, card in page.cards_by_id.items() if not card.isHidden()} == expected
+            assert page.stats.values[2][0].text() == f"{len(expected)} db"
+    finally:
+        page.close()
+        page.deleteLater()

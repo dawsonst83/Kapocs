@@ -128,7 +128,7 @@ def test_video_letoltes_mp4_es_mp3(app, tmp, fake_ytdlp):
 def test_video_duplikatum_es_rossz_link(app, tmp, fake_ytdlp):
     m = _mgr(tmp)
     with pytest.raises(ValueError):
-        m.add_video("https://example.com/video.mp4", "mp4")
+        m.add_video("file:///tmp/video.mp4", "mp4")
     with pytest.raises(ValueError):
         m.add_video("https://youtu.be/abc", "avi")
     m.add_video("https://youtu.be/lassu", "mp4", folder=tmp)
@@ -207,10 +207,28 @@ def test_video_kulon_sor_mp4_mp3_gombbal(app, tmp, fake_ytdlp, monkeypatch):
     assert m.items[0].fmt == "mp4" and m.items[0].url == "https://youtu.be/masik"
     shown = []
     monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: shown.append(a))
-    page.video_link.setText("https://example.com/x.zip")       # nem YouTube: szól, nem tölti
+    page.video_link.setText("https://example.com/x.zip")       # archívum: szól, nem tölti
     n = len(m.items)
     page.mp4_btn.click()
     assert len(m.items) == n and shown and page.video_link.text() == "https://example.com/x.zip"
     for it in list(m.items):
         m.remove(it)
     m.shutdown()
+
+
+def test_tobb_videooldal(app, tmp, fake_ytdlp):
+    from kapocs.video import is_video_url, valid_video_link, ytdlp_error_text
+    for url in ("https://vimeo.com/123", "https://www.tiktok.com/@user/video/123",
+                "https://www.dailymotion.com/video/abc", "https://instagram.com/reel/abc/"):
+        assert is_video_url(url)
+    assert "támogatott" in ytdlp_error_text("ERROR: Unsupported URL: x")
+    for url in ("file:///tmp/x", "https://:80", "https://host:bad/x", "https://host/a.zip"):
+        assert not valid_video_link(url)
+    url = "https://example.org/watch/123"
+    assert valid_video_link(url) and not is_video_url(url)
+    m = _mgr(tmp)
+    try:
+        item = m.add_video(url, "mp4", folder=tmp)
+        assert _wait(app, lambda: item.state == "done")
+    finally:
+        m.shutdown()

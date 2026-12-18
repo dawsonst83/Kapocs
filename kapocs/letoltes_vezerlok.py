@@ -134,9 +134,11 @@ class DownloadTools(QFrame):
         self.space = QLabel()
         destination.addWidget(self.space)
         self.filters = QButtonGroup(self)
-        for n, label in enumerate(("Összes", "Videó", "Archívum", "Torrent")):
+        for n, label in enumerate(("Összes", "Videó", "Archívum", "HTTP", "Torrent")):
             button = self._button(self.filters, label, n)
             button.setChecked(not n)
+            if label == "HTTP":
+                button.setToolTip("Közvetlen HTTP- és HTTPS-letöltések")
             bottom.addWidget(button)
         self.filters.buttonClicked.connect(self._filter)
         bottom.addStretch()

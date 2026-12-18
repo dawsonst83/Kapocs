@@ -23,8 +23,12 @@ from .webszuro import WebAdBlocker
 from .weblapok import ColorTabBar, GoogleLogin, fill_tab_width_menu
 from PyQt6.QtGui import QDrag
 
-ASSISTANTS = (("Gemini", "https://gemini.google.com/app"), ("Claude", "https://claude.ai/new"),
-              ("ChatGPT", "https://chatgpt.com/"))
+WEB_OPTIONS = (
+    ("ads", "Hirdetések szűrése a kártyánkénti kivételekkel"),
+    ("popups", "Kattintás nélkül megnyíló felugró ablakok tiltása"),
+    ("detect", "Videók automatikus felismerése az aktív lapon"),
+    ("download", "Videóletöltő gomb a címsor után (MP4 vagy MP3)"),
+)
 DRIVE_URL = "https://drive.google.com/drive/my-drive"
 FIREFOX_ACCOUNT_URL = "https://accounts.firefox.com/"
 NAV_BUTTON, NAV_ICON = 28, 20                 # a címsor gombjai és ikonjaik: mind egyforma
@@ -370,6 +374,7 @@ class WebCard(HCard):
     changed = pyqtSignal(dict)
     remove_requested = pyqtSignal(str)
     download_requested = pyqtSignal(object)
+    video_requested = pyqtSignal(str)
 
     def __init__(self, data: dict, parent=None, *, settings=None, private_profile=None):
         super().__init__(data["title"], "globe", parent)
@@ -380,6 +385,10 @@ class WebCard(HCard):
         self.ads_blocked = 0                         # a kártya megnyitása óta kiszűrt kérések
         self.data = dict(data)
         self.settings = settings if settings is not None else QSettings(APP_ID, APP_ID)
+        self.web_options = {}
+        self.scan_id = 0
+        self.video_timer = QTimer(self, interval=3000)
+        self.video_timer.timeout.connect(self._scan_video)
         self.loaded = False
         self.lay.setContentsMargins(FRAME + 1, FRAME, FRAME + 1, FRAME)
         head = self.lay.itemAt(0).layout()
@@ -429,14 +438,6 @@ class WebCard(HCard):
         self.reload_btn = self._navigation_button("refresh-cw", "Frissítés", self.reload)
         navigation.addWidget(self.reload_btn)
         self.assistant_btns = {}
-        if private_profile is None:
-            for name, url in ASSISTANTS:
-                button = self._navigation_button("sparkles", f"{name} megnyitása új lapon",
-                                                 lambda _=False, u=url: self.open_url(u))
-                self._line_icons.pop()                   # ennek a webhely saját ikonja jár
-                button.setIcon(webikonok.icon_for(url, name, name[:2] if name != "ChatGPT" else "GP"))
-                self.assistant_btns[url] = button
-                navigation.addWidget(button)
         self.address = AddressBar()
         self.address.restore = self._sync_navigation
         self.address.setAccessibleName("Webcím vagy keresés")
@@ -448,6 +449,12 @@ class WebCard(HCard):
         self.address.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.address.returnPressed.connect(self._open_address)
         navigation.addWidget(self.address, 1)
+        self.video_mark = QLabel("▶")
+        self.video_mark.setToolTip("Videó található az oldalon")
+        self.video_mark.hide()
+        navigation.addWidget(self.video_mark)
+        self.video_btn = self._navigation_button("download", "Videó letöltése az aktuális oldalról", self._download_video)
+        navigation.addWidget(self.video_btn)
         self.bookmarks = Bookmarks(self, navigation)
         if private_profile is None:
             from .vpn import start
@@ -491,6 +498,7 @@ class WebCard(HCard):
         self.tabs_timer = QTimer(self, singleShot=True, interval=1500)
         self.tabs_timer.timeout.connect(self.save_tabs)
         self.start_replaced = False                  # az eredeti első lapot bezárták: a mostani címét is megjegyzi
+        self.apply_web_options()
         self.start_view = self._new_tab()
         self._restore_tabs()
         self.tabs.currentChanged.connect(self._tabs_changed)
@@ -686,7 +694,8 @@ class WebCard(HCard):
         page = WebCardPage(self.private_profile or web_profile(), view, self._new_tab)
         view.setPage(page)
         if self.private_profile is None:
-            page.ad_blocker = WebAdBlocker(page, lambda: self.data.get("adblock", True), self._ad_blocked)
+            self._apply_popups(page)
+            page.ad_blocker = WebAdBlocker(page, self._ads_enabled, self._ad_blocked)
         page.recommendedStateChanged.connect(self._background_state)
         view.setZoomFactor(self.data["zoom"] / 100)
         view.setProperty("tab_color", self.tabs.tabBar().next_color())
@@ -701,6 +710,61 @@ class WebCard(HCard):
         if make_current:
             self.tabs.setCurrentWidget(view)
         return view
+
+    def _ads_enabled(self):
+        return self.web_options["ads"] and self.data.get("adblock", True)
+
+    def _apply_popups(self, page):
+        page.settings().setAttribute(QWebEngineSettings.WebAttribute.JavascriptCanOpenWindows,
+                                     not self.web_options["popups"])
+
+    def apply_web_options(self):
+        old = self.web_options
+        self.web_options = {key: self.settings.value("web/" + key, True, type=bool)
+                            for key, _ in WEB_OPTIONS}
+        normal = self.private_profile is None
+        self.video_btn.setVisible(normal and self.web_options["download"])
+        self.video_timer.stop()
+        if normal:
+            for index in range(self.tabs.count()):
+                page = self.tabs.widget(index).page()
+                self._apply_popups(page)
+                if old.get("ads") != self.web_options["ads"]:
+                    page.ad_blocker.sync()
+            if self.web_options["detect"]:
+                self.video_timer.start()
+        self._reset_video()
+
+    def _reset_video(self):
+        self.scan_id += 1
+        self.video_mark.hide()
+        view = self.view
+        self.video_btn.setEnabled(view is not None and view.url().scheme() in ("http", "https"))
+        if self.video_timer.isActive():
+            self._scan_video()
+
+    def _scan_video(self):
+        view = self.view
+        if self.closing or not self.video_timer.isActive() or view is None or not view.isVisible():
+            return
+        if view.url().scheme() not in ("http", "https"):
+            return
+        generation = self.scan_id
+
+        def found(result):
+            if not sip.isdeleted(self) and generation == self.scan_id and not self.closing:
+                self.video_mark.setVisible(bool(result))
+
+        # Elszigetelt JavaScript-környezet. Csak az elem jelenlétét kérdezzük le.
+        view.page().runJavaScript(
+            """!!document.querySelector('video, meta[property="og:video"], meta[property="og:video:url"], iframe[src*="youtube.com/embed/"], iframe[src*="player.vimeo.com/video/"]')""",
+            1, found)
+
+    def _download_video(self):
+        if self.private_profile is None and self.web_options["download"] and self.view is not None:
+            url = self.view.url()
+            if url.scheme() in ("http", "https"):
+                self.video_requested.emit(url.toString())
 
     def _ad_blocked(self):
         self.ads_blocked += 1
@@ -766,6 +830,7 @@ class WebCard(HCard):
     def _update_address(self, view):
         self._tabs_changed()
         if view is self.view:
+            self._reset_video()
             self.bookmarks.update()
         if view is self.view and not (self.address.hasFocus() and self.address.isModified()):
             selected = self.address.hasFocus() and self.address.all_selected()
@@ -778,6 +843,7 @@ class WebCard(HCard):
         self._sync_history_buttons()
         view = self.view
         self._load_pending(view)
+        self._reset_video()
         self.address.setText(QUrl(self._tab_url(view)).toDisplayString() if view is not None else "")
 
     # --- beállítások
@@ -822,6 +888,7 @@ class WebCard(HCard):
     def _loaded(self, view, ok):
         if view is self.view:
             self._sync_history_buttons()
+            self._reset_video()
             self.side.setText("" if ok else "Nem sikerült betölteni")
 
     def _reload_start_tab(self):
@@ -865,7 +932,10 @@ class WebCard(HCard):
         ads = m.addAction("Hirdetésszűrő" + (f" ({self.ads_blocked} kiszűrve)" if self.ads_blocked else ""))
         ads.setToolTip("Ha egy oldal rosszul működik, kapcsold ki ezen a kártyán")
         ads.setCheckable(True)
-        ads.setChecked(self.data.get("adblock", True))
+        ads.setChecked(self._ads_enabled())
+        ads.setEnabled(self.web_options["ads"])
+        if not self.web_options["ads"]:
+            ads.setText("Hirdetésszűrő (központilag kikapcsolva)")
         ads.toggled.connect(self.set_adblock)
         m.addSeparator()
         firefox = m.addMenu("Firefox")
@@ -900,6 +970,7 @@ class WebCard(HCard):
             self.remove_requested.emit(self.data["id"])
 
     def shutdown(self):
+        self.video_timer.stop()
         self.timer.stop()
         if not self.closing:
             self.save_tabs()

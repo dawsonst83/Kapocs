@@ -688,7 +688,7 @@ class DownloadManager(QObject):
                 self._load_torrent(d)
                 continue
             if isinstance(d, dict) and d.get("kind") == "video":
-                if is_video_url(d.get("url")):
+                if valid_video_link(d.get("url")):
                     item = self._wrap(VideoItem(self, **d))
                     if item.state == "waiting":
                         item.state = "queued"
@@ -859,10 +859,10 @@ class DownloadManager(QObject):
         return item
 
     def add_video(self, url, fmt="mp4", folder="", source="kézi") -> "VideoItem":
-        """YouTube-link → MP4 videó vagy MP3 hang (yt-dlp). ValueError: hiba."""
+        """Videólink → MP4 videó vagy MP3 hang (yt-dlp). ValueError: hiba."""
         url = str(url or "").strip()
-        if not is_video_url(url):
-            raise ValueError("Ez nem YouTube-videó linkje.")
+        if not valid_video_link(url):
+            raise ValueError("Adj meg egy érvényes HTTP- vagy HTTPS-videólinket.")
         if fmt not in VIDEO_FORMATS:
             raise ValueError("Csak MP4 videó vagy MP3 hang tölthető le.")
         if not video_available():
@@ -1639,11 +1639,11 @@ class TorrentCard(DownloadCard):
         self.page.mgr.remove(d)
 
 
-VIDEO_COLOR = "#E11D48"                   # a videó kártya címkéje: piros (YouTube)
+VIDEO_COLOR = "#E11D48"                   # a videó kártya címkéje: piros
 
 
 class VideoCard(DownloadCard):
-    """Egy YouTube-videó a Letöltések között: MP4 videó / MP3 hang címkével."""
+    """Egy videó a Letöltések között: MP4 videó / MP3 hang címkével."""
 
     def __init__(self, page, item):
         self._ready = False
@@ -1657,7 +1657,7 @@ class VideoCard(DownloadCard):
             return
         super().refresh()
         d = self.item
-        self.title.setText(d.name or "YouTube-videó")
+        self.title.setText(d.name or "Videó")
         self.title.setToolTip(plain_html(self.title.text() + "\n" + url_tooltip(d.url)))
         if d.state == "running" and d.note:                   # átalakítás: nincs mit mérni
             self.bar.setRange(0, 0)
@@ -1813,14 +1813,14 @@ class DownloadsPage(QWidget):
         link_layout.addLayout(row)
         self.input_panels.addWidget(link_panel, 1)
 
-        # külön sor a YouTube-videóknak: MP4 videó vagy MP3 hang, egy kattintással
+        # külön sor a videóknak: MP4 videó vagy MP3 hang, egy kattintással
         video_panel = QFrame()
         panel(video_panel, "#f4f8fc")
         video_layout = QVBoxLayout(video_panel)
-        video_layout.addWidget(QLabel("Letöltés YouTube-ról"))
+        video_layout.addWidget(QLabel("Videó letöltése"))
         vrow = QHBoxLayout()
         self.video_link = QLineEdit()
-        self.video_link.setPlaceholderText("YouTube-link (https://www.youtube.com/watch?v=… / https://youtu.be/…)")
+        self.video_link.setPlaceholderText("Videólink (YouTube, Vimeo, TikTok vagy más, a yt-dlp által támogatott oldal)")
         self.video_link.returnPressed.connect(lambda: self._add_video_link("mp4"))
         vrow.addWidget(self.video_link, 1)
         self.mp4_btn = QPushButton("MP4 videó")
@@ -2093,7 +2093,7 @@ class DownloadsPage(QWidget):
         if is_magnet(url):
             self.add_torrent(url)
             return
-        if is_video_url(url):                          # a fenti mezőbe tett YouTube-link: rákérdez
+        if is_video_url(url):                          # a fenti mezőbe tett Videólink: rákérdez
             if self.add_video(url) is not None:
                 self.link.clear()
             return
@@ -2121,11 +2121,11 @@ class DownloadsPage(QWidget):
         open_hoster_window(self.mgr, url, parent=None)
         return True
 
-    # --- YouTube
+    # --- Videó
     def ask_video_format(self):
         """MP4 videó vagy MP3 hang? None: mégse."""
         box = QMessageBox(self)
-        box.setWindowTitle("YouTube-videó letöltése")
+        box.setWindowTitle("Videó letöltése")
         box.setIcon(QMessageBox.Icon.Question)
         box.setText("Mit töltsek le?")
         box.setInformativeText("A fájl a Letöltések mappába kerül. Csak olyan videót tölts le, amihez "
@@ -2141,8 +2141,8 @@ class DownloadsPage(QWidget):
         url = self.video_link.text().strip()
         if not url:
             return
-        if not is_video_url(url):
-            QMessageBox.information(self, APP_NAME, "Ez nem YouTube-videó linkje.\n(Más letöltéshez "
+        if not valid_video_link(url):
+            QMessageBox.information(self, APP_NAME, "Adj meg egy érvényes HTTP- vagy HTTPS-videólinket.\n(Más letöltéshez "
                                     "használd a fenti mezőt.)")
             return
         if self.add_video(url, fmt) is not None:
@@ -2186,7 +2186,10 @@ class DownloadsPage(QWidget):
     def _update_summary(self):
         items = self.mgr.items
         kind = self.tools.kind
-        filtered = [d for d in items if kind == "Összes" or category(d) == kind]
+        if kind == "HTTP":
+            filtered = [d for d in items if isinstance(d, Download)]
+        else:
+            filtered = [d for d in items if kind == "Összes" or category(d) == kind]
         self.stats.refresh(filtered, self.selected_status)
         self.tools.refresh()
         shown = []

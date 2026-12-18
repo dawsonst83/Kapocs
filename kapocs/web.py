@@ -340,7 +340,7 @@ LINK_RE = re.compile(r"(?:https?://|magnet:\?)\S+", re.I)
 
 
 def start_download(mgr, text: str, fmt: str = "mp4"):
-    """Link, magnet vagy YouTube-link letöltése, a gépen felugró kérdés nélkül: (név, hiba).
+    """Link, magnet vagy felismert videólink letöltése, a gépen felugró kérdés nélkül: (név, hiba).
     A szövegben más is lehet a link mellett (megosztáskor sok alkalmazás a címet is elküldi)."""
     from .fajltarhely import is_hoster_url
     from .torrent import FOLDER_KEY, is_magnet
@@ -464,7 +464,7 @@ def dashboard_html():
 
 def downloads_html():
     return ('<div class=card><b>Új letöltés a gépre</b><p class=mut>Illeszd be a fájl linkjét, egy magnet linket '
-            'vagy egy YouTube-linket. Torrentnél minden fájl letöltődik.</p>'
+            'vagy egy felismert videólinket. Torrentnél minden fájl letöltődik.</p>'
             '<textarea id=u placeholder="https://… vagy magnet:?…" autocapitalize=off autocorrect=off '
             'spellcheck=false oninput="yt()"></textarea>'
             '<p id=fmt hidden><label><input type=radio name=f value=mp4 checked style="width:auto"> MP4 videó</label> '

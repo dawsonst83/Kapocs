@@ -1,5 +1,10 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.3.1
+- A Beállítások → Kezdőlap → Webkártyák részben külön kapcsolható a hirdetésszűrés, az automatikus felugró ablakok tiltása, a videófelismerés és a videóletöltő gomb. A címsor elől lekerült a Gemini, a Claude és a ChatGPT gombja.
+- A Torrent szűrő mellett a HTTP gombbal külön megjeleníthetők a közvetlen HTTP- és HTTPS-letöltések.
+- A Letöltések videómezője már más, a yt-dlp által támogatott oldalakról is fogad linkeket. A videó MP4-ként, a hang MP3-ként menthető.
+
 ## 3.3.0
 - Az almappákban talált fájlok is megnézhetők ikonokkal, előképekkel vagy részletesen (név, hely, méret, dátum, rendezhetően). Ugyanaz a két gomb váltja, mint a mappáknál, és a Ctrl + görgő az ikonok méretét is állítja.
 - A torrent bejövő portja megadható, és a DHT-hálózat kikapcsolható: Beállítások → Fájlküldés → Torrent. Mentés után azonnal érvényes, nem kell újraindítani a Kapocsot.

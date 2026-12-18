@@ -528,6 +528,21 @@ class SettingsDialog(QDialog):
         v.addLayout(row)
         t.addWidget(box)
 
+        from .kezdolap_web import WEB_OPTIONS
+        box = QGroupBox("Webkártyák")
+        v = QVBoxLayout(box)
+        self.web_checks = {}
+        for key, label in WEB_OPTIONS:
+            check = QCheckBox(label)
+            check.setChecked(ctrl.settings.value("web/" + key, True, type=bool))
+            self.web_checks[key] = check
+            v.addWidget(check)
+        note = QLabel("A ▶ jel videót jelez. A letöltőgomb az oldal címét adja át a yt-dlp-nek. "
+                      "A felismerés nem indít letöltést. Ezek a beállítások a normál webkártyákra vonatkoznak.")
+        note.setWordWrap(True)
+        v.addWidget(note)
+        t.addWidget(box)
+
         box = QGroupBox("Ventilátorok – fordulatszám (RPM) a Kezdőlap kártyáin")
         v = QVBoxLayout(box)
         self.fans = board_fans()
@@ -1473,6 +1488,11 @@ class SettingsDialog(QDialog):
         from .vpn import PROFILE_KEY
         self._end_demo()
         st = self.ctrl.settings
+        for key, check in self.web_checks.items():
+            st.setValue("web/" + key, check.isChecked())
+        home = getattr(getattr(self.ctrl, "window", None), "home_page", None)
+        for card in getattr(home, "web_cards", {}).values():
+            card.apply_web_options()
         if self.vpn_path.text():
             st.setValue(PROFILE_KEY, self.vpn_path.text())
         else:

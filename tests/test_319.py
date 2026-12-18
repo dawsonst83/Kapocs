@@ -289,16 +289,13 @@ def test_webkartya_gombjai(card, app):
                       if card.lay.itemAt(i).layout() and card.lay.itemAt(i).layout().indexOf(card.home_btn) >= 0)
     at = navigation.indexOf(card.home_btn)
     assert navigation.indexOf(card.reload_btn) == at + 1
-    names = [navigation.itemAt(at + 4 + i).widget().accessibleName() for i in range(3)]
     assert navigation.indexOf(card.drive_btn) == at + 2 and navigation.indexOf(card.new_tab_btn) == at + 3
-    assert [n.split()[0] for n in names] == ["Gemini", "Claude", "ChatGPT"]
+    assert navigation.indexOf(card.address) == at + 4
+    assert navigation.indexOf(card.video_btn) > navigation.indexOf(card.address)
     assert card.menu_btn.text() == "Beállítások" and card.menu_btn.minimumWidth() >= 120
     assert card.bookmark_bar.add("hvg.hu", "HVG")              # a kártya tetején, a cím és a Beállítások között
     card.bookmark_bar.buttons[0].click()
     assert card.view.url().host() == "hvg.hu"
-    before = card.tabs.count()
-    card.assistant_btns["https://claude.ai/new"].click()
-    assert card.tabs.count() == before + 1 and card.view.url().host() == "claude.ai"
     # a Drive gomb csak bejelentkezve látszik
     assert card.drive_btn.isHidden()
     card.settings.setValue("opt/gdrive", True)
@@ -1033,3 +1030,29 @@ def test_atlatszo_kezdolap_torli_az_elozo_kepet(app):
     painter.end()
     assert image.pixelColor(10, 10).alpha() == 0
     assert image.pixelColor(50, 10) == QColor("red")       # csak a kért területet törli
+
+
+def test_webkartya_video_es_felugro(card, app):
+    import time
+    from kapocs.kezdolap_web import WEB_OPTIONS, QUrl, QWebEngineSettings
+    card.show()
+    urls = []
+    card.video_requested.connect(urls.append)
+    card.view.setHtml('<video controls></video><script>document.title=window.open("about:blank")?'
+                      '"opened":"blocked"</script>', QUrl("https://example.org/test"))
+    end = time.monotonic() + 6
+    while card.video_mark.isHidden() and time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.02)
+    assert card.view.title() == "blocked" and card.tabs.count() == 1
+    assert not card.video_mark.isHidden() and not urls
+    card.video_btn.click()
+    assert urls == ["https://example.org/test"]
+    card.settings.setValue("web/detect", False)
+    card.apply_web_options()
+    assert card.video_mark.isHidden() and not card.video_btn.isHidden()
+    for key, _ in WEB_OPTIONS:
+        card.settings.setValue("web/" + key, False)
+    card.apply_web_options()
+    assert card.video_btn.isHidden() and not card._ads_enabled()
+    assert card.view.settings().testAttribute(QWebEngineSettings.WebAttribute.JavascriptCanOpenWindows)

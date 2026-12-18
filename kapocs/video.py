@@ -1,4 +1,4 @@
-"""Videó letöltése (yt-dlp): YouTube-link → MP4 videó vagy MP3 hang, a Letöltések között.
+"""Videó letöltése (yt-dlp): Videólink → MP4 videó vagy MP3 hang, a Letöltések között.
 
 A yt-dlp és az ffmpeg választható csomag (Arch és Ubuntu: yt-dlp, ffmpeg). Ha nincs fent, a
 Kapocs ugyanúgy működik, csak videót nem tölt le; a link beillesztésekor szól, mit kell telepíteni.
@@ -51,18 +51,40 @@ def video_update_hint() -> str:
     return "frissítsd a yt-dlp csomagot"
 
 
-def is_video_url(url) -> bool:
-    """YouTube-videó (vagy rövid videó) linkje-e: youtube.com/watch, youtu.be/…, /shorts/…, /live/…"""
+def valid_video_link(url) -> bool:
+    """Kézi videóletöltésnél az oldal támogatását a yt-dlp dönti el."""
+    value = str(url or "").strip()
+    if any(c.isspace() or ord(c) < 32 for c in value):
+        return False
     try:
-        u = urlsplit(str(url or "").strip())
+        u = urlsplit(value)
+        if u.scheme not in ("http", "https") or not u.hostname or u.username is not None or u.port == 0:
+            return False
     except ValueError:
         return False
-    if u.scheme not in ("http", "https"):
+    return not u.path.lower().endswith((".zip", ".rar", ".7z", ".torrent"))
+
+
+def is_video_url(url) -> bool:
+    """Csak az egyértelmű videólinkeket irányítjuk át az általános mezőből."""
+    if not valid_video_link(url):
         return False
+    u = urlsplit(str(url).strip())
     host = (u.hostname or "").lower()
+    path = u.path or "/"
+    parts = path.strip("/").split("/")
+    if host in ("vimeo.com", "www.vimeo.com", "player.vimeo.com"):
+        return parts[0].isdigit() or (len(parts) > 1 and parts[0] == "video" and parts[1].isdigit())
+    if host in ("dailymotion.com", "www.dailymotion.com"):
+        return len(parts) == 2 and parts[0] == "video" and bool(parts[1])
+    if host == "dai.ly":
+        return bool(parts[0])
+    if host in ("www.tiktok.com", "tiktok.com"):
+        return len(parts) == 3 and parts[0].startswith("@") and parts[1] == "video" and parts[2].isdigit()
+    if host in ("www.instagram.com", "instagram.com"):
+        return len(parts) == 2 and parts[0] in ("reel", "tv")
     if not any(host == h or host.endswith("." + h) for h in VIDEO_HOSTS):
         return False
-    path = u.path or "/"
     if host.endswith("youtu.be"):
         return len(path.strip("/")) > 0
     if path.startswith("/watch"):
@@ -74,7 +96,7 @@ def ytdlp_args(url: str, fmt: str, folder: str, temp: str) -> list:
     """A yt-dlp parancssora (a program neve nélkül). Csak egy videót tölt le, lejátszási listát nem."""
     tpl = ("download:" + PROGRESS_TAG + " %(progress.downloaded_bytes)s %(progress.total_bytes)s "
            "%(progress.total_bytes_estimate)s %(progress.speed)s %(progress.eta)s")
-    args = ["--no-playlist", "--newline", "--no-colors", "--continue", "--no-mtime",
+    args = ["--no-playlist", "--playlist-items", "1", "--newline", "--no-colors", "--continue", "--no-mtime",
             "--no-simulate", "--progress", "--progress-template", tpl,
             "--print", "before_dl:" + NAME_TAG + " %(title)s",
             "--print", "after_move:" + PATH_TAG + " %(filepath)s",
@@ -113,6 +135,8 @@ def ytdlp_error_text(text: str) -> str:
     """A yt-dlp hibaüzenetéből érthető magyar szöveg."""
     t = str(text or "")
     low = t.lower()
+    if "unsupported url" in low:
+        return "A yt-dlp nem talált támogatott videót. Illeszd be a videó saját oldalának linkjét."
     if "private video" in low:
         return "Ez a videó privát, nem tölthető le."
     if "sign in to confirm your age" in low or "age-restricted" in low or "inappropriate for some users" in low:
@@ -126,7 +150,7 @@ def ytdlp_error_text(text: str) -> str:
     if "premieres in" in low or "live event will begin" in low:
         return "Ez a videó még nem indult el (bemutató vagy élő adás lesz)."
     if "sign in to confirm you" in low and "bot" in low:
-        return ("A YouTube most ellenőrzést kér (azt hiszi, robot vagy). Próbáld újra később; ha tartósan "
+        return ("Az oldal most ellenőrzést kér (azt hiszi, robot vagy). Próbáld újra később; ha tartósan "
                 "így marad, frissítsd a yt-dlp-t: " + video_update_hint())
     if "ffmpeg" in low and ("not found" in low or "not installed" in low):
         return "Az átalakításhoz kell az ffmpeg: " + video_install_hint()
@@ -134,7 +158,7 @@ def ytdlp_error_text(text: str) -> str:
         return "Elfogyott a hely a lemezen."
     if ("http error 403" in low or "unable to extract" in low or "requested format is not available" in low
             or "nsig" in low or "signature" in low):
-        return ("A YouTube megváltoztatott valamit, ezért a yt-dlp most nem tudja letölteni. "
+        return ("A yt-dlp nem tudta letölteni a videót erről az oldalról. "
                 "Frissítsd a yt-dlp-t (" + video_update_hint() + "), aztán nyomd meg az „Újra” gombot.")
     if ("unable to download" in low or "timed out" in low or "connection" in low
             or "name resolution" in low or "network is unreachable" in low):

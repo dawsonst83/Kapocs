@@ -819,11 +819,16 @@ class HomePage(QWidget):
             self.dash.reset()
 
     # --- weblap-kártyák
+    def _download_web_video(self, url):
+        if self.ctrl.window.downloads_page.add_video(url) is not None:
+            self.ctrl.window.select(self.ctrl.window.downloads_index)
+
     def _attach_webcard(self, data: dict, store: bool = True) -> "WebCard":
         card = WebCard(data, settings=self.ctrl.settings)
         download_handler = getattr(self.ctrl, "on_download", None)
         if download_handler is not None:
             card.download_requested.connect(download_handler)
+        card.video_requested.connect(self._download_web_video)
         card.changed.connect(self._webcard_changed)
         card.remove_requested.connect(self.remove_webcard)
         self.web_cards[data["id"]] = card
