@@ -1,6 +1,6 @@
 """Füstös üveglap: a másolás / áthelyezés ablaka és az üvegtörés közös kinézete.
 
-Az üveg színe és a színerőssége (set_tint), valamint a rajta lévő szöveg és ikon színe (set_ink) a
+Az üveg színe és a színerőssége (set_tint), az átlátszósága (set_pane_clear), valamint a rajta lévő szöveg és ikon színe (set_ink) a
 Beállításokban választható.
 Az Uvegatvitel két lapot rajzol: minden átment 1% után egy kocka (a 100-ból) átcsúszik a bal oldaliról a jobb
 oldalira. Áthelyezésnél a bal oldali elfogy, másolásnál megmarad. Ha épp semmi nem mozog, nem rajzol.
@@ -21,6 +21,7 @@ PAIRS = (("Neon", "#ffffff", "#00f0ff"), ("Naplemente", "#ffe14d", "#ff5a36"), (
          ("Fehér", "#ffffff", "#ffffff"), ("Ciánkék ikonok", "#ffffff", "#8ff3f5"), ("Arany", "#fff3d6", "#ffcf70"),
          ("Zöld", "#e9ffe9", "#a5f0b5"), ("Sötétkék", "#1d3a4a", "#1d3a4a"))     # (név, szöveg, ikon)
 TINT_KEY, STRENGTH_KEY = "glass/pane_color", "glass/pane_strength"
+CLEAR_KEY, CLEAR_DEFAULT = "glass/pane_clear", 0     # az üvegablakok átlátszósága: 0–100%
 STRENGTH_DEFAULT = 50           # 0: füstös, 50: a lenti halvány színek, 100: élénk
 TINTS = {                       # {név: (árnyalat, telítettség, fényerő)}; a füstös az eredeti üveg
     "Fekete": (205, 12, 0.38), "Füstös": None, "Kék": (212, 27, 0.96), "Jégkék": (198, 34, 1.04),
@@ -64,6 +65,7 @@ def set_ink(text, icon):
 def load_ink(settings):
     set_ink(settings.value(TEXT_KEY, INK_DEFAULT), settings.value(ICON_KEY, INK_DEFAULT))
     set_tint(settings.value(TINT_KEY, TINT_DEFAULT), settings.value(STRENGTH_KEY, STRENGTH_DEFAULT))
+    set_pane_clear(settings.value(CLEAR_KEY, CLEAR_DEFAULT))
 
 
 def page_pane_of(settings) -> dict:
@@ -97,6 +99,40 @@ def set_tint(name, strength=STRENGTH_DEFAULT):
 
 def tint() -> tuple:
     return _TINT["name"], _TINT["strength"]
+
+
+_CLEAR = {"value": CLEAR_DEFAULT}
+
+
+def _valid_clear(value) -> int:
+    try:
+        return max(0, min(100, int(value)))
+    except (TypeError, ValueError):
+        return CLEAR_DEFAULT
+
+
+def set_pane_clear(value):
+    """A másolás, az áthelyezés és a törlés üvegének átlátszósága (0: tömör, 100: teljesen átlátszó)."""
+    value = _valid_clear(value)
+    if value != _CLEAR["value"]:
+        _CLEAR["value"] = value
+        ink_bus().changed.emit()
+
+
+def pane_clear() -> int:
+    return _CLEAR["value"]
+
+
+def seen_through(alpha, least=0) -> int:
+    """Egy fedés a beállított átlátszósággal. least: ennyi marad a végén is, hogy a feliratok olvashatók legyenek."""
+    return round(alpha - max(0, alpha - least) * _CLEAR["value"] / 100)
+
+
+def paint_sparkle(p, rect, radius):
+    """Átlátszó üvegen a szivárványos, világító perem, mint az oldalak üvegén (csillogas.py)."""
+    if _CLEAR["value"]:
+        from .csillogas import paint
+        paint(p, rect, radius, _CLEAR["value"] / 100, True)
 
 
 def tinted(color, look=None) -> QColor:
@@ -159,25 +195,32 @@ def _shadow(p, rect, radius, size=9, strength=15, down=3):
 
 def paint_backdrop(p, rect):
     """Az üvegkeret mögötti füstös háttér."""
+    a = seen_through(255)
     p.fillRect(rect, _gradient(rect.width() * 0.4, 0, rect.width() * 0.6, rect.height(),
-                               ((0, "#8fa1aa"), (1, "#51636f"))))
+                               ((0, (143, 161, 170, a)), (1, (81, 99, 111, a)))))
 
 
 def paint_frame(p, rect, radius=18):
     """A nagy üvegkeret, amelyben minden más van."""
     _shadow(p, rect, radius, 10, 9, 4)
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(_gradient(0, rect.top(), 0, rect.bottom(), ((0, "#9aabb3"), (1, "#667984"))))
+    a = seen_through(255, 135)
+    p.setBrush(_gradient(0, rect.top(), 0, rect.bottom(), ((0, (154, 171, 179, a)), (1, (102, 121, 132, a)))))
     p.drawRoundedRect(rect, radius, radius)
+    if _CLEAR["value"]:                              # átlátszó üvegen egy kis füst kell a betűk alá
+        p.setBrush(QColor(14, 19, 28, round(95 * _CLEAR["value"] / 100)))
+        p.drawRoundedRect(rect, radius, radius)
     _ring(p, rect.adjusted(3, 3, -3, -3), radius - 3, QColor(255, 255, 255, 22), 6)
     edge = _gradient(0, rect.top(), 0, rect.bottom(),
                      ((0, (255, 255, 255, 205)), (0.3, (255, 255, 255, 125)), (0.8, (255, 255, 255, 125)),
                       (1, (255, 255, 255, 220))))
     _ring(p, rect.adjusted(0.8, 0.8, -0.8, -0.8), radius, edge, 1.5)
+    paint_sparkle(p, rect, radius)
 
 
 def paint_glass(p, w, h, radius, alpha=255):
     """Egy üveglap a (0, 0) sarokba. alpha: ennyire fedi el, ami alatta van."""
+    alpha = seen_through(alpha, min(alpha, 45))
     path = QPainterPath()
     path.addRoundedRect(QRectF(0, 0, w, h), radius, radius)
     body = _gradient(w * 0.35, 0, w * 0.65, h, [(at, (r, g, b, alpha)) for at, (r, g, b) in (
@@ -198,6 +241,7 @@ def paint_glass(p, w, h, radius, alpha=255):
         p.setBrush(glow)
         p.drawEllipse(QPointF(x, y), size, size)
     p.restore()
+    paint_sparkle(p, QRectF(0, 0, w, h), radius)
 
 
 def _sheet_icon(x, y, a, b):
@@ -291,20 +335,37 @@ def pane_pixmap(w, h, dpr, name, folder=False, pad=PAD, text=None, icon=None) ->
     return pix
 
 
-def sample_pane(w, h, dpr, name, text, icon, glass, strength) -> QPixmap:
+def sample_pane(w, h, dpr, name, text, icon, glass, strength, clear=0) -> QPixmap:
     """Minta a még el nem mentett színekkel; a nyitott üvegablakokat nem változtatja meg."""
-    saved = dict(_TINT)
+    saved, saved_clear = dict(_TINT), _CLEAR["value"]
     _TINT.update(_valid_tint(glass, strength))
+    _CLEAR["value"] = _valid_clear(clear)
     try:
-        return pane_pixmap(w, h, dpr, name, text=text, icon=icon)
+        pane = pane_pixmap(w, h, dpr, name, text=text, icon=icon)
     finally:
         _TINT.update(saved)
+        _CLEAR["value"] = saved_clear
+    if not _valid_clear(clear):
+        return pane
+    out = blank(w + 2 * PAD, h + 2 * PAD, dpr)       # színes háttér előtt látszik, mennyire átlátszó
+    p = QPainter(out)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    back = QLinearGradient(0, 0, w + 2 * PAD, h + 2 * PAD)
+    for at, color in ((0, "#e8503a"), (0.45, "#8a3f96"), (1, "#2a5fc0")):
+        back.setColorAt(at, QColor(color))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(back)
+    p.drawRoundedRect(QRectF(0, 0, w + 2 * PAD, h + 2 * PAD), 10, 10)
+    p.drawPixmap(0, 0, pane)
+    p.end()
+    return out
 
 
 def glass_swatch(name, w, h) -> QPixmap:
-    """Kis üres üveglap a színválasztó lenyílójába."""
-    saved = dict(_TINT)
+    """Kis üres üveglap a színválasztó lenyílójába; mindig tömör, hogy a színe látszódjon."""
+    saved, saved_clear = dict(_TINT), _CLEAR["value"]
     _TINT.update(_valid_tint(name, STRENGTH_DEFAULT))
+    _CLEAR["value"] = 0
     try:
         pix = blank(w, h, 1.0)
         p = QPainter(pix)
@@ -314,6 +375,7 @@ def glass_swatch(name, w, h) -> QPixmap:
         return pix
     finally:
         _TINT.update(saved)
+        _CLEAR["value"] = saved_clear
 
 
 def region(cells, w, h, pad=PAD):
@@ -474,7 +536,8 @@ class Uvegatvitel(QWidget):
         w, h = self._size()
         if w < SIDE or h < SIDE:
             return
-        key = (w, h, self.devicePixelRatioF(), self.name, self.folder, text_ink(), icon_ink(), tint())
+        key = (w, h, self.devicePixelRatioF(), self.name, self.folder, text_ink(), icon_ink(), tint(),
+               pane_clear())
         if key != self._key:
             self._key, self._pane = key, pane_pixmap(w, h, self.devicePixelRatioF(), self.name, self.folder)
         p = QPainter(self)

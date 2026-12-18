@@ -633,7 +633,7 @@ class _TreeHandle(QWidget):
     def paintEvent(self, _e):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        dark = is_dark()
+        dark = on_dark()
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(255, 255, 255, 30) if dark else QColor(0, 0, 0, 14))
         p.drawRoundedRect(QRectF(self.rect()).adjusted(2, 2, -2, -2), 6, 6)
@@ -709,7 +709,7 @@ class FolderTreePanel(QFrame):
         self._style()
 
     def _style(self):
-        dark = is_dark()
+        dark = on_dark()
         bg, border, text = (("#1B2027", "rgba(255,255,255,35)", "#E6EAEE") if dark
                             else ("#F6FAFB", "rgba(0,0,0,40)", "#1D2B33"))
         if page_pane() and self.page.ctrl.opt("glass", True):      # a tartalom fölé nyílik: tömör, de ugyanaz az üveg
@@ -867,7 +867,7 @@ class PathBreadcrumbBar(QFrame):
         self._apply_style()
 
     def _apply_style(self):
-        dark = is_dark()
+        dark = on_dark()
         bg = "rgba(255,255,255,0.06)" if dark else "rgba(255,255,255,0.72)"
         border = "rgba(255,255,255,0.16)" if dark else "rgba(0,0,0,0.14)"
         if page_pane():

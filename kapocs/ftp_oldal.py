@@ -333,7 +333,7 @@ class FilePanel(QFrame):
 
     def refresh_look(self):
         self.themed.refresh()
-        self.search_act.setIcon(lucide_icon("search", "#9DB3B6" if is_dark() else "#55707A"))
+        self.search_act.setIcon(lucide_icon("search", "#9DB3B6" if on_dark() else "#55707A"))
         self.crumbs.refresh_look()
 
     def update_space(self):
@@ -460,7 +460,7 @@ class FilePanel(QFrame):
         self.setProperty("activePanel", on)
         self.style().unpolish(self)
         self.style().polish(self)
-        self.title.setStyleSheet(f"color: {'#4FE0DB' if is_dark() else '#0B7A79'};" if on else "")
+        self.title.setStyleSheet(f"color: {'#4FE0DB' if on_dark() else '#0B7A79'};" if on else "")
 
     # --- helyek: saját mappa, meghajtók, csatlakoztatott szerverek
     def set_places(self, places: list):
@@ -678,7 +678,7 @@ class FilePanel(QFrame):
         if sel:
             if self.can_send:
                 m.addAction(lucide_icon("arrow-right" if "→" in self.send_label else "arrow-left",
-                                        "#CFE0E1" if is_dark() else "#3B4350"),
+                                        "#CFE0E1" if on_dark() else "#3B4350"),
                             self.send_label, lambda: self.send.emit(sel))
                 m.addSeparator()
             if len(sel) == 1:

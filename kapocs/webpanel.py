@@ -1,7 +1,9 @@
 """A Kezdőlap aktív webkártyája az oldalsávból megnyitott nézet mellett."""
-from PyQt6.QtWidgets import QComboBox, QSizePolicy, QVBoxLayout, QFrame
+from PyQt6.QtCore import QRectF
+from PyQt6.QtWidgets import QComboBox, QSizePolicy, QVBoxLayout
 
 from .common import GAP
+from .kezdolap_elemek import GlassFrame
 from .kezdolap_web import PANEL_PCT_DEFAULT, clamp_panel_pct
 
 
@@ -11,7 +13,7 @@ def split_line(width, pct) -> int:
     return width - round(width * pct / 100)
 
 
-class WebPanel(QFrame):
+class WebPanel(GlassFrame):
     def __init__(self, window):
         super().__init__(window.central)
         self.setObjectName("webPanelFrame")
@@ -33,6 +35,11 @@ class WebPanel(QFrame):
         window.stack.currentChanged.connect(self.sync)
         self.home.dash.changed.connect(self.sync)
         self.home.web_title_changed.connect(self.sync)
+
+    def glass_rect(self):
+        """A keret a stíluslap margóin belül van (lásd: apply_style)."""
+        side = 0 if hasattr(self.owner, "desktop_page_frame") else GAP
+        return QRectF(self.rect()).adjusted(GAP, side, -side, -side)
 
     def apply_style(self, glass):
         from .kezdolap_elemek import home_style

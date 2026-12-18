@@ -1,11 +1,12 @@
 """A webkártya lapfülei: laponként más szín, jobb gombos menü, és a Google-bejelentkezés figyelése."""
 import weakref
 
+from PyQt6 import sip
 from PyQt6.QtCore import QObject, QRectF, pyqtSignal
 from PyQt6.QtGui import QColor, QPainter, QPen
 from PyQt6.QtWidgets import QInputDialog, QStyle, QStyleOptionTab, QStylePainter, QTabBar
 
-from .common import is_dark
+from .common import on_dark
 
 # (világos, sötét) háttér; mindkettőn olvasható a felirat
 TAB_COLORS = (("#CFE3FF", "#234A78"), ("#FFDDB8", "#74481A"), ("#CDEFD3", "#24583A"), ("#F6CFE3", "#6E2C50"),
@@ -32,7 +33,8 @@ def set_tab_width(settings, width):
     """Minden webkártyára érvényes, és azonnal látszik."""
     settings.setValue(TAB_WIDTH_KEY, int(width))
     for bar in list(_bars):
-        bar.apply_width()
+        if not sip.isdeleted(bar):                   # egy közben törölt kártyáé
+            bar.apply_width()
 
 
 def fill_tab_width_menu(menu, settings, parent):
@@ -82,6 +84,12 @@ class ColorTabBar(QTabBar):
             size.setWidth(self.fixed)
         return size
 
+    def minimumSizeHint(self):
+        """Sok lapnál görgethető: ne a fülek szabják meg, milyen keskeny lehet a kártya."""
+        size = super().minimumSizeHint()
+        size.setWidth(min(size.width(), 60))
+        return size
+
     def next_color(self) -> int:
         counts = [0] * len(TAB_COLORS)
         for i in range(self.tabs.count()):
@@ -93,12 +101,12 @@ class ColorTabBar(QTabBar):
     def color(self, index) -> QColor:
         view = self.tabs.widget(index)
         number = (view.property("tab_color") if view is not None else 0) or 0
-        return QColor(TAB_COLORS[number % len(TAB_COLORS)][int(is_dark())])
+        return QColor(TAB_COLORS[number % len(TAB_COLORS)][int(on_dark())])
 
     def paintEvent(self, event):
         p = QStylePainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        dark = is_dark()
+        dark = on_dark()
         ink = QColor("#F4F6F8" if dark else "#1C2430")
         for index in range(self.count()):
             option = QStyleOptionTab()

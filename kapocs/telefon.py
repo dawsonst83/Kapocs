@@ -261,6 +261,7 @@ class PhonePage(QWidget):
         self.kdc_row.setSpacing(14)
         lay.addLayout(self.kdc_row)
         self.kdc_hint = HCard()
+        self.kdc_hint.inner = True
         self.kdc_hint_text = QLabel()
         self.kdc_hint_text.setWordWrap(True)
         self.kdc_hint_text.setTextFormat(Qt.TextFormat.RichText)
@@ -291,6 +292,7 @@ class PhonePage(QWidget):
         # --- webes társoldal
         lay.addWidget(QLabel("<b>Kapocs a telefon böngészőjében</b>"))
         self.web_card = HCard()
+        self.web_card.inner = True
         wl = self.web_card.lay
         self.web_on = QCheckBox("Bekapcsolva: a házi wifin (Tailscale-lel házon kívül is) elérhető a telefonról/tabletről")
         self.web_on.setChecked(ctrl.opt("web_enabled", False))
@@ -340,13 +342,13 @@ class PhonePage(QWidget):
         lay.addWidget(self.tailscale)
         lay.addStretch(1)
 
-        self.setStyleSheet(home_style(ctrl.opt("glass", True)))
+        self.setStyleSheet(home_style(ctrl.opt("glass", True), inner=True))
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
         self.refresh_web()
 
     def apply_style(self, glass):
-        self.setStyleSheet(home_style(glass))
+        self.setStyleSheet(home_style(glass, inner=True))
 
     def resizeEvent(self, e):
         super().resizeEvent(e)

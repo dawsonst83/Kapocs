@@ -5,7 +5,7 @@ import weakref
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QFrame, QLabel, QVBoxLayout
 
-from .common import glass_clear, glass_css, is_dark, page_ink, page_look, page_pane, page_text
+from .common import glass_clear, glass_css, is_dark, on_dark, page_ink, page_look, page_pane, page_text
 from .elemek import button_qss
 
 # (az üveg árnyalata, a felirat színe)
@@ -28,7 +28,7 @@ def ink(color: str) -> str:
     c = QColor(color)
     if page_ink() and _GLASS["on"] and c.lightness() < 190 and c.hslSaturation() < 90:
         return page_text(color)                      # semleges felirat: a Beállításokban választott betűszín
-    if not is_dark():
+    if not on_dark():
         return color
     if c.lightness() > 190:
         return color
@@ -43,14 +43,14 @@ def deep(color: str) -> QColor:
 
 
 def solid(color: str) -> str:
-    return deep(color).name() if is_dark() else color
+    return deep(color).name() if on_dark() else color
 
 
 def _surface(match):
     c = QColor(match.group(0))
     if c.lightness() < 190:                          # telt szín (címke, kiemelés): így marad
         return match.group(0)
-    if is_dark():
+    if on_dark():
         c = deep(match.group(0))
         return glass_css(c.red(), c.green(), c.blue(), 150, True) if _GLASS["on"] else c.name()
     if not _GLASS["on"] or not (glass_clear() or page_look()["tint"] or page_pane()):
@@ -59,7 +59,7 @@ def _surface(match):
 
 
 def _edge(match):
-    return "rgba(255,255,255,80)" if is_dark() and QColor(match.group(0)).lightness() > 170 else match.group(0)
+    return "rgba(255,255,255,80)" if on_dark() and QColor(match.group(0)).lightness() > 170 else match.group(0)
 
 
 def translate(css: str) -> str:
@@ -93,7 +93,7 @@ def restyle(glass: bool):
 
 
 def base_style() -> str:
-    if is_dark():
+    if on_dark():
         field = ("QLineEdit, QPlainTextEdit {background:rgba(8,12,18,120); color:#F1F5F9;"
                  " border:1px solid rgba(255,255,255,80); border-radius:5px; padding:4px;"
                  " selection-background-color:#3769cc;}")
@@ -105,12 +105,12 @@ def base_style() -> str:
     if page_ink() and _GLASS["on"]:
         own = page_text("")
         text = f"QLabel {{color:{own}; background:transparent;}} QCheckBox {{color:{own}; spacing:4px;}}"
-    return text + field + button_qss(is_dark()) + "QPushButton {padding:4px 8px; min-height:0; font-size:12px;}"
+    return text + field + button_qss(on_dark(), solid=on_dark() and not is_dark()) + "QPushButton {padding:4px 8px; min-height:0; font-size:12px;}"
 
 
 def glass_fill(rgb, top=235, bottom=150):
     r, g, b = rgb
-    if is_dark():
+    if on_dark():
         low = ",".join(str(round(c * 0.5)) for c in rgb)
         return (f"qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba({r},{g},{b},{round(top * 0.7)}),"
                 f"stop:1 rgba({low},{min(255, bottom + 50)}))")
@@ -124,9 +124,9 @@ def accent(button, color):
     rgb, dark_ink = COLORS[color]
 
     def css():
-        text = "#FFFFFF" if is_dark() else dark_ink
+        text = "#FFFFFF" if on_dark() else dark_ink
         edge = "rgba({},{},{},150)".format(*rgb)
-        shine = 120 if is_dark() else 230
+        shine = 120 if on_dark() else 230
         return f"""
         QPushButton:enabled {{color:{text}; border:1px solid {edge}; border-top-color:rgba(255,255,255,{shine});
         border-radius:7px; padding:4px 8px; background:{glass_fill(rgb)};}}

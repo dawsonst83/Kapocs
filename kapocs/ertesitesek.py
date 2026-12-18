@@ -6,12 +6,12 @@ lemezre nem kerül. Ne zavarjanak módban semmi nem ugrik fel, de a listában mi
 from collections import deque
 from datetime import datetime
 
-from PyQt6.QtCore import QObject, QPoint, QSize, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QIcon
+from PyQt6.QtCore import QObject, QPoint, QRectF, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen
 from PyQt6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu, QPushButton,
                              QToolButton, QVBoxLayout, QWidget, QWidgetAction)
 
-from .common import badge_icon, lucide_icon
+from .common import HEADER_BUTTON, HEADER_ICON, lucide_icon
 from .turbo import is_turbo
 
 DND_KEY = "notices/dnd"
@@ -76,8 +76,8 @@ class NoticeButton(QToolButton):
     def __init__(self, center, color, locked=lambda: False, parent=None):
         super().__init__(parent)
         self.center, self.color, self.locked = center, color, locked
-        self.setIconSize(QSize(18, 18))
-        self.setFixedSize(32, 32)
+        self.setIconSize(QSize(HEADER_ICON, HEADER_ICON))
+        self.setFixedSize(HEADER_BUTTON, HEADER_BUTTON)
         self.setCheckable(True)
         self.setAccessibleName("Értesítések")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -95,11 +95,33 @@ class NoticeButton(QToolButton):
     def sync(self):
         quiet = self.center.quiet
         self.setChecked(quiet)
-        icon = lucide_icon("bell-off" if quiet else "bell", "#FFFFFF" if quiet else self.color, 64)
-        self.setIcon(badge_icon(icon, self.center.unseen))
+        self.setIcon(lucide_icon("bell-off" if quiet else "bell", "#FFFFFF" if quiet else self.color, 64))
         count = self.center.unseen
+        self.update()
         self.setToolTip(("Ne zavarjanak: az értesítések nem ugranak fel." if quiet else "Értesítések")
                         + (f"\n{count} új" if count else ""))
+
+    def paintEvent(self, event):
+        """A szám a gombra kerül, nem az ikonba: így a saját méretében, olvashatóan látszik."""
+        super().paintEvent(event)
+        count = self.center.unseen
+        if not count:
+            return
+        text = str(count) if count < 100 else "99+"
+        font = QFont(self.font())
+        font.setPixelSize(11)
+        font.setBold(True)
+        height = 16
+        width = max(height, QFontMetrics(font).horizontalAdvance(text) + 8)
+        box = QRectF(self.width() - width - 1, 1, width, height)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor(255, 255, 255), 1.2))
+        p.setBrush(QColor("#D92D3A"))
+        p.drawRoundedRect(box.adjusted(0.6, 0.6, -0.6, -0.6), height / 2 - 0.6, height / 2 - 0.6)
+        p.setFont(font)
+        p.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
+        p.end()
 
     def _open(self):
         self.sync()                                  # a gomb a mód állapotát mutatja, nem a kattintást

@@ -27,6 +27,7 @@ ASSISTANTS = (("Gemini", "https://gemini.google.com/app"), ("Claude", "https://c
               ("ChatGPT", "https://chatgpt.com/"))
 DRIVE_URL = "https://drive.google.com/drive/my-drive"
 FIREFOX_ACCOUNT_URL = "https://accounts.firefox.com/"
+NAV_BUTTON, NAV_ICON = 28, 20                 # a címsor gombjai és ikonjaik: mind egyforma
 WEB_SPAN = 6                                  # alapból fél szélesség
 HEIGHTS = (("Alacsony", 320), ("Közepes", 480), ("Magas", 680), ("Nagyon magas", 900))
 ZOOMS = (50, 67, 75, 90, 100, 110, 125)
@@ -180,7 +181,7 @@ def shutdown_profiles():
 
 
 def _icon_color():
-    return page_icon("#E6F4F5" if is_dark() else "#5D6166")
+    return page_icon("#E6F4F5" if on_dark() else "#5D6166")
 
 
 def address_url(text: str) -> QUrl:
@@ -266,11 +267,92 @@ class AddressBar(QLineEdit):
         super().keyPressEvent(event)
 
 
-class BookmarkTabs(QTabWidget):
+class CardTabs(QStackedWidget):
+    """A kártya lapjai. Ugyanúgy kezelhető, mint egy QTabWidget, de a lapfülek sora (tabBar) bárhová tehető:
+    a kártya tetejére kerül, a lapok a címsor alá."""
+    currentChanged = pyqtSignal(int)
+    tabCloseRequested = pyqtSignal(int)
+
     def __init__(self, settings):
         super().__init__()
-        self.setTabBar(ColorTabBar(self, settings))
-        self.setUsesScrollButtons(True)
+        self.pages = []                              # a fülek sorrendjében
+        self.bar = ColorTabBar(self, settings)
+        self.bar.setDocumentMode(True)
+        self.bar.setDrawBase(False)
+        self.bar.setUsesScrollButtons(True)
+        self.bar.setExpanding(False)                 # kevés lapnál se nyúljanak szét a fülek
+        self.bar.setMovable(True)
+        self.bar.setElideMode(Qt.TextElideMode.ElideRight)
+        self.bar.tabMoved.connect(lambda old, new: self.pages.insert(new, self.pages.pop(old)))
+        self.bar.currentChanged.connect(self._switch)
+        self.bar.tabCloseRequested.connect(self.tabCloseRequested)
+
+    def tabBar(self):
+        return self.bar
+
+    # amit a fülsor tud, azt az végzi
+    def setTabText(self, *args):
+        return self.bar.setTabText(*args)
+
+    def tabText(self, *args):
+        return self.bar.tabText(*args)
+
+    def setTabIcon(self, *args):
+        return self.bar.setTabIcon(*args)
+
+    def tabIcon(self, *args):
+        return self.bar.tabIcon(*args)
+
+    def setTabToolTip(self, *args):
+        return self.bar.setTabToolTip(*args)
+
+    def tabToolTip(self, *args):
+        return self.bar.tabToolTip(*args)
+
+    def setTabsClosable(self, *args):
+        return self.bar.setTabsClosable(*args)
+
+    def tabsClosable(self, *args):
+        return self.bar.tabsClosable(*args)
+
+    def setCurrentIndex(self, *args):
+        return self.bar.setCurrentIndex(*args)
+
+    def currentIndex(self, *args):
+        return self.bar.currentIndex(*args)
+
+    def count(self):
+        return len(self.pages)
+
+    def widget(self, index):
+        return self.pages[index] if 0 <= index < len(self.pages) else None
+
+    def indexOf(self, page):
+        return next((i for i, p in enumerate(self.pages) if p is page), -1)
+
+    def currentWidget(self):
+        return self.widget(self.bar.currentIndex())
+
+    def setCurrentWidget(self, page):
+        self.bar.setCurrentIndex(self.indexOf(page))
+
+    def addTab(self, page, text):
+        self.pages.append(page)
+        self.addWidget(page)
+        return self.bar.addTab(text)
+
+    def removeTab(self, index):
+        page = self.pages.pop(index)
+        self.bar.removeTab(index)
+        self.removeWidget(page)
+        self._switch(self.bar.currentIndex(), tell=False)
+
+    def _switch(self, index, tell=True):
+        page = self.widget(index)
+        if page is not None:
+            super().setCurrentWidget(page)
+        if tell:
+            self.currentChanged.emit(index)
 
     def minimumSizeHint(self):
         size = super().minimumSizeHint()
@@ -297,12 +379,30 @@ class WebCard(HCard):
         self.loaded = False
         self.lay.setContentsMargins(FRAME + 1, FRAME, FRAME + 1, FRAME)
         head = self.lay.itemAt(0).layout()
+        # felül a lapfülek, mellettük a könyvjelzősáv és a Beállítások; a kártya neve a Kezdőlap szerkesztésekor látszik
+        self.title.hide()
+        self._icon_lbl.hide()
+        self.tabs = CardTabs(self.settings)
+        self.plus_btn = QToolButton()
+        self._line_icons = [(self.plus_btn, "plus")]
+        self.plus_btn.setIcon(lucide_icon("plus", _icon_color(), 40))
+        self.plus_btn.setIconSize(QSize(16, 16))
+        self.plus_btn.setFixedSize(26, 26)
+        self.plus_btn.setToolTip("Új lap  (Ctrl+T)")
+        self.plus_btn.setAccessibleName("Új lap")
+        self.plus_btn.clicked.connect(self._open_new_tab)
+        at = head.indexOf(self.title) + 1
+        head.insertWidget(at, self.tabs.tabBar())
+        head.insertWidget(at + 1, self.plus_btn)
+        self.bookmark_bar = None
         if private_profile is None:
             self.bookmark_bar = BookmarkBar(self.settings, self.open_url)
-            head.insertWidget(head.indexOf(self.title) + 1, self.bookmark_bar, 5)
+            head.insertWidget(at + 2, self.bookmark_bar, 5)
+        else:
+            head.insertStretch(at + 2, 5)
         self.menu_btn = QToolButton()
         self.menu_btn.setText("Beállítások")
-        self._line_icons = [(self.menu_btn, "settings")]
+        self._line_icons.append((self.menu_btn, "settings"))
         self.menu_btn.setIcon(lucide_icon("settings", _icon_color(), 40))
         self.menu_btn.setIconSize(QSize(16, 16))
         self.menu_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
@@ -331,7 +431,6 @@ class WebCard(HCard):
                                                  lambda _=False, u=url: self.open_url(u))
                 self._line_icons.pop()                   # ennek a webhely saját ikonja jár
                 button.setIcon(webikonok.icon_for(url, name, name[:2] if name != "ChatGPT" else "GP"))
-                button.setIconSize(QSize(18, 18))
                 self.assistant_btns[url] = button
                 navigation.addWidget(button)
         self.address = AddressBar()
@@ -341,6 +440,7 @@ class WebCard(HCard):
         self.address.setToolTip("Egy kattintás kijelöli a teljes címet. A kártya tetejére húzva könyvjelző lesz belőle.")
         self.address.page_title = lambda: self.view.title() if self.view is not None else ""
         self.address.setMinimumWidth(0)
+        self.address.setFixedHeight(NAV_BUTTON)
         self.address.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.address.returnPressed.connect(self._open_address)
         navigation.addWidget(self.address, 1)
@@ -349,6 +449,7 @@ class WebCard(HCard):
             from .vpn import start
             vpn = QToolButton()
             vpn.setText("VPN")
+            vpn.setFixedHeight(NAV_BUTTON)
             vpn.setToolTip("Megnyitás külön WireGuard VPN-ablakban")
             vpn.clicked.connect(lambda: start(self))
             navigation.addWidget(vpn)
@@ -369,11 +470,6 @@ class WebCard(HCard):
         navigation.insertWidget(navigation.indexOf(before) + 1, self.new_tab_btn)
         self.lay.addLayout(navigation)
 
-        self.tabs = BookmarkTabs(self.settings)
-        self.tabs.setDocumentMode(True)
-        self.tabs.tabBar().setExpanding(False)       # kevés lapnál se nyúljanak szét a fülek
-        self.tabs.setMovable(True)
-        self.tabs.setElideMode(Qt.TextElideMode.ElideRight)
         self.tabs.currentChanged.connect(self._sync_navigation)
         self.tabs.tabCloseRequested.connect(self._close_tab)
         bar = self.tabs.tabBar()
@@ -403,6 +499,17 @@ class WebCard(HCard):
     @property
     def view(self):
         return self.tabs.currentWidget()
+
+    def resizeEvent(self, event):
+        """Keskeny kártyán a füleké a hely: előbb a Beállítások felirata, aztán a könyvjelzősáv tűnik el."""
+        super().resizeEvent(event)
+        width = event.size().width()
+        named = width >= 640
+        self.menu_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon if named
+                                         else Qt.ToolButtonStyle.ToolButtonIconOnly)
+        self.menu_btn.setMinimumWidth(132 if named else 40)
+        if self.bookmark_bar is not None:
+            self.bookmark_bar.setVisible(width >= 500)
 
     # --- a nyitott lapok megjegyzése (a VPN-ablaké soha)
     def _tab_url(self, view) -> str:
@@ -562,7 +669,8 @@ class WebCard(HCard):
         button = QToolButton()
         button.setIcon(lucide_icon(icon, _icon_color(), 40))
         self._line_icons.append((button, icon))
-        button.setIconSize(QSize(16, 16))
+        button.setIconSize(QSize(NAV_ICON, NAV_ICON))
+        button.setFixedSize(NAV_BUTTON, NAV_BUTTON)
         button.setToolTip(label)
         button.setAccessibleName(label)
         button.setAutoRaise(True)

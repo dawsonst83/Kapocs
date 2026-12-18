@@ -23,6 +23,7 @@ class Bookmarks:
         self.star = QToolButton()
         self.star.setAutoRaise(True)
         self.star.clicked.connect(self.edit_current)
+        self.star.setFixedSize(28, 28)                   # mint a címsor többi gombja
         row.addWidget(self.star)
         for key, action in (("Ctrl+D", self.edit_current), ("Ctrl+Shift+O", self.manage)):
             shortcut = QShortcut(QKeySequence(key), card)

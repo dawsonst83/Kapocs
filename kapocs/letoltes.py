@@ -1227,12 +1227,12 @@ class DownloadCard(QFrame):
     def _set_type(self, text, rgb, dark_ink):
         self.badge.setText(text)
         self.badge.setToolTip("A letöltés típusa")
-        themed(self.badge, lambda: f"QLabel {{color:{'#FFFFFF' if is_dark() else dark_ink}; border:1px solid "
+        themed(self.badge, lambda: f"QLabel {{color:{'#FFFFFF' if on_dark() else dark_ink}; border:1px solid "
                f"rgba({rgb[0]},{rgb[1]},{rgb[2]},150); border-radius:7px; background:{glass_fill(rgb)}; font-size:12px;}}")
 
     # --- a kártya maga a folyamatjelző
     def colors(self):
-        return tuple(map(QColor, CARD_COLORS[self._tone][1 if is_dark() else 0]))
+        return tuple(map(QColor, CARD_COLORS[self._tone][1 if on_dark() else 0]))
 
     def fill_width(self) -> int:
         bar = self.bar
@@ -1251,7 +1251,7 @@ class DownloadCard(QFrame):
             painter.setClipping(False)
         # a gombok üvege alatt egyszínű alap: ne látsszon át rajtuk a kitöltés széle
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#2b3038") if is_dark() else QColor("#ffffff"))
+        painter.setBrush(QColor("#2b3038") if on_dark() else QColor("#ffffff"))
         for button in (self.extract_btn, self.pause_btn, self.folder_btn, self.badge, self.close_btn):
             if not button.isHidden():
                 painter.drawRoundedRect(QRectF(button.geometry()).adjusted(0.5, 0.5, -0.5, -0.5), 7, 7)

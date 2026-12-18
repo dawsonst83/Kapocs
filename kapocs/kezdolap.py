@@ -40,7 +40,7 @@ DISK_SPAN = 4                    # egy külön meghajtókártya alapértelmezett
 
 def _hdr_icon_color() -> str:
     """A Kezdőlap jobb felső ikongombjainak színe az aktuális (világos/sötét) módhoz."""
-    return page_icon("#C9D3DA" if is_dark() else "#3B4350")
+    return page_icon("#C9D3DA" if on_dark() else "#3B4350")
 
 
 class TransferHistoryDelegate(QStyledItemDelegate):
@@ -191,8 +191,8 @@ class HomePage(QWidget):
             b = QToolButton()
             b.setIcon(lucide_icon(icon, _hdr_icon_color(), 40))
             self._hdr_icons.append((b, icon))
-            b.setIconSize(QSize(18, 18))
-            b.setFixedSize(32, 32)
+            b.setIconSize(QSize(HEADER_ICON, HEADER_ICON))
+            b.setFixedSize(HEADER_BUTTON, HEADER_BUTTON)
             b.setToolTip(tip)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             hover = ("stop:0 #F2A7B4, stop:1 #E07088" if action == "shutdown"
@@ -211,8 +211,8 @@ class HomePage(QWidget):
         self.edit_btn = QToolButton()
         self.edit_btn.setIcon(lucide_icon("layout-grid", _hdr_icon_color(), 40))
         self._hdr_icons.append((self.edit_btn, "layout-grid"))
-        self.edit_btn.setIconSize(QSize(18, 18))
-        self.edit_btn.setFixedSize(32, 32)
+        self.edit_btn.setIconSize(QSize(HEADER_ICON, HEADER_ICON))
+        self.edit_btn.setFixedSize(HEADER_BUTTON, HEADER_BUTTON)
         self.edit_btn.setCheckable(True)
         self.edit_btn.setToolTip("A Kezdőlap testreszabása: kártyák áthúzása, mérete, elrejtése")
         self.edit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -226,8 +226,7 @@ class HomePage(QWidget):
         credit = QHBoxLayout()
         credit.setSpacing(6)
         credit.addStretch(1)
-        self.host = QLabel(f"{APP_PLATFORM} · Created by Pezo")
-        self.host.setToolTip("A Kapocshoz CachyOS és KDE Plasma 6 kell, Wayland munkamenettel.")
+        self.host = QLabel("Created by Pezo")
         self.host.setProperty("muted", True)
         self.host.setToolTip(f"Gép: {socket.gethostname().split('.')[0]}")
         credit.addWidget(self.host)

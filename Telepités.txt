@@ -1,4 +1,4 @@
-KAPOCS 3.2.6 – ASZTALI MÓD (KDE PLASMA WAYLAND)
+KAPOCS 3.2.8 – ASZTALI MÓD (KDE PLASMA WAYLAND)
 
 Asztali telepítés: bash install.sh --desktop
 Automatikus indítással: bash install.sh --desktop --autostart
@@ -171,6 +171,9 @@ MEGJELENÉS
  - Üveg hatás: színes háttér az oldalak mögött, áttetsző kártyákkal. Beállítások →
    Üveghatás. Háttérnek választható: 7 saját Kapocs-háttér (alapból Lagúna;
    Hajnal, Óceán, Levendula, Erdő, Homok, Grafit), az asztali háttérkép elmosva, vagy saját kép.
+ - 3.2.8-tól: világos témában az „Üveg átlátszósága” csúszka 100%-on csillogó, átlátszó üveget ad.
+   A betűk színe a háttérképhez igazodik; kézzel is választható ugyanott. A másolás, az áthelyezés
+   és a törlés üvegének külön átlátszósága van, a Kipróbálás gombokkal megnézhető.
  - Ikonok: saját Mac-stílusú csempék, bennük a Lucide ikonkészlet jelei
    (lucide.dev, ingyenes ISC licenc – a licenc a kapocs/ikonok mappában).
 

@@ -35,10 +35,12 @@ def greeting(hour: int) -> str:
             else "Jó estét" if 18 <= hour < 23 else "Jó éjszakát")
 
 
-def home_style(glass: bool, dark: bool = None, theme="") -> str:
-    """A Kezdőlap teljes színezése egy helyen (világos / sötét, üveg / sima)."""
+def home_style(glass: bool, dark: bool = None, theme="", inner=False) -> str:
+    """A Kezdőlap teljes színezése egy helyen (világos / sötét, üveg / sima).
+    inner: az oldal kártyái egy közös üveglapon vannak, ne kapjanak még egy réteg színt."""
+    own = dark is None
     if dark is None:
-        dark = is_dark()
+        dark = on_dark()
     if dark:
         bg = glass_css(28, 33, 40, 175, True) if glass else "palette(base)"
         border = "rgba(255,255,255,40)"
@@ -72,6 +74,12 @@ def home_style(glass: bool, dark: bool = None, theme="") -> str:
             blue = lit if light_ink else ink
     if glass and dark and glass_clear():                  # kitöltés nélkül a keret jelzi a kártya szélét
         border = f"rgba(255,255,255,{76 + round(glass_clear() * 0.6)})"
+    crystal_now = glass and own and crystal()["strength"] > 0
+    if crystal_now:                                      # a csillogó peremet a kártya rajzolja (paint_glass_rim)
+        border = "rgba(255,255,255,0)"
+        if crystal()["light"]:
+            c = crystal_fill(None)
+            bg = "transparent" if inner and crystal()["framed"] else f"rgba({c.red()},{c.green()},{c.blue()},{c.alpha()})"
     muted = page_text(muted, 200) if glass else muted
     if glass and icon_style() == "glass" and (dark or light_ink):      # a csillanó peremet a kártya rajzolja
         border = "rgba(255,255,255,0)"
@@ -118,21 +126,34 @@ class HCard(QFrame):
 
     def _update_icon(self):
         """A fejléc ikonja: sötét módban világosabb (különben alig látszik), témaváltáskor újraszínez."""
-        if self._icon_lbl is None or not self._icon_name or self._icon_dark == (is_dark(), page_icon("")):
+        if self._icon_lbl is None or not self._icon_name or self._icon_dark == (on_dark(), page_icon("")):
             return
-        self._icon_dark = (is_dark(), page_icon(""))
-        pm = lucide_pixmap(self._icon_name, 18, page_icon("#C9D3DA" if is_dark() else "#5D6166"), 2)
+        self._icon_dark = (on_dark(), page_icon(""))
+        pm = lucide_pixmap(self._icon_name, 18, page_icon("#C9D3DA" if on_dark() else "#5D6166"), 2)
         if pm is not None:
             self._icon_lbl.setPixmap(pm)
 
+    inner = False                        # egy másik üveglapon belül van: csak a perem csillog
+
     def paintEvent(self, e):
         super().paintEvent(e)
-        paint_glass_rim(self)
+        paint_glass_rim(self, inner=self.inner and crystal()["framed"])
 
     def changeEvent(self, e):
         super().changeEvent(e)
         if e.type() in (QEvent.Type.PaletteChange, QEvent.Type.StyleChange):
             self._update_icon()
+
+
+class GlassFrame(QFrame):
+    """Üveglap keret (stíluslapos háttérrel), amelyen világos témában a csillogó perem is látszik."""
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if self.styleSheet():                        # a Kezdőlap körül nincs keret
+            paint_crystal(self, self.glass_rect())
+
+    def glass_rect(self):
+        return None
 
 
 WIFI_COLOR = "#0FA3A3"               # wifin (telefonnal, közeli géppel) zajló átvitelek ikonja: türkiz
@@ -304,9 +325,9 @@ class PeriphChip(QFrame):
         self.compact = False
 
     def set(self, d, compact=False):
-        if (d["kind"], is_dark()) != self.kind:       # témaváltáskor is újraszínez
-            self.kind = (d["kind"], is_dark())
-            pm = lucide_pixmap(d["kind"], 20, "#C9D3DA" if is_dark() else "#3B4350", 2)
+        if (d["kind"], on_dark()) != self.kind:       # témaváltáskor is újraszínez
+            self.kind = (d["kind"], on_dark())
+            pm = lucide_pixmap(d["kind"], 20, "#C9D3DA" if on_dark() else "#3B4350", 2)
             if pm is not None:
                 self.icon.setPixmap(pm)
         pct = d["pct"]
@@ -633,7 +654,7 @@ class Donut(QWidget):
         k = 0.6                                      # a belső lyuk aránya
         outer = _QRectF(cx - rx, cy - ry, 2 * rx, 2 * ry)
         inner = _QRectF(cx - rx * k, cy - ry * k, 2 * rx * k, 2 * ry * k)
-        dark = is_dark()
+        dark = on_dark()
         free_top = QColor("#4A5058" if dark else "#D9DEE5")
         free_side = QColor("#30353B" if dark else "#AEB6C1")
         warn = self.pct >= 90
@@ -743,7 +764,7 @@ class DayWidget(QWidget):
         w = self.width()
         if self.today:
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(255, 255, 255, 30 if is_dark() else 150))
+            p.setBrush(QColor(255, 255, 255, 30 if on_dark() else 150))
             p.drawRoundedRect(_QRectF(2, 0, w - 4, self.height()), 10, 10)
         txt = self.palette().text().color()
         muted = self.palette().placeholderText().color()
@@ -758,7 +779,7 @@ class DayWidget(QWidget):
         f.setPixelSize(12)
         p.setFont(f)
         if self.d.get("rain") is not None:
-            p.setPen(QColor("#6CB8F0" if is_dark() else "#2471A3"))
+            p.setPen(QColor("#6CB8F0" if on_dark() else "#2471A3"))
             label = f"{self.d['rain']}% eső"
             if QFontMetrics(f).horizontalAdvance(label) > w - 2:      # keskeny oszlop: csak a szám
                 label = f"{self.d['rain']}%"

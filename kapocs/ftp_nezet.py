@@ -9,7 +9,7 @@ from PyQt6.QtGui import (QColor, QFont, QIcon, QImageReader, QLinearGradient, QP
 from PyQt6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy, QStyle,
                              QStyledItemDelegate, QToolButton, QVBoxLayout, QWidget)
 
-from .common import LIST_COVER, glass_css, human_size, is_dark, lucide_icon, lucide_pixmap
+from .common import LIST_COVER, glass_css, human_size, on_dark, lucide_icon, lucide_pixmap
 from .elokep import ThumbLoader, kind_of, make_thumb
 from .ftp_fotok import exif_info, gps_text, gps_url
 
@@ -20,7 +20,7 @@ THUMB = QSize(48, 36)
 # ---------------------------------------------------------------- színek
 def tones(dark: bool = None) -> dict:
     """Az oldal színei: sötétben mély türkiz, világosban ugyanez világos változatban."""
-    if is_dark() if dark is None else dark:
+    if on_dark() if dark is None else dark:
         return dict(text="#EEF6F6", muted="#9DB3B6", line="rgba(170,215,215,52)", edge="rgba(170,215,215,82)",
                     button="rgba(150,190,195,30)", hover="rgba(150,205,208,56)", field="rgba(8,20,24,120)",
                     accent="#2BC4C0", fill="#12807F", fill_hover="#17989A", on_fill="#FFFFFF",
@@ -32,7 +32,7 @@ def tones(dark: bool = None) -> dict:
 
 
 def page_qss() -> str:
-    c, dark = tones(), is_dark()
+    c, dark = tones(), on_dark()
     if dark:
         ground = [glass_css(*rgb, 205, True) for rgb in ((18, 32, 38), (15, 58, 62), (14, 26, 32))]
         card, head = glass_css(38, 54, 60, 150, True, LIST_COVER), "rgba(170,215,215,20)"
@@ -199,9 +199,9 @@ class Crumbs(QWidget):
 
     def _build(self):
         first = self._fit()
-        if self._shown == (first, self.width() // 40, is_dark()):
+        if self._shown == (first, self.width() // 40, on_dark()):
             return
-        self._shown = (first, self.width() // 40, is_dark())
+        self._shown = (first, self.width() // 40, on_dark())
         while self.lay.count():
             w = self.lay.takeAt(0).widget()
             if w is not None:
@@ -556,7 +556,7 @@ class Preview(QFrame):
         """A kijelölt elemek: egynél a kép és az adatok, többnél csak az összesítés."""
         one = paths[0] if len(paths) == 1 else ""
         idx = model.index(one) if one else None
-        seen = (tuple(paths), is_dark(), one and (model.size(idx), model.lastModified(idx).toMSecsSinceEpoch()))
+        seen = (tuple(paths), on_dark(), one and (model.size(idx), model.lastModified(idx).toMSecsSinceEpoch()))
         if seen == self._seen:                         # a mappa más eleme változott: ne villogjon
             return
         self._seen = seen

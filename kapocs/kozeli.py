@@ -247,6 +247,11 @@ class DeviceList(QListWidget):
 
 
 class NearbyPage(QFrame):
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if not crystal()["framed"]:                  # asztali módban az oldal kerete csillog
+            paint_crystal(self)
+
     def __init__(self, ctrl, parent=None):
         super().__init__(parent)
         self.setObjectName("hcard")

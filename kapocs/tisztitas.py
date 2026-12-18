@@ -334,6 +334,7 @@ class CleanPage(QWidget):
         self.lay.addWidget(title)
 
         top = HCard()
+        top.inner = True
         row = QHBoxLayout()
         self.total = big_label("green")
         self.total.setText("…")
@@ -357,17 +358,18 @@ class CleanPage(QWidget):
 
         self.home_card = HCard("Saját mappa", "folder")
         self.sys_card = HCard("Rendszer – jelszót kér", "hard-drive")
+        self.home_card.inner = self.sys_card.inner = True
         self.lay.addWidget(self.home_card)
         self.lay.addWidget(self.sys_card)
         self.dup = DupCard(ctrl)
         self.lay.addWidget(self.dup)
         self.lay.addStretch(1)
-        self.setStyleSheet(home_style(ctrl.opt("glass", True)))
+        self.setStyleSheet(home_style(ctrl.opt("glass", True), inner=True))
         cleaner.measured.connect(self.fill)
         cleaner.cleaned.connect(self.done)
 
     def apply_style(self, glass):
-        self.setStyleSheet(home_style(glass))
+        self.setStyleSheet(home_style(glass, inner=True))
 
     def showEvent(self, e):
         super().showEvent(e)

@@ -11,7 +11,7 @@ from .elemek import *  # noqa: F401,F403
 from .uveglap import Csuszka, Uvegatvitel, faded, icon_ink, ink_bus, paint_backdrop, paint_frame, text_ink
 
 from PyQt6.QtCore import QPointF, QRectF  # noqa: E402
-from PyQt6.QtGui import QPainterPath, QPalette, QPen  # noqa: E402
+from PyQt6.QtGui import QPainterPath, QPen  # noqa: E402
 from PyQt6.QtWidgets import QGraphicsDropShadowEffect, QSizePolicy  # noqa: E402
 
 COPY_COLOR = "#2563EB"          # másolás: kék
@@ -91,8 +91,7 @@ class SpeedGraph(QWidget):
         values = self.curve() if fancy else self.values
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        pal = self.palette()
-        muted = pal.color(QPalette.ColorRole.PlaceholderText)
+        muted = faded(text_ink(), 215)                   # a felugró ablakok palettáját a téma felülírhatja
         grid = QColor(muted)
         grid.setAlpha(60)
         f = p.font()
@@ -182,6 +181,7 @@ class TransferPanel(QDialog):
         self.may_show = may_show                     # zárolt Kapocsnál nem jelenhet meg (fájlnevek)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)     # az átlátszó üveghez (pane_clear)
         self.setFixedWidth(WINDOW_W)
         self.active = False
         self.paused = False
@@ -325,9 +325,6 @@ class TransferPanel(QDialog):
         """)
         for shade in self._shades:
             shade.setColor(QColor(20, 35, 45, 170 if text.lightness() > 120 else 0))
-        pal = self.graph.palette()
-        pal.setColor(QPalette.ColorRole.PlaceholderText, faded(text, 215))
-        self.graph.setPalette(pal)
         self.graph.set_color(icon.name())
         self._set_buttons()
         if self.stats and self.active:
@@ -614,6 +611,20 @@ class TransferTab(QToolButton):
         self.clicked.connect(self._clicked)
         panel.changed.connect(self.sync)
         self.sync()
+
+    def paintEvent(self, event):
+        if icon_style() != "glass":
+            super().paintEvent(event)
+            return
+        p = QPainter(self)                               # egyszínű üveg, mint a többi fül
+        paint_glass_tab(p, self.rect(), self.isChecked(), self.underMouse())
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        size = self.iconSize()
+        p.drawPixmap(QRect(QPoint(7, (self.height() - size.height()) // 2), size),
+                     one_color_icon(self.icon(), size.width() * 2))
+        p.setPen(QColor(page_icon("#FFFFFF")))
+        p.drawText(self.rect().adjusted(size.width() + 14, 0, -4, 0),
+                   Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.text())
 
     def _clicked(self):
         self.panel.to_front()

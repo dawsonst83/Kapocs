@@ -1,5 +1,15 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.2.8
+- Világos témában az átlátszó üveg valóban átlátszó: a Beállítások → Üveghatás lapon a csúszkát húzva fokozatosan eltűnik a fehér réteg, és halványan fénylő peremű, csillogó üveg lesz belőle. A Kezdőlap kártyáin, a fejlécen, a bal sávon és az oldalak keretén is látszik. A sötét téma nem változott.
+- A csillogó üvegen a betűk és az ikonok színe a háttérképhez igazodik: sötét vagy élénk kép előtt fehér, világos előtt sötét. Ha a Beállításokban saját színt választottál, az marad érvényben.
+- A másolás, az áthelyezés és a törlés (üvegtörés) üvegének átlátszósága is állítható: Beállítások → Üveghatás → Másolás, áthelyezés és törlés üvege. A mintán azonnal látszik, a Kipróbálás gombokkal élesben is megnézhető.
+- „Üveg, egyszínű” ikonstílusnál a megnyitott programok, a webkártyák és a másolás füle is ugyanolyan füstös üveg, mint a bal sáv ikonjai.
+- A webkártya fejléce három sor helyett kettő: felül a lapfülek, az Új lap gomb, a könyvjelzők és a Beállítások, alattuk a gombok és a címsor. A gombok és az ikonjaik egyforma méretűek. Keskeny kártyán a könyvjelzősáv elbújik, hogy a füleknek maradjon hely.
+- A fejléc jobb felső ikonjai nagyobbak, és a csengőn lévő szám jól olvasható. A „CachyOS + KDE Plasma” felirat kikerült onnan, a Névjegyben továbbra is látszik.
+- A Névjegyben az összes felhasznált szoftver és szolgáltatás szerepel, csoportosítva, hivatkozással.
+- Javítva: világos témában a kinyitott bal sáv és az oldal között keskeny csíkban átlátszott a háttérkép.
+
 ## 3.2.7
 - A duplikált fájlok keresője egyszerre több mappában és meghajtón is keres, és a különböző helyeken lévő fájlokat egymással is összeveti. A Tallózásnál Ctrl-lal vagy Shifttel több mappa is kijelölhető.
 - A duplikált fájlok a Kukába is tehetők; a végleges törlés is megmaradt. Választható az is, melyik mappában maradjon meg a példány, például a Képekben, és a mentésekben lévő másolat legyen törlésre jelölve.

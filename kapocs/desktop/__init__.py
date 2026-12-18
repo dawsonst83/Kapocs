@@ -13,7 +13,9 @@ DEFAULT_AREA = "szabad"
 
 def add_pause_button(page, runtime, *, live_page=False):
     from PyQt6.QtCore import QTimer
-    from PyQt6.QtWidgets import QStyle, QToolButton
+    from PyQt6.QtWidgets import QToolButton
+    from ..common import lucide_icon
+    from ..kezdolap import _hdr_icon_color
     from .szunet import is_paused, set_paused
 
     power_row = page.header_right.itemAt(0).layout()
@@ -26,7 +28,6 @@ def add_pause_button(page, runtime, *, live_page=False):
 
     def update_button():
         paused = is_paused(runtime)
-        icon = QStyle.StandardPixmap.SP_MediaPlay if paused else QStyle.StandardPixmap.SP_MediaPause
         label = "Háttér folytatása" if paused else "Háttér szüneteltetése"
         if live_page and page.isVisible():
             if paused:
@@ -34,7 +35,7 @@ def add_pause_button(page, runtime, *, live_page=False):
             elif not page.timer.isActive():
                 page.tick()
                 page.timer.start(2000)
-        button.setIcon(button.style().standardIcon(icon))
+        button.setIcon(lucide_icon("play" if paused else "pause", _hdr_icon_color(), 40))   # mint a többi fejlécikon
         button.setToolTip(label)
         button.setAccessibleName(label)
 
@@ -145,13 +146,16 @@ def configure_desktop_cards(page, screen_width, area="teljes", screen_height=108
     dash.load_positions()
 
 
+SIDE_GLASS_INSET = 4        # a bal sáv üvege ennyivel a sáv széle előtt ér véget (DesktopSidebar)
+
+
 def is_ultrawide(geometry):
     return geometry.width() >= 2 * geometry.height()
 
 
 def configure_desktop_presentation(window, handle, area):
-    from PyQt6.QtWidgets import QFrame, QHBoxLayout, QVBoxLayout, QWidget
-    from ..kezdolap_elemek import home_style
+    from PyQt6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+    from ..kezdolap_elemek import GlassFrame, home_style
     from PyQt6.QtCore import QPoint, QRect, QTimer
     from PyQt6.QtGui import QRegion
     from ..common import FRAME, GAP
@@ -171,7 +175,7 @@ def configure_desktop_presentation(window, handle, area):
     header = page.header_glass
     # a bal sáv üvege 4 képponttal a sáv széle előtt ér véget: a rés mellette is GAP legyen, mint fent
     margins = page.home_body_layout.contentsMargins()
-    margins.setLeft(max(0, GAP - 4))
+    margins.setLeft(max(0, GAP - SIDE_GLASS_INSET))
     margins.setRight(GAP)
     page.home_body_layout.setContentsMargins(margins)
     page.home_body_layout.setSpacing(GAP)
@@ -186,7 +190,7 @@ def configure_desktop_presentation(window, handle, area):
     content_row.setSpacing(0)
     right_space = QWidget(central)
     right_space.setFixedWidth(0)
-    frame = QFrame(central)
+    frame = GlassFrame(central)
     frame.setObjectName("desktopPageFrame")
     frame_layout = QVBoxLayout(frame)
     frame_layout.setContentsMargins(0, 0, 0, 0)
@@ -210,7 +214,8 @@ def configure_desktop_presentation(window, handle, area):
         mask = QRegion()
         if window.stack.currentWidget() is not page and not window.ctrl.locked:
             # A webnézet a nyitott sáv alatt ne rajzoljon, de maradjon a helyén.
-            overlap = min(frame.width(), window.side.geometry().right() + 1 - frame.x())
+            # A sáv üvege 4 képponttal a széle előtt véget ér: az oldal addig látsszon, különben csík marad köztük.
+            overlap = min(frame.width(), window.side.geometry().right() + 1 - SIDE_GLASS_INSET - frame.x())
             if 0 < overlap < frame.width():
                 mask = QRegion(overlap, 0, frame.width() - overlap, frame.height())
         if current_sidebar_mask != mask:

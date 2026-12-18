@@ -9,7 +9,7 @@ from PyQt6.QtWidgets import (QApplication, QBoxLayout, QButtonGroup, QCheckBox, 
                              QVBoxLayout, QWidget)
 
 from .atvitel_stilus import glass_fill, panel, themed
-from .common import APP_ID, APP_NAME, human_size, is_dark, save_dir
+from .common import APP_ID, APP_NAME, human_size, on_dark, save_dir
 from .elemek import confirm
 from .torrent import is_magnet
 from .video import is_video_url
@@ -167,7 +167,7 @@ class DownloadTools(QFrame):
         b = QPushButton(text)
         b.setCheckable(True)
         themed(b, lambda: "QPushButton {padding:4px;}"
-               f"QPushButton:checked {{background:{glass_fill((58, 104, 214), 190, 235)}; color:{'#FFFFFF' if is_dark() else '#0E2C66'};"
+               f"QPushButton:checked {{background:{glass_fill((58, 104, 214), 190, 235)}; color:{'#FFFFFF' if on_dark() else '#0E2C66'};"
                " border:1px solid rgba(40,84,190,200); font-weight:700;}")
         group.addButton(b, n)
         return b

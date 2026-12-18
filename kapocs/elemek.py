@@ -104,13 +104,16 @@ SIDE_ICON_COL = 44          # a sáv ikonoszlopának szélessége (összecsukva 
 SIDE_HOVER = ("#EEB04A", "#E07D2C")   # az egér alatti gomb háttere: narancs színátmenet
 
 
-def button_qss(dark: bool) -> str:
-    """Üveghatású gombok a Kapocs világos és sötét témájához."""
+def button_qss(dark: bool, solid: bool = False) -> str:
+    """Üveghatású gombok a Kapocs világos és sötét témájához. solid: bármilyen háttéren olvasható, tömörebb."""
     if dark:
         gloss, tint = "rgba(147,232,224,105)", "rgba(26,118,134,170)"
         hover, pressed = "rgba(95,209,196,180)", "rgba(22,108,124,210)"
         border, focus, foreground = "rgba(192,251,245,145)", "#9FE8DD", "#F1FFFD"
         disabled, muted = "rgba(123,158,168,60)", "#B5C9CB"
+        if solid:
+            gloss, tint = "rgba(44,134,143,225)", "rgba(18,88,102,225)"
+            hover, pressed, disabled = "rgba(50,146,152,240)", "rgba(16,78,92,245)", "rgba(52,78,88,200)"
     else:
         gloss, tint = "rgba(248,255,255,218)", "rgba(121,208,218,156)"
         hover, pressed = "rgba(136,226,223,203)", "rgba(111,194,206,214)"
@@ -286,7 +289,7 @@ class SideButton(QToolButton):
             g.setColorAt(1, b)
             p.setBrush(g)
         elif self.isChecked():
-            p.setBrush(QColor(255, 255, 255, 46) if is_dark() else QColor(0, 0, 0, 30))
+            p.setBrush(QColor(255, 255, 255, 46) if on_dark() else QColor(0, 0, 0, 30))
         else:
             p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(Qt.PenStyle.NoPen)

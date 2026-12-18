@@ -52,7 +52,7 @@ except ImportError:
 
 APP_ID = "kapocs"
 APP_NAME = "Kapocs"
-APP_VERSION = "3.2.7"
+APP_VERSION = "3.2.8"
 APP_AUTHORS = "Pezo"
 APP_PLATFORM = "CachyOS + KDE Plasma"          # erre a rendszerre készült (Kezdőlap fejléce, Névjegy)
 AUTOSTART_FILE = os.path.expanduser(f"~/.config/autostart/{APP_ID}.desktop")
@@ -391,10 +391,49 @@ def is_dark() -> bool:
     return _LOOK["dark"]
 
 
+def on_dark() -> bool:
+    """Világos betű kell-e: sötét témában, vagy ha a világos téma átlátszó üvege sötét háttérkép előtt van."""
+    return _LOOK["dark"] or _CRYSTAL["light"]
+
+
+# A csillogó üveg (csillogas.py) állapota; a főablak számolja ki (MainWindow.apply_glass).
+# strength: 0–1; light: világos-e rajta a betű; fill: a kártyák színe; framed: az oldalak egy közös üvegkeretben
+# vannak-e (asztali mód)
+_CRYSTAL = {"strength": 0.0, "light": False, "fill": None, "framed": False}
+
+
+def set_crystal(strength=0.0, light=False, fill=None, framed=False):
+    _CRYSTAL.update(strength=strength, light=bool(light), fill=fill, framed=bool(framed))
+
+
+def crystal() -> dict:
+    return dict(_CRYSTAL)
+
+
+def crystal_fill(color):
+    """Egy különálló üvegfelület (kártya, fejléc, sáv) színe: a csillogó üvegé, ha világos betű van rajta."""
+    return QColor(_CRYSTAL["fill"]) if _CRYSTAL["light"] else color
+
+
+def paint_crystal(widget, rect=None, radius: float = 14, inner=False) -> bool:
+    """A csillogó perem és fények; hamis, ha most nem ilyen az üveg."""
+    if _CRYSTAL["strength"] <= 0:
+        return False
+    from PyQt6.QtCore import QRectF
+    from .csillogas import paint
+    p = QPainter(widget)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    paint(p, QRectF(widget.rect()) if rect is None else rect, radius,
+          _CRYSTAL["strength"] * (0.5 if inner else 1), _CRYSTAL["light"], inner)
+    p.end()
+    return True
+
+
 def set_dark(flag: bool):
     _LOOK["dark"] = bool(flag)
 
 
+HEADER_ICON, HEADER_BUTTON = 24, 38    # a fejléc jobb felső ikonjai és gombjaik
 GAP = 8                     # hézag két üvegfelület között, valamint fent és lent
 FRAME = 7                   # az üvegkeret szélessége a benne lévő oldal körül
 
@@ -473,7 +512,12 @@ def page_pane() -> dict:
 
 
 def page_ink() -> str:
-    """Az oldalak választott betűszíne; "" ha a téma színe érvényes."""
+    """Az oldalak betűszíne: a választott vagy a háttérhez igazodó; "" ha a téma színe érvényes."""
+    return own_ink() or ("#F6F9FC" if _CRYSTAL["light"] else "")
+
+
+def own_ink() -> str:
+    """A Beállításokban választott betűszín."""
     return _PAGE["text"] or _PANE.get("text", "")
 
 
@@ -512,7 +556,7 @@ def page_text(default: str, alpha: int = 255) -> str:
 
 
 def page_icon(default: str) -> str:
-    return _PAGE["icon"] or _PANE.get("icon") or default
+    return _PAGE["icon"] or _PANE.get("icon") or ("#EAF1F6" if _CRYSTAL["light"] else default)
 
 
 def _page_tinted(color: QColor, dark: bool) -> QColor:
@@ -541,7 +585,7 @@ def glass_color(r: int, g: int, b: int, a: int, dark: bool = None, solid: bool =
     """Egy üvegszín a beállított árnyalattal és átlátszósággal. Az árnyalat skálája úgy korlátos, hogy a
     szöveg olvasható maradjon. solid: más tartalom fölé nyíló felület, ezt az átlátszóság nem érinti.
     least: ennyi fedés mindig marad (apró szövegű listák alatt)."""
-    dark = is_dark() if dark is None else dark
+    dark = on_dark() if dark is None else dark
     if _PANE:
         return _pane_color((182, 197, 203) if r + g + b > 135 else (144, 161, 169), a, solid, least)
     color = _page_tinted(_shaded(r, g, b, a, dark), dark)
@@ -550,7 +594,8 @@ def glass_color(r: int, g: int, b: int, a: int, dark: bool = None, solid: bool =
         color.setAlpha(max(min(least, full), round(full * (100 - glass_clear()) / 100)))
         if _BACKDROP["any"] and not dark and not (page_ink() and QColor(page_ink()).lightness() > 128):
             tone = max(1, round((color.red() + color.green() + color.blue()) / 3))
-            color.setAlpha(max(color.alpha(), min(255, round(255 * LIGHT_GLASS_MIN / tone))))
+            least = LIGHT_GLASS_MIN if _CRYSTAL["fill"] is None else _CRYSTAL["fill"].alpha()
+            color.setAlpha(max(color.alpha(), min(255, round(255 * least / tone))))
     return color
 
 
@@ -829,9 +874,10 @@ def set_glass_rim(flag: bool):
     _RIM["on"] = bool(flag)
 
 
-def paint_glass_rim(widget, radius: float = 14):
-    """Vékony üvegperem: két átellenes sarkán megtörik a fény, a bal felső sarokból halvány fény ömlik be."""
-    if not _RIM["on"]:
+def paint_glass_rim(widget, radius: float = 14, inner=False):
+    """Vékony üvegperem: két átellenes sarkán megtörik a fény, a bal felső sarokból halvány fény ömlik be.
+    Világos témában, átlátszó üvegnél a csillogó perem. inner: egy másik üveglapon belüli kártya."""
+    if paint_crystal(widget, radius=radius, inner=inner) or not _RIM["on"]:
         return
     from PyQt6.QtCore import QPointF, QRectF
     from PyQt6.QtGui import QLinearGradient, QPainterPath, QRadialGradient
@@ -856,6 +902,45 @@ def paint_glass_rim(widget, radius: float = 14):
     p.setPen(QPen(edge, 1.7))
     p.drawPath(path)
     p.end()
+
+
+_tab_icons = {}
+
+
+def paint_glass_tab(p, rect, checked=False, hover=False):
+    """Egy fül háttere ugyanabból a füstös üvegből, mint a bal sáv egyszínű ikoncsempéi (a fejléc fülei)."""
+    from PyQt6.QtCore import QPointF, QRectF
+    from PyQt6.QtGui import QLinearGradient, QPainterPath, QRadialGradient
+    r = QRectF(rect).adjusted(0.9, 0.9, -0.9, -0.9)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    path = QPainterPath()
+    path.addRoundedRect(r, 9, 9)
+    body, more = QLinearGradient(r.topLeft(), r.bottomLeft()), 0 if is_dark() else 80
+    tone = (70, 80, 96) if checked else (40, 47, 58) if hover else (16, 20, 26)
+    body.setColorAt(0, QColor(*tone, 90 + more))
+    body.setColorAt(1, QColor(*tone, 125 + more))
+    p.fillPath(path, body)
+    for corner, alpha in ((r.topLeft(), 80 if checked else 60), (r.bottomRight(), 40)):
+        glow = QRadialGradient(corner, r.height() * 1.6)
+        glow.setColorAt(0, QColor(255, 255, 255, alpha))
+        glow.setColorAt(1, QColor(255, 255, 255, 0))
+        p.fillPath(path, glow)
+    edge = QLinearGradient(r.topLeft(), QPointF(r.right(), r.bottom()))
+    for at, alpha in ((0, 235), (0.3, 120), (0.55, 70), (0.8, 120), (1, 215)):
+        edge.setColorAt(at, QColor(255, 255, 255, min(255, alpha + 90) if checked else alpha))
+    p.setPen(QPen(edge, 2.0 if checked else 1.5))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawPath(path)
+
+
+def one_color_icon(icon: QIcon, size: int) -> QPixmap:
+    """Egy program vagy weblap ikonja egyetlen színnel, mint az egyszínű üvegcsempéken."""
+    key = (icon.cacheKey(), size, page_icon("#ffffff"))
+    if key not in _tab_icons:
+        if len(_tab_icons) > 200:
+            _tab_icons.clear()
+        _tab_icons[key] = _one_color(icon.pixmap(size, size), page_icon("#ffffff"))
+    return _tab_icons[key]
 
 
 def _one_color(pm: QPixmap, color: str) -> QPixmap:

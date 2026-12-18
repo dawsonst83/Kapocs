@@ -34,6 +34,8 @@ from PyQt6.QtCore import QVariantAnimation, QEasingCurve, QEvent
 from PyQt6.QtGui import QImageReader, QPalette
 from weakref import WeakSet
 
+from . import csillogas
+
 from PyQt6 import sip
 
 SIDE_NARROW = 58        # a bal sáv szélessége (csak ikonok)
@@ -222,7 +224,7 @@ class GlassSidebar(QWidget):
         if rect.isEmpty():
             return
         gradient = QLinearGradient(rect.topLeft(), rect.bottomRight())
-        dark = is_dark()
+        dark = on_dark()
         wide = self.width() > SIDE_NARROW               # kinyitva a tartalom fölé ér: nem lehet átlátszó
         if dark:
             gradient.setColorAt(0, glass_color(53, 56, 76, 248 if wide else 174, solid=wide))
@@ -234,10 +236,11 @@ class GlassSidebar(QWidget):
             border = QColor(255, 255, 255, 216)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setBrush(gradient)
-        painter.setPen(QPen(border, 1.4))
+        painter.setBrush(gradient if wide else crystal_fill(gradient))
+        painter.setPen(Qt.PenStyle.NoPen if crystal()["strength"] > 0 else QPen(border, 1.4))
         painter.drawRoundedRect(rect, 14, 14)
         painter.end()
+        paint_crystal(self, rect.adjusted(-0.5, -0.5, 0.5, 0.5))
 
 
 def glass_qss(dark: bool) -> str:
@@ -296,6 +299,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.ctrl = ctrl
         self.settings = QSettings(APP_ID, APP_ID)
+        self._backdrop = None                    # az asztal háttérképének színei (csillogó üveghez)
         self._theme_palette = None
         self._theme_windows = WeakSet()          # a téma színeit megtartó felugró ablakok (_keep_theme_colors)
         self.setWindowTitle(APP_NAME)
@@ -899,6 +903,27 @@ class MainWindow(QMainWindow):
         for w in (window, *window.findChildren(QWidget)):
             w.setPalette(self._theme_palette)
 
+    def on_home(self) -> bool:
+        return self.stack.currentIndex() == self.home_index
+
+    def _sync_crystal(self, on, mode, desktop_behind):
+        """Világos témában az átlátszó üveg csillogó; a betű színe a mögötte lévő képhez igazodik (csillogas.py)."""
+        if not on or is_dark() or page_pane() or not glass_clear():
+            set_crystal()
+            return
+        if desktop_behind:
+            if self._backdrop is None:
+                self._backdrop = csillogas.Backdrop(kde_wallpaper, self)
+                self._backdrop.changed.connect(self.apply_glass)
+            samples = self._backdrop.get()
+        elif self.central.source is not None:
+            image = self.central.source.scaled(192, 108).toImage()
+            samples = csillogas.samples_of(image, 115 if self.central.blur else 40)
+        else:
+            samples = []                                 # a Kapocs saját, világos háttere
+        light, fill = csillogas.choose(samples, glass_clear(), own_ink(), LIGHT_GLASS_MIN)
+        set_crystal(glass_clear() / 100, light, fill, framed=hasattr(self, "desktop_page_frame"))
+
     def apply_glass(self):
         on = self.ctrl.opt("glass", True)
         st = self.settings
@@ -907,8 +932,11 @@ class MainWindow(QMainWindow):
         set_any_backdrop(on and (desktop_behind or mode != "theme"))
         self.central.configure(on, mode, str(st.value("glass/theme", DEFAULT_THEME) or DEFAULT_THEME),
                                str(st.value("glass/image", "") or ""), background_blur(st, mode))
+        self._sync_crystal(on, mode, desktop_behind)
         self._sync_palette(on and is_dark() and glass_clear() > 30, page_ink() if on else "")
-        self.setStyleSheet((glass_qss(is_dark()) if on else "") + self._field_text)
+        # a világos téma fehér betűs üvegén a gombok is a sötét változatukat kapják, csak tömörebben
+        buttons = button_qss(True, solid=True) if on and on_dark() and not is_dark() else ""
+        self.setStyleSheet((glass_qss(on_dark()) if on else "") + buttons + self._field_text)
         if self._theme_palette is not None:              # a stíluslap a most nyitva lévő ablakokat is átszínezte
             for window in list(self._theme_windows):
                 if not sip.isdeleted(window) and window.isVisible():
@@ -933,7 +961,8 @@ class MainWindow(QMainWindow):
         self.files_page.ftree._style()
         self.clean_page.apply_style(on)
         self.ftp_page.apply_style()
-        transfer_style = home_style(on, theme=str(st.value("glass/theme", DEFAULT_THEME) or DEFAULT_THEME))
+        transfer_style = home_style(on, theme=str(st.value("glass/theme", DEFAULT_THEME) or DEFAULT_THEME),
+                                    inner=True)
         restyle(on)
         self.nearby_page.setStyleSheet(transfer_style + send_style())
         self.remote_page.setStyleSheet(transfer_style + send_style())

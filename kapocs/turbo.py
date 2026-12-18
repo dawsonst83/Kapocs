@@ -14,7 +14,7 @@ from PyQt6.QtCore import QProcess, QProcessEnvironment, QSize, Qt, QTimer, pyqtS
 from PyQt6.QtGui import QAction, QActionGroup
 from PyQt6.QtWidgets import QMenu, QMessageBox, QToolButton
 
-from .common import APP_NAME, lucide_icon
+from .common import APP_NAME, HEADER_BUTTON, HEADER_ICON, lucide_icon
 
 PREVIOUS_KEY = "turbo/previous"
 CHOICE_KEY = "turbo/scheduler"
@@ -70,8 +70,8 @@ class TurboButton(QToolButton):
         self.proc = None
         self.status = None
         self.setCheckable(True)
-        self.setIconSize(QSize(18, 18))
-        self.setFixedSize(32, 32)
+        self.setIconSize(QSize(HEADER_ICON, HEADER_ICON))
+        self.setFixedSize(HEADER_BUTTON, HEADER_BUTTON)
         self.setAccessibleName("Túrbó")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setStyleSheet("QToolButton { border: 0; border-radius: 8px; background: transparent; }"

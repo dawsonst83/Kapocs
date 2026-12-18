@@ -22,8 +22,9 @@ from .kozeli import *  # noqa: F401,F403
 from .fajlkezelo import *  # noqa: F401,F403
 from PyQt6.QtWidgets import QGridLayout
 from .csevego_uveg import clear_enabled, clear_key, ensure_style
-from .uveglap import (ICON_KEY, INK_DEFAULT, PAIRS, STRENGTH_DEFAULT, STRENGTH_KEY, TEXT_KEY, TINT_DEFAULT, TINT_KEY,
-                      TINTS, glass_swatch, icon_ink, sample_pane, set_ink, set_tint, text_ink, tint)
+from .uveglap import (CLEAR_DEFAULT, CLEAR_KEY, ICON_KEY, INK_DEFAULT, PAIRS, STRENGTH_DEFAULT, STRENGTH_KEY, TEXT_KEY, TINT_DEFAULT, TINT_KEY,
+                      TINTS, glass_swatch, icon_ink, pane_clear, sample_pane, set_ink, set_pane_clear, set_tint, text_ink,
+                      tint)
 from PyQt6.QtWidgets import QDoubleSpinBox, QMenu, QToolButton, QWidgetAction  # noqa: E402
 from .torrent import (torrent_available, torrent_install_hint, seed_settings, SEED_MODE_TEXT,  # noqa: E402
                       SEED_MODE_KEY, SEED_RATIO_KEY, SEED_MINUTES_KEY, UP_LIMIT_KEY, DOWN_LIMIT_KEY)
@@ -898,7 +899,7 @@ class SettingsDialog(QDialog):
         t.addWidget(self.glass_pages)
         box = QGroupBox("Másolás, áthelyezés és törlés üvege")
         v = QVBoxLayout(box)
-        hint = QLabel("Ezek a színek a másoláskor, áthelyezéskor és törléskor megjelenő üvegre vonatkoznak. "
+        hint = QLabel("Ezek a beállítások a másoláskor, áthelyezéskor és törléskor megjelenő üvegre vonatkoznak. "
                       "A lenti pipával a Kezdőlap és a többi oldal is ugyanebből az üvegből lesz.")
         hint.setWordWrap(True)
         hint.setStyleSheet("color: palette(placeholder-text);")
@@ -1117,6 +1118,23 @@ class SettingsDialog(QDialog):
         self.tint_combo.activated.connect(self._pick_tint)
         self.tint_strength.valueChanged.connect(lambda _v: self._set_ink(**self.ink))
         row = QHBoxLayout()
+        row.addWidget(QLabel("Átlátszóság:"))
+        self.pane_clear = QSlider(Qt.Orientation.Horizontal)
+        self.pane_clear.setRange(0, 100)
+        self.pane_clear.setPageStep(10)
+        self.pane_clear.setValue(pane_clear())
+        self.pane_clear.setAccessibleName("A másolás, az áthelyezés és a törlés üvegének átlátszósága százalékban")
+        self.pane_clear.setToolTip("A mintán azonnal látszik, a lenti Kipróbálás gombokkal élesben is megnézheted")
+        row.addWidget(self.pane_clear, 1)
+        percent = QLabel(f"{self.pane_clear.value()}%")
+        percent.setMinimumWidth(44)
+        self.pane_clear.valueChanged.connect(lambda n: (percent.setText(f"{n}%"), self._set_ink(**self.ink)))
+        row.addWidget(percent)
+        b = QPushButton("Teljesen átlátszó")
+        b.clicked.connect(lambda: self.pane_clear.setValue(100))
+        row.addWidget(b)
+        side.addLayout(row)
+        row = QHBoxLayout()
         self.ink_buttons = {}
         for key, label in (("text", "Szöveg"), ("icon", "Ikonok")):
             b = QPushButton(label)
@@ -1169,7 +1187,7 @@ class SettingsDialog(QDialog):
         for key, color in self.ink.items():
             self.ink_buttons[key].setIcon(QIcon(self._swatch(color, color)))
         self.ink_sample.setPixmap(sample_pane(260, 140, self.devicePixelRatioF(), "minta.mp4", text, icon,
-                                               self.own_tint, self.tint_strength.value()))
+                                               self.own_tint, self.tint_strength.value(), self.pane_clear.value()))
 
     def _show_tint(self):
         """A lenyíló a választott színre áll; saját színnél az utolsó sorra."""
@@ -1191,6 +1209,7 @@ class SettingsDialog(QDialog):
     def _reset_ink(self):
         self.own_tint = TINT_DEFAULT
         self.tint_strength.setValue(STRENGTH_DEFAULT)
+        self.pane_clear.setValue(CLEAR_DEFAULT)
         self._show_tint()
         self._set_ink(INK_DEFAULT, INK_DEFAULT)
 
@@ -1245,9 +1264,10 @@ class SettingsDialog(QDialog):
     # --- kipróbálás: közben a még el nem mentett színek érvényesek
     def _start_demo(self):
         self._end_demo()
-        self._demo_saved = (text_ink(), icon_ink(), *tint())
+        self._demo_saved = (text_ink(), icon_ink(), *tint(), pane_clear())
         set_ink(self.ink["text"], self.ink["icon"])
         set_tint(self.own_tint, self.tint_strength.value())
+        set_pane_clear(self.pane_clear.value())
         for b in (self.copy_try, self.move_try, self.break_try):
             b.setEnabled(False)
 
@@ -1263,7 +1283,8 @@ class SettingsDialog(QDialog):
         if effect is not None:
             effect.stop()
         set_ink(*saved[:2])
-        set_tint(*saved[2:])
+        set_tint(*saved[2:4])
+        set_pane_clear(saved[4])
         for b in (self.copy_try, self.move_try, self.break_try):
             b.setEnabled(True)
 
@@ -1488,6 +1509,8 @@ class SettingsDialog(QDialog):
         st.setValue(TINT_KEY, self.own_tint)
         st.setValue(STRENGTH_KEY, self.tint_strength.value())
         set_tint(self.own_tint, self.tint_strength.value())
+        st.setValue(CLEAR_KEY, self.pane_clear.value())
+        set_pane_clear(self.pane_clear.value())
         st.setValue("look/mode", self.look.currentData())
         st.setValue("opt/lock_hide", self.lock_hide.isChecked())
         st.setValue("lock/idle", self.lock_idle.value())

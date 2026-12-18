@@ -312,6 +312,55 @@ class Updater(QObject):
             self.busy = False
 
 
+# Amire a Kapocs épül: (csoport, ((név, webcím, mire való), …)). A Névjegyben látszik.
+CREDITS = (
+    ("A programmal együtt érkezik", (
+        ("Lucide", "https://lucide.dev/", "ikonok (ISC licenc)"),
+        ("xterm.js", "https://xtermjs.org/", "a beépített terminál (MIT licenc)"),
+        ("wireproxy", "https://github.com/windtf/wireproxy", "a VPN-ablak kapcsolata (ISC licenc)"))),
+    ("A felület alapja", (
+        ("Python", "https://www.python.org/", "a program nyelve"),
+        ("Qt", "https://www.qt.io/", "a felület és a beépített böngésző (Qt WebEngine, Chromium)"),
+        ("PyQt6", "https://www.riverbankcomputing.com/software/pyqt/", "a Qt Pythonból"),
+        ("LayerShellQt", "https://invent.kde.org/plasma/layer-shell-qt", "az asztali mód"))),
+    ("Fájlküldés és eszközök", (
+        ("Magic Wormhole", "https://magic-wormhole.readthedocs.io/", "fájlküldés és élő beszélgetés neten"),
+        ("LocalSend", "https://localsend.org/", "fájlküldés wifin (a protokollja)"),
+        ("KDE Connect", "https://kdeconnect.kde.org/", "telefon és tablet"),
+        ("scrcpy", "https://github.com/Genymobile/scrcpy", "a telefon képernyője a gépen"),
+        ("Tailscale", "https://tailscale.com/", "elérés házon kívülről"),
+        ("WireGuard", "https://www.wireguard.com/", "a VPN-ablak protokollja"),
+        ("python-qrcode", "https://github.com/lincolnloop/python-qrcode", "QR-kód a párosításhoz"))),
+    ("Letöltés, fájlok és videók", (
+        ("libtorrent", "https://libtorrent.org/", "torrentek"),
+        ("yt-dlp", "https://github.com/yt-dlp/yt-dlp", "YouTube-videók"),
+        ("FFmpeg", "https://ffmpeg.org/", "videó és hang"),
+        ("ffmpegthumbnailer", "https://github.com/dirkvdb/ffmpegthumbnailer", "videók előnézete"),
+        ("rclone", "https://rclone.org/", "FTP, SFTP, NAS és Google Drive"),
+        ("7-Zip", "https://www.7-zip.org/", "tömörítés és kibontás"),
+        ("OpenSSL", "https://www.openssl.org/", "titkosítás és a frissítések aláírása"))),
+    ("A gép kezelése", (
+        ("CoolerControl", "https://gitlab.com/coolercontrol/coolercontrol", "hűtés"),
+        ("OpenRGB", "https://openrgb.org/", "világítás"),
+        ("sched-ext (scx)", "https://github.com/sched-ext/scx", "a Túrbó mód ütemezői"),
+        ("pacman-contrib", "https://gitlab.archlinux.org/pacman/pacman-contrib", "frissítések és a csomagok takarítása"),
+        ("Restic", "https://restic.net/", "biztonsági mentés"),
+        ("Borg", "https://www.borgbackup.org/", "biztonsági mentés"))),
+    ("Szolgáltatások", (
+        ("Open-Meteo", "https://open-meteo.com/", "időjárás"),
+        ("GitHub", "https://github.com/", "a Kapocs frissítései"))),
+)
+
+
+def credits_html() -> str:
+    parts = ["<p><b>Felhasznált szoftverek és szolgáltatások</b><br>"
+             "Nem mind kell hozzá: ami nincs telepítve, annak csak a saját funkciója hiányzik.</p>"]
+    for group, items in CREDITS:
+        rows = " · ".join(f"<a href='{url}'>{name}</a> – {what}" for name, url, what in items)
+        parts.append(f"<p style='margin-top:6px; margin-bottom:0'><b>{group}:</b> {rows}</p>")
+    return "".join(parts)
+
+
 def about_html() -> str:
     gh = f"https://github.com/{UPDATE_REPO}"
     return (f"<h2 style='margin-bottom:0'>{APP_NAME} {APP_VERSION}</h2>"
@@ -321,12 +370,7 @@ def about_html() -> str:
             f"<p><b>Készítette:</b> Pezo<br>"
             f"<b>Forráskód és frissítések:</b> <a href='{gh}'>{gh.replace('https://', '')}</a><br>"
             f"<b>Licenc:</b> MIT – szabadon használható és terjeszthető</p>"
-            "<p><b>Felhasznált szabad szoftverek és szolgáltatások</b><br>"
-            "Qt / PyQt6 – a felület és a beépített böngésző<br>"
-            "<a href='https://magic-wormhole.readthedocs.io/'>Magic Wormhole</a> – fájlküldés neten<br>"
-            "<a href='https://localsend.org/'>LocalSend</a> protokoll – fájlküldés wifin<br>"
-            "<a href='https://open-meteo.com/'>Open-Meteo</a> – időjárás<br>"
-            "<a href='https://lucide.dev/'>Lucide</a> – ikonok (ISC licenc)</p>"
+            + credits_html() +
             "<p>Gyorsbillentyűk: F1 névjegy · Ctrl+, beállítások · Alt+Home Kezdőlap · "
             "Ctrl+Shift+K küldés · Ctrl+Shift+F fogadás kóddal · Ctrl+Shift+L fájlküldés wifin · "
             "Ctrl+Q kilépés</p>")

@@ -1,10 +1,10 @@
 """A kis asztali OpenRGB- és hűtéskártya vezérlői."""
 
-from PyQt6.QtCore import QRectF
+from PyQt6.QtCore import QRectF, Qt
 from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPen
 from PyQt6.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QSizePolicy, QWidget
 
-from kapocs.common import glass_color, is_dark
+from kapocs.common import crystal, crystal_fill, glass_color, on_dark, paint_crystal
 from kapocs.kezdolap_hutes import _CoolerControlController
 from kapocs.kezdolap_openrgb import OpenRGBCard
 
@@ -15,17 +15,21 @@ def paint_desktop_glass(widget, glass):
         return
     painter = QPainter(widget)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    dark = is_dark()
+    dark = on_dark()
     if glass:
         gradient = QLinearGradient(rect.topLeft(), rect.bottomLeft())
         gradient.setColorAt(0, glass_color(53, 56, 76, 182) if dark else glass_color(255, 255, 255, 174))
         gradient.setColorAt(1, glass_color(24, 28, 38, 150) if dark else glass_color(255, 244, 244, 108))
-        painter.setBrush(gradient)
+        painter.setBrush(crystal_fill(gradient))
     else:
         painter.setBrush(widget.palette().base())
     border = QColor(255, 255, 255, 110 if dark else 225)
-    painter.setPen(QPen(border, 1))
+    sparkling = glass and crystal()["strength"] > 0
+    painter.setPen(Qt.PenStyle.NoPen if sparkling else QPen(border, 1))
     painter.drawRoundedRect(rect, 14, 14)
+    painter.end()
+    if sparkling:
+        paint_crystal(widget)
 
 
 class DesktopOpenRGBCard(OpenRGBCard):

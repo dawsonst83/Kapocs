@@ -67,7 +67,7 @@ class MonthView(QWidget):
         pal = self.palette()
         txt, muted = pal.text().color(), pal.placeholderText().color()
         accent = QColor("#3D8BD9")
-        sunday = QColor("#E06C75" if is_dark() else "#C0392B")
+        sunday = QColor("#E06C75" if on_dark() else "#C0392B")
         f = self.font()
         f.setPixelSize(13 if compact else 14)
         f.setBold(True)

@@ -412,10 +412,10 @@ class _CoolerControlController(QObject):
         return False
 
     def _refresh_fan_icon(self):
-        if self._fan_icon_dark == (is_dark(), page_icon("")):
+        if self._fan_icon_dark == (on_dark(), page_icon("")):
             return
-        self._fan_icon_dark = (is_dark(), page_icon(""))
-        self._icon_lbl.setPixmap(_fan_pixmap(is_dark()))
+        self._fan_icon_dark = (on_dark(), page_icon(""))
+        self._icon_lbl.setPixmap(_fan_pixmap(on_dark()))
 
     def _url(self) -> str:
         return str(self.ctrl.settings.value("coolercontrol/url", DEFAULT_CC_URL) or DEFAULT_CC_URL)
@@ -571,7 +571,7 @@ class _CoolerControlController(QObject):
 
     def apply_theme(self):
         self._refresh_fan_icon()
-        dark = is_dark()
+        dark = on_dark()
         glass = self.ctrl.opt("glass", True)
         if dark:
             bg = glass_css(28, 33, 40, 175, True) if glass else "palette(base)"
@@ -591,6 +591,11 @@ class _CoolerControlController(QObject):
         muted = page_text(muted, 200) if glass else muted
         if glass and icon_style() == "glass" and (dark or QColor(page_text("#000000")).lightness() > 128):
             border = "rgba(255,255,255,0)"
+        if glass and crystal()["strength"] > 0:
+            border = "rgba(255,255,255,0)"
+            if crystal()["light"]:
+                c = crystal_fill(None)
+                bg = f"rgba({c.red()},{c.green()},{c.blue()},{c.alpha()})"
         if glass and page_pane():
             bg, border, muted = pane_css(), "rgba(255,255,255,150)", page_text(muted, 225)
         self.card.setStyleSheet(

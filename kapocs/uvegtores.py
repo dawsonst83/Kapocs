@@ -20,7 +20,7 @@ from PyQt6.QtWidgets import QTreeView, QWidget
 
 from . import intro
 from .common import human_size
-from .uveglap import blank, flipped, paint_glass, pane_pixmap, text_ink, tinted
+from .uveglap import blank, flipped, paint_glass, pane_pixmap, seen_through, text_ink, tinted
 
 DURATION = 3.0                  # egy kép törése ennyi ideig tart
 FAST = 1.6                      # több képnél ennyi
@@ -412,8 +412,8 @@ class _Glass:
             p.translate(middle.center().x() - wide / 2, middle.y() - 5)
             p.setPen(QPen(QColor(255, 255, 255, 190), 1.4))
             plate = QLinearGradient(0, 0, 0, 68)
-            plate.setColorAt(0, tinted(QColor(122, 142, 152, 245)))
-            plate.setColorAt(1, tinted(QColor(84, 104, 116, 245)))
+            plate.setColorAt(0, tinted(QColor(122, 142, 152, seen_through(245, 170))))
+            plate.setColorAt(1, tinted(QColor(84, 104, 116, seen_through(245, 170))))
             p.setBrush(plate)
             p.drawRoundedRect(QRectF(0, 0, wide, 68), 12, 12)
             p.restore()

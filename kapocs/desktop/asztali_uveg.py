@@ -15,14 +15,21 @@ class DesktopSidebar(ablak.GlassSidebar):
         if rect.isEmpty():
             return
         tint = QLinearGradient(rect.topLeft(), rect.bottomRight())
-        dark = ablak.is_dark()
+        dark = ablak.on_dark()
         tint.setColorAt(0, ablak.glass_color(53, 56, 76, 195, solid=True) if dark else ablak.glass_color(255, 250, 246, 184, solid=True))
         tint.setColorAt(1, ablak.glass_color(14, 17, 26, 169, solid=True) if dark else ablak.glass_color(255, 240, 240, 144, solid=True))
+        if ablak.crystal()["strength"] > 0 and getattr(self.window(), "on_home", lambda: False)():
+            # a Kezdőlap kártyái fölé nyílik: a feliratuk ne üssön át rajta (a többi oldal a sáv alatt nem rajzol)
+            for at, color in tint.stops():
+                color.setAlpha(236)
+                tint.setColorAt(at, color)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setBrush(tint)
-        painter.setPen(QPen(QColor(230, 229, 255, 150), 1.4))
+        painter.setPen(Qt.PenStyle.NoPen if ablak.crystal()["strength"] > 0 else QPen(QColor(230, 229, 255, 150), 1.4))
         painter.drawRoundedRect(rect, 14, 14)
+        painter.end()
+        ablak.paint_crystal(self, rect.adjusted(-0.5, -0.5, 0.5, 0.5))
 
 
 class TransparentDesktopCentral(ablak.GlassCentral):

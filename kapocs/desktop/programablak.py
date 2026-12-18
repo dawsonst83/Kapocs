@@ -12,13 +12,13 @@ import uuid
 
 from PyQt6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer, pyqtClassInfo, pyqtSignal, pyqtSlot
 from PyQt6.QtDBus import QDBusConnection, QDBusMessage
-from PyQt6.QtGui import QIcon, QPalette
-from PyQt6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QInputDialog, QMenu, QStyle, QStyleOptionToolButton,
+from PyQt6.QtGui import QColor, QIcon, QPalette
+from PyQt6.QtWidgets import (QApplication, QHBoxLayout, QInputDialog, QMenu, QStyle, QStyleOptionToolButton,
                              QStylePainter, QToolButton, QWidget)
 
 from .. import webikonok
 from ..atvitel import HEADER_TAB_QSS, TAB_HEIGHT, TAB_MIN_WIDTH, TAB_WIDTH
-from ..common import FRAME, GAP
+from ..common import FRAME, GAP, icon_style, one_color_icon, page_icon, paint_glass_tab
 from ..kezdolap_web import PANEL_PCT_PRESETS, PANEL_PCT_RANGE, clamp_panel_pct
 from ..webpanel import split_line
 from .lejatszo import PlayerWatcher
@@ -478,6 +478,18 @@ def window_activity(caption, label) -> str:
     return "" if text.casefold() == name else text
 
 
+class CloseButton(QToolButton):
+    """Egy fül bezáró X-e; az egyszínű üvegen olyan színű, mint a felirat."""
+    def paintEvent(self, event):
+        if icon_style() != "glass" or self.underMouse():
+            super().paintEvent(event)
+            return
+        painter = QStylePainter(self)
+        painter.setPen(QColor(page_icon("#FFFFFF")))
+        painter.setFont(self.font())
+        painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.text())
+
+
 class HeaderTab(QToolButton):
     """Egy megnyitott program vagy webkártya füle a fejlécben; a programokén bezáró X van a jobb felső sarokban.
 
@@ -500,7 +512,7 @@ class HeaderTab(QToolButton):
         self.setFixedHeight(TAB_HEIGHT)
         self.activity = ""
         if on_close is not None:
-            x = self.close_button = QToolButton(self)
+            x = self.close_button = CloseButton(self)
             x.setText("✕")
             x.setFixedSize(16, 16)
             x.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -529,18 +541,26 @@ class HeaderTab(QToolButton):
         self.update()
 
     def paintEvent(self, event):
-        if not self.activity:
+        glass = icon_style() == "glass"                          # egyszínű üveg, mint a bal sáv ikonjai
+        if not self.activity and not glass:
             super().paintEvent(event)
             return
         option = QStyleOptionToolButton()
         self.initStyleOption(option)
         option.text, option.icon, icon = "", QIcon(), self.icon()
         painter = QStylePainter(self)
-        painter.drawComplexControl(QStyle.ComplexControl.CC_ToolButton, option)
         size = self.iconSize()
-        icon.paint(painter, 5, (self.height() - size.height()) // 2, size.width(), size.height())
-        left = size.width() + 12
-        painter.setPen(option.palette.color(QPalette.ColorRole.ButtonText))
+        box = QRect(QPoint(7 if glass else 5, (self.height() - size.height()) // 2), size)
+        if glass:
+            paint_glass_tab(painter, self.rect(), self.isChecked(), self.underMouse())
+            painter.setRenderHint(painter.RenderHint.SmoothPixmapTransform)
+            painter.drawPixmap(box, one_color_icon(icon, size.width() * 2))
+            painter.setPen(QColor(page_icon("#FFFFFF")))
+        else:
+            painter.drawComplexControl(QStyle.ComplexControl.CC_ToolButton, option)
+            icon.paint(painter, box)
+            painter.setPen(option.palette.color(QPalette.ColorRole.ButtonText))
+        left = size.width() + (14 if glass else 12)
         font = self.font()
         font.setBold(True)
         small = self.font()
@@ -550,12 +570,15 @@ class HeaderTab(QToolButton):
             small.setPointSizeF(max(7.0, small.pointSizeF() * 0.85))
         half = self.height() // 2
         close = 18 if self.close_button is not None else 4
-        for use, text, box in ((font, self.label, QRect(left, 3, self.width() - left - close, half - 3)),
-                               (small, self.activity, QRect(left, half, self.width() - left - 5, half - 3))):
+        rows = ((font, self.label, QRect(left, 3, self.width() - left - close, half - 3)),
+                (small, self.activity, QRect(left, half, self.width() - left - 5, half - 3)))
+        if not self.activity:
+            rows = ((self.font(), self.label, QRect(left, 0, self.width() - left - close, self.height())),)
+        for use, text, area in rows:
             painter.setFont(use)
-            painter.drawText(box, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+            painter.drawText(area, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
                              | Qt.TextFlag.TextSingleLine,
-                             painter.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, box.width()))
+                             painter.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, area.width()))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -889,11 +912,11 @@ for (const window of Array.from(workspace.windowList())) {{
             if self.frame is not None:
                 self.frame.hide()
             return
-        from ..kezdolap_elemek import home_style
+        from ..kezdolap_elemek import GlassFrame, home_style
 
         central = self.window.central
         if self.frame is None:
-            self.frame = QFrame(central)
+            self.frame = GlassFrame(central)
             self.frame.setObjectName("quickWindowFrame")
             self.frame.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         glass = self.window.ctrl.opt("glass", True)
