@@ -12,6 +12,7 @@ from PyQt6.QtCore import QMimeDatabase
 from PyQt6.QtWidgets import QStyledItemDelegate, QStyle, QStyleOptionViewItem  # noqa: E402
 from PyQt6.QtGui import QTextLayout, QTextOption, QPalette  # noqa: E402
 from .uvegtores import freed_text, list_break  # noqa: E402
+from .almappa_kereso import SubfolderResults  # noqa: E402
 from PyQt6.QtCore import QPointF, QRect, QVariantAnimation as _QVA, QEasingCurve as _QEC, QDir as _QDir  # noqa: E402
 from .meghajtok import *  # noqa: F401,F403
 from .tulajdonsagok import PropertiesDialog, _desktop_dirs, _default_desktop_id  # noqa: E402
@@ -1039,7 +1040,8 @@ class FilesPage(QWidget):
         bar.addWidget(self.crumb, 1)
 
         self.search = QLineEdit()
-        self.search.setPlaceholderText("🔍 Szűrés ebben a mappában…")
+        self.search.setPlaceholderText("🔍 Keresés…")
+        self.search.setToolTip("Keresés név szerint ebben a mappában és az almappáiban")
         self.search.setClearButtonEnabled(True)
         self.search.setMaximumWidth(240)
         self.search.textChanged.connect(self._filter)
@@ -1117,6 +1119,9 @@ class FilesPage(QWidget):
         self.views.addWidget(self.tree)
         self.views.addWidget(self.icons)
         lay.addWidget(self.views, 1)
+        self.results = SubfolderResults(self)
+        self.results.chosen.connect(self._show_result)
+        lay.addWidget(self.results, 1)
 
         self.ftree = FolderTreePanel(self)
         self.ftree.set_hidden(self.b_hidden.isChecked())
@@ -1375,6 +1380,12 @@ class FilesPage(QWidget):
     def _filter(self, text):
         text = text.strip()
         filter_names(self.model, (self.tree, self.icons), [f"*{text}*"] if text else [])
+        self.results.search(self.current(), text, self.b_hidden.isChecked())
+
+    def _show_result(self, path):
+        """Egy almappában lévő találat: megnyílik a mappája, és ki lesz jelölve."""
+        self.go(os.path.dirname(path))
+        self.reveal(path)
 
     def _apply_hidden(self):
         from PyQt6.QtCore import QDir
@@ -1389,6 +1400,7 @@ class FilesPage(QWidget):
     def _toggle_hidden(self, on):
         self.ctrl.settings.setValue("opt/files_hidden", on)
         self._apply_hidden()
+        self.results.search(self.current(), self.search.text(), on)
 
     # --- kijelölés, állapotsor
     def selected(self) -> list:

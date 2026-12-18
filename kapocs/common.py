@@ -52,7 +52,7 @@ except ImportError:
 
 APP_ID = "kapocs"
 APP_NAME = "Kapocs"
-APP_VERSION = "3.2.8"
+APP_VERSION = "3.2.9"
 APP_AUTHORS = "Pezo"
 APP_PLATFORM = "CachyOS + KDE Plasma"          # erre a rendszerre készült (Kezdőlap fejléce, Névjegy)
 AUTOSTART_FILE = os.path.expanduser(f"~/.config/autostart/{APP_ID}.desktop")
@@ -907,39 +907,42 @@ def paint_glass_rim(widget, radius: float = 14, inner=False):
 _tab_icons = {}
 
 
+TAB_ACTIVE, TAB_ACTIVE_INK = "#12B5C4", "#06262B"      # az aktív fül a grafikonok türkize, sötét felirattal
+
+
+def tab_ink(checked=False) -> str:
+    """Egy fejlécfül feliratának és egyszínű ikonjának színe."""
+    return TAB_ACTIVE_INK if checked else page_icon("#FFFFFF" if on_dark() else "#2B323A")
+
+
 def paint_glass_tab(p, rect, checked=False, hover=False):
-    """Egy fül háttere ugyanabból a füstös üvegből, mint a bal sáv egyszínű ikoncsempéi (a fejléc fülei)."""
+    """Egy fejlécfül háttere: az aktív türkiz, a többi teljesen átlátszó, csak vékony üvegpereme van."""
     from PyQt6.QtCore import QPointF, QRectF
-    from PyQt6.QtGui import QLinearGradient, QPainterPath, QRadialGradient
+    from PyQt6.QtGui import QLinearGradient, QPainterPath
     r = QRectF(rect).adjusted(0.9, 0.9, -0.9, -0.9)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     path = QPainterPath()
     path.addRoundedRect(r, 9, 9)
-    body, more = QLinearGradient(r.topLeft(), r.bottomLeft()), 0 if is_dark() else 80
-    tone = (70, 80, 96) if checked else (40, 47, 58) if hover else (16, 20, 26)
-    body.setColorAt(0, QColor(*tone, 90 + more))
-    body.setColorAt(1, QColor(*tone, 125 + more))
-    p.fillPath(path, body)
-    for corner, alpha in ((r.topLeft(), 80 if checked else 60), (r.bottomRight(), 40)):
-        glow = QRadialGradient(corner, r.height() * 1.6)
-        glow.setColorAt(0, QColor(255, 255, 255, alpha))
-        glow.setColorAt(1, QColor(255, 255, 255, 0))
-        p.fillPath(path, glow)
+    if checked:
+        p.fillPath(path, QColor(TAB_ACTIVE))
+    elif hover:
+        p.fillPath(path, QColor(255, 255, 255, 40 if on_dark() else 110))
     edge = QLinearGradient(r.topLeft(), QPointF(r.right(), r.bottom()))
     for at, alpha in ((0, 235), (0.3, 120), (0.55, 70), (0.8, 120), (1, 215)):
-        edge.setColorAt(at, QColor(255, 255, 255, min(255, alpha + 90) if checked else alpha))
-    p.setPen(QPen(edge, 2.0 if checked else 1.5))
+        edge.setColorAt(at, QColor(255, 255, 255, alpha))
+    p.setPen(QPen(edge, 1.5))
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.drawPath(path)
 
 
-def one_color_icon(icon: QIcon, size: int) -> QPixmap:
+def one_color_icon(icon: QIcon, size: int, color: str = "") -> QPixmap:
     """Egy program vagy weblap ikonja egyetlen színnel, mint az egyszínű üvegcsempéken."""
-    key = (icon.cacheKey(), size, page_icon("#ffffff"))
+    color = color or page_icon("#ffffff")
+    key = (icon.cacheKey(), size, color)
     if key not in _tab_icons:
         if len(_tab_icons) > 200:
             _tab_icons.clear()
-        _tab_icons[key] = _one_color(icon.pixmap(size, size), page_icon("#ffffff"))
+        _tab_icons[key] = _one_color(icon.pixmap(size, size), color)
     return _tab_icons[key]
 
 

@@ -1,5 +1,13 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.2.9
+- Az átlátszó üvegre már nem kerül szín: eltűnt a kártyákról a lila, a zöld és a sárga folt, a perem tiszta fehér. A füst sötét háttérkép előtt fekete, ezért nem szürkíti a képet.
+- A kinyitott bal sáv ugyanolyan átlátszó üveg, mint a kártyák: a háttérkép és az oldal tartalma is látszik mögötte. A weboldalaknál (pl. Gmail) csak a háttérkép.
+- Sötét témában is megvan az átlátszó üveg fénylő pereme és a csillanás a sarokban, és a kinyitott bal sáv ott sem szürke.
+- A fejlécben az aktív fül türkiz, a többi fül teljesen átlátszó.
+- A fájlkezelő keresőmezője az almappákban is keres, nem csak a megnyitott mappában. Egy találatra kattintva megnyílik a mappája, és a fájl ki lesz jelölve.
+- A torrentkártyán látszik, mit válaszolt a tracker: rendben, még vár, vagy a hibaüzenete. Jobb klikk → „Jelentkezés a trackernél most”: így nem kell kivenni és újra hozzáadni a torrentet, ha a weboldal nem látja a visszaosztást.
+
 ## 3.2.8
 - Világos témában az átlátszó üveg valóban átlátszó: a Beállítások → Üveghatás lapon a csúszkát húzva fokozatosan eltűnik a fehér réteg, és halványan fénylő peremű, csillogó üveg lesz belőle. A Kezdőlap kártyáin, a fejlécen, a bal sávon és az oldalak keretén is látszik. A sötét téma nem változott.
 - A csillogó üvegen a betűk és az ikonok színe a háttérképhez igazodik: sötét vagy élénk kép előtt fehér, világos előtt sötét. Ha a Beállításokban saját színt választottál, az marad érvényben.

@@ -613,16 +613,16 @@ class TransferTab(QToolButton):
         self.sync()
 
     def paintEvent(self, event):
-        if icon_style() != "glass":
-            super().paintEvent(event)
-            return
-        p = QPainter(self)                               # egyszínű üveg, mint a többi fül
+        p, ink = QPainter(self), tab_ink(self.isChecked())           # ugyanolyan, mint a többi fül
         paint_glass_tab(p, self.rect(), self.isChecked(), self.underMouse())
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         size = self.iconSize()
-        p.drawPixmap(QRect(QPoint(7, (self.height() - size.height()) // 2), size),
-                     one_color_icon(self.icon(), size.width() * 2))
-        p.setPen(QColor(page_icon("#FFFFFF")))
+        box = QRect(QPoint(7, (self.height() - size.height()) // 2), size)
+        if icon_style() == "glass":
+            p.drawPixmap(box, one_color_icon(self.icon(), size.width() * 2, ink))
+        else:
+            self.icon().paint(p, box)
+        p.setPen(QColor(ink))
         p.drawText(self.rect().adjusted(size.width() + 14, 0, -4, 0),
                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.text())
 

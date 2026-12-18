@@ -18,11 +18,9 @@ class DesktopSidebar(ablak.GlassSidebar):
         dark = ablak.on_dark()
         tint.setColorAt(0, ablak.glass_color(53, 56, 76, 195, solid=True) if dark else ablak.glass_color(255, 250, 246, 184, solid=True))
         tint.setColorAt(1, ablak.glass_color(14, 17, 26, 169, solid=True) if dark else ablak.glass_color(255, 240, 240, 144, solid=True))
-        if ablak.crystal()["strength"] > 0 and getattr(self.window(), "on_home", lambda: False)():
-            # a Kezdőlap kártyái fölé nyílik: a feliratuk ne üssön át rajta (a többi oldal a sáv alatt nem rajzol)
-            for at, color in tint.stops():
-                color.setAlpha(236)
-                tint.setColorAt(at, color)
+        glass = ablak.crystal()
+        if glass["strength"] > 0 and glass["fill"] is not None:      # ugyanaz az üveg, mint a kártyáké
+            tint.setStops([(0, QColor(glass["fill"])), (1, QColor(glass["fill"]))])
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setBrush(tint)

@@ -1,4 +1,4 @@
-KAPOCS 3.2.8 – ASZTALI MÓD (KDE PLASMA WAYLAND)
+KAPOCS 3.2.9 – ASZTALI MÓD (KDE PLASMA WAYLAND)
 
 Asztali telepítés: bash install.sh --desktop
 Automatikus indítással: bash install.sh --desktop --autostart
@@ -174,6 +174,7 @@ MEGJELENÉS
  - 3.2.8-tól: világos témában az „Üveg átlátszósága” csúszka 100%-on csillogó, átlátszó üveget ad.
    A betűk színe a háttérképhez igazodik; kézzel is választható ugyanott. A másolás, az áthelyezés
    és a törlés üvegének külön átlátszósága van, a Kipróbálás gombokkal megnézhető.
+ - 3.2.9-től: az átlátszó üvegen nincs szín, csak fehér perem, sötét témában is.
  - Ikonok: saját Mac-stílusú csempék, bennük a Lucide ikonkészlet jelei
    (lucide.dev, ingyenes ISC licenc – a licenc a kapocs/ikonok mappában).
 

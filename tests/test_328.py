@@ -44,15 +44,17 @@ def test_csillogo_uveg_a_foablakban(shared_ctrl, app, monkeypatch):
         w.apply_glass()
         assert c.crystal()["strength"] == 1 and c.on_dark() and not c.is_dark()
         assert QColor(c.page_ink()).lightness() > 200
-        assert "rgba(20,26,38" in w.home_page.styleSheet()
+        assert "rgba(0,0,0," in w.home_page.styleSheet()
         assert w.home_page.hello.palette().windowText().color().lightness() > 200
         c.set_glass_clear(0)                                     # a megszokott üveg
         w.apply_glass()
         assert c.crystal()["strength"] == 0 and not c.on_dark() and c.page_ink() == ""
-        c.set_dark(True)                                         # a sötét téma nem változik
+        c.set_dark(True)                                         # sötét témában is csillog, a kártya színe marad
         c.set_glass_clear(100)
         w.apply_glass()
-        assert c.crystal()["strength"] == 0
+        assert c.crystal()["strength"] == 1 and not c.crystal()["light"]
+        assert c.crystal()["fill"].getRgb()[:3] == (0, 0, 0)     # a kinyitott bal sávé
+        assert "rgba(0,0,0," not in w.home_page.styleSheet().split("}")[0]
     finally:
         monkeypatch.undo()
         c.set_dark(dark)

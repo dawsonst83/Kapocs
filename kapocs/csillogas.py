@@ -1,6 +1,6 @@
-"""Csillogó üveg a világos témához (Beállítások → Üveghatás → Üveg átlátszósága).
+"""Csillogó üveg (Beállítások → Üveghatás → Üveg átlátszósága).
 
-Minél átlátszóbb az üveg, annál kevesebb rajta a fehér réteg, és annál erősebb a fényes, szivárványos perem.
+Minél átlátszóbb az üveg, annál kevesebb rajta a fehér réteg, és annál erősebb a fényes, fehér perem.
 A feliratok azért maradnak olvashatók, mert a betű színe a háttérhez igazodik: sötét vagy élénk háttérkép előtt
 fehér (és egy leheletnyi füst kerül alá), világos előtt sötét. A choose() dönt, a paint() rajzol."""
 import os
@@ -9,10 +9,10 @@ from collections import OrderedDict
 
 from PyQt6.QtCore import QFileSystemWatcher, QObject, QPointF, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QImage, QImageReader, QLinearGradient, QPainter, QPainterPath, QPen, \
-    QPixmap, QRadialGradient
+    QPixmap
 
 LIGHT_INK, DARK_INK = "#F6F9FC", "#1F2933"
-SMOKE, MILK = (20, 26, 38), (255, 255, 255)
+SMOKE, MILK = (0, 0, 0), (255, 255, 255)         # tiszta fekete füst: csak sötétít, nem színez
 FLIP = 0.6                      # e fölött az átlátszóság fölött válthat a betű fehérre
 WANTED = 5.0                    # ennyi kontraszt kell a feliratoknak (4,5 a szokásos alsó határ)
 SAMPLE = QSize(48, 27)
@@ -129,8 +129,7 @@ class Backdrop(QObject):
 
 
 # ---------------------------------------------------------------- rajzolás
-RAINBOW = ((0, "#ffffff"), (0.12, "#7fd0ff"), (0.3, "#ffffff"), (0.48, "#fff3cf"), (0.66, "#ffffff"),
-           (0.82, "#8fd0ff"), (1, "#d9ecff"))
+RAINBOW = ((0, "#ffffff"), (1, "#ffffff"))      # a perem tiszta fehér, nincs rajta szín
 RIM = 0.5                       # a fénylő fehér perem erőssége (1: teljes)
 _cache, CACHE_BYTES = OrderedDict(), 48 * 1024 * 1024
 
@@ -187,29 +186,6 @@ def _pane(w, h, radius, light, inner) -> QPixmap:
     shape.addRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), radius, radius)
     p.setClipPath(shape)
     p.setPen(Qt.PenStyle.NoPen)
-
-    def spot(x, y, rx, ry, color, alpha):
-        g = QRadialGradient(0, 0, 1)
-        for at, part in ((0, 1), (0.5, 0.45), (1, 0)):
-            c = QColor(color)
-            c.setAlphaF(alpha * part)
-            g.setColorAt(at, c)
-        p.save()
-        p.translate(x, y)
-        p.scale(max(1, rx), max(1, ry))
-        p.setBrush(g)
-        p.drawEllipse(QPointF(0, 0), 1, 1)
-        p.restore()
-
-    if not inner:                                            # a színes fények a szélek mentén, a közepe tiszta
-        r = radius / 14
-        low, side, k = min(h * 0.3, 70 * r), min(w * 0.22, 150 * r), 1.0 if light else 1.25
-        spot(0, h * 0.5, min(w * 0.1, 34 * r), h * 0.45, "#2a3038", 0.30 if light else 0.14)
-        spot(w, h * 0.6, min(w * 0.1, 34 * r), h * 0.45, "#2a3038", 0.26 if light else 0.12)
-        spot(w * 0.42, 0, w * 0.34, low * 0.42, "#ffeeb8", 0.42 * k)
-        spot(w * 0.9, 0, side, low, "#8fe6a4", 0.42 * k)
-        spot(w * 0.1, h, side, low, "#7ff0b8", 0.42 * k)
-        spot(w * 0.62, h, w * 0.34, low * 0.6, "#b49bff", 0.55 * k)
     p.setClipping(False)
     p.setOpacity(RIM)
     p.drawImage(0, 0, _rim(w, h, radius))

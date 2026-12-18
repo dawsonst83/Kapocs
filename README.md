@@ -1,4 +1,4 @@
-# Kapocs 3.2.8
+# Kapocs 3.2.9
 
 [Részletes, képes leírás kitalált adatokkal](docs/Kapocs-3.2.8-leiras.html) – letöltés után böngészőben nyisd meg.
 
@@ -31,7 +31,7 @@ A Kapocs egy kis asztali program KDE-re (és más Linux-asztalokra): egy helyen 
 - **🟦 Fájlkezelő** – minden meghajtó saját betűs ikont kap (pendrive is); ikon- és listanézet, küldés jobb klikkel, vágólap közösen a Dolphinnal. A másolás kis ablakban követhető, több művelet sorba áll. A külső meghajtók a bal sávból leválaszthatók és leállíthatók.
 - **📅 Naptár** – a Kezdőlapon a hónap a hetek számával és a közelgő emlékeztetők; a Google Naptár olvasható a titkos iCal-címével, saját emlékeztetők és értesítések.
 - **🧹 Tisztítás** – megmutatja, mennyi hely szabadítható fel (gyorsítótár, Kuka, régi csomagverziók, árva csomagok, régi naplók), és egy kattintással takarít. A rendszerhez egyszer kér jelszót. A duplikált képeket és videókat is megkeresi, egyszerre több mappában és meghajtón, a más elejű vagy végű (újratömörítés nélkül vágott) példányokat is; a törlés lehet Kukába helyezés vagy végleges.
-- **✨ Üveghatás** – állítható átlátszóság, árnyalat és színek. Világos témában a teljesen átlátszó üveg pereme halványan csillog, a betűk színe a háttérképhez igazodik. A másolás, az áthelyezés és a törlés is üvegablakban látszik.
+- **✨ Üveghatás** – állítható átlátszóság, árnyalat és színek. A teljesen átlátszó üveg pereme halványan csillog, világos témában a betűk színe a háttérképhez igazodik. A másolás, az áthelyezés és a törlés is üvegablakban látszik.
 - **🌙 Sötét mód** – követi a KDE témáját, vagy állandóan világos/sötét.
 - **⚡ Túrbó** – a felső sáv villám gombja játékhoz az scx_bpfland vagy az scx_lavd processzorütemezőre vált (`scx-scheds` és `scx-tools` csomag, sched-ext támogatású kernel szükséges).
 - **📋 Vágólap megosztása** – egy kattintással a telefonra; a saját eszközödről érkező szöveg egyenesen a vágólapra kerül.

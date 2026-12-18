@@ -159,6 +159,23 @@ def test_ultrawide_pages_use_left_half(app):
     assert frame.geometry() == QRect(58, 80, 1662, 1352)
     # a sáv üvege 4 képponttal a széle előtt véget ér: az oldal pontosan ott kezdődjön, csík nélkül
     assert frame.mask().boundingRect() == QRect(168, 0, 1494, 1352)
+    # átlátszó üvegnél az oldal is látszik a sáv mögött, a webnézet viszont nem rajzolhat alá
+    from PyQt6.QtGui import QColor
+    from PyQt6.QtWebEngineWidgets import QWebEngineView
+    from kapocs import common
+    old = common.crystal()
+    try:
+        common.set_crystal(1.0, False, QColor(255, 255, 255, 120))
+        window.sync_desktop_sidebar_overlay()
+        assert frame.mask().isEmpty()
+        view = QWebEngineView(detail)
+        window.sync_desktop_sidebar_overlay()
+        assert frame.mask().isEmpty() != view.isVisibleTo(detail)
+        view.show()
+        window.sync_desktop_sidebar_overlay()
+        assert not frame.mask().isEmpty()
+    finally:
+        common.set_crystal(**old)
     side.setFixedWidth(54)
     window.sync_desktop_sidebar_overlay()
     assert frame.mask().isEmpty()

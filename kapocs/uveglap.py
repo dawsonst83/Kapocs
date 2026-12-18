@@ -129,7 +129,7 @@ def seen_through(alpha, least=0) -> int:
 
 
 def paint_sparkle(p, rect, radius):
-    """Átlátszó üvegen a szivárványos, világító perem, mint az oldalak üvegén (csillogas.py)."""
+    """Átlátszó üvegen a világító perem, mint az oldalak üvegén (csillogas.py)."""
     if _CLEAR["value"]:
         from .csillogas import paint
         paint(p, rect, radius, _CLEAR["value"] / 100, True)

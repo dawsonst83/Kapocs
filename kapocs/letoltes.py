@@ -7,6 +7,7 @@ a Kapocs következő indításakor maguktól folytatódnak.
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .torrent import *  # noqa: F401,F403
+import html
 from .video import *  # noqa: F401,F403
 
 from urllib.parse import unquote as _unquote
@@ -1552,7 +1553,8 @@ class TorrentCard(DownloadCard):
                 parts.append(clock_time(eta))
 
         elif d.state == "seeding":
-            parts += ["Kész, feltölt", human_size(d.total), f"↑ {human_size(d.up_speed)}/s"]
+            parts += [{"wait": "Kész, jelentkezik a trackernél…",
+                       "error": "Kész, de a tracker nem fogadja"}.get(d.tracker, "Kész, feltölt"), human_size(d.total), f"↑ {human_size(d.up_speed)}/s"]
             if cfg["mode"] == "ratio":
                 parts.append(f"arány {fmt_ratio(d.ratio)}" + (f" / {fmt_ratio(cfg['ratio'])}" if cfg["ratio"] else ""))
                 left = seed_left(cfg, d.ratio, d.seeded, d.total, d.up_speed)
@@ -1577,13 +1579,17 @@ class TorrentCard(DownloadCard):
         elif d.state == "cancelled":
             parts.append("Megszakítva")
         self.detail.setText("  ·  ".join(p for p in parts if p))
-        self.detail.setToolTip(self.detail.text())
+        answer = {"ok": "A tracker elfogadta a jelentkezést.", "wait": "A tracker még nem válaszolt.",
+                  "error": "A tracker válasza: " + (d.tracker_text or "nem érhető el")}.get(d.tracker, "")
+        self.detail.setToolTip(html.escape(self.detail.text()) + (f"<br>{html.escape(answer)}" if answer else ""))
         self.pause_btn.setEnabled(d.state != "cancelled")
         known = [f"{now}" + (f" / {swarm}" if swarm > now else "")
                  for now, swarm in ((d.seeds, d.swarm_seeds), (d.peers, d.swarm_peers))]
         self.info.set_texts(f"Feltöltők: {known[0]}  ·  Letöltők: {known[1]}  ·  ↓ Letöltve: {human_size(d.done)}  ·  "
                             f"↑ Feltöltve: {human_size(d.uploaded)}",
-                            f"Partner: {d.seeds}/{d.peers} · ↓ {human_size(d.done)} · ↑ {human_size(d.uploaded)}",
+                            f"Partner: {d.seeds}/{d.peers} · ↓ {human_size(d.done)} · ↑ {human_size(d.uploaded)}"
+                            + {"ok": " · Tracker: rendben", "wait": " · Tracker: vár",
+                               "error": f" · Tracker: {(d.tracker_text or 'nem érhető el')[:60]}"}.get(d.tracker, ""),
                             f"Partner: {d.seeds}/{d.peers}")
         self._fit_head()
         self.pause_btn.setText({"queued": "Szünet", "seed_wait": "Leállítás", "running": "Szünet", "seeding": "Leállítás", "done": "Megnyitás",
@@ -1610,6 +1616,8 @@ class TorrentCard(DownloadCard):
         d, ctrl = self.item, self.page.ctrl
         if d.complete:
             m.addAction("Megnyitás", self._open)
+        if d.handle is not None and d.tracker:
+            m.addAction("Jelentkezés a trackernél most", d.announce)
         if d.url:
             m.addAction("Magnet link másolása", lambda: QApplication.clipboard().setText(d.url))
         if d.has_meta and d.num_files > 1 and d.state in ("running", "paused"):
@@ -1750,7 +1758,6 @@ class TorrentFilesDialog(QDialog):
 
 
 def _html_escape(s: str) -> str:
-    import html
     return html.escape(str(s or ""))
 
 

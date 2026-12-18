@@ -12,13 +12,13 @@ import uuid
 
 from PyQt6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer, pyqtClassInfo, pyqtSignal, pyqtSlot
 from PyQt6.QtDBus import QDBusConnection, QDBusMessage
-from PyQt6.QtGui import QColor, QIcon, QPalette
-from PyQt6.QtWidgets import (QApplication, QHBoxLayout, QInputDialog, QMenu, QStyle, QStyleOptionToolButton,
+from PyQt6.QtGui import QColor
+from PyQt6.QtWidgets import (QApplication, QHBoxLayout, QInputDialog, QMenu,
                              QStylePainter, QToolButton, QWidget)
 
 from .. import webikonok
 from ..atvitel import HEADER_TAB_QSS, TAB_HEIGHT, TAB_MIN_WIDTH, TAB_WIDTH
-from ..common import FRAME, GAP, icon_style, one_color_icon, page_icon, paint_glass_tab
+from ..common import FRAME, GAP, icon_style, one_color_icon, paint_glass_tab, tab_ink
 from ..kezdolap_web import PANEL_PCT_PRESETS, PANEL_PCT_RANGE, clamp_panel_pct
 from ..webpanel import split_line
 from .lejatszo import PlayerWatcher
@@ -479,13 +479,13 @@ def window_activity(caption, label) -> str:
 
 
 class CloseButton(QToolButton):
-    """Egy fül bezáró X-e; az egyszínű üvegen olyan színű, mint a felirat."""
+    """Egy fül bezáró X-e; olyan színű, mint a felirat."""
     def paintEvent(self, event):
-        if icon_style() != "glass" or self.underMouse():
+        if self.underMouse():
             super().paintEvent(event)
             return
         painter = QStylePainter(self)
-        painter.setPen(QColor(page_icon("#FFFFFF")))
+        painter.setPen(QColor(tab_ink(self.parent().isChecked())))
         painter.setFont(self.font())
         painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.text())
 
@@ -542,25 +542,18 @@ class HeaderTab(QToolButton):
 
     def paintEvent(self, event):
         glass = icon_style() == "glass"                          # egyszínű üveg, mint a bal sáv ikonjai
-        if not self.activity and not glass:
-            super().paintEvent(event)
-            return
-        option = QStyleOptionToolButton()
-        self.initStyleOption(option)
-        option.text, option.icon, icon = "", QIcon(), self.icon()
+        icon, ink = self.icon(), tab_ink(self.isChecked())
         painter = QStylePainter(self)
         size = self.iconSize()
-        box = QRect(QPoint(7 if glass else 5, (self.height() - size.height()) // 2), size)
+        box = QRect(QPoint(7, (self.height() - size.height()) // 2), size)
+        paint_glass_tab(painter, self.rect(), self.isChecked(), self.underMouse())
+        painter.setRenderHint(painter.RenderHint.SmoothPixmapTransform)
         if glass:
-            paint_glass_tab(painter, self.rect(), self.isChecked(), self.underMouse())
-            painter.setRenderHint(painter.RenderHint.SmoothPixmapTransform)
-            painter.drawPixmap(box, one_color_icon(icon, size.width() * 2))
-            painter.setPen(QColor(page_icon("#FFFFFF")))
+            painter.drawPixmap(box, one_color_icon(icon, size.width() * 2, ink))
         else:
-            painter.drawComplexControl(QStyle.ComplexControl.CC_ToolButton, option)
             icon.paint(painter, box)
-            painter.setPen(option.palette.color(QPalette.ColorRole.ButtonText))
-        left = size.width() + (14 if glass else 12)
+        painter.setPen(QColor(ink))
+        left = size.width() + 14
         font = self.font()
         font.setBold(True)
         small = self.font()

@@ -907,8 +907,9 @@ class MainWindow(QMainWindow):
         return self.stack.currentIndex() == self.home_index
 
     def _sync_crystal(self, on, mode, desktop_behind):
-        """Világos témában az átlátszó üveg csillogó; a betű színe a mögötte lévő képhez igazodik (csillogas.py)."""
-        if not on or is_dark() or page_pane() or not glass_clear():
+        """Az átlátszó üveg pereme csillog; világos témában a betű színe a mögötte lévő képhez igazodik
+        (csillogas.py). Sötét témában a kártyák színe marad, a fill csak a kinyitott bal sávé."""
+        if not on or page_pane() or not glass_clear():
             set_crystal()
             return
         if desktop_behind:
@@ -921,8 +922,9 @@ class MainWindow(QMainWindow):
             samples = csillogas.samples_of(image, 115 if self.central.blur else 40)
         else:
             samples = []                                 # a Kapocs saját, világos háttere
-        light, fill = csillogas.choose(samples, glass_clear(), own_ink(), LIGHT_GLASS_MIN)
-        set_crystal(glass_clear() / 100, light, fill, framed=hasattr(self, "desktop_page_frame"))
+        light, fill = csillogas.choose(samples, glass_clear(), own_ink() or (csillogas.LIGHT_INK if is_dark() else ""),
+                                       LIGHT_GLASS_MIN)
+        set_crystal(glass_clear() / 100, light and not is_dark(), fill, framed=hasattr(self, "desktop_page_frame"))
 
     def apply_glass(self):
         on = self.ctrl.opt("glass", True)

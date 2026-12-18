@@ -150,6 +150,21 @@ def _magnet(h, ti=None) -> str:
     return ""
 
 
+def tracker_state(trackers) -> tuple:
+    """(állapot, a tracker üzenete) a torrent_handle.trackers() listájából.
+    ok: legalább egy tracker elfogadta a jelentkezést; wait: még nem válaszolt; error: elutasította vagy nem érhető el;
+    "" ha nincs tracker. Egy trackerhez hálózati kártyánként külön jelentkezés tartozik, abból egy is elég."""
+    tries = [x for t in trackers or () for e in t.get("endpoints") or [t] for x in e.get("info_hashes") or [e]]
+    if not tries:
+        return "", ""
+    if any(x.get("start_sent") and not x.get("fails") for x in tries):
+        return "ok", ""
+    bad = [x for x in tries if x.get("fails")]
+    if not bad:
+        return "wait", ""
+    return "error", next((str(x["message"]) for x in bad if x.get("message")), "")
+
+
 def _is_pad(fs, i) -> bool:
     try:
         return bool(fs.file_flags(i) & lt.file_storage.flag_pad_file)
@@ -234,6 +249,8 @@ class TorrentItem(QObject):
         self.seeds = self.peers = 0
         self.swarm_seeds = self.swarm_peers = 0     # a trackertől / DHT-ből ismert összes partner
         self.ratio = 0.0
+        self.tracker, self.tracker_text = "", ""    # "" | wait | ok | error, és a tracker üzenete (tracker_state)
+        self._tracker_at = self._announced_at = 0.0
         self.phase = ""                # metadata | checking | downloading | seeding
         self.has_meta = bool(self.priorities) or bool(self.torrent_file)
         self.num_files = len(self.priorities)
@@ -322,6 +339,18 @@ class TorrentItem(QObject):
         if self.state in ("seeding", "seed_wait") and eng is not None:
             eng.finish(self)
             self.mgr.schedule()
+
+    def announce(self) -> bool:
+        """Azonnal újra jelentkezik a trackereknél. Percenként legfeljebb egyszer, hogy ne tiltsák le érte."""
+        now = time.monotonic()
+        if self.handle is None or (self._announced_at and now - self._announced_at < 60):
+            return False
+        try:
+            self.handle.force_reannounce(0, -1, lt.reannounce_flags_t.ignore_min_interval)
+        except RuntimeError:
+            return False
+        self._announced_at, self._tracker_at = now, 0.0
+        return True
 
     def files(self) -> list:
         """[(sorszám, útvonal, méret)] – a metaadat megérkezése után."""
@@ -635,6 +664,15 @@ class TorrentEngine(QObject):
         item.swarm_seeds = max(item.seeds, int(s.num_complete), int(s.list_seeds))
         item.swarm_peers = max(item.peers, int(s.num_incomplete), int(s.list_peers) - int(s.list_seeds))
         item.uploaded = max(item.uploaded, int(s.all_time_upload))
+        now = time.monotonic()
+        if paused or item.handle is None:
+            item.tracker, item.tracker_text = "", ""
+        elif not item._tracker_at or now - item._tracker_at > 4:
+            item._tracker_at = now
+            try:
+                item.tracker, item.tracker_text = tracker_state(item.handle.trackers())
+            except RuntimeError:
+                pass
         item.ratio = item.uploaded / item.total if item.total else 0.0
 
     def _completed(self, item, cfg):

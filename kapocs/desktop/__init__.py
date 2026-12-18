@@ -158,7 +158,7 @@ def configure_desktop_presentation(window, handle, area):
     from ..kezdolap_elemek import GlassFrame, home_style
     from PyQt6.QtCore import QPoint, QRect, QTimer
     from PyQt6.QtGui import QRegion
-    from ..common import FRAME, GAP
+    from ..common import FRAME, GAP, crystal
     from .programablak import quick_width
 
     page = window.home_page
@@ -209,10 +209,18 @@ def configure_desktop_presentation(window, handle, area):
     current_frame_style = None
     current_sidebar_mask = None
 
+    def shows_through():
+        """Átlátszó üvegnél az oldal is látszik a nyitott sáv mögött; a webnézet nem, mert az a sáv fölé rajzolna."""
+        from PyQt6.QtWebEngineWidgets import QWebEngineView
+        glass, current = crystal(), window.stack.currentWidget()
+        return (glass["strength"] > 0 and glass["fill"] is not None and current is not None
+                and not isinstance(current, QWebEngineView)
+                and not any(view.isVisibleTo(current) for view in current.findChildren(QWebEngineView)))
+
     def sync_sidebar_overlay():
         nonlocal current_sidebar_mask
         mask = QRegion()
-        if window.stack.currentWidget() is not page and not window.ctrl.locked:
+        if window.stack.currentWidget() is not page and not window.ctrl.locked and not shows_through():
             # A webnézet a nyitott sáv alatt ne rajzoljon, de maradjon a helyén.
             # A sáv üvege 4 képponttal a széle előtt véget ér: az oldal addig látsszon, különben csík marad köztük.
             overlap = min(frame.width(), window.side.geometry().right() + 1 - SIDE_GLASS_INSET - frame.x())
