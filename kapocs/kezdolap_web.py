@@ -290,6 +290,10 @@ class CardTabs(QStackedWidget):
     def tabBar(self):
         return self.bar
 
+    def cornerWidget(self, _corner=Qt.Corner.TopRightCorner):
+        """A fülek sarkában nincs külön elem: az Új lap gomb és a könyvjelzők a kártya felső sorában vannak."""
+        return None
+
     # amit a fülsor tud, azt az végzi
     def setTabText(self, *args):
         return self.bar.setTabText(*args)
