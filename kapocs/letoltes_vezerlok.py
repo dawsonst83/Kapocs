@@ -134,7 +134,8 @@ class DownloadTools(QFrame):
         self.space = QLabel()
         destination.addWidget(self.space)
         self.filters = QButtonGroup(self)
-        for n, label in enumerate(("Összes", "Videó", "Archívum", "HTTP", "Torrent")):
+        # A meglévő gombazonosítók a megjelenítési sorrendtől függetlenek.
+        for n, label in ((0, "Összes"), (1, "Videó"), (2, "Archívum"), (4, "HTTP"), (3, "Torrent")):
             button = self._button(self.filters, label, n)
             button.setChecked(not n)
             if label == "HTTP":
