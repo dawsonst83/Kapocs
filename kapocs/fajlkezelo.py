@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import QStyledItemDelegate, QStyle, QStyleOptionViewItem  #
 from PyQt6.QtGui import QTextLayout, QTextOption, QPalette  # noqa: E402
 from .uvegtores import freed_text, list_break  # noqa: E402
 from .almappa_kereso import SubfolderResults  # noqa: E402
+from .gorgetheto_menu import ScrollMenu  # noqa: E402
 from PyQt6.QtCore import QPointF, QRect, QVariantAnimation as _QVA, QEasingCurve as _QEC, QDir as _QDir  # noqa: E402
 from .meghajtok import *  # noqa: F401,F403
 from .tulajdonsagok import PropertiesDialog, _desktop_dirs, _default_desktop_id  # noqa: E402
@@ -1119,8 +1120,12 @@ class FilesPage(QWidget):
         self.views.addWidget(self.tree)
         self.views.addWidget(self.icons)
         lay.addWidget(self.views, 1)
-        self.results = SubfolderResults(self)
+        self.results = SubfolderResults(self, lambda: getattr(self.model, "thumbs", None))
         self.results.chosen.connect(self._show_result)
+        self.results.icons.setItemDelegate(IconNameDelegate(self.results.icons))
+        self.results.icons.viewport().installEventFilter(self)       # Ctrl + görgő: ikonméret
+        self.results.set_icon_size(self.icons.iconSize(), self.icons.gridSize())
+        self.thumb_loader.ready.connect(self.results.model.thumb_ready)
         lay.addWidget(self.results, 1)
 
         self.ftree = FolderTreePanel(self)
@@ -1202,6 +1207,7 @@ class FilesPage(QWidget):
         self.view = new
         new.setRootIndex(root)
         self.views.setCurrentWidget(new)
+        self.results.set_mode(mode)
         self.b_icons.setChecked(mode == "icons")
         self.b_details.setChecked(mode == "details")
         self.ctrl.settings.setValue("files/view", mode)
@@ -1214,9 +1220,12 @@ class FilesPage(QWidget):
         lines = self.icons.fontMetrics().height() * NAME_LINES
         self.icons.setGridSize(QSize(px + 72, px + lines + 16))
         self.ctrl.settings.setValue("files/icon_size", px)
+        if hasattr(self, "results"):                     # az első beállításkor még nincs meg
+            self.results.set_icon_size(self.icons.iconSize(), self.icons.gridSize())
 
     def eventFilter(self, obj, event):
-        if (obj is self.icons.viewport() and event.type() == event.Type.Wheel
+        results = getattr(self, "results", None)
+        if (obj in (self.icons.viewport(), results and results.icons.viewport()) and event.type() == event.Type.Wheel
                 and event.modifiers() & Qt.KeyboardModifier.ControlModifier):
             step = 16 if event.angleDelta().y() > 0 else -16
             self._set_icon_size(self.icons.iconSize().width() + step)
@@ -2012,7 +2021,9 @@ class FilesPage(QWidget):
                 empty.setEnabled(False)
                 return
             for label, root_path in roots:
-                sub = menu.addMenu(QIcon.fromTheme("folder"), label)
+                sub = ScrollMenu(label, menu)
+                sub.setIcon(QIcon.fromTheme("folder"))
+                menu.addMenu(sub)
                 self._bind_transfer_folder_menu(sub, root_path, sel, move)
 
         menu.aboutToShow.connect(fill)
@@ -2058,17 +2069,17 @@ class FilesPage(QWidget):
                 none_act.setEnabled(False)
                 return
 
-            for name, sub_path in subdirs[:40]:
-                norm_sub = os.path.normpath(sub_path)
+            def add(into, entry):
+                name, norm_sub = entry[0], os.path.normpath(entry[1])
                 if any(norm_sub == x or norm_sub.startswith(x + os.sep) for x in sel_norms):
-                    blocked = menu.addAction(QIcon.fromTheme("folder"), name)
+                    blocked = into.addAction(QIcon.fromTheme("folder"), name)
                     blocked.setEnabled(False)
-                else:
-                    child = menu.addMenu(QIcon.fromTheme("folder"), name)
-                    self._bind_transfer_folder_menu(child, norm_sub, sel, move)
-            if len(subdirs) > 40:
-                more = menu.addAction(f"… és még {len(subdirs) - 40} mappa")
-                more.setEnabled(False)
+                    return blocked
+                child = ScrollMenu(name, into)
+                child.setIcon(QIcon.fromTheme("folder"))
+                self._bind_transfer_folder_menu(child, norm_sub, sel, move)
+                return into.addMenu(child)
+            menu.set_entries(subdirs, add)
 
         menu.aboutToShow.connect(fill)
 

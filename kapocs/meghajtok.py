@@ -129,6 +129,19 @@ def usable_drives() -> list:
     return [d for d in mounted_drives() if d.usable]
 
 
+def set_places(dialog, extra=()):
+    """A Qt saját fájlválasztójának bal oldali helyei: a gép, a saját mappa, a meghajtók és az extra mappák.
+    A Qt elmenti és minden ilyen ablakban megmutatja a listát, ezért mindig teljesen újra kell írni."""
+    from PyQt6.QtCore import QUrl
+    from PyQt6.QtWidgets import QSplitter
+    paths = [os.path.expanduser("~"), *(d.path for d in usable_drives()), *extra]
+    paths = dict.fromkeys(os.path.normpath(p) for p in paths if os.path.isdir(p))
+    dialog.setSidebarUrls([QUrl("file:"), *map(QUrl.fromLocalFile, paths)])
+    dialog.resize(max(dialog.width(), 960), max(dialog.height(), 620))
+    for splitter in dialog.findChildren(QSplitter):      # a nevek férjenek ki
+        splitter.setSizes([190, 770])
+
+
 # ---------------------------------------------------------------- Google Drive (KDE)
 # A KDE Online fiókokban (kio-gdrive) beállított Google Drive-ot a kio-fuse csatolja helyi
 # mappaként (gdrive:/ → /run/user/…/kio-fuse-…/gdrive). Csak akkor, ha a Beállításokban be van

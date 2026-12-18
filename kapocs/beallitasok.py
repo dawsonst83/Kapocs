@@ -27,7 +27,8 @@ from .uveglap import (CLEAR_DEFAULT, CLEAR_KEY, ICON_KEY, INK_DEFAULT, PAIRS, ST
                       tint)
 from PyQt6.QtWidgets import QDoubleSpinBox, QMenu, QToolButton, QWidgetAction  # noqa: E402
 from .torrent import (torrent_available, torrent_install_hint, seed_settings, SEED_MODE_TEXT,  # noqa: E402
-                      SEED_MODE_KEY, SEED_RATIO_KEY, SEED_MINUTES_KEY, UP_LIMIT_KEY, DOWN_LIMIT_KEY)
+                      SEED_MODE_KEY, SEED_RATIO_KEY, SEED_MINUTES_KEY, UP_LIMIT_KEY, DOWN_LIMIT_KEY,
+                      PORT_KEY, DHT_KEY, LISTEN_PORT, port_setting, dht_setting)
 
 # A színpaletta: 8 oszlop; felül a semleges színek, alatta nyolc szín négy árnyalatban
 PALETTE = [("Fehér", "#ffffff"), ("Törtfehér", "#fff8e7"), ("Világosszürke", "#dfe4ea"), ("Ezüst", "#b8c0ca"),
@@ -757,6 +758,17 @@ class SettingsDialog(QDialog):
         g.addWidget(QLabel("Letöltés legfeljebb:"), 2, 2)
         self.down_limit = limit_box(DOWN_LIMIT_KEY)
         g.addWidget(self.down_limit, 2, 3)
+        g.addWidget(QLabel("Bejövő kapcsolatok portja:"), 3, 0)
+        self.torrent_port = QSpinBox()
+        self.torrent_port.setRange(1024, 65535)
+        self.torrent_port.setValue(port_setting(ctrl.settings) or LISTEN_PORT)
+        self.torrent_port.setToolTip("Ugyanezt a portot kell megnyitni a tűzfalon és a routeren is (TCP és UDP).")
+        g.addWidget(self.torrent_port, 3, 1)
+        self.torrent_dht = QCheckBox("DHT-hálózat használata")
+        self.torrent_dht.setChecked(dht_setting(ctrl.settings))
+        self.torrent_dht.setToolTip("Partnerkeresés tracker nélkül. Ha a torrentoldal kéri, kapcsold ki.\n"
+                                    "Kikapcsolva a tracker nélküli magnet linkek nem indulnak el.")
+        g.addWidget(self.torrent_dht, 3, 2, 1, 2)
         self.seed_mode.currentIndexChanged.connect(
             lambda *_: [w.setEnabled(self.seed_mode.currentData() == "ratio")
                         for w in (self.seed_ratio, self.seed_minutes)])
@@ -767,12 +779,12 @@ class SettingsDialog(QDialog):
                       "a Kapocs előbb megkérdezi, hova kerüljön.")
         info.setWordWrap(True)
         info.setStyleSheet("color: palette(placeholder-text);")
-        g.addWidget(info, 3, 0, 1, 4)
+        g.addWidget(info, 4, 0, 1, 4)
         if not torrent_available():
             w = QLabel("⚠ hiányzik a libtorrent csomag: " + torrent_install_hint())
             w.setWordWrap(True)
             w.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            g.addWidget(w, 4, 0, 1, 4)
+            g.addWidget(w, 5, 0, 1, 4)
         t.addWidget(box)
 
         from .vpn import settings_section
@@ -1567,9 +1579,12 @@ class SettingsDialog(QDialog):
         st.setValue(SEED_MINUTES_KEY, self.seed_minutes.value())
         st.setValue(UP_LIMIT_KEY, self.up_limit.value())
         st.setValue(DOWN_LIMIT_KEY, self.down_limit.value())
+        st.setValue(PORT_KEY, self.torrent_port.value())
+        st.setValue(DHT_KEY, self.torrent_dht.isChecked())
         dl = getattr(self.ctrl, "downloads", None)
         if dl is not None and dl._torrents is not None:
             dl._torrents.apply_limits(st)
+            dl._torrents.apply_network(st)
         st.setValue("opt/clip_auto", self.clip_auto.isChecked())
         alias = self.alias.text().strip()
         if alias and alias != self.ctrl.ls_alias():

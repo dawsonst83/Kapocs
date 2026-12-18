@@ -2,7 +2,7 @@
 import os
 import shutil
 
-from PyQt6.QtCore import QProcess, Qt, QUrl
+from PyQt6.QtCore import QProcess, Qt
 from PyQt6.QtWidgets import QComboBox, QFileDialog, QHBoxLayout, QInputDialog, QMenu, QPushButton
 
 from PyQt6.QtGui import QIcon
@@ -10,6 +10,7 @@ from PyQt6.QtGui import QIcon
 from .common import open_file_checked
 from .elemek import mac_tile_icon
 from .kezdolap_elemek import HCard
+from .meghajtok import set_places
 from .tulajdonsagok import _desktop_dirs, _read_desktop
 
 
@@ -119,7 +120,7 @@ class QuickActionsCard(HCard):
                              "Linux alkalmazásindítók (*.desktop)")
         dialog.setFileMode(QFileDialog.FileMode.ExistingFile)
         dialog.setOptions(QFileDialog.Option.DontUseNativeDialog)
-        dialog.setSidebarUrls(dialog.sidebarUrls() + [QUrl.fromLocalFile(d) for d in directories])
+        set_places(dialog, directories)
         if dialog.exec():
             path = dialog.selectedFiles()[0]
             if path.endswith(".desktop"):

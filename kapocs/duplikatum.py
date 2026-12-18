@@ -307,6 +307,7 @@ def pick_folders(parent, title, start):
     for which, text in ((label.Accept, "Kiválasztás"), (label.Reject, "Mégse"), (label.LookIn, "Hely:"),
                         (label.FileName, "Mappák:"), (label.FileType, "Típus:")):
         dialog.setLabelText(which, text)
+    set_places(dialog)
     for view in dialog.findChildren(QListView, "listView") + dialog.findChildren(QTreeView, "treeView"):
         view.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
     picked = dialog.selectedFiles() if dialog.exec() else []

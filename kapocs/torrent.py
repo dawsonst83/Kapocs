@@ -27,6 +27,7 @@ UP_LIMIT_KEY = "torrent/up_limit_kb"           # feltöltés sebességkorlátja 
 DOWN_LIMIT_KEY = "torrent/down_limit_kb"       # letöltés sebességkorlátja KB/s (0: nincs)
 FOLDER_KEY = "torrent/folder"                  # az utoljára választott mappa
 PORT_KEY = "torrent/port"                      # a bejövő kapcsolatok portja (alapból 6881)
+DHT_KEY = "torrent/dht"                        # partnerkeresés tracker nélkül, a DHT-hálózaton (alapból be)
 SEED_DEFAULTS = {"mode": "ratio", "ratio": 1.0, "minutes": 60}
 SEED_MODE_TEXT = (("stop", "Letöltés után azonnal leáll"),
                   ("ratio", "Feltölt egy arányig vagy ideig, aztán leáll"),
@@ -82,6 +83,20 @@ def magnet_hash(uri: str) -> str:
             if xt.startswith(pre):
                 return xt[len(pre):]
     return ""
+
+
+def port_setting(settings=None) -> int:
+    st = settings or QSettings(APP_ID, APP_ID)
+    try:
+        port = int(st.value(PORT_KEY, LISTEN_PORT))
+    except (TypeError, ValueError):
+        return LISTEN_PORT
+    return port if 0 <= port <= 65535 else LISTEN_PORT
+
+
+def dht_setting(settings=None) -> bool:
+    st = settings or QSettings(APP_ID, APP_ID)
+    return str(st.value(DHT_KEY, True)).lower() not in ("false", "0")
 
 
 def seed_settings(settings=None) -> dict:
@@ -385,17 +400,13 @@ class TorrentEngine(QObject):
         self.mgr = mgr
         self.data_dir = data_dir
         os.makedirs(self.data_dir, exist_ok=True)
-        if port is None:
-            try:
-                port = int(QSettings(APP_ID, APP_ID).value(PORT_KEY, LISTEN_PORT))
-            except (TypeError, ValueError):
-                port = LISTEN_PORT
+        self.port = port_setting() if port is None else port
         cat = lt.alert.category_t
         self.ses = lt.session({
-            "listen_interfaces": f"0.0.0.0:{port},[::]:{port}",
+            "listen_interfaces": self._interfaces(),
             "alert_mask": int(cat.error_notification | cat.status_notification | cat.storage_notification),
             "user_agent": f"Kapocs/{APP_VERSION} libtorrent/{lt.__version__}",
-            "enable_dht": True, "enable_lsd": True, "enable_upnp": True, "enable_natpmp": True,
+            "enable_dht": dht_setting(), "enable_lsd": True, "enable_upnp": True, "enable_natpmp": True,
         })
         self.items = []
         self._last = time.monotonic()
@@ -405,6 +416,22 @@ class TorrentEngine(QObject):
         self.timer.timeout.connect(self.poll)
 
     # --- beállítások
+    def _interfaces(self) -> str:
+        return f"0.0.0.0:{self.port},[::]:{self.port}"
+
+    def apply_network(self, settings=None):
+        """A port és a DHT menet közben is átállítható. Új portnál a trackerek azonnal megkapják az új számot."""
+        port = port_setting(settings)
+        changed, self.port = port != self.port, port
+        new = {"enable_dht": dht_setting(settings)}
+        if changed:
+            new["listen_interfaces"] = self._interfaces()
+        self.ses.apply_settings(new)
+        for item in self.items if changed else ():
+            if item.handle is not None and item.state in ("running", "seeding"):
+                item._announced_at = 0.0
+                item.announce()
+
     def apply_limits(self, settings=None):
         st = settings or QSettings(APP_ID, APP_ID)
 

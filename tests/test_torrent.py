@@ -262,3 +262,65 @@ def test_korlatlan_feltoltesi_arany(app, shared_ctrl):
         d.deleteLater()
     finally:
         st.remove(SEED_RATIO_KEY) if old is None else st.setValue(SEED_RATIO_KEY, old)
+
+
+def test_port_es_dht_beallitas(app, shared_ctrl):
+    from kapocs.beallitasok import SettingsDialog
+    from kapocs.torrent import DHT_KEY, LISTEN_PORT, PORT_KEY, dht_setting, port_setting
+    st = shared_ctrl.settings
+    try:
+        st.remove(PORT_KEY)
+        assert port_setting(st) == LISTEN_PORT and dht_setting(st)
+        st.setValue(PORT_KEY, 50123)
+        st.setValue(DHT_KEY, "false")                            # a beállításfájlból szövegként jön vissza
+        assert port_setting(st) == 50123 and not dht_setting(st)
+        d = SettingsDialog(shared_ctrl)
+        assert d.torrent_port.value() == 50123 and not d.torrent_dht.isChecked()
+        d.reject()
+        d.deleteLater()
+    finally:
+        st.remove(DHT_KEY)
+
+
+def test_port_es_dht_menet_kozben(app, tmp):
+    """Az új port azonnal él, és a tracker is az új számot kapja meg."""
+    import http.server
+    import socket
+    import threading
+    from urllib.parse import parse_qs, urlsplit
+    lt = pytest.importorskip("libtorrent")
+    from kapocs.common import QSettings, APP_ID
+    from kapocs.letoltes import DownloadManager
+    from kapocs.torrent import DHT_KEY, PORT_KEY
+    ports = []
+
+    class Tracker(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            ports.append(int(parse_qs(urlsplit(self.path).query, encoding="latin1")["port"][0]))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(lt.bencode({b"interval": 1800, b"peers": b""}))
+
+        def log_message(self, *_a):
+            pass
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Tracker)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        new_port = s.getsockname()[1]
+    st = QSettings(APP_ID, APP_ID)
+    m = DownloadManager(store=os.path.join(tmp, "dl.json"), autostart=False)
+    try:
+        m.add_torrent("magnet:?xt=urn:btih:" + "a" * 40 + f"&tr=http://127.0.0.1:{server.server_port}/announce", tmp)
+        assert _wait(app, lambda: ports) and new_port not in ports
+        assert m.torrents.ses.get_settings()["enable_dht"]
+        st.setValue(PORT_KEY, new_port)
+        st.setValue(DHT_KEY, False)
+        m.torrents.apply_network(st)
+        assert _wait(app, lambda: new_port in ports), ports
+        assert m.torrents.ses.listen_port() == new_port
+        assert not m.torrents.ses.get_settings()["enable_dht"]
+    finally:
+        m.shutdown()
+        server.shutdown()
+        st.remove(DHT_KEY)

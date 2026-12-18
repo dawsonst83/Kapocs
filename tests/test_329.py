@@ -1,6 +1,6 @@
 """A 3.2.9 újdonságai: színtelen üveg, átlátszó bal sáv, türkiz aktív fül."""
 import pytest
-from PyQt6.QtCore import QRectF
+from PyQt6.QtCore import QRectF, Qt
 from PyQt6.QtGui import QColor, QIcon, QImage, QPainter
 
 
@@ -168,12 +168,21 @@ def test_kereses_az_almappakban(shared_ctrl, app, tmp_path):
             app.processEvents()
             time.sleep(0.02)
         return cond()
-    before = page.current()
+    before, mode, size = page.current(), page.ctrl.settings.value("files/view", "icons"), page.icons.iconSize().width()
     try:
         page.go(str(tmp_path))
         page.search.setText("videó")
-        assert wait(lambda: page.results.list.count() == 1 and "1 találat" in page.results.title.text())
-        page.results.list.itemClicked.emit(page.results.list.item(0))
+        assert wait(lambda: page.results.model.rowCount() == 1 and "1 találat" in page.results.title.text())
+        results = page.results
+        page.set_mode("details")
+        assert results.views.currentWidget() is results.tree
+        assert [results.sorted.index(0, i).data() for i in range(3)] == ["Nyári VIDEÓ.mp4", "egy/kettő", "1 B"]
+        page.set_mode("icons")
+        assert results.views.currentWidget() is results.icons and results.icons.iconSize() == page.icons.iconSize()
+        page._set_icon_size(page.icons.iconSize().width() + 16)
+        assert results.icons.iconSize() == page.icons.iconSize()
+        assert not results.sorted.index(0, 0).data(Qt.ItemDataRole.DecorationRole).isNull()
+        results.icons.clicked.emit(results.sorted.index(0, 0))
         assert page.current() == str(deep) and page.search.text() == "" and page.results.isHidden()
         assert wait(lambda: page.model.filePath(page.view.currentIndex()) == hit)
         page.go(str(tmp_path))
@@ -181,3 +190,30 @@ def test_kereses_az_almappakban(shared_ctrl, app, tmp_path):
         assert wait(lambda: page.results.title.text() == "Nincs találat az almappákban.")
     finally:
         page.go(before)
+        page.set_mode(mode)
+        page._set_icon_size(size)
+
+
+def test_tallozas_bal_oldalan_ott_vannak_a_meghajtok(app, tmp_path, monkeypatch):
+    import os
+    from types import SimpleNamespace
+    from PyQt6.QtWidgets import QFileDialog
+    from kapocs import meghajtok
+    first, second, apps = (tmp_path / n for n in ("Samsung", "Kingston", "applications"))
+    for folder in (first, second, apps):
+        folder.mkdir()
+    home = os.path.expanduser("~")
+    monkeypatch.setattr(meghajtok, "usable_drives", lambda: [SimpleNamespace(path=p) for p in (home, str(first), str(second))])
+
+    def places(*extra):
+        dialog = QFileDialog(None, "Próba", str(tmp_path))
+        dialog.setOptions(QFileDialog.Option.DontUseNativeDialog)
+        meghajtok.set_places(dialog, *extra)
+        out = [u.toLocalFile() for u in dialog.sidebarUrls()][1:]
+        dialog.accept()
+        dialog.deleteLater()
+        app.processEvents()
+        return out
+    assert places([str(apps)]) == [home, str(first), str(second), str(apps)]
+    assert places([str(apps)]) == [home, str(first), str(second), str(apps)]         # nem gyűlik
+    assert places() == [home, str(first), str(second)]                               # a másik ablaké nem marad itt

@@ -1,5 +1,11 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.3.0
+- Az almappákban talált fájlok is megnézhetők ikonokkal, előképekkel vagy részletesen (név, hely, méret, dátum, rendezhetően). Ugyanaz a két gomb váltja, mint a mappáknál, és a Ctrl + görgő az ikonok méretét is állítja.
+- A torrent bejövő portja megadható, és a DHT-hálózat kikapcsolható: Beállítások → Fájlküldés → Torrent. Mentés után azonnal érvényes, nem kell újraindítani a Kapocsot.
+- Javítva: a „Másolás ide” és az „Áthelyezés ide” menüben a hosszú mappalista végiggörgethető, az egér görgőjével vagy a lista alján és tetején lévő nyíllal. Eddig csak az első 40 mappa volt elérhető.
+- Javítva: a duplikált fájlok Tallózás ablakában, bal oldalt minden csatolt meghajtó ott van, és eltűntek az ismétlődő „applications” mappák.
+
 ## 3.2.9
 - Az átlátszó üvegre már nem kerül szín: eltűnt a kártyákról a lila, a zöld és a sárga folt, a perem tiszta fehér. A füst sötét háttérkép előtt fekete, ezért nem szürkíti a képet.
 - A kinyitott bal sáv ugyanolyan átlátszó üveg, mint a kártyák: a háttérkép és az oldal tartalma is látszik mögötte. A weboldalaknál (pl. Gmail) csak a háttérkép.
