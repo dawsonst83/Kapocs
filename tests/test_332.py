@@ -69,7 +69,7 @@ def test_prizma(app, tmp_path):
     panel.speeds.button(1).click()
     panel.reduced.setChecked(True)
     panel.save(st)
-    assert options(st) == (EFFECTS[4], 0.5, True)
+    assert options(st) == (EFFECTS[-1], 0.5, True)
     panel.close()
 
 
@@ -94,3 +94,38 @@ def test_prizma_inditas(shared_ctrl, app):
     assert layer.pix is not None
     QTest.mouseClick(layer, Qt.MouseButton.LeftButton)
     assert sip.isdeleted(layer) or not layer.isVisible()
+
+
+def test_oldalvaltas_es_gyors_kattintas(shared_ctrl, app):
+    from PyQt6.QtCore import QSettings
+
+    from kapocs.prizma import EFFECTS, duration, options
+    win = shared_ctrl.window
+    st = QSettings("kapocs-teszt", "inditas")
+    st.clear()
+    assert duration(options(st, desktop=True)[0]) == 10000
+    assert options(st, desktop=True)[0] == EFFECTS[5]
+    start = win.stack.currentIndex()
+    previous = win.settings.value("glass/reduced")
+    try:
+        win.settings.setValue("glass/reduced", False)
+        win.show()
+        win.select(win.home_index)
+        app.processEvents()
+        win.downloads_btn.click()
+        slide = win.stack.slide
+        slide.frame(.25)
+        assert 0 < win.downloads_page.y() < win.stack.height()
+        win.clean_btn.click()
+        assert win.downloads_page.y() == 0
+        win.stack.slide.frame(1.2)
+        assert win.stack.slide is None and win.clean_page.y() == 0
+        win.settings.setValue("glass/reduced", True)
+        win.downloads_btn.click()
+        assert win.stack.slide is None
+    finally:
+        if previous is None:
+            win.settings.remove("glass/reduced")
+        else:
+            win.settings.setValue("glass/reduced", previous)
+        win.select(start)

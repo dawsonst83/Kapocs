@@ -385,6 +385,7 @@ class WebCard(HCard):
         self.ads_blocked = 0                         # a kártya megnyitása óta kiszűrt kérések
         self.data = dict(data)
         self.settings = settings if settings is not None else QSettings(APP_ID, APP_ID)
+        self.firefox_mode = private_profile is None and self.settings.value("opt/web_browser") == "firefox"
         self.web_options = {}
         self.scan_id = 0
         self.video_timer = QTimer(self, interval=3000)
@@ -500,13 +501,33 @@ class WebCard(HCard):
         self.start_replaced = False                  # az eredeti első lapot bezárták: a mostani címét is megjegyzi
         self.apply_web_options()
         self.start_view = self._new_tab()
-        self._restore_tabs()
+        if not self.firefox_mode:
+            self._restore_tabs()
         self.tabs.currentChanged.connect(self._tabs_changed)
         bar.tabMoved.connect(self._tabs_changed)
         self.start_view.page().profile().downloadRequested.connect(self._route_download)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._reload_start_tab)
         self.apply()
+        if self.firefox_mode:
+            self.title.show()
+            self.tabs.hide()
+            bar.hide()
+            self.plus_btn.hide()
+            for i in range(navigation.count()):
+                widget = navigation.itemAt(i).widget()
+                if widget is not None and widget not in (self.address, self.drive_btn, vpn):
+                    widget.hide()
+            self.address.setText(self.data["url"])
+            self.address.restore = lambda: self.address.setText(self.data["url"])
+            self.lay.addStretch()
+            for label, action in (
+                    ("Megnyitás Firefoxban", self._open_address),
+                    ("Google-bejelentkezés", lambda: self.open_url("https://accounts.google.com/"))):
+                button = QPushButton(label)
+                button.clicked.connect(action)
+                self.lay.addWidget(button, 0, Qt.AlignmentFlag.AlignHCenter)
+            self.lay.addStretch()
 
     @property
     def view(self):
@@ -533,7 +554,7 @@ class WebCard(HCard):
 
     def save_tabs(self):
         self.tabs_timer.stop()
-        if self.private_profile is not None or not self.settings.value(KEEP_TABS_KEY, True, type=bool):
+        if self.firefox_mode or self.private_profile is not None or not self.settings.value(KEEP_TABS_KEY, True, type=bool):
             return
         kept, current = [], 0
         for index in range(self.tabs.count()):
@@ -624,6 +645,9 @@ class WebCard(HCard):
 
     def open_url(self, url):
         """Megnyitás új lapon. A kártya kezdőlapját nem cseréli le."""
+        if self.firefox_mode:
+            from .firefox_ablak import launch
+            return launch(self, url)
         view = self._new_tab()
         view.setUrl(QUrl(url))
         view.setFocus()
@@ -723,7 +747,7 @@ class WebCard(HCard):
         self.web_options = {key: self.settings.value("web/" + key, True, type=bool)
                             for key, _ in WEB_OPTIONS}
         normal = self.private_profile is None
-        self.video_btn.setVisible(normal and self.web_options["download"])
+        self.video_btn.setVisible(normal and not self.firefox_mode and self.web_options["download"])
         self.video_timer.stop()
         if normal:
             for index in range(self.tabs.count()):
@@ -792,6 +816,8 @@ class WebCard(HCard):
             self.download_requested.emit(request)
 
     def _open_new_tab(self):
+        if self.firefox_mode:
+            return self.open_url(self.data["url"])
         view = self._new_tab()
         view.setUrl(QUrl(self.data["url"]))
         self.address.setFocus()
@@ -819,6 +845,8 @@ class WebCard(HCard):
 
     def _open_address(self):
         url = address_url(self.address.text())
+        if self.firefox_mode:
+            return self.open_url(url if not url.isEmpty() else self.data["url"])
         if self.view is not None and not url.isEmpty():
             self.address.setModified(False)
             self.view.setUrl(url)
@@ -873,6 +901,8 @@ class WebCard(HCard):
         self.apply()
         if url_changed:
             self.start_url, self.start_replaced = "", False
+        if url_changed and self.firefox_mode:
+            self.address.setText(self.data["url"])
         if url_changed and self.loaded:
             self.start_view.setUrl(QUrl(self.data["url"]))
         self.changed.emit(dict(self.data))
@@ -880,6 +910,8 @@ class WebCard(HCard):
     # --- betöltés: csak ha először látszik (a rejtett kártya nem tölt)
     def showEvent(self, e):
         super().showEvent(e)
+        if self.firefox_mode:
+            return
         if not self.loaded:
             self.loaded = True
             self.side.setText("Betöltés…")
@@ -915,6 +947,11 @@ class WebCard(HCard):
             self._fill_bookmarks(m.addMenu("Könyvjelzők"))
             return
         m.addAction("Cím és név módosítása…", self.edit)
+        if self.firefox_mode:
+            self._fill_bookmarks(m.addMenu("Könyvjelzők"))
+            m.addAction("Kezdőcím megnyitása Firefoxban", lambda: self.open_url(self.data["url"]))
+            m.addAction("Webkártya eltávolítása", self._remove)
+            return
         for title, items, key, fmt in (
                 ("Magasság", HEIGHTS, "height", None),
                 ("Nagyítás", [(f"{z}%", z) for z in ZOOMS], "zoom", None),

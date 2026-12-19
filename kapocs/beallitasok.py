@@ -121,6 +121,31 @@ class SettingsDialog(QDialog):
 
         # ---------------------------------------------------- Általános
         t = new_tab(QIcon.fromTheme("configure", ctrl.gear_icon), "Általános")
+        from .firefox_ablak import launch
+        box = QGroupBox("Webkártya")
+        v = QVBoxLayout(box)
+        self.browser_choice = QComboBox()
+        self.browser_choice.addItem("Beépített böngésző", "internal")
+        self.browser_choice.addItem("Mozilla Firefox – külön ablak", "firefox")
+        self.browser_choice.setCurrentIndex(int(ctrl.settings.value("opt/web_browser") == "firefox"))
+        v.addWidget(self.browser_choice)
+        self.firefox_align = QCheckBox("Új Firefox-ablak igazítása a webkártyához (KDE)")
+        self.firefox_align.setChecked(ctrl.opt("firefox_align", True))
+        self.firefox_align.setEnabled(self.browser_choice.currentIndex() == 1)
+        self.browser_choice.currentIndexChanged.connect(lambda i: self.firefox_align.setEnabled(i == 1))
+        v.addWidget(self.firefox_align)
+        self.firefox_downloads = QCheckBox("Letöltések fogadása a Firefoxból")
+        self.firefox_downloads.setChecked(ctrl.opt("firefox_downloads", True))
+        v.addWidget(self.firefox_downloads)
+        install = QPushButton("Kapocs letöltő telepítése a Firefoxba…")
+        install.clicked.connect(lambda: launch(self, "", install=True))
+        v.addWidget(install)
+        info = QLabel("A böngészőváltás újraindítás után érvényes. A letöltéshez engedélyezd a "
+                      "bővítményt a Firefoxban. A fájl címét és a hozzá tartozó sütiket is átadhatja "
+                      "a helyi Kapocsnak. A teljes kikapcsoláshoz a Firefox eszköztárán is kapcsold ki.")
+        info.setWordWrap(True)
+        v.addWidget(info)
+        t.addWidget(box)
         box = QGroupBox("Indítás")
         v = QVBoxLayout(box)
         self.autostart = QCheckBox("Induljon el bejelentkezéskor")
@@ -218,6 +243,11 @@ class SettingsDialog(QDialog):
         row.addWidget(self.icon_look, 1)
         v.addLayout(row)
         look = v
+        self.desktop_prism = QCheckBox("Prizma üveg a saját háttérkép fölött – a feliratok és a kártyák a témát követik")
+        self.desktop_prism.setChecked(ctrl.settings.value("glass/desktop_prism", True, type=bool))
+        self.desktop_prism.setToolTip("Az egyéni színek visszaállításához vedd ki a pipát. A háttérkép megmarad.")
+        self.desktop_prism.setVisible(getattr(ctrl, "desktop_area", None) == "szabad")
+        look.addWidget(self.desktop_prism)
         self.glass_pages = QGroupBox("Az oldalak üvege")                # az „Üveghatás” lapra kerül
         v = QVBoxLayout(self.glass_pages)
         self.glass = QCheckBox("Üveg hatás: színes háttér az oldalak mögött, áttetsző kártyákkal")
@@ -282,14 +312,17 @@ class SettingsDialog(QDialog):
         self.intro = QCheckBox("Indítási animáció (kattintással átugorható)")
         self.intro.setChecked(ctrl.opt("intro", True))
         look.addWidget(self.intro)
+        self.slide_pages = QCheckBox("A bal sávból választott oldalak alulról csússzanak be")
+        self.slide_pages.setChecked(ctrl.settings.value("glass/slide_pages", True, type=bool))
+        look.addWidget(self.slide_pages)
         self.classic_intro = QCheckBox("Korábbi szétcsúszás használata az üvegeffekt helyett")
         self.classic_intro.setChecked(ctrl.settings.value("glass/classic_intro", False, type=bool))
         look.addWidget(self.classic_intro)
-        self.intro_sound = QCheckBox("   Gépi effekthang hozzá")
+        self.intro_sound = QCheckBox("   Indítási hang (az üvegkártyáknál 1× sebességen)")
         self.intro_sound.setChecked(ctrl.opt("intro_sound", True))
         def sync_intro():
             self.classic_intro.setEnabled(self.intro.isChecked())
-            self.intro_sound.setEnabled(self.intro.isChecked() and self.classic_intro.isChecked())
+            self.intro_sound.setEnabled(self.intro.isChecked())
         self.intro.toggled.connect(sync_intro)
         self.classic_intro.toggled.connect(sync_intro)
         sync_intro()
@@ -931,7 +964,7 @@ class SettingsDialog(QDialog):
         t = new_tab(QIcon(glass_swatch(TINT_DEFAULT, 64, 64)), "Üveghatás")
         t.addWidget(self.look_box)
         from .prizma import EffectPanel
-        self.effects = EffectPanel(ctrl.settings)
+        self.effects = EffectPanel(ctrl.settings, bool(getattr(ctrl, "desktop_area", None)))
         t.addWidget(self.effects)
 
         def preview_theme():
@@ -1542,6 +1575,7 @@ class SettingsDialog(QDialog):
         st.setValue("opt/gdrive", self.gdrive.isChecked())
         gdrive_reset()
         st.setValue("files/letters", json.dumps(self.letters, ensure_ascii=False))
+        st.setValue("glass/desktop_prism", self.desktop_prism.isChecked())
         st.setValue("opt/glass", self.glass.isChecked())
         st.setValue(GLASS_SHADE_KEY, self.glass_shade.value())
         st.setValue(GLASS_CLEAR_KEY, self.glass_clear.value())
@@ -1561,6 +1595,7 @@ class SettingsDialog(QDialog):
             if manager is not None:
                 manager.bind_shortcuts()
         self.effects.save(st)
+        st.setValue("glass/slide_pages", self.slide_pages.isChecked())
         st.setValue("glass/classic_intro", self.classic_intro.isChecked())
         st.setValue("opt/intro", self.intro.isChecked())
         st.setValue("opt/intro_sound", self.intro_sound.isChecked())
@@ -1624,6 +1659,9 @@ class SettingsDialog(QDialog):
         st.setValue("opt/viber", self.viber.isChecked())
         st.setValue("opt/show_remote", self.show_remote.isChecked())
         st.setValue("opt/show_nearby", self.show_nearby.isChecked())
+        st.setValue("opt/web_browser", self.browser_choice.currentData())
+        st.setValue("opt/firefox_align", self.firefox_align.isChecked())
+        st.setValue("opt/firefox_downloads", self.firefox_downloads.isChecked())
         st.setValue("opt/show_downloads", self.show_downloads.isChecked())
         st.setValue(SEED_MODE_KEY, self.seed_mode.currentData())
         st.setValue(SEED_RATIO_KEY, round(self.seed_ratio.value(), 1))

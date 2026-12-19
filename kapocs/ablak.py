@@ -227,7 +227,11 @@ class GlassSidebar(QWidget):
         dark = on_dark()
         # Az ikonok és feliratok külön rajzolódnak, csak az üveglap áttetsző.
         glass = crystal()
-        if glass["strength"] > 0 and glass["fill"] is not None:
+        if desktop_prism():
+            for pos, color in prism_stops():
+                color.setAlpha(96 if dark else 88)
+                gradient.setColorAt(pos, color)
+        elif glass["strength"] > 0 and glass["fill"] is not None:
             gradient.setStops([(0, QColor(glass["fill"])), (1, QColor(glass["fill"]))])
         else:
             colors = ((56, 70, 99, 112), (16, 29, 48, 96)) if dark else (
@@ -263,7 +267,7 @@ def glass_qss(dark: bool) -> str:
     tone, line, text = (((24, 28, 34), "rgba(255,255,255,70)", "#F1F5F9") if dark
                         else ((255, 255, 255), "rgba(0,0,0,45)", "#1F2933"))
     text = page_text(text)
-    pane = glass_css(*tone, 150, dark, LIST_COVER)
+    pane = ("rgba(255,255,255,12)" if desktop_prism() else glass_css(*tone, 150, dark, LIST_COVER))
     scrollbars += (
         f"QWidget#settingsPage QTabWidget::pane {{ background: {pane}; border: 1px solid {line}; border-radius: 8px; }}"
         f"QWidget#settingsPage QTabBar::tab {{ color: {text}; background: transparent; padding: 7px 12px;"
@@ -578,8 +582,8 @@ class MainWindow(QMainWindow):
         self.lock_screen.hide()
         self.lock_screen.unlocked.connect(ctrl.unlock)
 
-        self.group.idClicked.connect(
-            lambda index: self.select(self.first_send_index() if index == self.remote_index else index))
+        from .oldalvaltas import select_side
+        self.group.idClicked.connect(lambda index: select_side(self, index))
         self.apply_glass()
         self.update_sidebar()
         last = int(self.settings.value("last", 0))
@@ -693,6 +697,8 @@ class MainWindow(QMainWindow):
             self._restore_nav_index(self.settings_return)
 
     def _on_nav_changed(self, idx: int):
+        if getattr(self.stack, "slide", None):
+            self.stack.slide.stop()
         self.gear_btn.setChecked(idx == self.settings_index)
         if getattr(self, "_nav_restoring", False):
             self._nav_current = idx
@@ -912,6 +918,9 @@ class MainWindow(QMainWindow):
     def _sync_crystal(self, on, mode, desktop_behind):
         """Az átlátszó üveg pereme csillog; világos témában a betű színe a mögötte lévő képhez igazodik
         (csillogas.py). Sötét témában a kártyák színe marad, a fill csak a kinyitott bal sávé."""
+        if desktop_prism():
+            set_crystal(.26, False, prism_stops()[1][1], framed=hasattr(self, "desktop_page_frame"))
+            return
         if not on or page_pane() or not glass_clear():
             set_crystal()
             return
@@ -934,6 +943,7 @@ class MainWindow(QMainWindow):
         st = self.settings
         mode = str(st.value("glass/mode", "theme") or "theme")
         desktop_behind = getattr(self.ctrl, "desktop_area", None) == "szabad"
+        set_desktop_prism(on and desktop_behind and st.value("glass/desktop_prism", True, type=bool))
         set_any_backdrop(on and (desktop_behind or mode != "theme"))
         self.central.configure(on, mode, str(st.value("glass/theme", DEFAULT_THEME) or DEFAULT_THEME),
                                str(st.value("glass/image", "") or ""), background_blur(st, mode))
@@ -1287,6 +1297,8 @@ class MainWindow(QMainWindow):
             sync_sidebar()
 
     def set_locked(self, locked: bool):
+        if locked and getattr(self.stack, "slide", None):
+            self.stack.slide.stop()
         if locked:
             self.side_anim.stop()
             self._set_side_width(SIDE_NARROW)

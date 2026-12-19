@@ -1032,6 +1032,8 @@ class DownloadManager(QObject):
 def host_manifest_dirs() -> list:
     home = os.path.expanduser("~")
     dirs = [os.path.join(home, ".mozilla", "native-messaging-hosts")]
+    config = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
+    dirs.append(os.path.join(config, "mozilla", "native-messaging-hosts"))
     for extra in (".librewolf", ".waterfox", ".floorp"):
         if os.path.isdir(os.path.join(home, extra)):
             dirs.append(os.path.join(home, extra, "native-messaging-hosts"))
@@ -1090,7 +1092,10 @@ def signed_extension() -> str:
         xpis = [os.path.join(FIREFOX_DIR, n) for n in os.listdir(FIREFOX_DIR) if n.endswith(".xpi")]
     except OSError:
         return ""
-    return max(xpis, key=os.path.getmtime) if xpis else ""
+    def version(path):
+        suffix = os.path.basename(path)[:-4].rsplit("-", 1)[-1]
+        return tuple(int(part) for part in suffix.split(".") if part.isdigit())
+    return max(xpis, key=version, default="")
 
 
 def parse_download_command(data: bytes):

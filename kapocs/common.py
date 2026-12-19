@@ -52,7 +52,7 @@ except ImportError:
 
 APP_ID = "kapocs"
 APP_NAME = "Kapocs"
-APP_VERSION = "3.3.2"
+APP_VERSION = "3.3.3"
 APP_AUTHORS = "Pezo"
 APP_PLATFORM = "CachyOS + KDE Plasma"          # erre a rendszerre készült (Kezdőlap fejléce, Névjegy)
 AUTOSTART_FILE = os.path.expanduser(f"~/.config/autostart/{APP_ID}.desktop")
@@ -386,6 +386,28 @@ def local_paths_from_mime(md):
 _LOOK = {"dark": False}
 
 
+def set_desktop_prism(enabled):
+    _LOOK["desktop_prism"] = bool(enabled)
+
+
+def desktop_prism():
+    return _LOOK.get("desktop_prism", False)
+
+
+def prism_stops():
+    # Az üveg legvilágosabb háttér előtt is adjon kontrasztot a szövegnek.
+    alpha = 238 - round(glass_clear() * .48)
+    colors = ((53, 32, 99), (18, 22, 43), (16, 61, 83)) if is_dark() else (
+        (227, 215, 255), (250, 245, 255), (186, 239, 251))
+    return [(pos, QColor(*rgb, alpha)) for pos, rgb in zip((0., .52, 1.), colors)]
+
+
+def prism_css():
+    stops = ", ".join(f"stop:{pos} rgba({c.red()},{c.green()},{c.blue()},{c.alpha()})"
+                      for pos, c in prism_stops())
+    return f"qlineargradient(x1:0,y1:0,x2:1,y2:0.65,{stops})"
+
+
 def is_dark() -> bool:
     """Igaz, ha a Kapocs épp sötét módban van (a vezérlő állítja be: apply_look)."""
     return _LOOK["dark"]
@@ -513,6 +535,8 @@ def page_pane() -> dict:
 
 def page_ink() -> str:
     """Az oldalak betűszíne: a választott vagy a háttérhez igazodó; "" ha a téma színe érvényes."""
+    if desktop_prism():
+        return "#f5f7ff" if is_dark() else "#15213e"
     return own_ink() or ("#F6F9FC" if _CRYSTAL["light"] else "")
 
 
@@ -556,6 +580,8 @@ def page_text(default: str, alpha: int = 255) -> str:
 
 
 def page_icon(default: str) -> str:
+    if desktop_prism():
+        return "#d9efff" if is_dark() else "#283965"
     return _PAGE["icon"] or _PANE.get("icon") or ("#EAF1F6" if _CRYSTAL["light"] else default)
 
 
@@ -586,6 +612,10 @@ def glass_color(r: int, g: int, b: int, a: int, dark: bool = None, solid: bool =
     szöveg olvasható maradjon. solid: más tartalom fölé nyíló felület, ezt az átlátszóság nem érinti.
     least: ennyi fedés mindig marad (apró szövegű listák alatt)."""
     dark = on_dark() if dark is None else dark
+    if desktop_prism() and not solid:
+        c = prism_stops()[1][1]
+        c.setAlpha(max(least, min(c.alpha(), a)))
+        return c
     if _PANE:
         return _pane_color((182, 197, 203) if r + g + b > 135 else (144, 161, 169), a, solid, least)
     color = _page_tinted(_shaded(r, g, b, a, dark), dark)

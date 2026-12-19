@@ -1,5 +1,10 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.3.3
+- A Beállítások → Általános lapon kiválasztható a Firefox. Újraindítás után a webkártyáról külön ablakban nyithatod meg a Google-bejelentkezést és a webcímeket. KDE alatt az új ablak a kártyához igazítható.
+- A Kapocs letöltő bővítmény telepítése és a Firefox-letöltések fogadása az Általános lapon érhető el. A telepítést a Firefoxban kell jóváhagyni.
+- Megújult az indítási animáció és az oldalváltás.
+
 ## 3.3.2
 - A bal oldalsáv belépéskor és kinyitva is áttetsző marad.
 - A Beállítások → Üveghatás lapon választható a Prizma háttér világos és sötét változata, öt kezdőlapi belépőeffekt és négy sebesség. Az előnézet megállítható és visszajátszható. A mozgás kikapcsolható, a korábbi szétcsúszás is elérhető.

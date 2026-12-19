@@ -108,6 +108,9 @@ def handle(msg) -> dict:
         return {"ok": False, "error": "csak http(s) link tölthető le"}
     from PyQt6.QtCore import QCoreApplication
     _app = QCoreApplication.instance() or QCoreApplication([APP_ID + "-firefox"])  # noqa: F841
+    from PyQt6.QtCore import QSettings
+    if not QSettings(APP_ID, APP_ID).value("opt/firefox_downloads", True, type=bool):
+        return {"ok": False, "error": "A Firefox-letöltések fogadása kikapcsolva"}
     payload = json.dumps({"cmd": "download", "dl": dl}, ensure_ascii=False).encode("utf-8")
     if send_to_kapocs(payload):
         return {"ok": True}

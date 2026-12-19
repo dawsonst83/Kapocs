@@ -94,6 +94,11 @@ def home_style(glass: bool, dark: bool = None, theme="", inner=False) -> str:
         bg, border = pane_css(), "rgba(255,255,255,150)"
         muted = page_text(muted, 225)
         blue = green = pink = page_text(blue)
+    if glass and own and desktop_prism():
+        bg = "transparent" if inner and crystal()["framed"] else prism_css()
+        border = "rgba(255,255,255,70)" if dark else "rgba(255,255,255,215)"
+        muted = "#d6deef" if dark else "#374466"
+        blue, green, pink = ("#75ebff", "#8ff9ca", "#ffc2eb") if dark else ("#00517a", "#075c4f", "#86275a")
     return (f"QFrame#hcard {{ background: {bg}; border: 1px solid {border}; border-radius: 14px; }}"
             "QFrame#hcard QLabel { background: transparent; }"
             f"QFrame#pchip {{ background: {bg}; border: 1px solid {border}; border-radius: 12px; }}"

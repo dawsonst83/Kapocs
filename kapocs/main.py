@@ -838,13 +838,12 @@ class Controller:
                 self.desktop_configured = True
                 if index is not None:
                     self.window.select(index)
-            self.window.show()
-            return
         self.window.show()
-        self.window.setWindowState(
-            self.window.windowState() & ~Qt.WindowState.WindowMinimized)
-        self.window.raise_()
-        self.window.activateWindow()
+        if not self.desktop_area:
+            self.window.setWindowState(
+                self.window.windowState() & ~Qt.WindowState.WindowMinimized)
+            self.window.raise_()
+            self.window.activateWindow()
         if first and not self.locked and self.opt("intro", True) and not os.environ.get("KAPOCS_NO_INTRO"):
             from .prizma import play_home, options
             if not options(self.settings)[2]:

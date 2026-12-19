@@ -176,6 +176,8 @@ class Bookmarks:
         dialog.deleteLater()
 
     def open(self, url, new=False):
+        if getattr(self.card, "firefox_mode", False):
+            return self.card.open_url(url)
         if new or QApplication.keyboardModifiers() & Qt.KeyboardModifier.ControlModifier:
             view = self.card._new_tab()
         else:

@@ -29,13 +29,26 @@ from PyQt6.QtWidgets import (
 from .elemek import paint_theme
 from .intro import Szetcsuszas
 
-EFFECTS = ("Fénycsík-söprés", "Fókuszba élesedés", "Lencse-nyílás", "Rétegzett csúszás", "Vízcsepp / Fagy")
+EFFECTS = (
+    "Fénycsík-söprés",
+    "Fókuszba élesedés",
+    "Lencse-nyílás",
+    "Rétegzett csúszás",
+    "Vízcsepp / Fagy",
+    "Üvegkártyák érkezése",
+)
 SPEEDS = (1.0, 0.5, 0.2, 0.1)
 DURATION = 1560
 
 
-def options(st):
+def duration(effect):
+    return 10000 if effect == EFFECTS[5] else DURATION
+
+
+def options(st, desktop=False):
     effect = st.value("glass/effect", EFFECTS[3])
+    if desktop and not st.contains("glass/intro_choice"):
+        effect = EFFECTS[5]
     speed = st.value("glass/speed", "1.0")
     return (
         effect if effect in EFFECTS else EFFECTS[3],
@@ -70,7 +83,7 @@ def draw(p, pix, panels, t, effect, sidebar=None):
             a = ease((t - i * 0.12) / 0.34)
             if i == 1 and sidebar is not None:
                 p.setOpacity(1)
-                p.drawPixmap(QPointF(-sidebar.deviceIndependentSize().width() * (1-a), 0), sidebar)
+                p.drawPixmap(QPointF(-sidebar.deviceIndependentSize().width() * (1 - a), 0), sidebar)
                 continue
             dx, dy = ((0, -rect.height()), (-rect.width(), 0), (0, h * 0.38))[i]
             dest = rect.translated(dx * (1 - a), dy * (1 - a))
@@ -144,7 +157,12 @@ def draw(p, pix, panels, t, effect, sidebar=None):
 class GlassIntro(Szetcsuszas):
     def __init__(self, window, settings):
         super().__init__(window, window.central, False)
-        self.effect, self.speed, _ = options(settings)
+        self.effect, self.speed, _ = options(settings, bool(getattr(window.ctrl, "desktop_area", None)))
+        self.audio_enabled = settings.value("opt/intro_sound", True, type=bool)
+        self.audio = None
+        self.parts = []
+        self.free = bool(getattr(self.target, "transparent_home", False))
+        self.soft = None
         self.t = 0.0
         self.bg = None
         self.sidebar = None
@@ -155,6 +173,32 @@ class GlassIntro(Szetcsuszas):
             self.bg = self.target.background() if self.target.enabled else None
             win = self.window()
             side = win.side
+            if self.effect == EFFECTS[5]:
+                from .prizma_inditas import capture, start_audio
+
+                self.parts = capture(win)
+                if self.free and self.target.source is not None:
+                    self.bg = self.target.source.scaled(
+                        self.size(),
+                        Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                        Qt.TransformationMode.SmoothTransformation,
+                    )
+                    self.bg = self.bg.copy(
+                        (self.bg.width() - self.width()) // 2,
+                        (self.bg.height() - self.height()) // 2,
+                        self.width(),
+                        self.height(),
+                    )
+                if self.bg is not None:
+                    self.soft = self.bg.scaledToWidth(18, Qt.TransformationMode.SmoothTransformation)
+                self.pix = self.bg if self.bg is not None else QPixmap()
+                self.setFocus()
+                self._clock.start()
+                self._timer.start()
+                if self.audio_enabled and self.speed == 1:
+                    self.audio = start_audio(self)
+                self.update()
+                return
             if self.effect == EFFECTS[3] and side.isVisible() and side.parentWidget() is self.target:
                 # A pillanatkép hátterét nem visszük magunkkal az elmozduló sávban.
                 dpr = side.devicePixelRatioF()
@@ -173,11 +217,22 @@ class GlassIntro(Szetcsuszas):
                 super()._begin()
 
     def _tick(self):
-        self.t = self._clock.elapsed() * self.speed / DURATION
+        win = self.window()
+        if win.ctrl.locked or win.stack.currentWidget() is not win.home_page:
+            self.finish()
+            return
+        self.t = self._clock.elapsed() * self.speed / duration(self.effect)
         if self.t >= 1:
             self.finish(False)
         else:
             self.update()
+
+    def finish(self, cut_sound=True):
+        if self.audio is not None:
+            self.audio.kill()
+            self.audio.waitForFinished(100)
+            self.audio = None
+        super().finish(cut_sound=False)
 
     def eventFilter(self, obj, ev):
         if ev.type() == ev.Type.Hide or (self.pix is not None and ev.type() == ev.Type.Resize):
@@ -186,6 +241,26 @@ class GlassIntro(Szetcsuszas):
 
     def paintEvent(self, event):
         p = QPainter(self)
+        if self.effect == EFFECTS[5]:
+            from .prizma_inditas import layers
+
+            seconds = self.t * 10
+            if self.free:
+                p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+                p.fillRect(self.rect(), Qt.GlobalColor.transparent)
+                p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+            else:
+                p.fillRect(self.rect(), self.palette().window())
+                if self.bg is not None:
+                    p.drawPixmap(0, 0, self.bg)
+            if self.soft is not None and seconds < 1.5:
+                p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+                p.setOpacity(1 - ease(seconds / 1.5))
+                p.drawPixmap(self.rect(), self.soft)
+                p.setOpacity(1)
+            layers(p, self.parts, self.width(), self.height(), seconds)
+            p.end()
+            return
         p.fillRect(self.rect(), self.palette().window())
         if self.bg is not None:
             p.drawPixmap(0, 0, self.bg)
@@ -247,16 +322,23 @@ class Preview(QWidget):
                 p.setPen(QColor("#f8faff" if self.dark else "#132340"))
                 p.drawText(rect.adjusted(14, 0, -5, 0), Qt.AlignmentFlag.AlignVCenter, label)
             p.end()
+            self.parts = [(r, self.pix.copy(r.toRect())) for r in rects]
         p = QPainter(self)
         p.drawPixmap(0, 0, self.bg)
+        if self.effect == EFFECTS[5]:
+            from .prizma_inditas import layers
+
+            layers(p, self.parts, w, h, self.time / 1000)
+            p.end()
+            return
         draw(p, self.pix, panels, self.time / DURATION, self.effect)
         p.end()
 
 
 class EffectPanel(QWidget):
-    def __init__(self, st):
+    def __init__(self, st, desktop=False):
         super().__init__()
-        effect, speed, reduced = options(st)
+        effect, speed, reduced = options(st, desktop)
         self.preview = Preview()
         self.preview.effect = effect
         self.clock = QElapsedTimer()
@@ -305,7 +387,7 @@ class EffectPanel(QWidget):
         self.pause.clicked.connect(self.toggle)
         self.slider = QSlider(Qt.Orientation.Horizontal)
         self.slider.setAccessibleName("Effekt idővonala")
-        self.slider.setRange(0, DURATION)
+        self.slider.setRange(0, duration(self.preview.effect))
         self.slider.sliderPressed.connect(self.stop)
         self.slider.valueChanged.connect(self.seek)
         self.elapsed = QLabel()
@@ -314,7 +396,7 @@ class EffectPanel(QWidget):
             row.addWidget(b)
         layout.addLayout(row)
         layout.addWidget(self.preview)
-        self.slider.setValue(DURATION)
+        self.slider.setValue(self.slider.maximum())
         self.set_dark(True)
 
     def paintEvent(self, event):
@@ -340,9 +422,9 @@ class EffectPanel(QWidget):
         self.update()
         fg, edge = ("#f6f7ff", 45) if dark else ("#142340", 215)
         colors = (
-            ("#5dedff", "#ddb1ff", "#ff9cdd", "#ffda62", "#76ffb6")
+            ("#5dedff", "#ddb1ff", "#ff9cdd", "#ffda62", "#76ffb6", "#92ceff")
             if dark
-            else ("#006678", "#663bb2", "#932562", "#8a5000", "#036a51")
+            else ("#006678", "#663bb2", "#932562", "#8a5000", "#036a51", "#075c8f")
         )
         for i, color in enumerate(colors):
             icon = QPixmap(60, 60)
@@ -374,9 +456,10 @@ class EffectPanel(QWidget):
 
     def choose(self, i):
         self.preview.effect = EFFECTS[i]
+        self.slider.setMaximum(duration(self.preview.effect))
         if self.reduced.isChecked():
             self.stop()
-            self.slider.setValue(DURATION)
+            self.slider.setValue(self.slider.maximum())
         else:
             self.restart()
 
@@ -384,12 +467,12 @@ class EffectPanel(QWidget):
         self.preview.time = ms
         self.preview.update()
         self.elapsed.setText(f"{ms:4d} ms")
-        self.percent.setText(f"{round(100 * ms / DURATION)}%")
+        self.percent.setText(f"{round(100 * ms / self.slider.maximum())}%")
 
     def tick(self):
         self.position += self.clock.restart() * SPEEDS[self.speeds.checkedId()]
-        self.slider.setValue(min(DURATION, round(self.position)))
-        if self.slider.value() >= DURATION:
+        self.slider.setValue(min(self.slider.maximum(), round(self.position)))
+        if self.slider.value() >= self.slider.maximum():
             self.stop()
 
     def stop(self):
@@ -405,7 +488,7 @@ class EffectPanel(QWidget):
         if self.timer.isActive():
             self.stop()
         else:
-            if self.slider.value() == DURATION:
+            if self.slider.value() == self.slider.maximum():
                 self.slider.setValue(0)
             self.position = self.slider.value()
             self.clock.start()
@@ -417,6 +500,7 @@ class EffectPanel(QWidget):
         super().hideEvent(event)
 
     def save(self, st):
+        st.setValue("glass/intro_choice", True)
         st.setValue("glass/effect", self.preview.effect)
         st.setValue("glass/speed", str(SPEEDS[self.speeds.checkedId()]))
         st.setValue("glass/reduced", self.reduced.isChecked())
