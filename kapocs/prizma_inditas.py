@@ -83,6 +83,16 @@ def snapshot(widget):
     return pix
 
 
+def card_layout(win):
+    """Induláskor a meghajtók és a többi kártya helye még változhat."""
+    home = win.home_page
+    viewport = home.home_scroll.viewport()
+    return (viewport.mapTo(win.central, QPoint()), viewport.size(),
+            home.dash.mapTo(win.central, QPoint()),
+            tuple((cid, home.dash.cards[cid][0].geometry()) for cid in home.dash.visible_ids()
+                  if home.dash.cards[cid][0].isVisible()))
+
+
 def capture(win):
     home = win.home_page
     target = win.central

@@ -1911,6 +1911,8 @@ class FilesPage(QWidget):
                 m.addAction("Megnyitás", lambda: self._open_path(sel[0]))
             if all(os.path.isfile(p) for p in sel):
                 self._add_open_with_menu(m, sel)
+            from .virusvizsgalat import add_action
+            add_action(m, self.ctrl, sel, "Víruskeresés a kijelölésen" if len(sel) > 1 else "Víruskeresés")
             torrents = [p for p in sel if p.lower().endswith(".torrent") and os.path.isfile(p)]
             if torrents and len(torrents) == len(sel):
                 m.addAction(lucide_icon("download", "#5D6166"), "Letöltés torrentként (Kapocs)",
@@ -1935,6 +1937,9 @@ class FilesPage(QWidget):
             m.addSeparator()
             m.addAction("Másolás\tCtrl+C", lambda: self.copy(False))
             m.addAction("Kivágás\tCtrl+X", lambda: self.copy(True))
+        if not sel:
+            from .virusvizsgalat import add_action
+            add_action(m, self.ctrl, [self.current()], "Mappa vírusvizsgálata")
         a = m.addAction("Beillesztés ide\tCtrl+V", self.paste)
         a.setEnabled(bool(local_paths_from_mime(QApplication.clipboard().mimeData())))
         if sel:

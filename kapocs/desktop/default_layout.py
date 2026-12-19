@@ -42,5 +42,14 @@ def apply_initial_layout(dash, settings, columns, width, height):
             key: [round(x * scale), round(y * scale)]
             for key, (x, y) in remap_fields(preset["positions"]).items()
         }
+        # A Tisztítás közvetlenül a memória és a jelen lévő meghajtók alatt áll.
+        if "clean" in positions:
+            previous = next((key for key in ("extra-drive-2", "extra-drive-1", "mem")
+                             if aliases.get(key) in positions), None)
+            if previous:
+                key = aliases[previous]
+                positions["clean"][1] = positions[key][1] + layout["height"][key] + dash.grid.spacing()
         settings.setValue(POSITIONS_KEY, json.dumps(positions))
+        settings.setValue(POSITIONS_KEY + "_pinned", remap_list(preset["pinned"]))
+        settings.setValue(POSITIONS_KEY + "_gap", dash.grid.spacing())
     save_layout(settings, layout)

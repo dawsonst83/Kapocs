@@ -5,10 +5,7 @@ A szervert az rclone csatolja (FUSE) a DATA_DIR/ftp/<név> mappába, így a Kapo
 kétpaneles FTP-nézet ugyanúgy kezeli, mint egy helyi mappát. Kell hozzá az rclone és a fuse3
 (Arch és Ubuntu: rclone, fuse3) – nélkülük minden más működik.
 
-A kapcsolatok a DATA_DIR/ftp-szerverek.json fájlban vannak (csak a tulajdonos olvashatja). A jelszó
-– ha megjegyezteted – rclone-„elhomályosítva” kerül bele: ez nem titkosítás, csak hogy ne lehessen
-véletlenül, ránézésre elolvasni. A csatoláskor környezeti változóban kapja meg az rclone, így
-a parancssorban (ps) sem látszik. Qt nélküli modul.
+A jelszót a KWallet tárolja. A régi mentéseket csatlakozáskor költöztetjük át.
 """
 import base64
 import errno
@@ -127,6 +124,18 @@ def mount_point(server: dict, root: str = None) -> str:
 
 def remote_name(server: dict) -> str:
     return "kapocs" + re.sub(r"[^a-z0-9]", "", server["id"].lower())
+
+
+def wallet_id(server):
+    fields = [server.get(k) for k in ("id", "proto", "host", "port", "user", "insecure")]
+    return "Kapocs-FTP-" + hashlib.sha256(json.dumps(fields).encode()).hexdigest()
+
+
+def store_secret(server, secret):
+    from .biztonsag import wallet_entry
+    if not wallet_entry(wallet_id(server), secret):
+        raise OSError("A KWallet nem elérhető. Megjegyzés nélkül is csatlakozhatsz.")
+    server["secret"] = "kwallet:" + wallet_id(server)
 
 
 def rclone_env(server: dict, secret: str = None) -> dict:
@@ -352,6 +361,13 @@ def mount(server: dict, password: str = None, root: str = None) -> str:
         return err
     try:
         secret = obscure(password) if password else None
+        if not secret and server.get("secret", "").startswith("kwallet:"):
+            from .biztonsag import wallet_entry
+            if server["secret"] != "kwallet:" + wallet_id(server):
+                return "A szerver adatai megváltoztak, add meg újra a jelszót."
+            secret = wallet_entry(wallet_id(server))
+            if not secret:
+                return "A szerver jelszava nem érhető el a KWalletből."
     except (OSError, subprocess.SubprocessError) as e:
         return f"A jelszót nem sikerült átadni az rclone-nak: {e}"
     env = _env(server, secret)

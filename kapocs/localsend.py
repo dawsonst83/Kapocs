@@ -301,6 +301,8 @@ class LocalSendCore:
         self.protocol = "http"
         self.fingerprint = uuid.uuid4().hex
         self.server_ok = False
+        self.policy = {}
+        self.deny_unknown = False
         self.trusted = set()            # megbízható eszközök ujjlenyomatai (nagybetűvel)
         self.trusted_ips = {}           # ujjlenyomat → a cím, ahonnan jóváhagytad
 
@@ -497,7 +499,7 @@ class LocalSendCore:
         """Kérdés nélkül elfogadható-e. A tanúsítvány önmagában kevés: egy köztes gép a valódi telefonhoz
         továbbítva is felmutathatná, ezért új címről egyszer újra kérdezünk."""
         fp = str(sender.fingerprint).upper()
-        return fp in self.trusted and self.trusted_ips.get(fp) == ip
+        return fp in self.trusted and self.trusted_ips.get(fp) == ip and self.policy.get(fp, "auto") == "auto"
 
     def _prepare(self, body, ip, pin):
         info = body.get("info") or {}
@@ -505,6 +507,12 @@ class LocalSendCore:
         if not isinstance(files, dict) or not files:
             return 400, None
         sender = self._add_device(info, ip) or LSDevice(info, ip)
+        fp = str(sender.fingerprint).upper()
+        if self.policy.get(fp) == "deny" or (self.deny_unknown and
+                (fp not in self.trusted or self.trusted_ips.get(fp) != ip or not self._verify_sender(sender, ip))):
+            from .biztonsag import event
+            event("LocalSend-kérés letiltva")
+            return 403, None
         with self.lock:
             s = self.session
             if self.pending:
@@ -535,7 +543,7 @@ class LocalSendCore:
             req = LSRequest(sender, items)
             req.verified = self._verify_sender(sender, ip)
             auto = req.verified and self.is_trusted(sender, ip)
-            req.moved = str(sender.fingerprint).upper() in self.trusted and not self.is_trusted(sender, ip)
+            req.moved = fp in self.trusted and self.trusted_ips.get(fp) != ip
             if not auto and not self.ev.incoming(req):
                 return 403, None
             if req.trust and req.verified:

@@ -62,21 +62,11 @@ def clean_download(msg) -> dict:
 
 
 def send_to_kapocs(payload: bytes, wait_ms=150) -> bool:
-    from PyQt6.QtNetwork import QLocalSocket
-    sock = QLocalSocket()
-    sock.connectToServer(APP_ID)
-    if not sock.waitForConnected(wait_ms):
-        return False
-    sock.write(payload)
-    sock.flush()
-    while sock.bytesToWrite() > 0:
-        if not sock.waitForBytesWritten(3000):
-            sock.abort()
-            return False
-    sock.disconnectFromServer()
-    if sock.state() != QLocalSocket.LocalSocketState.UnconnectedState:
-        sock.waitForDisconnected(1000)
-    return True
+    if __package__:
+        from .helyi_kapcsolat import send
+    else:
+        from helyi_kapcsolat import send
+    return send(payload, wait_ms)
 
 
 def launch_command() -> list:
@@ -101,16 +91,25 @@ def launch_kapocs():
 def handle(msg) -> dict:
     if isinstance(msg, dict) and msg.get("action") == "ping":
         return {"ok": True}
-    if not isinstance(msg, dict) or msg.get("action") != "download":
+    if not isinstance(msg, dict) or msg.get("action") not in ("policy", "download"):
         return {"ok": False, "error": "ismeretlen kérés"}
+    from PyQt6.QtCore import QCoreApplication, QSettings
+    _app = QCoreApplication.instance() or QCoreApplication([APP_ID + "-firefox"])  # noqa: F841
+    settings = QSettings(APP_ID, APP_ID)
+    if not settings.value("opt/firefox_downloads", True, type=bool):
+        return {"ok": False, "error": "A Firefox-letöltések fogadása kikapcsolva"}
+    consent = settings.value("opt/firefox_cookies", False, type=bool)
+    if msg["action"] == "policy":
+        return {"ok": True, "cookies": consent}
+    if msg.get("protocol") != 2 or msg.get("private") is not False:
+        return {"ok": False, "error": "Privát kérés vagy régi bővítmény"}
     dl = clean_download(msg)
     if dl is None:
         return {"ok": False, "error": "csak http(s) link tölthető le"}
-    from PyQt6.QtCore import QCoreApplication
-    _app = QCoreApplication.instance() or QCoreApplication([APP_ID + "-firefox"])  # noqa: F841
-    from PyQt6.QtCore import QSettings
-    if not QSettings(APP_ID, APP_ID).value("opt/firefox_downloads", True, type=bool):
-        return {"ok": False, "error": "A Firefox-letöltések fogadása kikapcsolva"}
+    dl["referrer"] = ""
+    if dl["cookies"] or msg.get("withCookies"):
+        if not (consent and msg.get("withCookies") is True and dl["url"].lower().startswith("https://")):
+            return {"ok": False, "error": "Nincs engedély sütik átadására"}
     payload = json.dumps({"cmd": "download", "dl": dl}, ensure_ascii=False).encode("utf-8")
     if send_to_kapocs(payload):
         return {"ok": True}

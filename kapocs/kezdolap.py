@@ -233,8 +233,9 @@ class HomePage(QWidget):
         self.version_button = QPushButton(f"v{APP_VERSION}")
         self.version_button.setFlat(True)
         self.version_button.setObjectName("upd")
-        self.version_button.setEnabled(False)
-        self.version_button.clicked.connect(self.install_app_update)
+        self.version_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.version_button.setToolTip("A Kapocs újraindítása megerősítés után")
+        self.version_button.clicked.connect(lambda: self.ctrl.request_restart())
         credit.addWidget(self.version_button)
         rcol.addLayout(credit)
         head.addLayout(rcol)
@@ -892,7 +893,6 @@ class HomePage(QWidget):
         self.tick()
         self.timer.start(2000)
         self.clock_timer.start()
-        self._sync_version_button()
         if not self.fetcher.cached() or time.time() - (self.fetcher.cached() or {}).get("fetched", 0) > 1800:
             self.refresh_weather()
 
@@ -1690,14 +1690,6 @@ class HomePage(QWidget):
         """A vezérlő hívja: van új Kapocs-verzió (version), vagy nincs (None)."""
         self.app_version = version or None
         self._place_app_update()
-        self._sync_version_button()
-
-    def _sync_version_button(self):
-        available = bool(self.app_version)
-        self.version_button.setEnabled(available)
-        self.version_button.setCursor(Qt.CursorShape.PointingHandCursor if available else Qt.CursorShape.ArrowCursor)
-        tip = f"Új Kapocs-verzió: {self.app_version}. Kattints a telepítéshez." if available else "A Kapocs futó verziója."
-        self.version_button.setToolTip(tip)
 
     def _place_app_update(self):
         v = self.app_version

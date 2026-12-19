@@ -74,11 +74,12 @@ def test_initial_desktop_layout_preserves_existing_edits(app, tmp_path, monkeypa
         initial = page()
         configure_desktop_cards(initial, width, "szabad", height)
         assert initial.dash.layout_data["order"][:2] == ["weather", "calendar"]
-        assert initial.dash.height_of("disk:/") == 162
-        assert initial.dash.height_of("disk:/demo/a") == 148
+        assert initial.dash.height_of("disk:/") == 214
+        assert initial.dash.height_of("disk:/demo/a") == 152
         if free_position:
             assert initial.dash.positions["calendar"] == (636, 0)
-            assert "disk:/demo/a" in initial.dash.layout_data["hidden"]
+            assert "disk:/demo/a" not in initial.dash.layout_data["hidden"]
+            assert initial.dash.positions["disk:/demo/a"] == (639, 794)
         else:
             assert initial.dash.positions == {}
 
@@ -476,7 +477,8 @@ def test_quick_window_shortcuts_take_priority_over_tabs_inside_kapocs(app, monke
         app.aboutToQuit.disconnect(manager.close)
 
 
-def test_kezdoelrendezes_es_alaphelyzet(app, tmp_path):
+@pytest.mark.parametrize("drives,clean_y", [(0, 794), (1, 954), (2, 1119)])
+def test_kezdoelrendezes_es_alaphelyzet(app, tmp_path, drives, clean_y):
     """Az első indítás és az Alaphelyzet gomb ugyanazt az átfedés nélküli elrendezést adja."""
     import json
     from pathlib import Path
@@ -491,6 +493,8 @@ def test_kezdoelrendezes_es_alaphelyzet(app, tmp_path):
         settings = QSettings(str(tmp_path / "uj.ini"), QSettings.Format.IniFormat)
         cards = {key: (QLabel(key), key) for key in preset["order"] if "drive" not in key}
         cards["disk:/"] = (QLabel("rendszer"), "rendszer")
+        for i in range(drives):
+            cards[f"disk:/demo/{i}"] = (QLabel("teszt"), "teszt")
         dash = DesktopDashboard(settings, cards, {key: 3 for key in cards})
         columns = fit_grid_to_width(dash, 3440)
         dash.initial = lambda: apply_initial_layout(dash, settings, columns, 3440, 1440)
@@ -504,8 +508,13 @@ def test_kezdoelrendezes_es_alaphelyzet(app, tmp_path):
         def shape():
             return {key: cards[key][0].geometry().getRect() for key in dash.visible_ids()}
         first = shape()
-        assert set(first) == set(preset["positions"]) and "disk:/" in dash.layout_data["hidden"]
-        assert all(list(first[key][:2]) == preset["positions"][key] for key in first)
+        expected = {key: pos for key, pos in preset["positions"].items() if key in cards}
+        expected["clean"] = [639, clean_y]
+        for i in range(drives):
+            expected[f"disk:/demo/{i}"] = [639, (794, 954)[i]]
+        assert set(first) == set(expected) and "disk:/" in dash.layout_data["hidden"]
+        assert all(list(first[key][:2]) == expected[key] for key in first)
+        assert "clean" in dash.pinned
         boxes = [cards[key][0].geometry() for key in first]
         assert not any(a.intersects(b) for i, a in enumerate(boxes) for b in boxes[i + 1:])
         dash.positions["weather"] = (1700, 600)
@@ -542,3 +551,51 @@ def test_szunetnel_is_jar_az_ora(ctrl_home, tmp_path):
     finally:
         button.parentWidget() and button.hide()
         button.deleteLater()
+
+
+def test_right_slide(app, monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from PyQt6.QtCore import QRect, QSettings
+    from PyQt6.QtQml import QJSEngine
+    from kapocs.desktop import programablak as mod
+
+    settings = QSettings(str(tmp_path / "slide.ini"), QSettings.Format.IniFormat)
+    pane = QRect(800, 100, 800, 720)
+    d = mod.FRAME
+    manager = SimpleNamespace(window=SimpleNamespace(ctrl=SimpleNamespace(settings=settings, locked=False)),
+                              frame_pane=pane.adjusted(-d, -d, d, d))
+    scripts = []
+    monkeypatch.setattr(mod, "_run_script", lambda name, script: scripts.append(script))
+    mod.QuickWindows.slide_down(manager, "second")
+    settings.setValue("glass/reduced", True)
+    mod.QuickWindows.slide_down(manager, "first")
+    script, = scripts
+    engine = QJSEngine()
+    result = engine.evaluate("""
+        var clock=0, tick;
+        Date.now = function(){return clock;};
+        function QTimer(){this.timeout={connect:function(cb){tick=cb;}};
+            this.start=function(){}; this.stop=function(){};}
+        var w={internalId:'second',moveable:true,output:{geometry:{y:0}},
+               frameGeometry:{x:800,y:100,width:800,height:720}};
+        // A Qt élő geometriaobjektumot is visszaadhat.
+        var rect=w.frameGeometry;
+        Object.defineProperty(w, "frameGeometry", {
+            get:function(){return rect;},
+            set:function(next){Object.assign(rect,next);}
+        });
+        var workspace={windowList:function(){return [w];}};
+    """ + script)
+    assert not result.isError(), result.toString()
+    from kapocs.oldalvaltas import SLIDE_MS, smooth
+    assert SLIDE_MS == 540
+    assert engine.evaluate("w.frameGeometry.y").toInt() == 100 - 720
+    for ms in sorted({*range(16, SLIDE_MS, 16), 270, 540}):
+        current = engine.evaluate(f"clock={ms}; tick(); w.frameGeometry.y").toInt()
+        assert abs(current - (100 - 720 * (1 - smooth(ms / SLIDE_MS)))) <= 0.51
+    assert current == 100
+    # Új váltás, az ablakkezelő közben levágja az eltolást.
+    result = engine.evaluate("(function() {" + script + "})();")
+    assert not result.isError(), result.toString()
+    engine.evaluate("clock=600; w.frameGeometry.y=0; tick()")
+    assert engine.evaluate("w.frameGeometry.y").toInt() == 100

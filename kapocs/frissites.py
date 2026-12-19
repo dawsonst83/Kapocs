@@ -225,10 +225,14 @@ def restart_command(show: bool = True, argv=None, drop_mode: bool = False) -> li
     return [sys.executable, "-c", code] + args
 
 
-def restart_app(show: bool = True, drop_mode: bool = False):
+def restart_app(show: bool = True, drop_mode: bool = False, *, manual=False):
     """Újraindítás: a régi példány kilép, az új 2 mp múlva indul (az egypéldányos zár miatt)."""
     import shlex as _shlex
-    cmd = "sleep 2; exec " + " ".join(_shlex.quote(x) for x in restart_command(show, drop_mode=drop_mode))
+    # Kézi újraindításkor ne ismételjük meg az indításkori küldést vagy letöltést.
+    argv = None
+    if manual:
+        argv = sys.argv[:1] + [a for a in sys.argv[1:] if a in ("--window", "--desktop") or a.startswith("--desktop=")]
+    cmd = "sleep 2; exec " + " ".join(_shlex.quote(x) for x in restart_command(show, argv, drop_mode))
     QProcess.startDetached("sh", ["-c", cmd])
 
 

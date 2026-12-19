@@ -13,6 +13,7 @@ from .naptar import HU_HOLIDAYS  # noqa: F401
 from .naptar_iras import CalendarLinkDialog, linked
 from .rendszer import board_fans, fan_choice, fmt_rpm  # noqa: F401
 from PyQt6.QtWidgets import QComboBox, QSlider  # noqa: E402
+from . import biztonsag as security
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .messenger import *  # noqa: F401,F403
@@ -42,7 +43,7 @@ PALETTE += [(f"{tone} {name}", QColor.fromHsl(hue, sat, light).name())
 _SKIP_KEYS = ("vpn/", "tailscale/", "geometry", "last", "lock/", "weather/last", "weather/geo/", "files/last/",
               "app/last_version", "update/", "history", "web/tabs/",
               # titkok és bizalmi adatok: ne kerüljenek a mentésbe, és idegen mentésből se jöjjenek be
-              "web/pin", "web/sessions", "coolercontrol/", "ls/trusted", "ls/trusted_ips",
+              "security/", "opt/firefox_cookies", "opt/lock_hide", "web/pin", "web/sessions", "coolercontrol/", "ls/trusted", "ls/trusted_ips",
               "router/trusted_certificates", "cal/cache")
 
 
@@ -50,22 +51,21 @@ def _skip(key: str) -> bool:
     return any(key == k or (k.endswith("/") and key.startswith(k)) for k in _SKIP_KEYS)
 
 
-def export_settings(st, path: str):
+def export_settings(st, path: str, password=None):
     """Minden beállítás egy JSON fájlba – a jelszó-lenyomat, az ablakméret és a gyorsítótárak nélkül."""
     vals = {k: st.value(k) for k in st.allKeys() if not _skip(k)}
     vals = {k: v for k, v in vals.items() if isinstance(v, (str, int, float, bool, list)) or v is None}
     data = {"kapocs": APP_VERSION, "mentve": datetime.now().isoformat(timespec="seconds"), "values": vals}
-    tmp = path + ".resz"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)       # a naptár titkos címe benne lehet
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, path)
+    raw = json.dumps(data, ensure_ascii=False, indent=1).encode()
+    security.atomic(path, security.backup_crypt(raw, password) if password is not None else raw)
 
 
-def import_settings(st, path: str) -> int:
-    """Visszatöltés: a fájlban lévő értékek felülírják a mostaniakat (a jelszó itt marad)."""
-    with open(path, encoding="utf-8") as f:
-        data = json.load(f)
+def import_settings(st, path: str, password=None) -> int:
+    with open(path, "rb") as f:
+        raw = f.read(16 * 1024 * 1024 + 1)
+    if len(raw) > 16 * 1024 * 1024:
+        raise ValueError("Túl nagy beállításfájl")
+    data = json.loads(security.backup_crypt(raw, password, True) if password is not None else raw)
     vals = data.get("values") if isinstance(data, dict) else None
     if not isinstance(vals, dict) or "kapocs" not in data:
         raise ValueError("ez nem Kapocs-beállításfájl")
@@ -83,7 +83,7 @@ def import_settings(st, path: str) -> int:
 
 # ================================================================ beállítások
 class SettingsDialog(QDialog):
-    TABS = ("general", "home", "messaging", "send", "drives", "glass", "about")
+    TABS = ("general", "home", "messaging", "send", "drives", "glass", "security", "about")
     TAB_ALIASES = {"messenger": "messaging", "remote": "send", "nearby": "send",      # régi nevek
                    "vpn": "send"}                          # a Fájlküldés lap egyik része (show_tab odagörget)
 
@@ -137,12 +137,22 @@ class SettingsDialog(QDialog):
         self.firefox_downloads = QCheckBox("Letöltések fogadása a Firefoxból")
         self.firefox_downloads.setChecked(ctrl.opt("firefox_downloads", True))
         v.addWidget(self.firefox_downloads)
+        self.firefox_cookies = QCheckBox("Engedélyezem a kézi, egyszeri sütiátadást HTTPS-linkekhez")
+        self.firefox_cookies.setChecked(ctrl.opt("firefox_cookies", False))
+        self.firefox_cookies.setEnabled(self.firefox_downloads.isChecked())
+        self.firefox_downloads.toggled.connect(self.firefox_cookies.setEnabled)
+        v.addWidget(self.firefox_cookies)
+        from .letoltes import signed_extension
         install = QPushButton("Kapocs letöltő telepítése a Firefoxba…")
+        if not signed_extension():
+            install.setEnabled(False)
+            install.setText("Az aláírt 1.2.0-s bővítmény még nem érhető el")
         install.clicked.connect(lambda: launch(self, "", install=True))
         v.addWidget(install)
-        info = QLabel("A böngészőváltás újraindítás után érvényes. A letöltéshez engedélyezd a "
-                      "bővítményt a Firefoxban. A fájl címét és a hozzá tartozó sütiket is átadhatja "
-                      "a helyi Kapocsnak. A teljes kikapcsoláshoz a Firefox eszköztárán is kapcsold ki.")
+        info = QLabel("A böngészőváltás újraindítás után érvényes. A letöltésekhez legalább az "
+                      "1.2.0-s bővítmény kell. Privát ablakból nincs átadás. Sütit csak a külön "
+                      "jobb kattintásos menüpont küld. A sütis vagy címparaméteres letöltést "
+                      "újraindítás után új linkkel kell indítani.")
         info.setWordWrap(True)
         v.addWidget(info)
         t.addWidget(box)
@@ -156,6 +166,12 @@ class SettingsDialog(QDialog):
         self.hidden.setEnabled(self.autostart.isChecked() and has_tray)
         v.addWidget(self.autostart)
         v.addWidget(self.hidden)
+        security_link = QPushButton("Jelszó, zárolás és biztonság…")
+        security_link.clicked.connect(lambda: self.show_tab("security"))
+        v.addWidget(security_link)
+        t.addWidget(box)
+        self.lock_box = box = QGroupBox("Jelszó és automatikus zárolás")
+        v = QVBoxLayout(box)
         # jelszavas védelem
         has_pw = bool(ctrl.settings.value("lock/hash", ""))
         row = QHBoxLayout()
@@ -181,7 +197,6 @@ class SettingsDialog(QDialog):
         row.addStretch(1)
         v.addLayout(row)
         self._lock_widgets(has_pw)
-        t.addWidget(box)
 
         box = QGroupBox("Ablak")
         v = QVBoxLayout(box)
@@ -312,7 +327,7 @@ class SettingsDialog(QDialog):
         self.intro = QCheckBox("Indítási animáció (kattintással átugorható)")
         self.intro.setChecked(ctrl.opt("intro", True))
         look.addWidget(self.intro)
-        self.slide_pages = QCheckBox("A bal sávból választott oldalak alulról csússzanak be")
+        self.slide_pages = QCheckBox("Lapváltáskor bal oldalt alulról, jobb oldalt felülről csússzon be az új oldal")
         self.slide_pages.setChecked(ctrl.settings.value("glass/slide_pages", True, type=bool))
         look.addWidget(self.slide_pages)
         self.classic_intro = QCheckBox("Korábbi szétcsúszás használata az üvegeffekt helyett")
@@ -439,10 +454,10 @@ class SettingsDialog(QDialog):
         v.addLayout(row)
         t.addWidget(box)
 
-        box = QGroupBox("Beállítások mentése")
+        self.backup_box = box = QGroupBox("Titkosított beállításmentés")
         v = QVBoxLayout(box)
-        hint = QLabel("Minden beállítás egy fájlba (meghajtók, megbízható eszközök, háttér, város…) – "
-                      "újratelepítéshez vagy másik géphez. A jelszó nincs benne.")
+        hint = QLabel("A GnuPG jelszóval titkosítja a beállításokat. A jelszót őrizd meg, "
+                      "elvesztése esetén a mentés nem állítható vissza. Régi JSON is betölthető.")
         hint.setWordWrap(True)
         v.addWidget(hint)
         row = QHBoxLayout()
@@ -455,7 +470,6 @@ class SettingsDialog(QDialog):
         row.addWidget(b)
         row.addStretch(1)
         v.addLayout(row)
-        t.addWidget(box)
 
         box = QGroupBox("Kapott fájlok helye")
         v = QVBoxLayout(box)
@@ -863,16 +877,34 @@ class SettingsDialog(QDialog):
         v.addLayout(form)
         t.addWidget(box)
 
-        box = QGroupBox("Megbízható eszközök – ezektől kérdés nélkül fogadja a fájlokat")
+        box = QGroupBox("Megbízható eszközök – fogadási engedélyek")
         v = QVBoxLayout(box)
         self.trusted = dict(ctrl.trusted_devices())
         self.trusted_list = QListWidget()
         self.trusted_list.setMinimumHeight(80)
+        self.device_modes = {}
+        modes = security.device_policy(ctrl.settings)
         for fp, name in self.trusted.items():
             it = QListWidgetItem(name)
             it.setData(Qt.ItemDataRole.UserRole, fp)
             it.setToolTip("Ujjlenyomat: " + fp)
             self.trusted_list.addItem(it)
+            mode = QComboBox()
+            for title, value in [("Automatikus", "auto"), ("Mindig kérdezzen", "ask"), ("Tiltva", "deny")]:
+                mode.addItem(title, value)
+            mode.setCurrentIndex(mode.findData(modes.get(fp, "auto")))
+            self.device_modes[fp] = mode
+            wrapper = QWidget()
+            line = QHBoxLayout(wrapper)
+            line.setContentsMargins(2, 1, 2, 1)
+            label = QLabel()
+            label.setTextFormat(Qt.TextFormat.PlainText)
+            label.setText(name)
+            line.addWidget(label, 1)
+            line.addWidget(mode)
+            it.setSizeHint(wrapper.sizeHint())
+            it.setText("")
+            self.trusted_list.setItemWidget(it, wrapper)
         v.addWidget(self.trusted_list)
         row = QHBoxLayout()
         hint = QLabel("Új eszközt a fájlfogadáskor jelölhetsz meg („mindig fogadd el”).")
@@ -1017,6 +1049,7 @@ class SettingsDialog(QDialog):
         t.addStretch(1)
 
         # ---------------------------------------------------- Névjegy
+        security.security_tab(self, new_tab(QIcon.fromTheme("security-high", ctrl.gear_icon), "Biztonság"))
         t = new_tab(ctrl.app_icon, "Névjegy")
         row = QHBoxLayout()
         logo = QLabel()
@@ -1136,29 +1169,47 @@ class SettingsDialog(QDialog):
     def _export(self):
         """A most beállítottak is belekerülnek – ezért ez egyben Mentés is (az ablak bezárul),
         nem marad félig élesített állapot, amit a Mégse már nem vonna vissza."""
-        name = f"kapocs-beallitasok-{datetime.now():%Y-%m-%d}.json"
+        name = f"kapocs-beallitasok-{datetime.now():%Y-%m-%d}.json.gpg"
         path, _ = QFileDialog.getSaveFileName(self, "Beállítások mentése és fájlba írása",
-                                              os.path.join(os.path.expanduser("~"), name), "JSON (*.json)")
+                                              os.path.join(os.path.expanduser("~"), name), "Titkosított mentés (*.gpg)")
         if not path:
+            return
+        password, ok = QInputDialog.getText(self, APP_NAME, "Mentési jelszó (legalább 12 karakter)", QLineEdit.EchoMode.Password)
+        if not ok:
+            return
+        again, ok = QInputDialog.getText(self, APP_NAME, "Jelszó még egyszer", QLineEdit.EchoMode.Password)
+        if not ok:
+            return
+        if password != again or len(password) < 12:
+            QMessageBox.warning(self, APP_NAME, "A jelszavak eltérnek vagy túl rövidek.")
             return
         parent = self.parentWidget()
         self.accept()                                      # mentés + bezárás
         try:
-            export_settings(self.ctrl.settings, path)
+            export_settings(self.ctrl.settings, path, password)
+            security.event("Titkosított beállításmentés elkészült")
             QMessageBox.information(parent, APP_NAME, f"Elmentve:\n{path}")
-        except OSError as e:
+        except (OSError, ValueError) as e:
             QMessageBox.warning(parent, APP_NAME, f"Nem sikerült menteni:\n{e}")
 
     def _import(self):
         path, _ = QFileDialog.getOpenFileName(self, "Beállítások visszatöltése", os.path.expanduser("~"),
-                                              "JSON (*.json)")
+                                              "Kapocs mentés (*.gpg *.json)")
         if not path:
             return
         if not confirm(self, "A fájlban lévő beállítások felülírják a mostaniakat, és a Kapocs "
                              "újraindul. Folytatod?"):
             return
         try:
-            import_settings(self.ctrl.settings, path)
+            with open(path, "rb") as f:
+                encrypted = not f.read(256).lstrip().startswith(b"{")
+            password = None
+            if encrypted:
+                password, ok = QInputDialog.getText(self, APP_NAME, "Mentési jelszó", QLineEdit.EchoMode.Password)
+                if not ok:
+                    return
+            import_settings(self.ctrl.settings, path, password)
+            security.event("Beállításmentés visszatöltve")
         except (OSError, ValueError) as e:
             QMessageBox.warning(self, APP_NAME, f"Nem sikerült visszatölteni:\n{e}")
             return
@@ -1565,6 +1616,7 @@ class SettingsDialog(QDialog):
             st.setValue(key, field.text())
         st.setValue("save/dir", "" if d == os.path.normpath(downloads_dir()) else d)
         self.ctrl.save_dir_changed()
+        security.save_security(self)
         self.ctrl.set_trusted_devices(self.trusted)
         keys = [self.drive_list.item(i).data(Qt.ItemDataRole.UserRole)
                 for i in range(self.drive_list.count())
@@ -1661,6 +1713,7 @@ class SettingsDialog(QDialog):
         st.setValue("opt/show_nearby", self.show_nearby.isChecked())
         st.setValue("opt/web_browser", self.browser_choice.currentData())
         st.setValue("opt/firefox_align", self.firefox_align.isChecked())
+        st.setValue("opt/firefox_cookies", self.firefox_cookies.isChecked() and self.firefox_downloads.isChecked())
         st.setValue("opt/firefox_downloads", self.firefox_downloads.isChecked())
         st.setValue("opt/show_downloads", self.show_downloads.isChecked())
         st.setValue(SEED_MODE_KEY, self.seed_mode.currentData())

@@ -51,6 +51,11 @@ def launch(parent, address, *, install=False):
     elif not url.isValid() or url.scheme() not in ("http", "https") or not url.host():
         QMessageBox.warning(parent, "Firefox", "Csak HTTP és HTTPS webcím nyitható meg.")
         return
+    if not install:
+        from .biztonsag import allowed_address
+        if not allowed_address(url, parent.settings):
+            QMessageBox.warning(parent, "Firefox", "A Kapocs letiltotta a gyanús webcímet.")
+            return
     watcher = None
     if not install and parent.settings.value("opt/firefox_align", True, type=bool):
         watcher = align_next(parent)

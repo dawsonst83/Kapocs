@@ -111,6 +111,8 @@ class LockScreen(QWidget):
             self.pw.clear()
             self.unlocked.emit()
             return
+        from .biztonsag import event
+        event("Sikertelen feloldás")
         self.fails += 1
         self.pw.clear()
         if self.fails >= 5:                     # 5 hiba után egyre hosszabb várakozás

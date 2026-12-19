@@ -203,6 +203,15 @@ class WebCardPage(QWebEnginePage):
         super().__init__(profile, parent)
         self.open_tab = open_tab
 
+    def acceptNavigationRequest(self, url, nav_type, is_main_frame):
+        from .biztonsag import allowed_address
+        if is_main_frame and not allowed_address(url, getattr(self, "policy_settings", None)):
+            card = self.open_tab.__self__ if hasattr(self.open_tab, "__self__") else None
+            if hasattr(card, "side"):
+                card.side.setText("Gyanús cím letiltva")
+            return False
+        return super().acceptNavigationRequest(url, nav_type, is_main_frame)
+
     def createWindow(self, window_type):
         background = window_type == QWebEnginePage.WebWindowType.WebBrowserBackgroundTab
         return self.open_tab(make_current=not background).page()
@@ -716,6 +725,7 @@ class WebCard(HCard):
     def _new_tab(self, *, make_current=True):
         view = QWebEngineView(self.tabs)
         page = WebCardPage(self.private_profile or web_profile(), view, self._new_tab)
+        page.policy_settings = self.settings
         view.setPage(page)
         if self.private_profile is None:
             self._apply_popups(page)

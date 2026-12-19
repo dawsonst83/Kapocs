@@ -184,7 +184,8 @@ def test_leallitas_menubol_es_ertesites(shared_ctrl, app, monkeypatch):
                 app.processEvents()
         assert [t for t, _ in told] == ["Kihúzható", "Leválasztva, de nem állt le", "Ne húzd ki"]
         assert all("One Touch" in b for _, b in told) and len(warned) == 1 and not win.external_volumes.jobs
-        assert labels[0] == ["Leválasztás", "Leválasztás és leállítás"] and labels[1][1].startswith("Leállítás")
+        assert labels[0] == ["Leválasztás", "Leválasztás és leállítás", "Meghajtó vírusvizsgálata"]
+        assert labels[1][1].startswith("Leállítás") and len(labels[1]) == 2
     finally:
         monkeypatch.undo()
         win.rebuild_drives(force=True)

@@ -421,10 +421,12 @@ class LiveChat(QFrame):
         if text:
             identifier = uuid.uuid4().hex
             minutes = self._minutes()
-            if self._write(dict(type="text", id=identifier, text=text, minutes=minutes)):
-                self._touch_activity()
-                self._add(identifier, text, True, minutes)
-                self.text.clear()
+            if not self._write(dict(type="text", id=identifier, text=text, minutes=minutes)):
+                self.connection.setText("Az üzenetet nem sikerült elküldeni.")
+                return
+            self._touch_activity()
+            self._add(identifier, text, True, minutes)
+            self.text.clear()
         if self.attachment:
             self._send_file()
 

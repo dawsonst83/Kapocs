@@ -8,6 +8,9 @@ from PyQt6.QtWidgets import QWidget
 from .prizma_inditas import smooth, snapshot
 
 
+SLIDE_MS = 540
+
+
 class Slide(QWidget):
     def __init__(self, stack, previous):
         super().__init__(stack)
@@ -39,7 +42,7 @@ class Slide(QWidget):
             return
         self.t = t
         self.setGeometry(self.stack.rect())
-        self.yoffset = round(self.height() * (1 - smooth(t / 0.54)))
+        self.yoffset = round(self.height() * (1 - smooth(t * 1000 / SLIDE_MS)))
         self.page.move(0, self.yoffset)
         self.update()
 
@@ -70,16 +73,20 @@ class Slide(QWidget):
         p.end()
 
 
+def slides_enabled(settings):
+    return (settings.value("glass/slide_pages", True, type=bool)
+            and not settings.value("glass/reduced", False, type=bool))
+
+
 def select_side(win, index):
     stack = win.stack
     if getattr(stack, "slide", None):
         stack.slide.stop()
     enabled = (
-        index != win.home_index
+        not (index == win.home_index == stack.currentIndex())
         and stack.isVisible()
         and not win.ctrl.locked
-        and win.settings.value("glass/slide_pages", True, type=bool)
-        and not win.settings.value("glass/reduced", False, type=bool)
+        and slides_enabled(win.settings)
     )
     old = stack.currentWidget()
     outgoing = snapshot(old) if enabled and old is not None else None

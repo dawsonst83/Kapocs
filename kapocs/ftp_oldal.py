@@ -790,7 +790,8 @@ class ServerDialog(QDialog):
             self.err.setText("Add meg a szerver címét (pl. 192.168.1.10).")
             self.err.show()
             return
-        if not self.remember.isChecked():
+        from .ftp import wallet_id
+        if not self.remember.isChecked() or wallet_id(c) != wallet_id(self.server):
             c["secret"] = ""
         self.result_server, self.password = c, self.pw.text()
         self.accept()
@@ -1705,7 +1706,8 @@ class FtpPage(QWidget):
                                         + ftp_install_hint())
                 return None
             try:
-                s["secret"] = obscure(dlg.password)
+                from .ftp import store_secret
+                store_secret(s, obscure(dlg.password))
             except (OSError, subprocess.SubprocessError) as e:
                 QMessageBox.warning(self, APP_NAME, f"A jelszót nem sikerült elmenteni: {e}")
                 return None
@@ -1759,6 +1761,13 @@ class FtpPage(QWidget):
             QMessageBox.information(self, APP_NAME, "Az FTP / SFTP-hez telepíteni kell:\n\n" + ftp_install_hint()
                                     + "\n\nUtána indítsd újra a Kapocsot.")
             return
+        if s.get("secret") and not s["secret"].startswith("kwallet:"):
+            from .ftp import store_secret
+            try:
+                store_secret(s, s["secret"])
+                self._store()
+            except OSError as err:
+                QMessageBox.warning(self, APP_NAME, f"A mentett jelszó a régi helyén maradt. {err}")
         if not s.get("secret") and not password and s.get("user"):
             pw, ok = QInputDialog.getText(self.window(), s["name"], f"{s['user']}@{s['host']} jelszava:",
                                           QLineEdit.EchoMode.Password)

@@ -167,8 +167,9 @@ def test_lista_azonos_a_bovitmennyel():
     assert set(re.findall(r'"([^"]+)"', block)) == set(HOSTER_HOSTS)
 
 
-def test_mentes_es_folytatas_ujrainditas_utan(app, tmp, server):
-    """Újraindítás után a félkész .part fájlt a rendes letöltő folytatja (Range), a sütikkel."""
+@pytest.mark.parametrize("old_cookies", [True, False])
+def test_mentes_es_folytatas_ujrainditas_utan(app, tmp, server, old_cookies):
+    """Újraindítás után a félkész .part fájlt csak nyilvános címnél folytatjuk (Range)."""
     from kapocs.letoltes import DownloadManager
     from kapocs.fajltarhely import WebDownload
     store = os.path.join(tmp, "dl.json")
@@ -179,18 +180,30 @@ def test_mentes_es_folytatas_ujrainditas_utan(app, tmp, server):
                  done=100000, state="queued", source="fájltárhely", page="https://rapidgator.net/file/x",
                  cookies=[dict(name="sess", value="abc123", domain="127.0.0.1", path="/", hostOnly=True)],
                  web=True)
+    if not old_cookies:
+        entry["cookies"] = []
     with open(store, "w", encoding="utf-8") as f:
         json.dump([entry], f)
     _Handler.seen.clear()
     mgr = DownloadManager(store=store)
     item = mgr.items[0]
     assert isinstance(item, WebDownload) and item.page.endswith("/file/x")
+    if old_cookies:
+        app.processEvents()
+        assert item.state == "error" and item.needs_link and not item.cookies
+        assert not _Handler.seen
+        with open(path + ".part", "rb") as part:
+            assert part.read() == DATA[:100000]
+        with open(store) as saved:
+            assert "abc123" not in saved.read()
+        mgr.shutdown()
+        return
     assert _wait(app, lambda: item.state == "done")
     with open(path, "rb") as f:
         assert f.read() == DATA
     req = [s for s in _Handler.seen if s["path"].startswith("/fajl")][-1]
     assert req["range"] == "bytes=100000-"
-    assert "sess=abc123" in (req["cookie"] or "")
+    assert not req["cookie"]
     d = item.to_dict()
     assert d["web"] is True and d["page"]
     mgr.shutdown()

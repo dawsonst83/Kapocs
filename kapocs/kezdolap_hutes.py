@@ -421,7 +421,10 @@ class _CoolerControlController(QObject):
         return str(self.ctrl.settings.value("coolercontrol/url", DEFAULT_CC_URL) or DEFAULT_CC_URL)
 
     def _password(self) -> str:
-        return str(self.ctrl.settings.value("coolercontrol/password", DEFAULT_CC_PASS) or DEFAULT_CC_PASS)
+        if not hasattr(self, "_secret"):
+            from .biztonsag import wallet
+            self._secret = wallet(self.ctrl.settings) or DEFAULT_CC_PASS
+        return self._secret
 
     def _show_idle(self) -> bool:
         return bool(self.ctrl.settings.value("coolercontrol/show_idle", False, type=bool))
@@ -667,7 +670,11 @@ class _CoolerControlController(QObject):
             self._password(),
         )
         if ok and pw:
-            self.ctrl.settings.setValue("coolercontrol/password", pw)
+            from .biztonsag import wallet
+            self._secret = pw
+            if not wallet(self.ctrl.settings, pw):
+                from PyQt6.QtWidgets import QMessageBox
+                QMessageBox.warning(self.card, "KWallet", "Az új jelszó csak a jelenlegi munkamenetben használható.")
             self.client.configure(self._url(), pw)
             if retry_mode:
                 self._activate_mode(retry_mode)

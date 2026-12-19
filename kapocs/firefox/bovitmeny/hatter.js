@@ -4,23 +4,27 @@
 
 const HOST = "kapocs";
 const ignoreOnce = new Set();      // a Firefoxnak visszaadott linkek: ezeket nem vesszük át újra
-let enabled = true;
+let enabled = false;
 const requestFlags = new RequestFlags();   // szabalyok.js
 
 // A letöltés kérésének figyelése: amit a Kapocs nem tudna újra elkérni, azt megjelöljük.
 const WATCH = {urls: ["<all_urls>"], types: ["main_frame", "sub_frame", "other"]};
 browser.webRequest.onBeforeRequest.addListener(d => {
+  if (!enabled || d.incognito) return;
   if (d.method && d.method.toUpperCase() !== "GET") requestFlags.mark(d.requestId, d.url, "post");
 }, WATCH);
 browser.webRequest.onBeforeSendHeaders.addListener(d => {
-  if ((d.requestHeaders || []).some(h => h.name.toLowerCase() === "authorization")) {
+  if (!enabled || d.incognito) return;
+  if ((d.requestHeaders || []).some(h => ["authorization", "cookie"].includes(h.name.toLowerCase()))) {
     requestFlags.mark(d.requestId, d.url, "auth");
   }
 }, WATCH, ["requestHeaders"]);
 browser.webRequest.onAuthRequired.addListener(d => {
+  if (!enabled || d.incognito) return;
   requestFlags.mark(d.requestId, d.url, "auth");
 }, WATCH);
 browser.webRequest.onBeforeRedirect.addListener(d => {
+  if (!enabled || d.incognito) return;
   requestFlags.redirect(d.requestId, d.url, d.redirectUrl);
 }, WATCH);
 
@@ -64,12 +68,17 @@ async function cookiesFor(url, storeId) {
   }
 }
 
-async function handOver({url, filename = "", folder = "", referrer = "", storeId = ""}) {
-  const msg = {
-    action: "download", url, filename, folder, referrer,
-    ua: navigator.userAgent,
-    cookies: await cookiesFor(url, storeId)
-  };
+async function allowed(withCookies = false) {
+  if (!enabled) return false;
+  const policy = await browser.runtime.sendNativeMessage(HOST, {action: "policy"});
+  return enabled && policy && policy.ok && (!withCookies || policy.cookies === true);
+}
+
+async function handOver({url, filename = "", folder = "", storeId = "", withCookies = false}) {
+  const cookies = withCookies ? await cookiesFor(url, storeId) : [];
+  if (!enabled) throw new Error("Kikapcsolva");
+  const msg = {action: "download", protocol: 2, private: false, withCookies,
+               url, filename, folder, cookies, ua: navigator.userAgent};
   const reply = await browser.runtime.sendNativeMessage(HOST, msg);
   if (!reply || !reply.ok) {
     throw new Error((reply && reply.error) || "a Kapocs nem válaszolt");
@@ -77,22 +86,23 @@ async function handOver({url, filename = "", folder = "", referrer = "", storeId
 }
 
 browser.downloads.onCreated.addListener(async item => {
-  if (!enabled || item.incognito || !isWeb(item.url)) return;
+  if (!enabled || item.incognito !== false || !isWeb(item.url)) return;
   if (ignoreOnce.delete(item.url)) return;
   if (item.state !== "in_progress") return;
   const reason = keepInFirefox(item, requestFlags.forUrl(item.url));
   if (reason) {
-    console.info("Kapocs letöltő: a Firefoxnál marad –", reason, item.url);
+    console.info("Kapocs letöltő: a Firefoxnál marad –", reason);
     return;
   }
   try {
+    if (!await allowed()) return;
     await browser.downloads.cancel(item.id);
   } catch (e) {
     return;                                       // már kész vagy nem állítható meg: maradjon
   }
   const [folder, filename] = splitPath(item.filename);
   try {
-    await handOver({url: item.url, filename, folder, referrer: item.referrer || "",
+    await handOver({url: item.url, filename, folder,
                     storeId: item.cookieStoreId || ""});
     browser.downloads.erase({id: item.id}).catch(() => {});
   } catch (e) {
@@ -112,13 +122,22 @@ browser.menus.create({
   contexts: ["link", "image", "video", "audio"]
 });
 
+browser.menus.create({
+  id: "kapocs-sutik",
+  title: "Letöltés Kapoccsal és sütikkel (csak most)",
+  contexts: ["link"], targetUrlPatterns: ["https://*/*"]
+});
+
 browser.menus.onClicked.addListener(async (info, tab) => {
-  if (info.menuItemId !== "kapocs-letoltes") return;
+  if (!enabled || !tab || tab.incognito !== false ||
+      !["kapocs-letoltes", "kapocs-sutik"].includes(info.menuItemId)) return;
   const url = info.linkUrl || info.srcUrl;
-  if (!isWeb(url)) return;
+  const withCookies = info.menuItemId === "kapocs-sutik";
+  if (!isWeb(url) || (withCookies && !/^https:\/\//i.test(url))) return;
   try {
-    await handOver({url, referrer: info.pageUrl || "", storeId: (tab && tab.cookieStoreId) || ""});
+    if (!await allowed(withCookies)) return;
+    await handOver({url, withCookies, storeId: tab.cookieStoreId || ""});
   } catch (e) {
-    console.warn("Kapocs letöltő:", e);
+    console.warn("Kapocs letöltő: az átadás meghiúsult");
   }
 });

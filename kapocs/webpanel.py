@@ -1,5 +1,5 @@
 """A Kezdőlap aktív webkártyája az oldalsávból megnyitott nézet mellett."""
-from PyQt6.QtCore import QRectF
+from PyQt6.QtCore import QEasingCurve, QPoint, QPointF, QPropertyAnimation, QRectF
 from PyQt6.QtWidgets import QComboBox, QSizePolicy, QVBoxLayout
 
 from .common import GAP
@@ -20,6 +20,7 @@ class WebPanel(GlassFrame):
         self.owner = window
         self.home = window.home_page
         self.selected = None
+        self.slide = None
         self.card = None
         self.choices = QComboBox()
         self.choices.setAccessibleName("Webkártya a jobb oldalon")
@@ -66,6 +67,10 @@ class WebPanel(GlassFrame):
         card = self.card
         if card is None:
             return
+        if self.slide is not None:
+            self.slide.stop()
+            self.slide.deleteLater()
+            self.slide = None
         self.card = None
         dash = self.home.dash
         dash.panel_id = None
@@ -130,6 +135,9 @@ class WebPanel(GlassFrame):
         self.choices.setCurrentIndex(ids.index(self.selected))
         self.choices.setVisible(len(ids) > 1)
         card = home.web_cards[self.selected]
+        from .oldalvaltas import SLIDE_MS, slides_enabled
+        animate = (self.card is not None and self.card is not card and self.isVisible()
+                   and not self.owner.ctrl.locked and slides_enabled(self.owner.settings))
         if self.card is not card:
             self.release()
             self.card = card
@@ -142,3 +150,15 @@ class WebPanel(GlassFrame):
             card.show()
         self._apply_split_ratio(card)
         self.setVisible(not self.owner.ctrl.locked)
+        if animate:
+            self.box.activate()
+            self.choices.raise_()
+            self.slide = QPropertyAnimation(card, b"pos", self)
+            self.slide.setDuration(SLIDE_MS)
+            curve = QEasingCurve(QEasingCurve.Type.BezierSpline)
+            curve.addCubicBezierSegment(QPointF(1/3, 0), QPointF(2/3, 1), QPointF(1, 1))
+            self.slide.setEasingCurve(curve)
+            self.slide.setStartValue(card.pos() - QPoint(0, card.height()))
+            self.slide.setEndValue(card.pos())
+            self.slide.finished.connect(self.box.invalidate)
+            self.slide.start()

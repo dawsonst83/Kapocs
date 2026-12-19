@@ -612,7 +612,7 @@ class MainWindow(QMainWindow):
         sc(["Ctrl+Q"], ctrl.quit)
         sc(["F1"], ctrl.show_about)
         sc(["Ctrl+,"], lambda: ctrl.show_settings(self.current_tab()))
-        sc(["Alt+Home"], lambda: self.select(self.home_index))
+        sc(["Alt+Home"], lambda: select_side(self, self.home_index))
         sc(["Ctrl++", "Ctrl+="], lambda: self.zoom(0.1))
         sc(["Ctrl+-"], lambda: self.zoom(-0.1))
         sc(["Ctrl+0"], lambda: self.zoom(None))
@@ -1018,10 +1018,11 @@ class MainWindow(QMainWindow):
         for n, d in enumerate(drives):
             btn = SideButton(drive_icon_for(d), d.describe(), on_drop=lambda paths, d=d: self._drop_on_drive(d, paths),
                              parent=self.drive_box, label=f"{d.label}  {d.path}")
-            if d.external:
+            if d.external or d.usable:
                 btn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
                 btn.customContextMenuRequested.connect(
                     lambda pos, b=btn, drive=d: self._volume_menu(b, drive, pos))
+            if d.external:
                 if d.mounted:
                     btn.setToolTip(d.describe() + "\nJobb kattintás – Leválasztás, leállítás")
                 else:
@@ -1044,20 +1045,26 @@ class MainWindow(QMainWindow):
         if self.ctrl.locked:
             return
         menu = QMenu(self)
-        action = menu.addAction(lucide_icon("eject", "#5D6166"), "Leválasztás" if drive.mounted else "Csatolás")
-        stop = menu.addAction(lucide_icon("power", "#5D6166"),
-                              "Leválasztás és leállítás" if drive.mounted else "Leállítás (kihúzás előtt)")
-        for a in (action, stop):
-            a.setEnabled(drive.device not in self.external_volumes.jobs)
+        from .virusvizsgalat import start
+        action = stop = None
+        if drive.external:
+            action = menu.addAction(lucide_icon("eject", "#5D6166"), "Leválasztás" if drive.mounted else "Csatolás")
+            stop = menu.addAction(lucide_icon("power", "#5D6166"),
+                                  "Leválasztás és leállítás" if drive.mounted else "Leállítás (kihúzás előtt)")
+            for a in (action, stop):
+                a.setEnabled(drive.device not in self.external_volumes.jobs)
+        scan = menu.addAction(QIcon.fromTheme("security-high"), "Meghajtó vírusvizsgálata") if drive.usable else None
         chosen = menu.exec(button.mapToGlobal(pos))
         menu.deleteLater()
-        if chosen not in (action, stop) or self.ctrl.locked or drive not in self.drive_ids.values():
+        if chosen is None or chosen not in (action, stop, scan) or self.ctrl.locked or drive not in self.drive_ids.values():
             return
-        if drive.mounted:                        # közben nem cserélték-e ki alatta
+        if drive.external and drive.mounted:                        # közben nem cserélték-e ki alatta
             current = drive_device(drive.path)
             if not current or os.path.realpath(current) != drive.device:
                 return
-        if chosen is stop:
+        if chosen is scan:
+            start(self.ctrl, [drive.path])
+        elif chosen is stop:
             self.external_volumes.stop(drive.device, drive.label)
         else:
             self.external_volumes.operate(drive)

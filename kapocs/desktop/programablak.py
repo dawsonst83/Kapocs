@@ -313,6 +313,9 @@ function settle(window) {{
         if (current !== String(window.internalId) && {json.dumps(bool(service))}) return;
         if (tries <= 0 || Date.now() - since > 4000 || window.move || window.resize || window.minimized) return;
         const f = window.frameGeometry;
+        // A lefelé csúszó ablakot az indulási helyreigazítás se rántsa vissza.
+        if (f.x === pane.x && f.width === pane.width && f.height === pane.height &&
+            f.y < pane.y && f.y >= pane.y - pane.height) return;
         if (Math.abs(f.x - pane.x) < 4 && Math.abs(f.y - pane.y) < 4 &&
             (!window.resizeable || Math.abs(f.width - pane.width) < 4 && Math.abs(f.height - pane.height) < 4)) return;
         tries--;
@@ -623,7 +626,7 @@ class QuickWindows(QObject):
         self.web_buttons = {}                        # "web:" + kártyaazonosító → gomb, a programok előtt
         self.web_signature = None
         self.quiet_until = 0.0
-        self.switch_script = None
+        self.motion_scripts = []
         self.players = None
         if self.registered:
             self.players = PlayerWatcher(self)
@@ -737,15 +740,14 @@ class QuickWindows(QObject):
         self.later(60000, lambda: self.expire(token))
 
     def rescue(self, item):
-        """Pár másodperccel az indítás után: ha az ablak mégsem került a helyére, megkeresi és odateszi."""
-        tokens = [token for token, entry in self.entries.items() if entry["item"] is item]
-        if self.frame_pane is None or any(self.entries[token].get("framed") for token in tokens):
+        """Csak az indítás óta még nem azonosított ablakot keressük meg."""
+        entries = [entry for entry in self.entries.values() if entry["item"] is item]
+        if self.frame_pane is None or not entries:
             return
-        pane = QRect(self.frame_pane)
-        for token in tokens:
-            if self.entries[token]["id"] is not None:     # a még várakozó marad: lassan induló program is lehet
-                self.remove(token)
-        self.arm(item, pane, sweep=True)
+        # A csúszó vagy minimalizált ablak kereten kívül van, de a füle él.
+        if any(entry["id"] is not None or entry.get("framed") for entry in entries):
+            return
+        self.arm(item, QRect(self.frame_pane), sweep=True)
 
     def resize_windows(self, pane):
         """A már nyitott programok átméretezése, majd újra figyelése az új helyükön."""
@@ -800,6 +802,7 @@ for (const window of Array.from(workspace.windowList())) {{
         _unload(token)
 
     def close(self):
+        self.clear_motion()
         self.release_shortcuts()
         self.closed = True
         if self.players is not None:
@@ -854,11 +857,17 @@ for (const window of Array.from(workspace.windowList())) {{
         elif entry["id"] != window_id:
             return
         elif event == "closed":
-            self.later(0, lambda: self.remove(token) if token in self.entries else None)
+            def remove_closed():
+                if self.entries.get(token, {}).get("id") == window_id:
+                    self.remove(token)
+            self.later(0, remove_closed)
             return
         elif event == "active":
             if time.monotonic() >= self.quiet_until:      # webkártyára váltáskor a programok félreállnak
+                previous = self.active
                 self.active = token
+                if previous != token and previous in self.entries and entry.get("framed"):
+                    self.queue_slide(token, window_id)
         elif event in ("framed", "unframed"):
             entry["framed"] = event == "framed"
         self.refresh()
@@ -1011,6 +1020,84 @@ for (const window of Array.from(workspace.windowList()))
             home.home_scroll.ensureWidgetVisible(card, 0, 0)
         self.refresh()
 
+    def queue_slide(self, token, target):
+        # A fókuszváltás első Wayland-válasza visszaállíthatja a régi helyet.
+        def begin():
+            if self.active == token and self.entries.get(token, {}).get("id") == target:
+                self.slide_down(target)
+        self.later(60, begin)
+
+    def keep_motion(self, name):
+        # A KWin a betöltött szkriptek számából képez azonosítót.
+        # Középről törölve a következő egy még foglalt számot kaphat.
+        self.motion_scripts.append(name)
+        def expire():
+            if self.motion_scripts and self.motion_scripts[-1] == name:
+                self.clear_motion()
+        self.later(1000, expire)
+
+    def clear_motion(self):
+        while self.motion_scripts:
+            _unload(self.motion_scripts.pop())
+
+    def slide_down(self, target):
+        # Külön időzítő, hogy egy gyors újabb váltás ne hagyja félúton az ablakot.
+        from ..oldalvaltas import SLIDE_MS, slides_enabled
+        if self.window.ctrl.locked or self.frame_pane is None or not slides_enabled(self.window.ctrl.settings):
+            return
+        pane = self.frame_pane.adjusted(FRAME, FRAME, -FRAME, -FRAME)
+        name = "kapocs-quick-slide-" + uuid.uuid4().hex
+        source = f"""
+const win = Array.from(workspace.windowList()).find(w => String(w.internalId) === {json.dumps(target)});
+let slideTimer;
+if (win && win.moveable && !win.fullScreen && !win.minimized && typeof QTimer !== "undefined") {{
+    // A Qt frameGeometry élő érték lehet. A cél a panel rögzített helye.
+    const x = {pane.x()}, topY = {pane.y()}, width = {pane.width()}, height = {pane.height()};
+    // A bal oldali Slide.frame tükörképe. Felső monitorra ne lógjon át.
+    const screenTop = win.output.geometry.y;
+    const above = Array.from(workspace.screens || []).some(output => {{
+        const g = output.geometry;
+        return g.y < screenTop && g.y + g.height > topY - height &&
+               g.x < x + width && g.x + g.width > x;
+    }});
+    const distance = above ? Math.min(height, topY - screenTop) : height;
+    let y = topY;
+    function aligned() {{
+        if (!win || win.move || win.resize || win.fullScreen) return false;
+        const r = win.frameGeometry;
+        return Math.abs(r.x - x) <= 1 && Math.abs(r.y - y) <= 1 &&
+               r.width === width && r.height === height;
+    }}
+    if (aligned() && distance > 0) {{
+        const timer = slideTimer = new QTimer();
+        const start = Date.now();
+        function step() {{
+            if (!aligned()) {{
+                // Ha az ablakkezelő korlátozza az eltolást, ne maradjon félúton.
+                if (win && !win.move && !win.resize && !win.fullScreen) {{
+                    const r = win.frameGeometry;
+                    if (r.x === x && r.width === width && r.height === height &&
+                        r.y >= topY - distance && r.y < topY)
+                        win.frameGeometry = {{x:x, y:topY, width:width, height:height}};
+                }}
+                timer.stop();
+                return;
+            }}
+            const t = Math.max(0, Math.min(1, (Date.now() - start) / {SLIDE_MS}));
+            y = topY - Math.round(distance * (1 - t * t * (3 - 2 * t)));
+            win.frameGeometry = {{x:x, y:y, width:width, height:height}};
+            if (t >= 1) timer.stop();
+        }}
+        timer.interval = 16;
+        timer.timeout.connect(step);
+        timer.start();
+        step();
+    }}
+}}
+"""
+        if _run_script(name, source):
+            self.keep_motion(name)
+
     def activate(self, token, *, keep_focus=False):
         if str(token).startswith("web:"):
             self.show_web(token[4:])
@@ -1023,11 +1110,9 @@ for (const window of Array.from(workspace.windowList()))
         target = entry["id"]
         window_id = json.dumps(target)
         name = "kapocs-quick-switch-" + uuid.uuid4().hex
-        if self.switch_script is not None:          # az előző váltás utóellenőrzése ne szóljon bele az újba
-            _unload(self.switch_script)
-            self.switch_script = None
         # a Kapocsra kattintás maga is ablakváltás a KWinnek: ha az elvitte a fókuszt, újra előhozza
         check = "" if keep_focus else """
+    let activated = workspace.activeWindow === window;
     const timers = [];
     if (typeof QTimer !== "undefined") for (const ms of [80, 250]) {
         const timer = new QTimer();
@@ -1036,10 +1121,11 @@ for (const window of Array.from(workspace.windowList()))
         timer.timeout.connect(function () {
             timer.stop();
             const active = workspace.activeWindow;
-            if (!active || String(active.internalId) !== String(window.internalId)) {
+            if (!active || active.desktopWindow || (!activated && active === previousWindow)) {
                 window.minimized = false;
                 workspace.raiseWindow(window);
                 workspace.activeWindow = window;
+                activated = workspace.activeWindow === window;
             }
         });
         timer.start();
@@ -1047,20 +1133,18 @@ for (const window of Array.from(workspace.windowList()))
         source = f"""
 const window = Array.from(workspace.windowList()).find(candidate => String(candidate.internalId) === {window_id});
 if (window) {{
+    const previousWindow = workspace.activeWindow;
     window.minimized = false;
     {"workspace.raiseWindow(window);" if keep_focus else "workspace.activeWindow = window;"}{check}
 }}
 """
         if _run_script(name, source):
-            self.switch_script = name
+            self.keep_motion(name)
+            previous = self.active
             self.active = token
+            if token != previous and previous in self.entries:
+                self.queue_slide(token, target)
             self.refresh()
-            self.later(1000, lambda: self.end_switch(name))
-
-    def end_switch(self, name):
-        if self.switch_script == name:
-            self.switch_script = None
-            _unload(name)
 
 
 def webcard_column(window):

@@ -8,6 +8,7 @@ from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .torrent import *  # noqa: F401,F403
 import html
+from . import biztonsag as security
 from .video import *  # noqa: F401,F403
 
 from urllib.parse import unquote as _unquote
@@ -233,6 +234,34 @@ def parse_total(status: int, content_length, content_range: str, offset: int) ->
 
 
 # ---------------------------------------------------------------- egy letöltés
+def _public_address(url):
+    address = QUrl(url)
+    return address.adjusted(QUrl.UrlFormattingOption.RemoveUserInfo |
+                            QUrl.UrlFormattingOption.RemoveQuery |
+                            QUrl.UrlFormattingOption.RemoveFragment).toString()
+
+
+def _protect_history(d):
+    """Csak a mentett példányt módosítja. Csonkított címet sosem kérünk le újra."""
+    raw = d.get("url") or ""
+    address = QUrl(raw)
+    sensitive = (d.get("needs_link") or d.get("cookies") or address.hasQuery()
+                 or address.hasFragment() or address.userInfo())
+    d.update(cookies=[], referrer="")
+    if d.get("page"):
+        d["page"] = _public_address(d["page"])
+    if sensitive or (d.get("source") == "firefox" and d.get("state") == "done"):
+        address.setUserInfo("")
+        address.setPath("/")
+        d["url"] = _public_address(address.toString())
+        d["needs_link"] = True
+        d["note"] = ""
+        if d.get("state") != "done":
+            d.update(state="error", error="Az adatok védelmében új letöltési link szükséges.")
+        else:
+            d["error"] = ""
+
+
 class Download(QObject):
     changed = pyqtSignal(object)
 
@@ -255,6 +284,9 @@ class Download(QObject):
         self.referrer = str(kw.get("referrer") or "")
         self.ua = str(kw.get("ua") or "")
         self.cookies = list(kw.get("cookies") or [])
+        self.needs_link = bool(kw.get("needs_link"))
+        self._had_cookies = bool(self.cookies)
+        self.nam = None
         self.added = float(kw.get("added") or time.time())
         self.ended = float(kw.get("ended") or 0)
         self.source = str(kw.get("source") or "")
@@ -288,11 +320,20 @@ class Download(QObject):
 
     def to_dict(self) -> dict:
         d = {f: getattr(self, f) for f in self.FIELDS}
-        if self.state == "done":
-            d["cookies"] = []                 # kész letöltésnél már nem kell
+        if self.needs_link or self._had_cookies:
+            d["needs_link"] = True
         if self.state == "running":
             d["state"] = "queued"             # újraindításkor folytatja
+        _protect_history(d)
         return d
+
+    def _forget_session(self):
+        self._had_cookies = self._had_cookies or bool(self.cookies)
+        self.cookies = []
+        self.referrer = ""
+        if self.nam is not None:
+            self.nam.deleteLater()
+            self.nam = None
 
     def eta(self) -> float:
         if self.speed <= 0 or not self.total:
@@ -310,6 +351,9 @@ class Download(QObject):
         if self.reply is not None:
             return
         self._retry_timer.stop()
+        if self.needs_link:
+            self.state = "error"
+            return
         req = QNetworkRequest(QUrl(self.url))
         req.setAttribute(QNetworkRequest.Attribute.RedirectPolicyAttribute,
                          QNetworkRequest.RedirectPolicy.NoLessSafeRedirectPolicy)
@@ -318,7 +362,10 @@ class Download(QObject):
             req.setHeader(QNetworkRequest.KnownHeaders.UserAgentHeader, self.ua)
         if self.referrer and valid_url(self.referrer):
             req.setRawHeader(b"Referer", self.referrer.encode("utf-8", "ignore"))
-        self.mgr.add_cookies(self.cookies)
+        if self.nam is None:
+            self.nam = QNetworkAccessManager(self)
+            self.nam.setCookieJar(QNetworkCookieJar(self.nam))
+            self.mgr.add_cookies(self.nam.cookieJar(), self.cookies)
         offset = 0
         if self.part and os.path.isfile(self.part):
             offset = os.path.getsize(self.part)
@@ -331,7 +378,7 @@ class Download(QObject):
         self._samples.clear()
         self._samples.append((time.monotonic(), self.done))
         self._head = False
-        self.reply = self.mgr.nam.get(req)
+        self.reply = self.nam.get(req)
         self.reply.metaDataChanged.connect(self._meta)
         self.reply.readyRead.connect(self._read)
         self.reply.finished.connect(self._finished)
@@ -541,7 +588,6 @@ class Download(QObject):
         if not self.total:
             self.total = self.done
         self.state, self.error, self.ended = "done", "", time.time()
-        self.cookies = []
         self.mgr.item_done(self)
 
     def _retry_now(self):
@@ -573,6 +619,8 @@ class Download(QObject):
             self.reply.abort()                          # a _finished menti a helyzetet
 
     def resume_(self):
+        if self.needs_link:
+            return
         if self.state in ("paused", "error", "waiting"):
             self._retry_timer.stop()
             self.retries = 0
@@ -582,6 +630,7 @@ class Download(QObject):
 
     def cancel(self):
         self._retry_timer.stop()
+        self._forget_session()
         if self.reply is not None:
             self.state = "cancelled"
             self.reply.abort()
@@ -659,8 +708,6 @@ class DownloadManager(QObject):
         super().__init__(parent)
         self.store = store
         self._backup_needed = False
-        self.nam = QNetworkAccessManager(self)
-        self.nam.setCookieJar(QNetworkCookieJar(self.nam))
         self.items = []                  # a legújabb elöl
         self._torrents = None            # a libtorrent munkamenet (csak ha van torrent)
         self.reserved = set()
@@ -687,6 +734,7 @@ class DownloadManager(QObject):
         except (OSError, ValueError):
             data = None
         self._backup_needed = not isinstance(data, list)
+        migrate = False
         for d in data if isinstance(data, list) else []:
             if not isinstance(d, dict):
                 self._backup_needed = True
@@ -698,9 +746,19 @@ class DownloadManager(QObject):
                     self._backup_needed = True
                     d[key] = 0
             try:
+                if d.get("kind") not in ("video", "torrent") and valid_url(d.get("url")):
+                    before = d.copy()
+                    _protect_history(d)
+                    migrate |= before != d
+                previous = len(self.items)
                 self._restore_item(d)
+                if len(self.items) > previous and isinstance(d.get("scan"), str) and d["scan"] in security.SCAN_TEXT:
+                    self.items[-1].scan_state = d["scan"]
             except (TypeError, ValueError, OverflowError):
                 self._backup_needed = True
+
+        if migrate and not self._backup_needed:
+            self.save()
 
     def _restore_item(self, d):
         if isinstance(d, dict) and d.get("kind") == "torrent":
@@ -796,7 +854,13 @@ class DownloadManager(QObject):
 
     def save(self):
         self._save_timer.stop()
-        data = [d.to_dict() for d in self.items if d.state != "cancelled"]
+        data = []
+        for item in self.items:
+            if item.state != "cancelled":
+                entry = item.to_dict()
+                if getattr(item, "scan_state", "") in security.SCAN_TEXT:
+                    entry["scan"] = item.scan_state
+                data.append(entry)
         try:
             os.makedirs(os.path.dirname(self.store), exist_ok=True)
             if self._backup_needed:
@@ -840,8 +904,8 @@ class DownloadManager(QObject):
         self.reserved.discard(path)
 
     # --- sütik (a Firefoxból: csak az adott letöltéshez, a lemezre a Kapocs nem írja ki külön)
-    def add_cookies(self, cookies):
-        jar = self.nam.cookieJar()
+    @staticmethod
+    def add_cookies(jar, cookies):
         for c in cookies or []:
             try:
                 name, value = str(c.get("name", "")), str(c.get("value", ""))
@@ -953,6 +1017,15 @@ class DownloadManager(QObject):
         self.save_soon()
 
     def item_done(self, item):
+        if isinstance(item, Download):
+            if item.state == "done":
+                public = item.to_dict()
+                if public.get("needs_link"):
+                    item.url = public["url"]
+                    item.needs_link = True
+                    if hasattr(item, "page"):
+                        item.page = public.get("page", "")
+            item._forget_session()
         if item.state == "done":
             self.release_path(item.path)
             self.completed.emit(item)
@@ -1095,7 +1168,7 @@ def signed_extension() -> str:
     def version(path):
         suffix = os.path.basename(path)[:-4].rsplit("-", 1)[-1]
         return tuple(int(part) for part in suffix.split(".") if part.isdigit())
-    return max(xpis, key=version, default="")
+    return max((x for x in xpis if version(x) >= (1, 2, 0)), key=version, default="")
 
 
 def parse_download_command(data: bytes):
@@ -1330,7 +1403,8 @@ class DownloadCard(QFrame):
     def refresh(self):
         d = self.item
         self.title.setText(getattr(d, "final_name", "") or d.name or name_from_url(d.url) or d.url)
-        self.title.setToolTip(plain_html(self.title.text() + "\n" + url_tooltip(d.url)))
+        hint = "" if getattr(d, "needs_link", False) else url_tooltip(d.url)
+        self.title.setToolTip(plain_html(self.title.text() + "\n" + hint))
         if d.state == "done":
             self.bar.setRange(0, 1000)
             self.bar.setValue(1000)
@@ -1369,12 +1443,17 @@ class DownloadCard(QFrame):
                 parts.append(size)
         if d.note and d.state != "done":
             parts.append(d.note)
+        if getattr(d, "scan_state", "") in security.SCAN_TEXT:
+            parts.insert(0, security.SCAN_TEXT[d.scan_state])
         self.detail.setText("  ·  ".join(p for p in parts if p))
         self.detail.setToolTip(self.detail.text())
         done = d.state == "done"
-        self.pause_btn.setEnabled(d.state != "cancelled")
+        self.pause_btn.setEnabled((done and not security.blocked(d)) or (not done and d.state != "cancelled" and not getattr(d, "needs_link", False)))
         self.pause_btn.setText("Megnyitás" if done else "Szünet" if d.active
                                else "Újra" if d.state == "error" and not d.done else "Folytatás")
+        if done and getattr(d, "scan_state", "") == "error":
+            self.pause_btn.setEnabled(True)
+            self.pause_btn.setText("Új vizsgálat")
         self.folder_btn.setEnabled(bool(d.folder))
         share = self.bar.percentage()
         self.info.set_texts(*((f"{share}%  ·  ↓ Letöltve: {human_size(d.done)}", f"{share}%")
@@ -1466,6 +1545,12 @@ class DownloadCard(QFrame):
             d.resume_()
 
     def _open(self):
+        if security.blocked(self.item):
+            if self.item.scan_state == "error" and getattr(self.page.ctrl, "scanner", None):
+                self.page.ctrl.scanner.submit(self.item.path, self.item, manual=True)
+            else:
+                QMessageBox.warning(self, "ClamAV", security.SCAN_TEXT[self.item.scan_state])
+            return
         if os.path.exists(self.item.path):
             open_file(self.item.path)
         else:
@@ -1499,6 +1584,9 @@ class DownloadCard(QFrame):
             self._ctx_pos = None
 
     def _menu(self):
+        if security.blocked(self.item):
+            QMessageBox.warning(self, "ClamAV", security.SCAN_TEXT[self.item.scan_state])
+            return
         m = QMenu(self)
         p = self.item.path
         ctrl = self.page.ctrl
@@ -1514,7 +1602,7 @@ class DownloadCard(QFrame):
         if self.item.checksum and self.item.state == "done":
             m.addAction("Ellenőrzés újra", lambda: self.page.mgr.verify(self.item))
         m.addSeparator()
-        if ctrl is not None and self.item.state == "done" and os.path.exists(p):
+        if ctrl is not None and self.item.state == "done" and not security.blocked(self.item) and os.path.exists(p):
             m.addAction("Küldés közeli eszközre…", lambda: ctrl.handle_command("send-nearby", [p]))
             m.addAction("Küldés távolra (kóddal)", lambda: ctrl.handle_command("send-remote", [p]))
             m.addSeparator()
@@ -1523,7 +1611,8 @@ class DownloadCard(QFrame):
             m.addAction(lucide_icon("globe", "#5D6166"), "Fájltárhely-oldal megnyitása",
                         lambda: self.page.open_hoster(page))
             m.addSeparator()
-        m.addAction("Link másolása", lambda: QApplication.clipboard().setText(page or self.item.url))
+        if not getattr(self.item, "needs_link", False):
+            m.addAction("Link másolása", lambda: QApplication.clipboard().setText(page or self.item.url))
         m.exec(self._menu_pos())
 
     def _close(self):
@@ -1610,11 +1699,13 @@ class TorrentCard(DownloadCard):
             parts.append(d.error or "Hiba")
         elif d.state == "cancelled":
             parts.append("Megszakítva")
+        if getattr(d, "scan_state", "") in security.SCAN_TEXT:
+            parts.insert(0, security.SCAN_TEXT[d.scan_state])
         self.detail.setText("  ·  ".join(p for p in parts if p))
         answer = {"ok": "A tracker elfogadta a jelentkezést.", "wait": "A tracker még nem válaszolt.",
                   "error": "A tracker válasza: " + (d.tracker_text or "nem érhető el")}.get(d.tracker, "")
         self.detail.setToolTip(html.escape(self.detail.text()) + (f"<br>{html.escape(answer)}" if answer else ""))
-        self.pause_btn.setEnabled(d.state != "cancelled")
+        self.pause_btn.setEnabled(d.state != "cancelled" and not (d.state == "done" and security.blocked(d)))
         known = [f"{now}" + (f" / {swarm}" if swarm > now else "")
                  for now, swarm in ((d.seeds, d.swarm_seeds), (d.peers, d.swarm_peers))]
         self.info.set_texts(f"Feltöltők: {known[0]}  ·  Letöltők: {known[1]}  ·  ↓ Letöltve: {human_size(d.done)}  ·  "
@@ -1654,7 +1745,7 @@ class TorrentCard(DownloadCard):
             m.addAction("Magnet link másolása", lambda: QApplication.clipboard().setText(d.url))
         if d.has_meta and d.num_files > 1 and d.state in ("running", "paused"):
             m.addAction("Fájlok kiválasztása…", lambda: self.page.choose_files(d, initial=False))
-        if ctrl is not None and d.complete and os.path.exists(d.path):
+        if ctrl is not None and d.complete and not security.blocked(d) and os.path.exists(d.path):
             m.addSeparator()
             m.addAction("Küldés közeli eszközre…", lambda: ctrl.handle_command("send-nearby", [d.path]))
             m.addAction("Küldés távolra (kóddal)", lambda: ctrl.handle_command("send-remote", [d.path]))
@@ -1701,7 +1792,7 @@ class VideoCard(DownloadCard):
         m = QMenu(self)
         p = self.item.path
         ctrl = self.page.ctrl
-        if ctrl is not None and self.item.state == "done" and os.path.exists(p):
+        if ctrl is not None and self.item.state == "done" and not security.blocked(self.item) and os.path.exists(p):
             m.addAction("Küldés közeli eszközre…", lambda: ctrl.handle_command("send-nearby", [p]))
             m.addAction("Küldés távolra (kóddal)", lambda: ctrl.handle_command("send-remote", [p]))
             m.addSeparator()
@@ -2002,6 +2093,8 @@ class DownloadsPage(QWidget):
 
     # --- kibontás a kártyáról
     def extract(self, item, password=None):
+        if security.blocked(item):
+            return
         from .archivum import is_archive
         from .fajlkezelo import FileOps
         if self._extracting is not None:

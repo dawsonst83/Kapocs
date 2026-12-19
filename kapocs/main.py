@@ -1,5 +1,6 @@
 """A vezérlő (tálca, értesítések, küldések összehangolása) és az indítás."""
 import html
+from . import biztonsag as security
 import subprocess
 
 from .common import *  # noqa: F401,F403
@@ -97,8 +98,19 @@ class Controller:
         self.web = WebCompanion(self, DATA_DIR)
         # letöltéskezelő (a Firefox-bővítménytől vagy kézzel); a félbemaradtakat folytatja
         self.downloads_icon = mac_tile_icon("download", "#6366F1")
+        self.scanner = security.Scanner(self)
         self.downloads = DownloadManager(app)
+        self.retention_timer = QTimer(app)
+        self.retention_timer.timeout.connect(lambda: security.expire(self.settings, self.downloads))
+        self.retention_timer.start(3600000)
+        security.expire(self.settings, self.downloads)
         self.downloads.completed.connect(self.on_download_done)
+        for item in self.downloads.items:
+            if getattr(item, "scan_state", "") == "pending":
+                if self.scanner.enabled() and item.path and os.path.exists(item.path):
+                    self.scanner.submit(item.path, item)
+                else:
+                    item.scan_state = "error"
         self.downloads.verified.connect(self.on_download_verified)
         if not os.environ.get("KAPOCS_NO_FIREFOX_HOST"):     # a próbák ne írják át a valódit
             install_firefox_host()
@@ -184,7 +196,7 @@ class Controller:
         self.app.installEventFilter(self.idle)
         self.idle_timer = QTimer()
         self.idle_timer.timeout.connect(self._check_idle)
-        self.idle_timer.start(30000)
+        self.idle_timer.start(5000)
         if self.opt("show_nearby", True):
             self.start_nearby()
 
@@ -350,6 +362,7 @@ class Controller:
 
             def done():
                 if dl.state() == QWebEngineDownloadRequest.DownloadState.DownloadCompleted:
+                    self.scanner.submit(os.path.join(dl.downloadDirectory(), dl.downloadFileName()))
                     self._notify("Letöltés kész", dl.downloadFileName(), self.app_icon, 4000)
 
             dl.isFinishedChanged.connect(done)
@@ -381,9 +394,10 @@ class Controller:
             item = self.downloads.add(**dl)
         except (ValueError, TypeError):
             return
-        self._notify("Kapocs letölti", item.name or item.url, self.downloads_icon, 3000)
+        self._notify("Kapocs letölti", item.name or urlsplit(item.url).hostname or "Letöltés", self.downloads_icon, 3000)
 
     def on_download_done(self, item):
+        self.scanner.submit(item.path, item)
         peer = "torrent" if getattr(item, "kind", "") == "torrent" else (urlsplit(item.url).hostname or "")
         record_transfer("letoltes", "in", item.name, peer, item.path)
         self._notify("Letöltés kész", item.name, self.downloads_icon, 5000)
@@ -463,6 +477,8 @@ class Controller:
         self.ls_core = LocalSendCore(self.ls_alias(), save_dir(), DATA_DIR, self.ls_bridge)
         self.ls_core.trusted = set(self.trusted_devices())
         self.ls_core.trusted_ips = self.trusted_ips()
+        self.ls_core.policy = security.device_policy(self.settings)
+        self.ls_core.deny_unknown = self.settings.value("security/unknown", False, type=bool)
         self.ls_core.start()
         self.window.nearby_page.clear_devices()
         self.window.nearby_page.refresh()
@@ -507,6 +523,11 @@ class Controller:
 
     def on_ls_incoming(self, req: LSRequest):
         """Valaki küldeni szeretne – megkérdezzük a felhasználót."""
+        if self.locked:
+            req.accepted = False
+            req.event.set()
+            security.event("Zárolás alatt érkező fájlkérés elutasítva")
+            return
         names = [i["name"] for i in req.items]
         shown = "\n".join("•  " + n for n in names[:8])
         if len(names) > 8:
@@ -525,7 +546,7 @@ class Controller:
                                              "jelentkezik. Ez routercsere vagy új wifi után megszokott; idegen "
                                              "hálózaton légy óvatos." if req.moved else "")))
         trust = None
-        if req.verified:
+        if req.verified and str(req.sender.fingerprint).upper() not in self.trusted_devices():
             trust = QCheckBox("Ettől az eszköztől mindig fogadd el, kérdés nélkül")
             box.setCheckBox(trust)
         yes = box.addButton("Elfogadás", QMessageBox.ButtonRole.AcceptRole)
@@ -537,7 +558,8 @@ class Controller:
         timer.timeout.connect(box.reject)
         timer.start(LS_ACCEPT_TIMEOUT * 1000)
         box.exec()
-        req.accepted = box.clickedButton() == yes
+        req.accepted = box.clickedButton() == yes and not self.locked
+        security.event("Fájlfogadás jóváhagyva" if req.accepted else "Fájlfogadás elutasítva")
         req.trust = req.accepted and trust is not None and trust.isChecked()
         req.event.set()
 
@@ -562,6 +584,8 @@ class Controller:
             {k: v for k, v in self.trusted_ips().items() if k in d}))
         if self.ls_core is not None:
             self.ls_core.trusted = set(d)
+            self.ls_core.policy = security.device_policy(self.settings)
+            self.ls_core.deny_unknown = self.settings.value("security/unknown", False, type=bool)
 
     def on_ls_trust_added(self, dev):
         ips = self.trusted_ips()
@@ -583,7 +607,7 @@ class Controller:
             self.ls_core.download_dir = save_dir()
 
     def on_ls_text(self, sender, text, trusted=False):
-        if trusted and self.opt("clip_auto", True):
+        if trusted and not self.locked and self.opt("clip_auto", True):
             QApplication.clipboard().setText(text)        # megbízható eszközről: egyenesen a vágólapra
             preview = "" if self.locked else f": {text[:80]}"
             self._notify("Vágólapra került", f"{sender.alias}{preview}", self.app_icon, 5000)
@@ -625,7 +649,7 @@ class Controller:
                 if is_magnet(src) or is_torrent_file(src):
                     self.window.downloads_page.add_torrent(src)
         else:
-            self.show_window()
+            self.show_window(launch=cmd == "show")
 
     # --- képernyőkép a telefonra (tálcamenü, Telefon oldal, vagy gyorsbillentyű: kapocs --kepernyokep)
     def screenshot_to_phone(self, region=False):
@@ -731,6 +755,8 @@ class Controller:
             card.on_progress(s.received(), s.total)
 
     def on_ls_recv_done(self, s, ok, msg):
+        for path in s.results:
+            self.scanner.submit(path)
         card = self.recv_cards.pop(s.sid, None)
         if card is not None and not sip.isdeleted(card):
             card.results = list(s.results)
@@ -822,9 +848,10 @@ class Controller:
             else:
                 self.show_window()
 
-    def show_window(self, index=None):
-        first = not getattr(self, "_intro_done", False)
-        self._intro_done = True
+    def show_window(self, index=None, *, launch=False):
+        opening = index is None and (launch or not self.window.isVisible() or self.window.isMinimized())
+        if opening and not self.locked and self.opt("start_home", True):
+            index = self.window.home_index
         if not getattr(self, "_changes_shown", False) and not self.locked:
             self._changes_shown = True
             QTimer.singleShot(700, self.show_changes_if_updated)
@@ -844,11 +871,20 @@ class Controller:
                 self.window.windowState() & ~Qt.WindowState.WindowMinimized)
             self.window.raise_()
             self.window.activateWindow()
-        if first and not self.locked and self.opt("intro", True) and not os.environ.get("KAPOCS_NO_INTRO"):
+        if opening:
+            if self.locked:
+                self._intro_pending = True
+            else:
+                self._play_intro()
+
+    def _play_intro(self):
+        from .intro import Szetcsuszas
+        if any(layer.isVisible() for layer in self.window.findChildren(Szetcsuszas)):
+            return
+        if self.opt("intro", True) and not os.environ.get("KAPOCS_NO_INTRO"):
             from .prizma import play_home, options
             if not options(self.settings)[2]:
                 if self.settings.value("glass/classic_intro", False, type=bool):
-                    from .intro import Szetcsuszas
                     Szetcsuszas.play(self.window, self.window.central, sound=self.opt("intro_sound", True))
                 elif self.opt("glass", True) and self.window.stack.currentIndex() == self.window.home_index:
                     play_home(self.window, self.settings)
@@ -922,9 +958,16 @@ class Controller:
         if not self.lock_enabled():
             return
         self.locked = True
+        from PyQt6 import sip
+        dialog = getattr(self, "manual_scan", None)
+        if dialog is not None and not sip.isdeleted(dialog):
+            dialog.hide()
+        security.event("Kapocs zárolva")
         self.window.set_locked(True)
 
     def unlock(self):
+        security.event("Sikeres feloldás")
+        self.idle.last = time.monotonic()
         self.locked = False
         self.window.set_locked(False)
         self.window.select(self.window.home_index if self.opt("start_home", True)
@@ -933,6 +976,10 @@ class Controller:
             self._changes_shown = True
             QTimer.singleShot(500, self.show_changes_if_updated)
         pc, self.pending_cmd = getattr(self, "pending_cmd", None), None
+        if getattr(self, "_intro_pending", False):
+            self._intro_pending = False
+            if not pc and self.window.isVisible():
+                self._play_intro()
         if pc:
             QTimer.singleShot(300, lambda: self.handle_command(*pc))
         pending, self.pending_texts = self.pending_texts, []
@@ -963,6 +1010,8 @@ class Controller:
         self.updater.check(install=False)
 
     def on_update_result(self, state, version, msg):
+        if state in ("installed", "error", "blocked"):
+            security.event("Frissítés telepítve" if state == "installed" else "Frissítés sikertelen vagy elutasítva")
         from .frissites import version_tuple
         if state == "available" and version_tuple(version) <= version_tuple(APP_VERSION):
             state = "latest"
@@ -1069,9 +1118,28 @@ class Controller:
     def desktop_possible(self) -> bool:
         return bool(self.desktop_area) or _desktop_possible(self.app)
 
-    def _restart_now(self):
+    def request_restart(self):
+        if self.locked or self.quitting:
+            return
+        if not confirm(self._dialog_parent(), "Újraindítod a Kapocs alkalmazást?\n"
+                       "A beállításaid megmaradnak. A megnyitott weboldalakon a nem mentett adatok elveszhetnek."):
+            return
+        if self.locked or self.quitting:
+            return
+        from PyQt6 import sip
+        scan = getattr(self, "manual_scan", None)
+        scanning = scan is not None and not sip.isdeleted(scan) and scan.running
+        if scanning or self.updater.busy or self.restart_pending or self.update_on_exit or self.power_after or self._busy():
+            self._notify("A Kapocs most nem indítható újra",
+                         "Folyamatban lévő művelet vagy nyitott VPN-ablak miatt próbáld meg később.",
+                         self.app_icon, 6000)
+            return
+        self.settings.sync()
+        self._restart_now(manual=True)
+
+    def _restart_now(self, *, manual=False):
         self.restart_pending = False
-        restart_app(show=self.window.isVisible(), drop_mode=self.mode_changed)     # tálcán futott: rejtve is marad
+        restart_app(show=manual or self.window.isVisible(), drop_mode=self.mode_changed, manual=manual)
         self.quitting = True
         if not self.desktop_area:
             self.window.settings.setValue("geometry", self.window.saveGeometry())
@@ -1284,19 +1352,23 @@ def main():
     desktop_area, explicit_desktop = choose_area(desktop_area, force_window, mode, _desktop_possible(app), cmd)
 
     # Csak egy példány fusson: ha már fut, annak adjuk át a feladatot
-    sock = QLocalSocket()
-    sock.connectToServer(APP_ID)
-    if sock.waitForConnected(300):
-        if explicit_desktop and cmd == "show":
-            sock.disconnectFromServer()
-            print("A Kapocs már fut. Váltáshoz lépj ki belőle a tálcaikon menüjében.", file=sys.stderr)
-            return 1
-        sock.write(json.dumps({"cmd": cmd, "paths": paths}).encode("utf-8"))
-        sock.flush()
-        sock.waitForBytesWritten(1000)
-        sock.disconnectFromServer()
-        return 0
+    from . import helyi_kapcsolat
+    try:
+        if helyi_kapcsolat.send(json.dumps({"cmd": cmd, "paths": paths}).encode()):
+            if explicit_desktop and cmd == "show":
+                print("A Kapocs már fut. Váltáshoz lépj ki belőle a tálcaikon menüjében.", file=sys.stderr)
+                return 1
+            return 0
+    except (OSError, ValueError) as error:
+        print(str(error), file=sys.stderr)
+        return 1
 
+    from PyQt6.QtCore import QLockFile
+    instance_lock = QLockFile(str(helyi_kapcsolat.directory() / "instance.lock"))
+    instance_lock.setStaleLockTime(0)
+    if not instance_lock.tryLock():
+        print("A Kapocs már indul vagy fut.", file=sys.stderr)
+        return 1
     desktop_runtime = desktop_attach = None
     desktop_error = ""
     if desktop_area:
@@ -1324,28 +1396,16 @@ def main():
             ctrl._dialog_parent(), APP_NAME, "A háttérként futó mód nem indítható, ezért a Kapocs most ablakban nyílt meg."
             f"\nEllenőrizd a telepítő --desktop opcióját.\n\n{desktop_error}"))
 
-    QLocalServer.removeServer(APP_ID)
     server = QLocalServer()
-    # csak a saját felhasználó csatlakozhat (a socket 0700-as jogot kap)
     server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
-    server.listen(APP_ID)
 
-    def on_connection():
-        conn = server.nextPendingConnection()
-        if conn is None:
-            return
-        data = b""
-        if conn.waitForReadyRead(1000):
-            data = bytes(conn.readAll())
-            while conn.waitForReadyRead(100):
-                data += bytes(conn.readAll())
-        conn.disconnectFromServer()
+    def dispatch(data):
         dl = parse_download_command(data)
         if dl is not None:
             ctrl.handle_download(dl)          # a Firefox-bővítménytől (kapocs/firefox_host.py)
         else:
             ctrl.handle_command(*parse_command(data or b"show"))
-    server.newConnection.connect(on_connection)
+    helyi_kapcsolat.listen(server, dispatch, lambda: security.event("Helyi kérés elutasítva"))
 
     if cmd != "show":
         QTimer.singleShot(300, lambda: ctrl.handle_command(cmd, paths))

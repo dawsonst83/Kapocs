@@ -116,6 +116,23 @@ def test_oldalvaltas_es_gyors_kattintas(shared_ctrl, app):
         slide = win.stack.slide
         slide.frame(.25)
         assert 0 < win.downloads_page.y() < win.stack.height()
+        win.home_btn.click()
+        assert win.downloads_page.y() == 0
+        assert win.stack.currentWidget() is win.home_page
+        win.stack.slide.frame(.25)
+        assert 0 < win.home_page.y() < win.stack.height()
+        win.stack.slide.frame(1.2)
+        assert win.stack.slide is None and win.home_page.y() == 0
+        win.home_btn.click()
+        assert win.stack.slide is None
+        from PyQt6.QtGui import QKeySequence, QShortcut
+        win.select(win.downloads_index)
+        next(sc for sc in win.findChildren(QShortcut) if sc.key() == QKeySequence("Alt+Home")).activated.emit()
+        assert win.stack.currentWidget() is win.home_page
+        win.stack.slide.frame(.25)
+        assert 0 < win.home_page.y() < win.stack.height()
+        win.downloads_btn.click()
+        assert win.home_page.y() == 0
         win.clean_btn.click()
         assert win.downloads_page.y() == 0
         win.stack.slide.frame(1.2)
@@ -123,9 +140,96 @@ def test_oldalvaltas_es_gyors_kattintas(shared_ctrl, app):
         win.settings.setValue("glass/reduced", True)
         win.downloads_btn.click()
         assert win.stack.slide is None
+        win.home_btn.click()
+        assert win.stack.slide is None and win.home_page.y() == 0
     finally:
         if previous is None:
             win.settings.remove("glass/reduced")
         else:
             win.settings.setValue("glass/reduced", previous)
         win.select(start)
+
+
+def test_ujranyitas_inditas(shared_ctrl, app, monkeypatch):
+    from PyQt6.QtTest import QTest
+    from kapocs.prizma import EFFECTS, GlassIntro
+
+    monkeypatch.delenv("KAPOCS_NO_INTRO", raising=False)
+    win = shared_ctrl.window
+    settings = shared_ctrl.settings
+    values = {"glass/effect": EFFECTS[5], "glass/reduced": False, "opt/intro": True,
+              "opt/intro_sound": False, "opt/start_home": True, "opt/glass": True}
+    prev = {k: settings.value(k) for k in values}
+    size = win.size()
+    try:
+        for key, value in values.items():
+            settings.setValue(key, value)
+        win.show()
+        win.select(win.downloads_index)
+        shared_ctrl.handle_command("show", [])
+        for _ in range(2):
+            QTest.qWait(120)
+            layer, = [w for w in win.findChildren(GlassIntro) if w.isVisible()]
+            assert layer.pix is not None
+            from kapocs.prizma_inditas import card_layout
+            old_parts = layer.parts
+            clean = win.home_page.c_clean
+            pos = clean.pos()
+            clean.move(pos.x() + 400, pos.y())
+            layer.layout_state = card_layout(win)
+            clean.move(pos)
+            assert layer.layout_state != card_layout(win)
+            layer.next_layout_check = 0
+            layer._tick()
+            for attempt in range(50):
+                QTest.qWait(20)
+                if layer.parts is not old_parts and layer.layout_state == card_layout(win):
+                    break
+            assert layer.parts is not old_parts
+            assert layer.layout_state == card_layout(win)
+            win.resize(win.width()+12, win.height())
+            QTest.qWait(100)
+            assert layer.isVisible() and layer.t > 0
+            layer.finish()
+            win.hide()
+            if not _:
+                shared_ctrl.show_window()
+    finally:
+        win.resize(size)
+        for key, value in prev.items():
+            if value is None:
+                settings.remove(key)
+            else:
+                settings.setValue(key, value)
+
+
+def test_verzioszam_ujrainditas(shared_ctrl, monkeypatch):
+    from kapocs import main
+    ctrl = shared_ctrl
+    home = ctrl.window.home_page
+    ctrl.window.show()
+    monkeypatch.setattr(ctrl, "quitting", False)
+    assert home.version_button.isEnabled()
+    calls = []
+    monkeypatch.setattr(ctrl, "_restart_now", lambda **args: calls.append(args))
+    monkeypatch.setattr(ctrl, "_notify", lambda *args: calls.append("busy"))
+    monkeypatch.setattr(ctrl.updater, "busy", False)
+    monkeypatch.setattr(main, "confirm", lambda *args: False)
+    home.version_button.click()
+    assert not calls
+    monkeypatch.setattr(main, "confirm", lambda *args: True)
+    monkeypatch.setattr(ctrl, "_busy", lambda: True)
+    home.version_button.click()
+    assert calls == ["busy"]
+    monkeypatch.setattr(ctrl, "_busy", lambda: False)
+    home.version_button.click()
+    assert calls == ["busy", {"manual": True}]
+
+
+def test_kezi_ujrainditas_nem_ismetel_kuldest(monkeypatch):
+    from kapocs import frissites
+    calls = []
+    monkeypatch.setattr(frissites.sys, "argv", ["/tmp/kapocs", "--desktop=szabad", "--hidden", "--send-remote", "adat.txt"])
+    monkeypatch.setattr(frissites.QProcess, "startDetached", lambda cmd, args: calls.append(args[-1]))
+    frissites.restart_app(manual=True)
+    assert calls[0].endswith("/tmp/kapocs --desktop=szabad")

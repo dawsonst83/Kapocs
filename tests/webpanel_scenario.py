@@ -63,6 +63,11 @@ def test_web_panel(ctrl_home, monkeypatch):
         assert result == [["megmaradt",320]]
         p.choose(p.choices.findData(bi))
         assert p.card is b and b.isVisible()
+        assert p.slide is not None
+        p.slide.setCurrentTime(200)
+        assert b.y() < 0
+        p.slide.setCurrentTime(540)
+        assert b.y() >= 0
         # Osztott nézet arányának %-os állítása (kártya ⋯ menü és közvetlen _set)
         w.resize(1600, 800)
         QTest.qWait(70)

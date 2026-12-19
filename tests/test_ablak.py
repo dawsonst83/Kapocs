@@ -284,7 +284,11 @@ def test_beallitasok_mentes_megse_es_fajlba(ctrl, app, tmp, monkeypatch):
         d.home_name.setText("Mentés-teszt")
         d.accept()                                            # Mentés: maga ment
         assert st.value("home/name") == "Mentés-teszt"
-        out = os.path.join(tmp, "b.json")
+        from PyQt6.QtWidgets import QInputDialog
+        from kapocs.biztonsag import backup_crypt
+        password = "teszt jelszó 12"
+        monkeypatch.setattr(QInputDialog, "getText", staticmethod(lambda *a, **k: (password, True)))
+        out = os.path.join(tmp, "b.json.gpg")
         monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (out, "")))
         monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: None))
         d = SettingsDialog(ctrl, None, "general")
@@ -293,7 +297,10 @@ def test_beallitasok_mentes_megse_es_fajlba(ctrl, app, tmp, monkeypatch):
         d._export()                                           # mentés + bezárás + fájl
         assert not d.isVisible() and st.value("home/name") == "Fájl-teszt"
         import json as _json
-        assert _json.load(open(out, encoding="utf-8"))["values"]["home/name"] == "Fájl-teszt"
+        with open(out, "rb") as f:
+            encrypted = f.read()
+        assert "Fájl-teszt".encode() not in encrypted
+        assert _json.loads(backup_crypt(encrypted, password, True))["values"]["home/name"] == "Fájl-teszt"
     finally:
         st.setValue("home/name", old)
 

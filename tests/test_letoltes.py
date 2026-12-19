@@ -553,3 +553,55 @@ def test_http_torrent_szuro(app, tmp_path):
     finally:
         page.close()
         page.deleteLater()
+
+
+def test_cookie_separation(app, tmp, server):
+    m = _mgr(tmp)
+    first = m.add(server + "/one.bin", folder=tmp, cookies=[
+        dict(name="session", value="only-first", domain="127.0.0.1", hostOnly=True, path="/")])
+    second = m.add(server + "/two.bin", folder=tmp)
+    assert _wait(app, lambda: first.finished and second.finished)
+    assert sorted(x["cookie"] or "" for x in _Handler.seen) == ["", "session=only-first"]
+    assert first.nam is second.nam is None
+
+
+def test_private_history(app, tmp):
+    store = os.path.join(tmp, "dl.json")
+    with open(store, "w") as f:
+        json.dump([dict(url="https://user:secret@example.org/key?token=secret#secret",
+                        cookies=[dict(value="secret")], referrer="https://secret/",
+                        source="firefox", state="queued")], f)
+    m = _mgr(tmp)
+    item = m.items[0]
+    item.resume_()
+    assert item.state == "error" and not item.cookies and item.url == "https://example.org/"
+    with open(store) as f:
+        assert "secret" not in f.read()
+    assert _mgr(tmp).items[0].needs_link
+
+
+def test_firefox_consent(app, monkeypatch, tmp_path):
+    from kapocs import firefox_host as host
+    from PyQt6 import QtCore
+    settings = QtCore.QSettings(str(tmp_path / "policy.ini"), QtCore.QSettings.Format.IniFormat)
+    monkeypatch.setattr(QtCore, "QSettings", lambda *args: settings)
+    sent = []
+    monkeypatch.setattr(host, "send_to_kapocs", lambda data: sent.append(data) or True)
+    msg = dict(action="download", url="https://example.org/a", cookies=[dict(name="id", domain="example.org")])
+    assert not host.handle(msg)["ok"]
+    msg.update(protocol=2, private=False, withCookies=True)
+    assert not host.handle(msg)["ok"]
+    settings.setValue("opt/firefox_cookies", True)
+    assert not host.handle(dict(msg, private=True))["ok"]
+    assert not host.handle(dict(msg, withCookies=False))["ok"]
+    assert not host.handle(dict(msg, url="http://example.org/a"))["ok"]
+    assert not sent and host.handle(msg)["ok"] and len(sent) == 1
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="nincs Node.js")
+def test_firefox_private_windows():
+    from kapocs.letoltes import FIREFOX_DIR
+    with open(os.path.join(FIREFOX_DIR, "bovitmeny", "manifest.json")) as f:
+        assert json.load(f)["incognito"] == "not_allowed"
+    script = os.path.join(os.path.dirname(__file__), "firefox_adatvedelem.js")
+    subprocess.run(["node", script], check=True, timeout=30)

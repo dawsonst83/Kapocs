@@ -319,9 +319,21 @@ class TransferCard(QFrame):
             self.open_btn.show()
             if self.chat:
                 self.ctrl.notify("Fájl megérkezett", names)
-                self.files_received.emit(self.results)
+                scanner = getattr(self.ctrl, "scanner", None)
+                if scanner is None:
+                    self.files_received.emit(self.results)
+                else:
+                    from PyQt6 import sip
+                    def checked(ok, path):
+                        if ok and not sip.isdeleted(self):
+                            self.files_received.emit([path])
+                    for path in self.results:
+                        scanner.submit(path, callback=lambda ok, path=path: checked(ok, path))
                 return
             self.ctrl.notify("Fájl megérkezett", names)
+            if hasattr(self.ctrl, "scanner"):
+                for path in self.results:
+                    self.ctrl.scanner.submit(path)
             if self.results:
                 extra = f" (+{len(self.results) - 1})" if len(self.results) > 1 else ""
                 record_transfer("tavoli", "in", os.path.basename(self.results[0]) + extra,

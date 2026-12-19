@@ -34,6 +34,13 @@ def test_megnyitott_program_fule_bezarhato(app, monkeypatch):
         w.show()
         app.processEvents()
         tab = m.entries["b"]["button"]
+        # A 3,5 másodperces indítási ellenőrzés a csúszás közepére esik.
+        m.frame_pane = w.rect()
+        m.windowEvent("b", "unframed", "ablak-b")
+        m.rescue(m.entries["b"]["item"])
+        assert m.entries["b"]["button"] is tab and tab.isVisible()
+        assert not scripts
+        m.frame_pane = None
         m.windowEvent("b", "title", "ablak-b|Hírek <b> — Mozilla Firefox")
         m.windowEvent("b", "title", "másik|Nem ez")
         assert tab.activity == "Hírek <b>" and "&lt;b&gt;" in tab.toolTip() and tab.height() == pa.TAB_HEIGHT
@@ -182,9 +189,11 @@ def test_valtas_utan_ujra_elohozza_ha_kell(app, monkeypatch, tmp_path):
                                 "id": None, "button": None}
             m.windowEvent(token, "open", "ablak-" + token)
         m.entries["b"]["button"].chosen.emit()
-        assert m.active == "b" and m.switch_script == scripts[0][0] and not gone
+        assert m.active == "b" and m.motion_scripts == [scripts[0][0]] and not gone
         m.entries["a"]["button"].chosen.emit()
-        assert m.active == "a" and gone == [scripts[0][0]]                   # az előző már nem szól bele
+        assert m.active == "a" and not gone
+        m.clear_motion()
+        assert gone == [scripts[1][0], scripts[0][0]]
     finally:
         app.removeEventFilter(m)
         app.aboutToQuit.disconnect(m.close)

@@ -100,6 +100,9 @@ class Page(QWebEnginePage):
             self.featurePermissionRequested.connect(self._on_feature)
 
     def acceptNavigationRequest(self, url, nav_type, is_main_frame):
+        from .biztonsag import allowed_address
+        if is_main_frame and not allowed_address(url, getattr(self.ctrl, "settings", None)):
+            return False
         if is_main_frame and hasattr(self.ctrl, "allow_notifications"):
             # más címre lépve (pl. bejelentkezéskor) a Qt elfelejti az engedélyt: minden betöltés előtt újra kell
             self.ctrl.allow_notifications(self.svc)

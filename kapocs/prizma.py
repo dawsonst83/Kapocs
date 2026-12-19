@@ -166,6 +166,8 @@ class GlassIntro(Szetcsuszas):
         self.t = 0.0
         self.bg = None
         self.sidebar = None
+        self.refit = QTimer(self, interval=60, singleShot=True)
+        self.refit.timeout.connect(self._begin)
 
     def _begin(self):
         if self.isVisible():
@@ -174,9 +176,11 @@ class GlassIntro(Szetcsuszas):
             win = self.window()
             side = win.side
             if self.effect == EFFECTS[5]:
-                from .prizma_inditas import capture, start_audio
+                from .prizma_inditas import capture, card_layout, start_audio
 
+                self.layout_state = card_layout(win)
                 self.parts = capture(win)
+                self.next_layout_check = self._clock.elapsed() + 100 if self._timer.isActive() else 100
                 if self.free and self.target.source is not None:
                     self.bg = self.target.source.scaled(
                         self.size(),
@@ -192,6 +196,9 @@ class GlassIntro(Szetcsuszas):
                 if self.bg is not None:
                     self.soft = self.bg.scaledToWidth(18, Qt.TransformationMode.SmoothTransformation)
                 self.pix = self.bg if self.bg is not None else QPixmap()
+                if self._timer.isActive():
+                    self.update()
+                    return
                 self.setFocus()
                 self._clock.start()
                 self._timer.start()
@@ -221,7 +228,13 @@ class GlassIntro(Szetcsuszas):
         if win.ctrl.locked or win.stack.currentWidget() is not win.home_page:
             self.finish()
             return
-        self.t = self._clock.elapsed() * self.speed / duration(self.effect)
+        elapsed = self._clock.elapsed()
+        if self.effect == EFFECTS[5] and elapsed >= self.next_layout_check:
+            from .prizma_inditas import card_layout
+            self.next_layout_check = elapsed + 100
+            if card_layout(win) != self.layout_state and not self.refit.isActive():
+                self.refit.start()
+        self.t = elapsed * self.speed / duration(self.effect)
         if self.t >= 1:
             self.finish(False)
         else:
@@ -235,7 +248,10 @@ class GlassIntro(Szetcsuszas):
         super().finish(cut_sound=False)
 
     def eventFilter(self, obj, ev):
-        if ev.type() == ev.Type.Hide or (self.pix is not None and ev.type() == ev.Type.Resize):
+        if ev.type() == ev.Type.Resize and self.pix is not None and self.effect == EFFECTS[5]:
+            self.setGeometry(self.target.geometry())
+            self.refit.start()
+        elif ev.type() == ev.Type.Hide or (self.pix is not None and ev.type() == ev.Type.Resize):
             self.finish(False)
         return False
 

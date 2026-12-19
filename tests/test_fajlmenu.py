@@ -24,10 +24,17 @@ def test_tomorites_a_tulajdonsagok_elott(shared_ctrl, app, tmp, monkeypatch):
         for name in ("a.zip", "b.txt"):
             item = page.model.index(os.path.join(tmp, name))
             QTest.qWait(300)
-            page.view.setCurrentIndex(item)
+            from PyQt6.QtCore import QItemSelectionModel
+            flags = QItemSelectionModel.SelectionFlag
+            page.view.selectionModel().setCurrentIndex(item, flags.ClearAndSelect | flags.Rows)
             page._menu(page.view.visualRect(item).center())
+        page.view.selectionModel().select(page.model.index(os.path.join(tmp, "a.zip")), flags.Select | flags.Rows)
+        page._menu(page.view.visualRect(item).center())
         page._menu(page.view.viewport().rect().bottomRight())           # üres helyen nincs mit tömöríteni
-        archive, text, empty = menus
+        archive, text, multi, empty = menus
+        assert "Víruskeresés a kijelölésen" in multi
+        assert "Víruskeresés" in archive and "Víruskeresés" in text
+        assert "Mappa vírusvizsgálata" in empty
         assert archive[-6:] == ["-", "Tömörítés", "Kibontás saját mappába", "Kibontás ide", "-", "Tulajdonságok"]
         assert text[-4:] == ["-", "Tömörítés", "-", "Tulajdonságok"]
         assert "Tömörítés" not in empty and empty[-2:] == ["-", "Tulajdonságok"]
@@ -56,8 +63,10 @@ def test_program_hozzarendelese_almenu(shared_ctrl, app, tmp, monkeypatch):
     default, calls = ["szoveg.desktop"], []
     monkeypatch.setattr(fajlkezelo, "_desktop_dirs", lambda: [apps])
     monkeypatch.setattr(fajlkezelo, "_default_desktop_id", lambda mime: default[0])
-    monkeypatch.setattr(fajlkezelo.shutil, "which", lambda name: "/usr/bin/" + name)
-    monkeypatch.setattr(fajlkezelo.subprocess, "run", lambda cmd, **kw: (calls.append(cmd), default.__setitem__(0, cmd[2])))
+    from types import SimpleNamespace
+    monkeypatch.setattr(fajlkezelo, "shutil", SimpleNamespace(which=lambda name: "/usr/bin/" + name))
+    monkeypatch.setattr(fajlkezelo, "subprocess", SimpleNamespace(
+        run=lambda cmd, **kw: (calls.append(cmd), default.__setitem__(0, cmd[2]))))
 
     def opened(target):
         menu = QMenu()

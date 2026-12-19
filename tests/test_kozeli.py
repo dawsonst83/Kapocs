@@ -66,6 +66,15 @@ def test_kuldes_megbizhato_es_hamisitott(app, tmp):
         asked = evA.asked
         assert send()[0] and evA.asked == asked + 1 and evA.verified
         assert A.trusted_ips[real.upper()] == "127.0.0.1"
+        A.policy = {real.upper(): "ask"}
+        asked = evA.asked
+        assert send()[0] and evA.asked == asked + 1
+        A.policy[real.upper()] = "deny"
+        assert not send()[0]
+        A.policy.clear()
+        A.trusted.clear()
+        A.deny_unknown = True
+        assert not send()[0]
         devA.fingerprint = "CD" * 32                                  # más válaszol, mint aki bejelentkezett
         asked, (ok, why) = evA.asked, send()
         assert not ok and "nem az az eszköz" in why and evA.asked == asked

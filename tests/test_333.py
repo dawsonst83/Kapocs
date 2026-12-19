@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 from PyQt6.QtCore import QSettings, QUrl
 
 
@@ -8,8 +10,8 @@ def test_firefox_card(app, tmp_path, monkeypatch):
     settings.setValue("opt/web_browser", "firefox")
     settings.setValue("opt/firefox_align", False)
     calls = []
-    monkeypatch.setattr(ff.shutil, "which", lambda name: "/usr/bin/firefox")
-    monkeypatch.setattr(ff.subprocess, "Popen", lambda args, **kw: calls.append(args))
+    monkeypatch.setattr(ff, "shutil", SimpleNamespace(which=lambda name: "/usr/bin/firefox"))
+    monkeypatch.setattr(ff, "subprocess", SimpleNamespace(Popen=lambda args, **kw: calls.append(args)))
     card = WebCard(new_webcard("https://example.org"), settings=settings)
     try:
         card.show()
@@ -34,7 +36,7 @@ def test_download_switch(app, monkeypatch):
     settings = QSettings("kapocs", "kapocs")
     calls = []
     monkeypatch.setattr(host, "send_to_kapocs", lambda data: calls.append(data) or True)
-    msg = {"action": "download", "url": "https://example.org/file"}
+    msg = {"action": "download", "protocol": 2, "private": False, "url": "https://example.org/file"}
     try:
         settings.setValue("opt/firefox_downloads", False)
         assert not host.handle(msg)["ok"] and not calls

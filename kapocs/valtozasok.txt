@@ -1,5 +1,14 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.3.4
+- A szabad asztali kezdőképernyő új alapelrendezést kapott. Első indításkor és az Alaphelyzet gombbal jelenik meg. A mentett elrendezések megmaradnak.
+- Bal oldalt az oldalak alulról, jobb oldalt az ablakok felülről csúsznak be. Javítottuk az indítási effektet és a megnyitott programok füleinek kezelését.
+- A jobb felső verziószámra kattintva megerősítés után újraindíthatod a Kapocsot.
+- A Biztonság lapon kezelhető a zárolás, az előzmények megőrzése, a vírusvizsgálat, az eseménynapló és a jelszóval titkosított beállításmentés.
+- A Kapocs a meghajtó, fájl és mappa helyi menüjéből indítható ClamAV-vizsgálat végén összegzést és értesítést ad.
+- A CoolerControl jelszavát a KWallet kezeli. Megerősítettük a helyi kapcsolatot, a webcímek ellenőrzését és az eszközönkénti fájlfogadási szabályokat.
+- A Firefox-letöltésekhez az új, aláírt 1.2.0-s bővítmény szükséges. A sütik csak memóriában maradnak.
+
 ## 3.3.3
 - A Beállítások → Általános lapon kiválasztható a Firefox. Újraindítás után a webkártyáról külön ablakban nyithatod meg a Google-bejelentkezést és a webcímeket. KDE alatt az új ablak a kártyához igazítható.
 - A Kapocs letöltő bővítmény telepítése és a Firefox-letöltések fogadása az Általános lapon érhető el. A telepítést a Firefoxban kell jóváhagyni.
