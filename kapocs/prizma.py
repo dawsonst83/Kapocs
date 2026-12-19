@@ -1,0 +1,396 @@
+"""Prizma – a Kezdőlap és az előnézet közös belépőeffektjei."""
+
+import math
+
+from PyQt6.QtCore import QElapsedTimer, QPointF, QRectF, QSize, Qt, QTimer
+from PyQt6.QtGui import (
+    QColor,
+    QIcon,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+    QRadialGradient,
+)
+from PyQt6.QtWidgets import (
+    QButtonGroup,
+    QCheckBox,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QSlider,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .elemek import paint_theme
+from .intro import Szetcsuszas
+
+EFFECTS = ("Fénycsík-söprés", "Fókuszba élesedés", "Lencse-nyílás", "Rétegzett csúszás", "Vízcsepp / Fagy")
+SPEEDS = (1.0, 0.5, 0.2, 0.1)
+DURATION = 1560
+
+
+def options(st):
+    effect = st.value("glass/effect", EFFECTS[3])
+    speed = st.value("glass/speed", "1.0")
+    return (
+        effect if effect in EFFECTS else EFFECTS[3],
+        next((v for v in SPEEDS if str(v) == str(speed)), 1.0),
+        st.value("glass/reduced", False, type=bool),
+    )
+
+
+def ease(x):
+    x = max(0.0, min(1.0, x))
+    return x * x * (3 - 2 * x)
+
+
+def sections(w, h, side, top):
+    return [QRectF(side, 0, w - side, top), QRectF(0, 0, side, h), QRectF(side, top, w - side, h - top)]
+
+
+def draw(p, pix, panels, t, effect):
+    scale = pix.devicePixelRatio()
+    w, h = pix.width() / scale, pix.height() / scale
+    if t >= 1:
+        p.drawPixmap(0, 0, pix)
+        return
+    p.save()
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    if effect == EFFECTS[3]:
+        for i, rect in enumerate(panels):
+            a = ease((t - i * 0.12) / 0.34)
+            dx, dy = ((0, -rect.height()), (-rect.width(), 0), (0, h * 0.38))[i]
+            dest = rect.translated(dx * (1 - a), dy * (1 - a))
+            p.setOpacity(a)
+            p.drawPixmap(
+                dest,
+                pix,
+                QRectF(rect.x() * scale, rect.y() * scale, rect.width() * scale, rect.height() * scale),
+            )
+            if a < 1:
+                p.setPen(QPen(QColor(255, 255, 255, 130), 1))
+                p.drawRoundedRect(dest.adjusted(1, 1, -1, -1), 14, 14)
+    elif effect == EFFECTS[1]:
+        a = ease(t / 0.85)
+        if a < 1:
+            small = pix.scaledToWidth(
+                max(8, round(w / (1 + 27 * (1 - a)))), Qt.TransformationMode.SmoothTransformation
+            )
+            p.setOpacity(ease(t * 5))
+            p.drawPixmap(QRectF(0, 0, w, h), small, QRectF(small.rect()))
+        p.setOpacity(a)
+        p.drawPixmap(0, 0, pix)
+    elif effect in (EFFECTS[2], EFFECTS[4]):
+        center = QPointF(w / 2, h / 2)
+        r = math.hypot(w, h) * 0.54 * ease(t / 0.94)
+        path = QPainterPath()
+        path.addEllipse(center, r, r)
+        p.save()
+        p.setClipPath(path)
+        p.drawPixmap(0, 0, pix)
+        p.restore()
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        for i in range(4 if effect == EFFECTS[4] else 1):
+            radius = r - i * h * 0.045
+            if radius > 0:
+                p.setPen(QPen(QColor(172, 238, 255, round(165 * (1 - t) / (i + 1))), 2 + i))
+                p.drawEllipse(center, radius, radius)
+    else:
+        p.setOpacity(ease(t * 6))
+        p.drawPixmap(0, 0, pix)
+    p.setOpacity(1)
+    if effect in (EFFECTS[0], EFFECTS[3]):
+        a = t if effect == EFFECTS[0] else (t - 0.55) / 0.39
+        if 0 < a < 1:
+            width = max(w * 0.13, 30)
+            x = -width + (w + 0.56 * h + 2 * width) * a
+            g = QLinearGradient(x - width, 0, x + width, width * 1.12)
+            for pos, color in (
+                (0, "#00ffffff"),
+                (0.32, "#13a3dfff"),
+                (0.46, "#45ffffff"),
+                (0.50, "#56b4faff"),
+                (0.54, "#38e6c6ff"),
+                (0.58, "#28ffda96"),
+                (0.64, "#1cffffff"),
+                (1, "#00ffffff"),
+            ):
+                g.setColorAt(pos, QColor(color))
+            p.fillRect(QRectF(0, 0, w, h), g)
+        for i, rect in enumerate(panels):
+            amount = ease((t - i * 0.12) * 3) * ease((1 - t) * 5)
+            pt = QPointF(rect.left() + rect.width() * (0.5 + 0.45 * math.sin(5 * t + i)), rect.top() + 6)
+            glow = QRadialGradient(pt, min(32.0, h * 0.055))
+            glow.setColorAt(0, QColor(255, 255, 255, int(245 * amount)))
+            glow.setColorAt(0.2, QColor(183, 223, 255, int(110 * amount)))
+            glow.setColorAt(1, QColor(137, 200, 255, 0))
+            p.fillRect(QRectF(pt.x() - 32, pt.y() - 32, 64, 64), glow)
+    p.restore()
+
+
+class GlassIntro(Szetcsuszas):
+    def __init__(self, window, settings):
+        super().__init__(window, window.central, False)
+        self.effect, self.speed, _ = options(settings)
+        self.t = 0.0
+        self.bg = None
+
+    def _begin(self):
+        if self.isVisible():
+            self.setGeometry(self.target.geometry())
+            self.bg = self.target.background() if self.target.enabled else None
+            super()._begin()
+
+    def _tick(self):
+        self.t = self._clock.elapsed() * self.speed / DURATION
+        if self.t >= 1:
+            self.finish(False)
+        else:
+            self.update()
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == ev.Type.Hide or (self.pix is not None and ev.type() == ev.Type.Resize):
+            self.finish(False)
+        return False
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.fillRect(self.rect(), self.palette().window())
+        if self.bg is not None:
+            p.drawPixmap(0, 0, self.bg)
+        if self.pix is not None:
+            win = self.window()
+            w, h = self.width(), self.height()
+            side = min(w, win.side_space.width())
+            top = min(h, max(1, win.home_page.header_layout.geometry().bottom() + 8))
+            draw(p, self.pix, sections(w, h, side, top), self.t, self.effect)
+        p.end()
+
+
+def play_home(window, settings):
+    layer = GlassIntro(window, settings)
+    layer.show()
+    layer.raise_()
+    QTimer.singleShot(50, layer._begin)
+    return layer
+
+
+class Preview(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setFixedHeight(172)
+        self.dark = True
+        self.effect = EFFECTS[3]
+        self.time = DURATION
+        self.cache = None
+
+    def paintEvent(self, event):
+        w, h = self.width(), self.height()
+        key = (w, h, self.dark)
+        panels = sections(w, h, round(w * 0.24), 54)
+        if key != self.cache:
+            self.cache = key
+            self.bg = QPixmap(w, h)
+            p = QPainter(self.bg)
+            paint_theme(p, w, h, "Prizma", self.dark)
+            p.end()
+            self.pix = self.bg.copy()
+            p = QPainter(self.pix)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            body = panels[-1]
+            half = body.width() / 2
+            rects = panels[:2] + [body.adjusted(0, 0, -half, 0), body.adjusted(half, 0, 0, 0)]
+            for rect, label in zip(
+                rects,
+                (
+                    "Szép napot!",
+                    "Kapocs\n\nKezdőlap\nLetöltések",
+                    "Időjárás\n\n18 °C\nTiszta ég",
+                    "Memória\n\n12%\n7,3 GB",
+                ),
+            ):
+                rect = rect.adjusted(5, 5, -5, -5)
+                p.setPen(QColor(255, 255, 255, 85 if self.dark else 220))
+                p.setBrush(QColor(255, 255, 255, 32 if self.dark else 135))
+                p.drawRoundedRect(rect, 13, 13)
+                p.setPen(QColor("#f8faff" if self.dark else "#132340"))
+                p.drawText(rect.adjusted(14, 0, -5, 0), Qt.AlignmentFlag.AlignVCenter, label)
+            p.end()
+        p = QPainter(self)
+        p.drawPixmap(0, 0, self.bg)
+        draw(p, self.pix, panels, self.time / DURATION, self.effect)
+        p.end()
+
+
+class EffectPanel(QWidget):
+    def __init__(self, st):
+        super().__init__()
+        effect, speed, reduced = options(st)
+        self.preview = Preview()
+        self.preview.effect = effect
+        self.clock = QElapsedTimer()
+        self.timer = QTimer(self, interval=16)
+        self.timer.timeout.connect(self.tick)
+        self.setObjectName("prizma")
+        self.surface = None
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(10)
+        layout.addWidget(QLabel("Kezdőlapi üveg • Belépési effektek"))
+        grid = QGridLayout()
+        self.effects = QButtonGroup(self)
+        for i, name in enumerate(EFFECTS):
+            b = QPushButton("  " + name)
+            b.setIconSize(QSize(30, 30))
+            b.setObjectName("effect")
+            b.setCheckable(True)
+            b.setChecked(name == effect)
+            b.setMinimumHeight(50)
+            self.effects.addButton(b, i)
+            grid.addWidget(b, i // 2, i % 2)
+        self.effects.idClicked.connect(self.choose)
+        layout.addLayout(grid)
+        row = QHBoxLayout()
+        self.replay = QPushButton("↻  Újrajátszás")
+        self.replay.setObjectName("replay")
+        self.replay.clicked.connect(self.restart)
+        row.addWidget(self.replay)
+        self.speeds = QButtonGroup(self)
+        for i, v in enumerate(SPEEDS):
+            b = QPushButton(f"{v:g}×")
+            b.setCheckable(True)
+            b.setChecked(speed == v)
+            self.speeds.addButton(b, i)
+            row.addWidget(b)
+        row.addStretch()
+        self.reduced = QCheckBox("Mozgás csökkentése")
+        self.reduced.setObjectName("reduce")
+        self.reduced.setToolTip("A Kapocs indításakor kihagyja az animációt.")
+        self.reduced.setChecked(reduced)
+        row.addWidget(self.reduced)
+        layout.addLayout(row)
+        row = QHBoxLayout()
+        self.pause = QPushButton("Lejátszás")
+        self.pause.clicked.connect(self.toggle)
+        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider.setAccessibleName("Effekt idővonala")
+        self.slider.setRange(0, DURATION)
+        self.slider.sliderPressed.connect(self.stop)
+        self.slider.valueChanged.connect(self.seek)
+        self.elapsed = QLabel()
+        self.percent = QLabel()
+        for b in (self.pause, self.elapsed, self.slider, self.percent):
+            row.addWidget(b)
+        layout.addLayout(row)
+        layout.addWidget(self.preview)
+        self.slider.setValue(DURATION)
+        self.set_dark(True)
+
+    def paintEvent(self, event):
+        key = (self.size(), self.preview.dark)
+        if self.surface is None or self.surface[0] != key:
+            bg = QPixmap(self.size())
+            bg.fill(Qt.GlobalColor.transparent)
+            p = QPainter(bg)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            mask = QPainterPath()
+            mask.addRoundedRect(QRectF(self.rect()), 16, 16)
+            p.setClipPath(mask)
+            paint_theme(p, self.width(), self.height(), "Prizma", self.preview.dark)
+            p.end()
+            self.surface = key, bg
+        p = QPainter(self)
+        p.drawPixmap(0, 0, self.surface[1])
+        p.end()
+
+    def set_dark(self, dark):
+        self.preview.dark = dark
+        self.preview.update()
+        self.update()
+        fg, edge = ("#f6f7ff", 45) if dark else ("#142340", 215)
+        colors = (
+            ("#5dedff", "#ddb1ff", "#ff9cdd", "#ffda62", "#76ffb6")
+            if dark
+            else ("#006678", "#663bb2", "#932562", "#8a5000", "#036a51")
+        )
+        for i, color in enumerate(colors):
+            icon = QPixmap(60, 60)
+            icon.fill(Qt.GlobalColor.transparent)
+            p = QPainter(icon)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(255, 255, 255, 32 if dark else 155))
+            p.drawRoundedRect(icon.rect(), 18, 18)
+            p.setPen(QColor(color))
+            font = p.font()
+            font.setPixelSize(28)
+            font.setBold(True)
+            p.setFont(font)
+            p.drawText(icon.rect(), Qt.AlignmentFlag.AlignCenter, str(i + 1))
+            p.end()
+            self.effects.button(i).setIcon(QIcon(icon))
+        self.setStyleSheet(f"""
+            #prizma QCheckBox#reduce::indicator {{width:20px;height:20px;border:1px solid {fg};border-radius:10px;background:rgba(127,132,147,80);}}
+            #prizma QCheckBox#reduce::indicator:checked {{background:#00b4ac;border:4px solid {fg};width:14px;height:14px;border-radius:10px;}}
+            #prizma QLabel, #prizma QCheckBox {{color:{fg};background:transparent;}}
+            #prizma QPushButton {{background:rgba(255,255,255,{20 if dark else 100});color:{fg};
+                border:1px solid rgba(255,255,255,{edge});border-radius:10px;padding:7px;}}
+            #prizma QPushButton#effect {{text-align:left;}}
+            #prizma QPushButton:hover, #prizma QPushButton:checked {{background:rgba(255,255,255,{55 if dark else 210});
+                border:1px solid {fg};font-weight:bold;}}
+            #prizma QPushButton#replay {{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #0784a6,stop:1 #8050dd);color:white;}}
+        """)
+
+    def choose(self, i):
+        self.preview.effect = EFFECTS[i]
+        if self.reduced.isChecked():
+            self.stop()
+            self.slider.setValue(DURATION)
+        else:
+            self.restart()
+
+    def seek(self, ms):
+        self.preview.time = ms
+        self.preview.update()
+        self.elapsed.setText(f"{ms:4d} ms")
+        self.percent.setText(f"{round(100 * ms / DURATION)}%")
+
+    def tick(self):
+        self.position += self.clock.restart() * SPEEDS[self.speeds.checkedId()]
+        self.slider.setValue(min(DURATION, round(self.position)))
+        if self.slider.value() >= DURATION:
+            self.stop()
+
+    def stop(self):
+        self.timer.stop()
+        self.pause.setText("Lejátszás")
+
+    def restart(self):
+        self.stop()
+        self.slider.setValue(0)
+        self.toggle()
+
+    def toggle(self):
+        if self.timer.isActive():
+            self.stop()
+        else:
+            if self.slider.value() == DURATION:
+                self.slider.setValue(0)
+            self.position = self.slider.value()
+            self.clock.start()
+            self.timer.start()
+            self.pause.setText("Szünet")
+
+    def hideEvent(self, event):
+        self.stop()
+        super().hideEvent(event)
+
+    def save(self, st):
+        st.setValue("glass/effect", self.preview.effect)
+        st.setValue("glass/speed", str(SPEEDS[self.speeds.checkedId()]))
+        st.setValue("glass/reduced", self.reduced.isChecked())

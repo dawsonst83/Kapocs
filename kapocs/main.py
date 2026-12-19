@@ -846,8 +846,13 @@ class Controller:
         self.window.raise_()
         self.window.activateWindow()
         if first and not self.locked and self.opt("intro", True) and not os.environ.get("KAPOCS_NO_INTRO"):
-            from .intro import Szetcsuszas          # 🎬 megnyitáskor: szétcsúszva indul, és összeáll
-            Szetcsuszas.play(self.window, self.window.central, sound=self.opt("intro_sound", True))
+            from .prizma import play_home, options
+            if not options(self.settings)[2]:
+                if self.settings.value("glass/classic_intro", False, type=bool):
+                    from .intro import Szetcsuszas
+                    Szetcsuszas.play(self.window, self.window.central, sound=self.opt("intro_sound", True))
+                elif self.opt("glass", True) and self.window.stack.currentIndex() == self.window.home_index:
+                    play_home(self.window, self.settings)
 
     def _busy_cards(self):
         cards = self.window.remote_page.cards.cards() + self.window.nearby_page.cards.cards()

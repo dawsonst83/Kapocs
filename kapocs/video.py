@@ -7,6 +7,8 @@ A letöltés a DATA_DIR/videok/<azonosító> mappában készül (ide kerülnek a
 a kész, átalakított fájl kerül a Letöltések mappába. Így a szünet és a folytatás működik (a yt-dlp
 onnan folytatja), a megszakításkor pedig egyszerűen törölhető a saját ideiglenes mappa.
 """
+import hashlib
+
 from .common import *  # noqa: F401,F403
 
 VIDEO_DIR = os.path.join(DATA_DIR, "videok")
@@ -72,6 +74,8 @@ def is_video_url(url) -> bool:
     u = urlsplit(str(url).strip())
     host = (u.hostname or "").lower()
     path = u.path or "/"
+    if path.lower().endswith((".pdf", ".mp3", ".mp4", ".mkv", ".webm", ".png", ".jpg", ".iso", ".exe")):
+        return False
     parts = path.strip("/").split("/")
     if host in ("vimeo.com", "www.vimeo.com", "player.vimeo.com"):
         return parts[0].isdigit() or (len(parts) > 1 and parts[0] == "video" and parts[1].isdigit())
@@ -94,6 +98,8 @@ def is_video_url(url) -> bool:
 
 def ytdlp_args(url: str, fmt: str, folder: str, temp: str) -> list:
     """A yt-dlp parancssora (a program neve nélkül). Csak egy videót tölt le, lejátszási listát nem."""
+    # Azonos című, de eltérő forrású videók külön fájlba kerüljenek.
+    source_id = hashlib.sha256(url.encode("utf-8")).hexdigest()[:12]
     tpl = ("download:" + PROGRESS_TAG + " %(progress.downloaded_bytes)s %(progress.total_bytes)s "
            "%(progress.total_bytes_estimate)s %(progress.speed)s %(progress.eta)s")
     args = ["--no-playlist", "--playlist-items", "1", "--newline", "--no-colors", "--continue", "--no-mtime",
@@ -101,7 +107,7 @@ def ytdlp_args(url: str, fmt: str, folder: str, temp: str) -> list:
             "--print", "before_dl:" + NAME_TAG + " %(title)s",
             "--print", "after_move:" + PATH_TAG + " %(filepath)s",
             "-P", "home:" + folder, "-P", "temp:" + temp,
-            "-o", f"%(title).{TITLE_LIMIT}B.%(ext)s"]
+            "-o", f"%(title).{TITLE_LIMIT}B [{source_id}].%(ext)s"]
     if fmt == "mp3":
         args += ["-f", "bestaudio/best", "-x", "--audio-format", "mp3", "--audio-quality", "0"]
     else:
@@ -135,6 +141,10 @@ def ytdlp_error_text(text: str) -> str:
     """A yt-dlp hibaüzenetéből érthető magyar szöveg."""
     t = str(text or "")
     low = t.lower()
+    if "requested format is not available" in low:
+        return "A kért formátum nem érhető el ennél a videónál. Próbálj másik formátumot."
+    if "http error 404" in low:
+        return "A videó vagy az oldal nem található (HTTP 404). Ellenőrizd a linket."
     if "unsupported url" in low:
         return "A yt-dlp nem talált támogatott videót. Illeszd be a videó saját oldalának linkjét."
     if "private video" in low:
@@ -156,7 +166,7 @@ def ytdlp_error_text(text: str) -> str:
         return "Az átalakításhoz kell az ffmpeg: " + video_install_hint()
     if "no space left" in low:
         return "Elfogyott a hely a lemezen."
-    if ("http error 403" in low or "unable to extract" in low or "requested format is not available" in low
+    if ("http error 403" in low or "unable to extract" in low
             or "nsig" in low or "signature" in low):
         return ("A yt-dlp nem tudta letölteni a videót erről az oldalról. "
                 "Frissítsd a yt-dlp-t (" + video_update_hint() + "), aztán nyomd meg az „Újra” gombot.")

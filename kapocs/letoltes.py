@@ -658,6 +658,7 @@ class DownloadManager(QObject):
     def __init__(self, parent=None, store: str = DL_STORE, autostart: bool = True):
         super().__init__(parent)
         self.store = store
+        self._backup_needed = False
         self.nam = QNetworkAccessManager(self)
         self.nam.setCookieJar(QNetworkCookieJar(self.nam))
         self.items = []                  # a legújabb elöl
@@ -681,31 +682,49 @@ class DownloadManager(QObject):
         try:
             with open(self.store, encoding="utf-8") as f:
                 data = json.load(f)
+        except FileNotFoundError:
+            return
         except (OSError, ValueError):
-            data = []
+            data = None
+        self._backup_needed = not isinstance(data, list)
         for d in data if isinstance(data, list) else []:
-            if isinstance(d, dict) and d.get("kind") == "torrent":
-                self._load_torrent(d)
+            if not isinstance(d, dict):
+                self._backup_needed = True
                 continue
-            if isinstance(d, dict) and d.get("kind") == "video":
-                if valid_video_link(d.get("url")):
-                    item = self._wrap(VideoItem(self, **d))
-                    if item.state == "waiting":
-                        item.state = "queued"
-                    self.items.append(item)
-                continue
-            if not isinstance(d, dict) or not valid_url(d.get("url")):
-                continue
-            if d.get("web"):                           # fájltárhely-ablakból indult letöltés
-                from .fajltarhely import WebDownload
-                item = self._wrap(WebDownload(self, **d))
-            else:
-                item = self._wrap(Download(self, **d))
-            if item.state == "waiting":
-                item.state = "queued"
-            if item.path and not item.finished:
-                self.reserved.add(item.path)
-            self.items.append(item)
+            for key in ("total", "done"):
+                try:
+                    d[key] = max(0, int(d.get(key) or 0))
+                except (TypeError, ValueError, OverflowError):
+                    self._backup_needed = True
+                    d[key] = 0
+            try:
+                self._restore_item(d)
+            except (TypeError, ValueError, OverflowError):
+                self._backup_needed = True
+
+    def _restore_item(self, d):
+        if isinstance(d, dict) and d.get("kind") == "torrent":
+            self._load_torrent(d)
+            return
+        if isinstance(d, dict) and d.get("kind") == "video":
+            if valid_video_link(d.get("url")):
+                item = self._wrap(VideoItem(self, **d))
+                if item.state == "waiting":
+                    item.state = "queued"
+                self.items.append(item)
+            return
+        if not isinstance(d, dict) or not valid_url(d.get("url")):
+            return
+        if d.get("web"):                           # fájltárhely-ablakból indult letöltés
+            from .fajltarhely import WebDownload
+            item = self._wrap(WebDownload(self, **d))
+        else:
+            item = self._wrap(Download(self, **d))
+        if item.state == "waiting":
+            item.state = "queued"
+        if item.path and not item.finished:
+            self.reserved.add(item.path)
+        self.items.append(item)
 
     # --- torrent
     @property
@@ -780,6 +799,14 @@ class DownloadManager(QObject):
         data = [d.to_dict() for d in self.items if d.state != "cancelled"]
         try:
             os.makedirs(os.path.dirname(self.store), exist_ok=True)
+            if self._backup_needed:
+                # A mentés csak akkor írhatja felül az eredetit, ha a másolat már elkészült.
+                backup = self.store + ".serult-" + uuid.uuid4().hex
+                with open(self.store, "rb") as src:
+                    fd = os.open(backup, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+                    with os.fdopen(fd, "wb") as dst:
+                        shutil.copyfileobj(src, dst)
+                self._backup_needed = False
             tmp = self.store + ".tmp"
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)   # sütik is lehetnek benne
             with os.fdopen(fd, "w", encoding="utf-8") as f:

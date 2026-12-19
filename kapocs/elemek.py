@@ -390,6 +390,8 @@ from PyQt6.QtGui import QRadialGradient as _QRadialGradient
 from PyQt6.QtCore import QPointF as _QPointF
 
 BG_THEMES = {        # saját, kóddal rajzolt hátterek: (alapszín, [(x, y, sugár, szín), …])
+    "Prizma": ("#e6edff", [(.08,.06,.55,"#caa7ff"),(.50,.40,.37,"#ffb6c4"),
+                           (.31,.94,.52,"#a4c5ff"),(.95,.90,.48,"#65e7f2")]),
     "Naplemente": ("#FFE2C9", [(0.04, 0.06, 0.68, "#FFBE6A"), (0.98, 0.08, 0.76, "#F885A3"),
                                (0.84, 1.02, 0.72, "#FF7859"), (0.12, 1.0, 0.54, "#EA447D")]),
     "Kristály": ("#DAF3FF", [(0.02, 0.12, 0.68, "#78DFFE"), (0.9, 0.06, 0.65, "#B4A7FF"),
@@ -405,8 +407,9 @@ BG_THEMES = {        # saját, kóddal rajzolt hátterek: (alapszín, [(x, y, su
     "Homok": ("#F5EFE6", [(0.1, 0.0, 0.6, "#F2D3A8"), (0.9, 0.1, 0.5, "#E8C1A0"), (0.5, 1.1, 0.6, "#F5E1B8")]),
     "Grafit": ("#E6E8EC", [(0.05, 0.0, 0.6, "#B8C2D1"), (0.95, 0.1, 0.5, "#C9D3E0"), (0.5, 1.1, 0.6, "#A9B4C4")]),
 }
-DEFAULT_THEME = "Naplemente"
+DEFAULT_THEME = "Prizma"
 GLASS_ACCENTS = {
+    "Prizma": ("#005a86", "#65edff"),
     "Naplemente": ("#8E274D", "#FFCA9F"),
     "Kristály": ("#154681", "#ACEBF7"),
     "Sarki fény": ("#552999", "#C9B0FF"),
@@ -424,7 +427,11 @@ def paint_theme(p, w, h, theme, dark=None):
     if dark is None:
         dark = is_dark()
     base, blobs = BG_THEMES.get(theme, BG_THEMES[DEFAULT_THEME])
-    if dark:
+    if dark and theme == "Prizma":
+        base = "#070b15"
+        blobs = [(.12,.06,.46,"#522795"),(.57,.40,.31,"#773737"),
+                 (.34,.80,.42,"#284f99"),(.91,.92,.44,"#007c99")]
+    elif dark:
         base = _mix(base, "#0E1216", 0.9).name()
         blobs = [(x, y, r, _mix(c, "#0E1216", 0.55).name()) for x, y, r, c in blobs]
     p.fillRect(0, 0, w, h, QColor(base))

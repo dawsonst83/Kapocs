@@ -279,13 +279,20 @@ class SettingsDialog(QDialog):
         self.glass_shade.valueChanged.connect(lambda _v: self._shade_timer.start())
         self.glass_clear.valueChanged.connect(lambda _v: self._shade_timer.start())
         self.rejected.connect(self._restore_shade)
-        self.intro = QCheckBox("Megnyitáskor szétcsúszva indul, és összeáll (kattintásra azonnal)")
+        self.intro = QCheckBox("Indítási animáció (kattintással átugorható)")
         self.intro.setChecked(ctrl.opt("intro", True))
         look.addWidget(self.intro)
+        self.classic_intro = QCheckBox("Korábbi szétcsúszás használata az üvegeffekt helyett")
+        self.classic_intro.setChecked(ctrl.settings.value("glass/classic_intro", False, type=bool))
+        look.addWidget(self.classic_intro)
         self.intro_sound = QCheckBox("   Gépi effekthang hozzá")
         self.intro_sound.setChecked(ctrl.opt("intro_sound", True))
-        self.intro_sound.setEnabled(self.intro.isChecked())
-        self.intro.toggled.connect(self.intro_sound.setEnabled)
+        def sync_intro():
+            self.classic_intro.setEnabled(self.intro.isChecked())
+            self.intro_sound.setEnabled(self.intro.isChecked() and self.classic_intro.isChecked())
+        self.intro.toggled.connect(sync_intro)
+        self.classic_intro.toggled.connect(sync_intro)
+        sync_intro()
         look.addWidget(self.intro_sound)
         row = QHBoxLayout()
         row.addWidget(QLabel("Színválasztó"))
@@ -923,6 +930,17 @@ class SettingsDialog(QDialog):
         # ---------------------------------------------------- Üveghatás
         t = new_tab(QIcon(glass_swatch(TINT_DEFAULT, 64, 64)), "Üveghatás")
         t.addWidget(self.look_box)
+        from .prizma import EffectPanel
+        self.effects = EffectPanel(ctrl.settings)
+        t.addWidget(self.effects)
+
+        def preview_theme():
+            mode = self.look.currentData()
+            dark = getattr(ctrl, "_sys_dark", is_dark()) if mode == "system" else mode == "dark"
+            self.effects.set_dark(dark)
+            self._bg_changed()
+        self.look.currentIndexChanged.connect(preview_theme)
+        preview_theme()
         t.addWidget(self.glass_pages)
         box = QGroupBox("Másolás, áthelyezés és törlés üvege")
         v = QVBoxLayout(box)
@@ -1007,11 +1025,21 @@ class SettingsDialog(QDialog):
         if name not in self.TABS:
             return
         self.tabs.setCurrentIndex(self.TABS.index(name))
-        if tab == "vpn":
-            timer = QTimer(self, singleShot=True, interval=50)      # előbb a lap elrendezése készül el
-            timer.timeout.connect(lambda: self.tabs.currentWidget().verticalScrollBar().setValue(self.vpn_box.y() - 8))
-            timer.timeout.connect(timer.deleteLater)
-            timer.start()
+        self._vpn_pending = tab == "vpn"
+        if self.isVisible():
+            self._scroll_to_vpn()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._scroll_to_vpn()
+
+    def _scroll_to_vpn(self):
+        if not self._vpn_pending:
+            return
+        self._vpn_pending = False
+        scroll = self.tabs.widget(self.TABS.index("send"))
+        scroll.widget().layout().activate()
+        scroll.verticalScrollBar().setValue(self.vpn_box.y() - 8)
 
     def _fit_to_screen(self):
         """A görgethető fülek miatt a magasságot nekünk kell megadni: a legmagasabb fül, de
@@ -1110,7 +1138,8 @@ class SettingsDialog(QDialog):
         m, n = self.bg_combo.currentData()
         self.img_row.setVisible(m == "image")
         if m == "theme":
-            self.bg_preview.setPixmap(theme_preview(n, 320, 90))
+            dark = self.effects.preview.dark if hasattr(self, "effects") else is_dark()
+            self.bg_preview.setPixmap(theme_preview(n, 320, 90, dark))
             self.bg_preview.show()
         else:
             self.bg_preview.hide()
@@ -1531,6 +1560,8 @@ class SettingsDialog(QDialog):
             manager = getattr(window, "_quick_windows", None)
             if manager is not None:
                 manager.bind_shortcuts()
+        self.effects.save(st)
+        st.setValue("glass/classic_intro", self.classic_intro.isChecked())
         st.setValue("opt/intro", self.intro.isChecked())
         st.setValue("opt/intro_sound", self.intro_sound.isChecked())
         st.setValue("opt/glass_break", self.glass_break.isChecked())

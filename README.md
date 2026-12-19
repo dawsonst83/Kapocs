@@ -1,4 +1,4 @@
-# Kapocs 3.3.1
+# Kapocs 3.3.2
 
 [Részletes, képes leírás kitalált adatokkal](docs/Kapocs-3.2.8-leiras.html) – letöltés után böngészőben nyisd meg.
 

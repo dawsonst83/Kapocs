@@ -10,6 +10,7 @@ import re
 import shlex
 import shutil
 
+from PyQt6 import sip
 from PyQt6.QtCore import QProcess, QProcessEnvironment, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QAction, QActionGroup
 from PyQt6.QtWidgets import QMenu, QMessageBox, QToolButton
@@ -142,6 +143,8 @@ class TurboButton(QToolButton):
         proc.setProcessEnvironment(env)
 
         def done(code, _status):
+            if sip.isdeleted(proc) or sip.isdeleted(self) or self.proc is not proc:
+                return
             self.proc = None
             out = bytes(proc.readAllStandardOutput()).decode("utf-8", "replace").strip()
             err = bytes(proc.readAllStandardError()).decode("utf-8", "replace").strip()

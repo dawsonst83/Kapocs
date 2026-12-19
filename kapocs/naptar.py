@@ -180,6 +180,8 @@ def event_to_json(e):
 
 def event_from_json(d):
     s = d.get("start", "")
+    if not isinstance(s, str):
+        return None
     try:
         start = datetime.fromisoformat(s) if "T" in s else _date.fromisoformat(s)
     except ValueError:
@@ -194,6 +196,8 @@ def local_reminders(settings) -> list:
         raw = []
     out = []
     for d in raw if isinstance(raw, list) else []:
+        if not isinstance(d, dict):
+            continue
         e = event_from_json(dict(d, src="local"))
         if e:
             out.append(e)

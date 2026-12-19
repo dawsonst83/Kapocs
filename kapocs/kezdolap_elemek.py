@@ -74,6 +74,13 @@ def home_style(glass: bool, dark: bool = None, theme="", inner=False) -> str:
             blue = lit if light_ink else ink
     if glass and dark and glass_clear():                  # kitöltés nélkül a keret jelzi a kártya szélét
         border = f"rgba(255,255,255,{76 + round(glass_clear() * 0.6)})"
+    if glass and theme == "Prizma":
+        # A háttér színei átderengenek a hideg, félig áttetsző felületen.
+        top = glass_css(75, 84, 112, 82, True) if dark else glass_css(255,255,255,175,False)
+        bottom = glass_css(32, 43, 62, 105, True) if dark else glass_css(250,253,255,93,False)
+        bg = f"qlineargradient(x1:0,y1:0,x2:0.7,y2:1,stop:0 {top},stop:1 {bottom})"
+        border = "rgba(240,245,255,66)" if dark else "rgba(255,255,255,224)"
+        muted = "#d4dceb" if dark else "#35415d"
     crystal_now = glass and own and crystal()["strength"] > 0
     if crystal_now:                                      # a csillogó peremet a kártya rajzolja (paint_glass_rim)
         border = "rgba(255,255,255,0)"

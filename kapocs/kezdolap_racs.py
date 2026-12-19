@@ -80,15 +80,29 @@ def load_layout(settings, defaults: dict) -> dict:
         d = json.loads(str(settings.value("home/layout", "") or "{}"))
     except ValueError:
         d = {}
-    order = [c for c in d.get("order", []) if c in defaults]
-    order += [c for c in defaults if c not in order]          # új kártya (újabb verzióból): a végére
-    span = {c: int(d.get("span", {}).get(c, defaults[c])) for c in defaults}
-    raw_h = d.get("height", {})
-    height = {c: int(raw_h[c]) for c in defaults if int(raw_h.get(c, 0)) > 0}
-    raw_rs = d.get("rowspan", {})
-    rowspan = {c: max(1, min(2, int(raw_rs[c]))) for c in defaults if int(raw_rs.get(c, 1)) > 1}
-    hidden = [c for c in d.get("hidden", []) if c in defaults]
-    if "messages" in defaults and "messages" not in d.get("order", []) and "messages" not in hidden:
+    if not isinstance(d, dict):
+        d = {}
+
+    def cards(key):
+        raw = d.get(key)
+        if not isinstance(raw, list):
+            return []
+        return list(dict.fromkeys(c for c in raw if isinstance(c, str) and c in defaults))
+
+    def number(key, cid, fallback):
+        raw = d.get(key)
+        try:
+            return int(raw[cid]) if isinstance(raw, dict) and cid in raw else fallback
+        except (ValueError, TypeError, OverflowError):
+            return fallback
+
+    saved = cards("order")
+    order = saved + [c for c in defaults if c not in saved]
+    span = {c: max(1, min(COLS, number("span", c, defaults[c]))) for c in defaults}
+    height = {c: h for c in defaults if 0 < (h := number("height", c, 0)) <= 16777215}
+    rowspan = {c: 2 for c in defaults if number("rowspan", c, 1) > 1}
+    hidden = cards("hidden")
+    if "messages" in defaults and "messages" not in saved and "messages" not in hidden:
         hidden.append("messages")
     return dict(order=order, span=span, height=height, rowspan=rowspan, hidden=hidden)
 

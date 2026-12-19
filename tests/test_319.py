@@ -1038,7 +1038,7 @@ def test_webkartya_video_es_felugro(card, app):
     card.show()
     urls = []
     card.video_requested.connect(urls.append)
-    card.view.setHtml('<video controls></video><script>document.title=window.open("about:blank")?'
+    card.view.setHtml('<video controls preload="none" src="data:video/mp4;base64,AAAA"></video><script>document.title=window.open("about:blank")?'
                       '"opened":"blocked"</script>', QUrl("https://example.org/test"))
     end = time.monotonic() + 6
     while card.video_mark.isHidden() and time.monotonic() < end:

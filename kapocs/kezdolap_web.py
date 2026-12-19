@@ -757,7 +757,9 @@ class WebCard(HCard):
 
         # Elszigetelt JavaScript-környezet. Csak az elem jelenlétét kérdezzük le.
         view.page().runJavaScript(
-            """!!document.querySelector('video, meta[property="og:video"], meta[property="og:video:url"], iframe[src*="youtube.com/embed/"], iframe[src*="player.vimeo.com/video/"]')""",
+            """Array.from(document.querySelectorAll('video')).some(v =>
+                v.currentSrc || v.srcObject || v.getAttribute('src') || v.querySelector('source[src]:not([src=""])')) ||
+                !!document.querySelector('meta[property="og:video"], meta[property="og:video:url"], iframe[src*="youtube.com/embed/"], iframe[src*="player.vimeo.com/video/"]')""",
             1, found)
 
     def _download_video(self):
