@@ -1,33 +1,13 @@
 """A Kapocs asztali üvegfelületei."""
 
-from PyQt6.QtCore import QRectF, Qt
-from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPen
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QPainter
 
 from kapocs import ablak
 
 
 class DesktopSidebar(ablak.GlassSidebar):
-    def paintEvent(self, event):
-        if not self.glass or self.width() <= ablak.SIDE_NARROW:
-            super().paintEvent(event)
-            return
-        rect = QRectF(self.rect()).adjusted(4.5, 8.5, -4.5, -8.5)
-        if rect.isEmpty():
-            return
-        tint = QLinearGradient(rect.topLeft(), rect.bottomRight())
-        dark = ablak.on_dark()
-        tint.setColorAt(0, ablak.glass_color(53, 56, 76, 195, solid=True) if dark else ablak.glass_color(255, 250, 246, 184, solid=True))
-        tint.setColorAt(1, ablak.glass_color(14, 17, 26, 169, solid=True) if dark else ablak.glass_color(255, 240, 240, 144, solid=True))
-        glass = ablak.crystal()
-        if glass["strength"] > 0 and glass["fill"] is not None:      # ugyanaz az üveg, mint a kártyáké
-            tint.setStops([(0, QColor(glass["fill"])), (1, QColor(glass["fill"]))])
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setBrush(tint)
-        painter.setPen(Qt.PenStyle.NoPen if ablak.crystal()["strength"] > 0 else QPen(QColor(230, 229, 255, 150), 1.4))
-        painter.drawRoundedRect(rect, 14, 14)
-        painter.end()
-        ablak.paint_crystal(self, rect.adjusted(-0.5, -0.5, 0.5, 0.5))
+    """Az asztali és ablakos mód ugyanazt az áttetsző sávot használja."""
 
 
 class TransparentDesktopCentral(ablak.GlassCentral):

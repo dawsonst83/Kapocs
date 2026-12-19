@@ -1,6 +1,7 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
 ## 3.3.2
+- A bal oldalsáv belépéskor és kinyitva is áttetsző marad.
 - A Beállítások → Üveghatás lapon választható a Prizma háttér világos és sötét változata, öt kezdőlapi belépőeffekt és négy sebesség. Az előnézet megállítható és visszajátszható. A mozgás kikapcsolható, a korábbi szétcsúszás is elérhető.
 - Azonos című, különböző linkről letöltött videók egyedi fájlnevet kapnak. Pontosabb a videójelzés, a fájllinkek felismerése és a hibaüzenet.
 - A sérült letöltési adatok, a kezdőlap hibás elrendezése és a hiányos emlékeztetők kezelése javult.

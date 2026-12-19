@@ -85,7 +85,12 @@ def test_prizma_inditas(shared_ctrl, app):
     win.show()
     app.processEvents()
     layer = play_home(win, shared_ctrl.settings)
-    QTest.qWait(120)
+    # A GitHub gépén az első rajzolás hosszabb is lehet.
+    for _ in range(250):
+        if sip.isdeleted(layer) or layer.pix is not None:
+            break
+        QTest.qWait(20)
+    assert not sip.isdeleted(layer)
     assert layer.pix is not None
     QTest.mouseClick(layer, Qt.MouseButton.LeftButton)
     assert sip.isdeleted(layer) or not layer.isVisible()

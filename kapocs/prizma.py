@@ -2,7 +2,7 @@
 
 import math
 
-from PyQt6.QtCore import QElapsedTimer, QPointF, QRectF, QSize, Qt, QTimer
+from PyQt6.QtCore import QElapsedTimer, QPoint, QPointF, QRectF, QSize, Qt, QTimer
 from PyQt6.QtGui import (
     QColor,
     QIcon,
@@ -12,6 +12,7 @@ from PyQt6.QtGui import (
     QPen,
     QPixmap,
     QRadialGradient,
+    QRegion,
 )
 from PyQt6.QtWidgets import (
     QButtonGroup,
@@ -52,18 +53,25 @@ def sections(w, h, side, top):
     return [QRectF(side, 0, w - side, top), QRectF(0, 0, side, h), QRectF(side, top, w - side, h - top)]
 
 
-def draw(p, pix, panels, t, effect):
+def draw(p, pix, panels, t, effect, sidebar=None):
     scale = pix.devicePixelRatio()
     w, h = pix.width() / scale, pix.height() / scale
     if t >= 1:
         p.drawPixmap(0, 0, pix)
+        if sidebar is not None:
+            p.drawPixmap(0, 0, sidebar)
         return
     p.save()
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
     if effect == EFFECTS[3]:
-        for i, rect in enumerate(panels):
+        for i in (0, 2, 1):
+            rect = panels[i]
             a = ease((t - i * 0.12) / 0.34)
+            if i == 1 and sidebar is not None:
+                p.setOpacity(1)
+                p.drawPixmap(QPointF(-sidebar.deviceIndependentSize().width() * (1-a), 0), sidebar)
+                continue
             dx, dy = ((0, -rect.height()), (-rect.width(), 0), (0, h * 0.38))[i]
             dest = rect.translated(dx * (1 - a), dy * (1 - a))
             p.setOpacity(a)
@@ -139,12 +147,30 @@ class GlassIntro(Szetcsuszas):
         self.effect, self.speed, _ = options(settings)
         self.t = 0.0
         self.bg = None
+        self.sidebar = None
 
     def _begin(self):
         if self.isVisible():
             self.setGeometry(self.target.geometry())
             self.bg = self.target.background() if self.target.enabled else None
-            super()._begin()
+            win = self.window()
+            side = win.side
+            if self.effect == EFFECTS[3] and side.isVisible() and side.parentWidget() is self.target:
+                # A pillanatkép hátterét nem visszük magunkkal az elmozduló sávban.
+                dpr = side.devicePixelRatioF()
+                self.sidebar = QPixmap(side.size() * dpr)
+                self.sidebar.setDevicePixelRatio(dpr)
+                self.sidebar.fill(Qt.GlobalColor.transparent)
+                side.render(self.sidebar, QPoint(), QRegion(), QWidget.RenderFlag.DrawChildren)
+                side.hide()
+                try:
+                    super()._begin()
+                finally:
+                    side.show()
+                    side.raise_()
+                    self.raise_()
+            else:
+                super()._begin()
 
     def _tick(self):
         self.t = self._clock.elapsed() * self.speed / DURATION
@@ -168,7 +194,7 @@ class GlassIntro(Szetcsuszas):
             w, h = self.width(), self.height()
             side = min(w, win.side_space.width())
             top = min(h, max(1, win.home_page.header_layout.geometry().bottom() + 8))
-            draw(p, self.pix, sections(w, h, side, top), self.t, self.effect)
+            draw(p, self.pix, sections(w, h, side, top), self.t, self.effect, self.sidebar)
         p.end()
 
 

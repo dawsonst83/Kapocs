@@ -225,18 +225,21 @@ class GlassSidebar(QWidget):
             return
         gradient = QLinearGradient(rect.topLeft(), rect.bottomRight())
         dark = on_dark()
-        wide = self.width() > SIDE_NARROW               # kinyitva a tartalom fölé ér: nem lehet átlátszó
-        if dark:
-            gradient.setColorAt(0, glass_color(53, 56, 76, 248 if wide else 174, solid=wide))
-            gradient.setColorAt(1, glass_color(14, 17, 26, 247 if wide else 137, solid=wide))
-            border = QColor(230, 229, 255, 104)
+        # Az ikonok és feliratok külön rajzolódnak, csak az üveglap áttetsző.
+        glass = crystal()
+        if glass["strength"] > 0 and glass["fill"] is not None:
+            gradient.setStops([(0, QColor(glass["fill"])), (1, QColor(glass["fill"]))])
         else:
-            gradient.setColorAt(0, glass_color(255, 250, 246, 250 if wide else 166, solid=wide))
-            gradient.setColorAt(1, glass_color(255, 240, 240, 246 if wide else 108, solid=wide))
-            border = QColor(255, 255, 255, 216)
+            colors = ((56, 70, 99, 112), (16, 29, 48, 96)) if dark else (
+                (244, 253, 255, 104), (226, 242, 255, 80))
+            for pos, (r, g, b, alpha) in enumerate(colors):
+                color = glass_color(r, g, b, alpha, solid=True)
+                color.setAlpha(round(alpha * (100 - glass_clear()) / 100))
+                gradient.setColorAt(pos, color)
+        border = QColor(230, 240, 255, 110 if dark else 210)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setBrush(gradient if wide else crystal_fill(gradient))
+        painter.setBrush(gradient)
         painter.setPen(Qt.PenStyle.NoPen if crystal()["strength"] > 0 else QPen(border, 1.4))
         painter.drawRoundedRect(rect, 14, 14)
         painter.end()
