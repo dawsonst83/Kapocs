@@ -84,3 +84,63 @@ def test_veszleallas(app):
     server = SimpleNamespace(_open_lock=Lock(), connections=[conn])
     _WebServer.disconnect_all(server)
     assert events == [socket.SHUT_RDWR, "closed"] and server.stopping
+
+
+def test_lebego_gombok(app):
+    from types import SimpleNamespace
+    from PyQt6.QtCore import QPoint, QTimer, Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QPushButton, QWidget, QToolButton, QLineEdit
+
+    with TemporaryDirectory() as folder:
+        st = QSettings(folder + "/test.ini", QSettings.Format.IniFormat)
+        st.setValue("extra/lift", True)
+        st.setValue("extra/rim", True)
+        window = QWidget()
+        window.resize(400, 200)
+        card = QWidget(window)
+        card.setGeometry(10, 10, 200, 150)
+        dash = SimpleNamespace(cards={"clean": (card, "Tisztítás")}, editing=False)
+        window.home_page = SimpleNamespace(timer=QTimer(), clock_timer=QTimer(), dash=dash)
+        ctrl = SimpleNamespace(window=window, settings=st, locked=False)
+        extras = extrak.Extras(ctrl)
+        clean = QPushButton("Tisztítás", card)
+        send = QPushButton("Fájlok küldése", window)
+        icon = QToolButton(window)
+        icon.setGeometry(350, 5, 38, 38)
+        field = QLineEdit(window)
+        field.setGeometry(240, 110, 140, 32)
+        clean.move(20, 40)
+        send.move(240, 50)
+        window.show()
+        app.processEvents()
+        original = card.geometry(), clean.geometry()
+        QTest.mouseMove(card, QPoint(15, 15))
+        QTest.mouseMove(clean)
+        QTest.qWait(180)
+        assert isinstance(clean.graphicsEffect(), extrak.ButtonLift)
+        assert clean.graphicsEffect().progress == 1
+        assert extras.glow is not None and extras.glow.parentWidget() is card
+        assert original == (card.geometry(), clean.geometry())
+        clicks = []
+        clean.clicked.connect(lambda: clicks.append(True))
+        QTest.mouseClick(clean, Qt.MouseButton.LeftButton)
+        assert clicks == [True]
+        QTest.mouseMove(send)
+        assert clean.graphicsEffect() is None
+        assert isinstance(send.graphicsEffect(), extrak.ButtonLift)
+        assert extras.glow is None
+        QTest.mouseMove(icon)
+        QTest.qWait(170)
+        assert icon.graphicsEffect().progress == 1
+        assert extras.control_glow.parentWidget() is icon
+        QTest.mouseMove(field)
+        assert icon.graphicsEffect() is None
+        assert extras.control_glow.parentWidget() is field
+        assert field.graphicsEffect() is None
+        st.setValue("extra/eco", True)
+        extras.refresh()
+        QTest.mouseMove(clean)
+        assert extras.glow is extras.control_glow is None
+        assert send.graphicsEffect() is clean.graphicsEffect() is None
+        window.close()

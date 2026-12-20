@@ -1054,10 +1054,8 @@ class SettingsDialog(QDialog):
         settings_tab(self, new_tab(ctrl.gear_icon, "Extrák"))
         t = new_tab(ctrl.app_icon, "Névjegy")
         row = QHBoxLayout()
-        logo = QLabel()
-        logo.setPixmap(ctrl.app_icon.pixmap(72, 72))
-        logo.setAlignment(Qt.AlignmentFlag.AlignTop)
-        row.addWidget(logo)
+        from .onellenorzes import check_logo
+        row.addWidget(check_logo(self, ctrl.app_icon), 0, Qt.AlignmentFlag.AlignTop)
         info = QLabel(about_html())
         info.setTextFormat(Qt.TextFormat.RichText)
         info.setWordWrap(True)

@@ -213,3 +213,12 @@ setTimeout(() => console.log(active.internalId, sets.length, target.minimized), 
         path = tmp_path / f"kwin{lose}.js"
         path.write_text(fake.replace("LOSE", str(lose)).replace("SCRIPT", scripts[0][1]), encoding="utf-8")
         assert subprocess.run(["node", str(path)], capture_output=True, text=True, timeout=20).stdout.strip() == expected
+    # Sikeres első váltás után a fejléc újra magához veheti a fókuszt.
+    for returned, expected in (("kapocs.desktop", "ablak-b 2 false"), ("editor", "other 1 false")):
+        extra = """
+setTimeout(() => {active = {internalId:"other",desktopFileName:RETURNED};}, 25);
+""".replace("RETURNED", repr(returned))
+        path = tmp_path / (returned + ".js")
+        path.write_text(fake.replace("LOSE", "0").replace("SCRIPT", scripts[0][1] + extra), encoding="utf-8")
+        run = subprocess.run(["node", str(path)], capture_output=True, text=True, timeout=20)
+        assert run.stdout.strip() == expected, run.stderr

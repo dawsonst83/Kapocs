@@ -33,7 +33,7 @@ def matcher(text):
     return lambda name: want in _plain(name)
 
 
-def walk(root, text, hidden=False, stop=lambda: False):
+def walk(root, text, hidden=False, stop=lambda: False, excluded=()):
     """Az almappákban lévő találatok útvonalai, a közeliekkel kezdve. A root saját elemeit a nézet mutatja."""
     fits, level = matcher(text), [root]
     while level:
@@ -51,6 +51,12 @@ def walk(root, text, hidden=False, stop=lambda: False):
                     return
                 if entry.name.startswith(".") and not hidden:
                     continue
+                if not hidden and os.path.splitext(entry.name)[1].casefold() in excluded:
+                    try:
+                        if not entry.is_dir():
+                            continue
+                    except OSError:
+                        continue
                 if folder != root and fits(entry.name):
                     yield entry.path
                 try:
@@ -213,7 +219,8 @@ class SubfolderResults(QWidget):
         self.icons.setGridSize(grid)
 
     # --- keresés
-    def search(self, root, text, hidden=False):
+    def search(self, root, text, hidden=False, excluded=()):
+        self.excluded = excluded
         self.run += 1                                                # az előző keresés ettől leáll
         self.wait.stop()
         self.model.reset(root)
@@ -227,11 +234,12 @@ class SubfolderResults(QWidget):
 
     def _start(self):
         mine, root, text, hidden = self.run, self.root, self.text, self.hidden
+        excluded = self.excluded
 
         def work():
             batch, total, last = [], 0, time.monotonic()
             try:
-                for path in walk(root, text, hidden, lambda: self.run != mine):
+                for path in walk(root, text, hidden, lambda: self.run != mine, excluded):
                     batch.append(details(path))
                     total += 1
                     if total >= LIMIT:

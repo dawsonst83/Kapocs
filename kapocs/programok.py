@@ -305,6 +305,7 @@ def pill(text: str) -> QLabel:
 class AppCard(QFrame):
     def __init__(self, page, app: App):
         super().__init__()
+        self.setProperty("kapocsCard", True)
         card_frame(self)
         self.page, self.app = page, app
         lay = QVBoxLayout(self)

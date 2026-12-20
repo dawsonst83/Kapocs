@@ -640,7 +640,7 @@ def test_programablak_barmilyen_programot_a_helyere_tesz(app, tmp_path):
                    "{desktopFileName: '/usr/share/applications/doublecmd.desktop'}",
                    "{resourceClass: 'valami', caption: 'Double Commander 1.2.11~423'}"):
         value = run(window)
-        assert value(box) == place and "framed:w1" in value("calls.join()"), window
+        assert value(box) == place and "geometry:w1|1728,100,1696,1320" in value("calls.join()"), window
     # visszaugrik a saját elmentett helyére: vissza a kijelöltre; ha a felhasználó húzza, nem szól bele
     value = run("{resourceClass: 'doublecmd'}")
     value("w.frameGeometry = {x: 80, y: 40, width: 1690, height: 900}")
@@ -654,7 +654,7 @@ def test_programablak_barmilyen_programot_a_helyere_tesz(app, tmp_path):
     value = run("{resourceClass: 'doublecmd'}")
     value("workspace.windowRemoved.emit(w)")
     assert "closed" not in value("calls.join()")
-    assert value(second) == place and "open:w2" in value("calls.join()") and "framed:w2" in value("calls.join()")
+    assert value(second) == place and "open:w2" in value("calls.join()") and "geometry:w2|1728,100,1696,1320" in value("calls.join()")
     value(ticks)
     assert "closed" not in value("calls.join()")                          # az ideiglenes nem számít bezárásnak
     # az ideiglenes ablak megmarad, de apró
@@ -721,8 +721,8 @@ def test_terminalos_program_is_a_helyere_kerul(app, tmp_path, monkeypatch):
         assert len(manager.entries) == 1 and '=== "k2"' in scripts[-1][1]
         manager.windowEvent(token, "open", "k2")
         manager.resize_windows(QRect(600, 100, 1100, 700))               # leosztás váltása
-        assert _wait(app, lambda: len(manager.entries) == 1 and token not in manager.entries, 3)
-        assert '=== "k2"' in scripts[-1][1] and '"width": 1086' in scripts[-1][1]
+        assert list(manager.entries) == [token] and manager.entries[token]["id"] == "k2"
+        assert '"k2"' in scripts[-1][1] and '"width": 1086' in scripts[-1][1]
     finally:
         app.removeEventFilter(manager)
         app.aboutToQuit.disconnect(manager.close)
@@ -1056,3 +1056,55 @@ def test_webkartya_video_es_felugro(card, app):
     card.apply_web_options()
     assert card.video_btn.isHidden() and not card._ads_enabled()
     assert card.view.settings().testAttribute(QWebEngineSettings.WebAttribute.JavascriptCanOpenWindows)
+
+
+def test_ket_ful_gyors_atmeretezes(app, monkeypatch):
+    from PyQt6.QtCore import QRect
+    from PyQt6.QtQml import QJSEngine
+    from PyQt6.QtWidgets import QHBoxLayout, QWidget
+    from kapocs.desktop import programablak as mod
+    monkeypatch.setattr(mod, "QDBusConnection", SimpleNamespace(
+        sessionBus=lambda: SimpleNamespace(registerObject=lambda *args: False, unregisterObject=lambda path: None),
+        RegisterOption=SimpleNamespace(ExportAllSlots=0)))
+    engine = QJSEngine()
+    assert not engine.evaluate(KWIN + """
+        var a = makeWindow("firefox", {}), b = makeWindow("chatgpt", {});
+        windows.push(a, b);
+    """).isError()
+    runs, timers = [], []
+
+    def run(name, source):
+        result = engine.evaluate("(function() {" + source + "})();")
+        assert not result.isError(), result.toString()
+        runs.append(source)
+        return True
+
+    monkeypatch.setattr(mod, "_run_script", run)
+    monkeypatch.setattr(mod, "_unload", lambda name: None)
+    w = QWidget()
+    w.home_page = SimpleNamespace(header_layout=QHBoxLayout(w))
+    w.ctrl = SimpleNamespace(locked=False)
+    m = mod.QuickWindows(w)
+    monkeypatch.setattr(m, "show_frame", lambda: None)
+    monkeypatch.setattr(m, "later", lambda ms, fn: timers.append(fn) if ms < 1000 else None)
+    try:
+        for key in ("firefox", "chatgpt"):
+            m.entries[key] = dict(item=dict(kind="app", target=key, label=key), button=None, id=None)
+            m.windowEvent(key, "open", key)
+        buttons = [e["button"] for e in m.entries.values()]
+        timers.clear()
+        m.active = "chatgpt"
+        m.resize_windows(QRect(800, 100, 1200, 700))
+        m.resize_windows(QRect(1200, 100, 800, 700))
+        for key in m.entries:
+            assert engine.evaluate(f"windows.find(w=>w.internalId==='{key}').frameGeometry.x").toInt() == 1207
+            m.windowEvent(key, "geometry", key + "|1207,107,786,686")
+        for fn in timers:
+            fn()
+        assert len(runs) == 2 and m.active == "chatgpt"
+        assert [e["button"] for e in m.entries.values()] == buttons
+        assert all(e["framed"] for e in m.entries.values())
+    finally:
+        app.removeEventFilter(m)
+        app.aboutToQuit.disconnect(m.close)
+        m.close()

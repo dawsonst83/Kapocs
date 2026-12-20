@@ -230,3 +230,37 @@ def test_tarsitott_alkalmazas_megjelenitese(app, tmp, monkeypatch):
     texts2 = [w.text() for w in dlg2.findChildren(QLabel)]
     assert "Társítva:" in texts2 and "Nincs társítva" in texts2
     dlg2.reject()
+
+
+def test_rejtett_kiterjesztes(app, tmp_path):
+    from PyQt6.QtCore import QSettings
+    from PyQt6.QtTest import QTest
+    from kapocs.fajlkezelo import FileTypeFilter
+    from kapocs.almappa_kereso import walk
+    from kapocs.tulajdonsagok import PropertiesDialog, hidden_types
+    st = QSettings(str(tmp_path/'prefs.ini'), QSettings.Format.IniFormat)
+    root = tmp_path / 'files'
+    root.mkdir()
+    folder = root / 'folder.txt'
+    folder.mkdir()
+    for path in (root/'a.txt', root/'B.TXT', root/'c.mp4', folder/'inside.txt'):
+        path.write_text('sample')
+    dlg = PropertiesDialog([str(root/'a.txt')])
+    dlg.type_settings = st
+    dlg.hidden_type.setChecked(True)
+    dlg.accept()
+    assert hidden_types(st) == {'.txt'}
+    model = FileTypeFilter()
+    idx = model.setRootPath(str(root))
+    for _ in range(50):
+        idx = model.index(str(root))
+        if model.rowCount(idx) == 4:
+            break
+        QTest.qWait(20)
+    model.set_excluded(hidden_types(st))
+    assert sorted(model.fileName(model.index(i, 0, idx)) for i in range(model.rowCount(idx))) == ['c.mp4','folder.txt']
+    assert not list(walk(str(root), 'inside', excluded=hidden_types(st)))
+    model.set_excluded(frozenset())
+    assert model.rowCount(idx) == 4
+    assert list(walk(str(root), 'inside', True)) == [str(folder/'inside.txt')]
+    assert (root/'B.TXT').read_text() == 'sample'

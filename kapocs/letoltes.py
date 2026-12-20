@@ -1314,6 +1314,7 @@ class DownloadCard(QFrame):
 
     def __init__(self, page, item: Download):
         super().__init__()
+        self.setProperty("kapocsCard", True)
         card_frame(self)
         self.page, self.item, self._tone = page, item, "blue"
         lay = QVBoxLayout(self)

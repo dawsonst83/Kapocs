@@ -262,17 +262,16 @@ function track(window) {{
         if (Date.now() - started < 10000) after(2500, finish);
         else finish();
     }}
-    let framed = null;
+    let lastShape = "";
     function shape() {{
         if (current !== id) return;
-        // Az üvegkeret csak addig látszik, amíg az ablak a kijelölt helyén van.
+        // A célterület a Kapocsban változhat, az ablakfigyelő végig ugyanaz marad.
         const f = window.frameGeometry;
-        const now = !window.minimized && !window.fullScreen &&
-            Math.abs(f.x - pane.x) < 4 && Math.abs(f.y - pane.y) < 4 &&
-            Math.abs(f.width - pane.width) < 4 && Math.abs(f.height - pane.height) < 4;
-        if (now !== framed) {{
-            framed = now;
-            report(now ? "framed" : "unframed", id);
+        const value = window.minimized || window.fullScreen ? "hidden" :
+            [f.x, f.y, f.width, f.height].map(Math.round).join(",");
+        if (value !== lastShape) {{
+            lastShape = value;
+            report("geometry", id + "|" + value);
         }}
     }}
     function titled() {{
@@ -313,9 +312,14 @@ function settle(window) {{
         if (current !== String(window.internalId) && {json.dumps(bool(service))}) return;
         if (tries <= 0 || Date.now() - since > 4000 || window.move || window.resize || window.minimized) return;
         const f = window.frameGeometry;
-        // A lefelé csúszó ablakot az indulási helyreigazítás se rántsa vissza.
-        if (f.x === pane.x && f.width === pane.width && f.height === pane.height &&
-            f.y < pane.y && f.y >= pane.y - pane.height) return;
+        // A jobb szélén maradó, új szélességű ablak már az új leosztást követi.
+        if (Math.abs(f.x + f.width - pane.x - pane.width) < 4 &&
+            Math.abs(f.width - pane.width) >= 4 && Math.abs(f.y - pane.y) < 4) {{
+            tries = 0;
+            return;
+        }}
+        if (f.y === pane.y && f.width === pane.width && f.height === pane.height &&
+            f.x > pane.x && f.x <= pane.x + pane.width) return;
         if (Math.abs(f.x - pane.x) < 4 && Math.abs(f.y - pane.y) < 4 &&
             (!window.resizeable || Math.abs(f.width - pane.width) < 4 && Math.abs(f.height - pane.height) < 4)) return;
         tries--;
@@ -641,6 +645,7 @@ class QuickWindows(QObject):
         self.web_signature = None
         self.quiet_until = 0.0
         self.motion_scripts = []
+        self.switch_id = None
         self.players = None
         if self.registered:
             self.players = PlayerWatcher(self)
@@ -764,21 +769,34 @@ class QuickWindows(QObject):
         self.arm(item, QRect(self.frame_pane), sweep=True)
 
     def resize_windows(self, pane):
-        """A már nyitott programok átméretezése, majd újra figyelése az új helyükön."""
-        opened = [entry for entry in self.entries.values() if entry["id"] is not None]
-        if not opened:
+        """A fülek és az aktív ablak megőrzésével igazítja az összes programot."""
+        ids = [e["id"] for e in self.entries.values() if e["id"] is not None]
+        if not ids or pane.isEmpty():
             return
+        changed = self.frame_pane != pane
+        self.frame_pane = QRect(pane)
         inner = pane.adjusted(FRAME, FRAME, -FRAME, -FRAME)
-        ids = json.dumps([entry["id"] for entry in opened])
-        box = json.dumps(dict(x=inner.x(), y=inner.y(), width=inner.width(), height=inner.height()))
-        name = "kapocs-quick-resize-" + uuid.uuid4().hex
-        source = f"""
-const ids = {ids};
-const pane = {box};
+        self.resize_ticket = ticket = uuid.uuid4().hex
+        box = dict(x=inner.x(), y=inner.y(), width=inner.width(), height=inner.height())
+
+        def apply(attempt=0):
+            if self.resize_ticket != ticket or self.window.ctrl.locked:
+                return
+            pending = [e["id"] for e in self.entries.values() if e["id"] in ids
+                       and (not attempt or not e.get("framed"))]
+            if not pending:
+                return
+            name = "kapocs-quick-resize-" + uuid.uuid4().hex
+            source = f"""
+const ids = {json.dumps(pending)};
+const pane = {json.dumps(box)};
 for (const window of Array.from(workspace.windowList())) {{
-    if (!ids.includes(String(window.internalId)) || !window.moveable) continue;
-    window.setMaximize(false, false);
+    if (!ids.includes(String(window.internalId)) || !window.moveable || window.move ||
+        window.resize || window.fullScreen) continue;
     const previous = window.frameGeometry;
+    if (Math.abs(previous.x - pane.x) < 4 && Math.abs(previous.y - pane.y) < 4 &&
+        Math.abs(previous.width - pane.width) < 4 && Math.abs(previous.height - pane.height) < 4) continue;
+    window.setMaximize(false, false);
     window.frameGeometry = {{
         x: pane.x, y: pane.y,
         width: window.resizeable ? pane.width : previous.width,
@@ -786,18 +804,16 @@ for (const window of Array.from(workspace.windowList())) {{
     }};
 }}
 """
-        if not _run_script(name, source):
-            return
-        items = [(entry["item"], entry["id"]) for entry in opened]
-        for token in [token for token, entry in self.entries.items() if entry["id"] is not None]:
-            self.remove(token)
+            if _run_script(name, source):
+                self.keep_motion(name)
+            if attempt < 2:
+                self.later((180, 420)[attempt], lambda: apply(attempt + 1))
 
-        def watch_again():
-            _unload(name)
-            for item, window_id in items:             # ugyanazokat az ablakokat, bármi is a nevük
-                self.arm(item, pane, window_id=window_id)
-
-        self.later(400, watch_again)
+        for entry in self.entries.values():
+            if changed and entry["id"] in ids:
+                entry["framed"] = False
+        apply()
+        self.refresh()
 
     def expire(self, token):
         if token in self.entries and self.entries[token]["id"] is None:
@@ -836,6 +852,27 @@ for (const window of Array.from(workspace.windowList())) {{
             return
         entry = self.entries.get(token)
         if entry is None:
+            return
+        if event == "geometry":
+            found, _, value = window_id.partition("|")
+            if found != entry["id"] or self.frame_pane is None:
+                return
+            inner = self.frame_pane.adjusted(FRAME, FRAME, -FRAME, -FRAME)
+            try:
+                rect = tuple(map(int, value.split(","))) if value != "hidden" else ()
+            except ValueError:
+                return
+            framed = len(rect) == 4 and all(abs(a - b) < 4 for a, b in zip(rect, inner.getRect()))
+            if entry.get("framed") != framed:
+                entry["framed"] = framed
+                self.show_frame()
+            return
+        if event == "switchResult":
+            if window_id != self.switch_id:
+                return
+            self.switch_id = None
+            self.active = token
+            self.refresh()
             return
         if event == "candidate":
             found, _, pid = window_id.partition("|")
@@ -1033,6 +1070,7 @@ for (const window of Array.from(workspace.windowList()))
     if (ids.includes(String(window.internalId)) && window.minimizable) window.minimized = true;
 """):
                 self.later(1000, lambda: _unload(name))
+        self.switch_id = None
         self.quiet_until = time.monotonic() + 0.8
         self.active = "web:" + cid
         panel = getattr(self.window, "web_panel", None)
@@ -1127,39 +1165,68 @@ if (win && win.moveable && !win.fullScreen && !win.minimized && typeof QTimer !=
             self.show_web(token[4:])
             return
         self.quiet_until = 0.0
-        self.refresh()
         entry = self.entries.get(token)
         if self.window.ctrl.locked or entry is None or entry["id"] is None:
             return
         target = entry["id"]
         window_id = json.dumps(target)
         name = "kapocs-quick-switch-" + uuid.uuid4().hex
+        self.switch_id = name
         # a Kapocsra kattintás maga is ablakváltás a KWinnek: ha az elvitte a fókuszt, újra előhozza
         check = "" if keep_focus else """
     let activated = workspace.activeWindow === window;
+    let superseded = false;
     const timers = [];
+    function isPanel(active) {
+        return !active || active.desktopWindow ||
+               /(^|[./])kapocs(\\.desktop)?$/i.test(String(active.desktopFileName || ""));
+    }
+    function changed(active) {
+        if (active && active !== window && !isPanel(active)) superseded = true;
+    }
+    if (workspace.windowActivated) workspace.windowActivated.connect(changed);
     if (typeof QTimer !== "undefined") for (const ms of [80, 250]) {
         const timer = new QTimer();
         timers.push(timer);
         timer.interval = ms;
         timer.timeout.connect(function () {
             timer.stop();
+            if (superseded || !window || window.minimized) return;
             const active = workspace.activeWindow;
-            if (!active || active.desktopWindow || (!activated && active === previousWindow)) {
-                window.minimized = false;
+            if (active === window) return;
+            if (isPanel(active) || (active === previousWindow && !activated)) {
                 workspace.raiseWindow(window);
                 workspace.activeWindow = window;
                 activated = workspace.activeWindow === window;
+            } else {
+                superseded = true;
             }
         });
         timer.start();
     }"""
+        if self.registered and not keep_focus:
+            endpoint = ", ".join(json.dumps(value) for value in (self.bus.baseService(), self.path, QUICK_WINDOWS_INTERFACE))
+            ids = {e["id"]: key for key, e in self.entries.items() if e["id"] is not None}
+            check += f"""
+    if (typeof QTimer !== "undefined") {{
+        const verify = new QTimer();
+        timers.push(verify);
+        verify.interval = 330;
+        verify.timeout.connect(function () {{
+            verify.stop();
+            const active = workspace.activeWindow;
+            const key = active && ({json.dumps(ids)})[String(active.internalId)];
+            if (key) callDBus({endpoint}, "windowEvent", key, "switchResult", {json.dumps(name)});
+        }});
+        verify.start();
+    }}"""
         source = f"""
 const window = Array.from(workspace.windowList()).find(candidate => String(candidate.internalId) === {window_id});
 if (window) {{
     const previousWindow = workspace.activeWindow;
     window.minimized = false;
-    {"workspace.raiseWindow(window);" if keep_focus else "workspace.activeWindow = window;"}{check}
+    workspace.raiseWindow(window);
+    {"" if keep_focus else "workspace.activeWindow = window;"}{check}
 }}
 """
         if _run_script(name, source):

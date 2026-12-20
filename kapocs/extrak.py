@@ -2,9 +2,9 @@
 import os
 from pathlib import Path
 
-from PyQt6.QtCore import QObject, QTimer, Qt, QEvent, QVariantAnimation, QEasingCurve, QRectF
+from PyQt6.QtCore import QObject, Qt, QEvent, QVariantAnimation, QEasingCurve, QRectF
 from PyQt6.QtGui import QCursor, QPainter, QColor, QPen, QRadialGradient, QShortcut, QKeySequence
-from PyQt6.QtWidgets import QGraphicsDropShadowEffect
+from PyQt6.QtWidgets import QGraphicsEffect, QToolButton, QComboBox, QAbstractSpinBox
 from PyQt6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QGroupBox, QHBoxLayout,
                              QInputDialog, QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton,
                              QTextBrowser, QVBoxLayout, QWidget)
@@ -16,8 +16,8 @@ from .common import save_dir
 GROUPS = (
     ("Megjelenés", (
         ("dynamic", "Dinamikus üveg", "A Prizma feliratainak és ikonjainak kontrasztja a háttérképet követi."),
-        ("rim", "Fénykövető üvegperem", "A kezdőlapi kártyák peremén fény követi az egeret."),
-        ("lift", "Lebegő kártyák", "A kezdőlapi kártya megemelkedik és nagyobb lesz. Energiatakarékos módban szünetel."),
+        ("rim", "Fénykövető üvegperem", "A kártyák, gombok és beviteli mezők peremén fény követi az egeret."),
+        ("lift", "Lebegő gombok", "Az egér alatti gomb finoman megemelkedik. Energiatakarékos módban szünetel."),
         ("themes", "Saját témák", "Az elmentett üveg-, szín- és ikonbeállítások név szerinti kezelése."))),
     ("Biztonság", (
         ("shield", "Adatvédelmi pajzs", "A Kapocs főablakát takarja el. Az értesítések szünetelnek."),
@@ -107,21 +107,50 @@ def light_ink(samples, fill):
 
 
 class Glow(QWidget):
-    def __init__(self, card):
+    def __init__(self, card, compact=False):
         super().__init__(card)
+        self.compact = compact
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
 
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        light = QRadialGradient(self.mapFromGlobal(QCursor.pos()).toPointF(), 145)
+        radius = min(95, max(24, self.height())) if self.compact else 145
+        light = QRadialGradient(self.mapFromGlobal(QCursor.pos()).toPointF(), radius)
         light.setColorAt(0, QColor(255, 255, 255, 245))
         light.setColorAt(.55, QColor(127, 219, 255, 155))
         light.setColorAt(1, QColor(127, 219, 255, 0))
-        p.setPen(QPen(light, 3))
-        p.drawRoundedRect(QRectF(self.rect()).adjusted(2, 2, -2, -2), 13, 13)
+        corner = min(8, self.height() / 4) if self.compact else 13
+        p.setPen(QPen(light, 2 if self.compact else 3))
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(2, 2, -2, -2), corner, corner)
         p.end()
+
+
+class ButtonLift(QGraphicsEffect):
+    """Csak a rajz mozdul el, a kattintási terület változatlan."""
+    def __init__(self, button):
+        super().__init__(button)
+        self.progress = 0.0
+        self.animation = QVariantAnimation(self)
+        self.animation.setDuration(140)
+        self.animation.setStartValue(0.0)
+        self.animation.setEndValue(1.0)
+        self.animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.animation.valueChanged.connect(self.frame)
+
+    def frame(self, value):
+        self.progress = value
+        self.update()
+
+    def boundingRectFor(self, rect):
+        return rect.adjusted(0, -3, 0, 0)
+
+    def draw(self, painter):
+        painter.save()
+        painter.translate(0, -round(3 * self.progress))
+        self.drawSource(painter)
+        painter.restore()
 
 
 class Extras(QObject):
@@ -130,16 +159,13 @@ class Extras(QObject):
         self.ctrl, self.w, self.st = ctrl, ctrl.window, ctrl.settings
         self.shield = None
         self.in_dialog = False
-        self.card = self.glow = None
-        self.motions = {}
-        self.timer = QTimer(self, interval=40)
-        self.timer.timeout.connect(self.hover)
+        self.button = self.glow = self.control_glow = None
+        self.lift = self.rim = False
         self.shortcuts = {}
         for key, seq in KEYS.items():
             shortcut = QShortcut(QKeySequence(seq), self.w)
             shortcut.activated.connect(lambda k=key: self.run(k))
             self.shortcuts[key] = shortcut
-        self.w.installEventFilter(self)
         self.refresh()
 
     def refresh(self):
@@ -149,114 +175,88 @@ class Extras(QObject):
         eco = enabled(self.st, "eco")
         home.timer.setInterval(10000 if eco else 2000)
         home.clock_timer.setInterval(10000 if eco else 2000)
-        self.lift, self.rim = enabled(self.st, "lift"), enabled(self.st, "rim")
-        self.reset_hover()
-        self.timer.stop()
-        if not eco and (self.lift or self.rim):
-            self.timer.start()
+        self.clear_button()
+        self.clear_glow()
+        self.clear_glow(compact=True)
+        self.lift = not eco and enabled(self.st, "lift")
+        self.rim = not eco and enabled(self.st, "rim")
+        app = QApplication.instance()
+        app.removeEventFilter(self)
+        self.w.removeEventFilter(self)
+        if self.lift or self.rim:
+            app.installEventFilter(self)
+        else:
+            self.w.installEventFilter(self)
+        self.hover_card = self.hover_control = None
         if not enabled(self.st, "shield"):
             self.unshield()
 
-    def finish_motion(self, card):
+    def clear_button(self):
         from PyQt6 import sip
-        motion = self.motions.pop(card, None)
-        if motion is None:
-            return
-        animation, origin, last, shadow = motion
-        animation.stop()
-        animation.deleteLater()
-        if not sip.isdeleted(card):
-            if card.geometry() == last:
-                card.setGeometry(origin)
-            if shadow is not None and card.graphicsEffect() is shadow:
-                card.setGraphicsEffect(None)
+        button, self.button = self.button, None
+        if button is not None and not sip.isdeleted(button) and isinstance(button.graphicsEffect(), ButtonLift):
+            button.setGraphicsEffect(None)
 
-    def lift_card(self, card):
+    def clear_glow(self, compact=False):
         from PyQt6 import sip
-        if card in self.motions:
-            animation = self.motions[card][0]
-            animation.setDirection(QVariantAnimation.Direction.Forward)
-            return
-        origin = card.geometry()
-        shadow = None
-        if card.graphicsEffect() is None:
-            shadow = QGraphicsDropShadowEffect(card)
-            shadow.setColor(QColor(0, 0, 0, 0))
-            card.setGraphicsEffect(shadow)
-        animation = QVariantAnimation(self)
-        animation.setDuration(220)
-        animation.setStartValue(0.0)
-        animation.setEndValue(1.0)
-        animation.setEasingCurve(QEasingCurve.Type.InOutCubic)
-        motion = [animation, origin, origin, shadow]
-        self.motions[card] = motion
+        if compact:
+            glow, self.control_glow = self.control_glow, None
+        else:
+            glow, self.glow = self.glow, None
+        if glow is not None and not sip.isdeleted(glow):
+            glow.hide()
+            glow.deleteLater()
 
-        def frame(t):
-            if sip.isdeleted(card) or card.geometry() != motion[2]:
-                self.finish_motion(card)
-                return
-            dx = round(origin.width() * .015 * t)
-            dy = round(origin.height() * .015 * t)
-            up = round(10 * t)
-            card.setGeometry(origin.adjusted(-dx, -dy - up, dx, dy - up))
-            motion[2] = card.geometry()
-            if shadow is not None and not sip.isdeleted(shadow):
-                shadow.setOffset(0, 8 * t)
-                shadow.setBlurRadius(4 + 20 * t)
-                shadow.setColor(QColor(0, 0, 0, round(115 * t)))
-
-        def finished():
-            if animation.direction() == QVariantAnimation.Direction.Backward:
-                self.finish_motion(card)
-
-        animation.valueChanged.connect(frame)
-        animation.finished.connect(finished)
-        animation.start()
-
-    def reset_hover(self, smooth=False):
-        from PyQt6 import sip
-        if not smooth:
-            for card in list(self.motions):
-                self.finish_motion(card)
-        elif self.card in self.motions:
-            animation = self.motions[self.card][0]
-            animation.setDirection(QVariantAnimation.Direction.Backward)
-            if animation.state() == QVariantAnimation.State.Stopped:
-                animation.start()
-        if self.glow is not None and not sip.isdeleted(self.glow):
-            self.glow.hide()
-            self.glow.deleteLater()
-        self.card = self.glow = None
-
-    def hover(self):
-        home = self.w.home_page
-        dash = home.dash
-        target = None
-        if home.isVisible() and not (self.ctrl.locked or self.shield or dash.editing or QApplication.mouseButtons()):
-            pos = QCursor.pos()
-            for card, _ in dash.cards.values():
-                bounds = self.motions[card][1] if card in self.motions else card.geometry()
-                if card.isVisible() and bounds.contains(card.parentWidget().mapFromGlobal(pos)):
-                    target = card
-                    break
-        if target is not self.card:
-            self.reset_hover(smooth=not dash.editing)
-            if target is not None:
-                self.card = target
-                if self.lift:
-                    self.lift_card(target)
-                if self.rim:
-                    self.glow = Glow(target)
-                    self.glow.show()
-        if target is None:
-            return
-        if self.glow:
-            self.glow.setGeometry(target.rect())
-            self.glow.update()
+    def show_glow(self, obj, compact):
+        self.clear_glow(compact)
+        obj.setAttribute(Qt.WidgetAttribute.WA_Hover)
+        glow = Glow(obj, compact)
+        if compact:
+            self.control_glow = glow
+        else:
+            self.glow = glow
+        glow.setGeometry(obj.rect())
+        glow.show()
 
     def eventFilter(self, obj, event):
-        if self.shield and event.type() == QEvent.Type.Resize:
+        kind = event.type()
+        if obj is self.w and self.shield and kind == QEvent.Type.Resize:
             self.shield.setGeometry(self.w.rect())
+        if kind in (QEvent.Type.Leave, QEvent.Type.Hide, QEvent.Type.EnabledChange):
+            if obj is self.hover_control:
+                self.hover_control = None
+                self.clear_glow(compact=True)
+                self.clear_button()
+            if obj is self.hover_card:
+                self.hover_card = None
+                self.clear_glow()
+        elif kind in (QEvent.Type.HoverMove, QEvent.Type.Resize):
+            if obj is self.hover_control or obj is self.hover_card:
+                glow = self.control_glow if obj is self.hover_control else self.glow
+                if glow is not None:
+                    if kind == QEvent.Type.Resize:
+                        glow.setGeometry(obj.rect())
+                    glow.update()
+        elif kind == QEvent.Type.Enter and isinstance(obj, QWidget):
+            if (self.ctrl.locked or self.shield or not obj.isEnabled()
+                    or not self.w.isAncestorOf(obj) or QApplication.mouseButtons()):
+                return False
+            button = isinstance(obj, (QPushButton, QToolButton))
+            if button or isinstance(obj, (QLineEdit, QComboBox, QAbstractSpinBox)):
+                self.hover_control = obj
+                if self.rim:
+                    self.show_glow(obj, compact=True)
+                if self.lift and button and obj.graphicsEffect() is None:
+                    self.clear_button()
+                    self.button = obj
+                    effect = ButtonLift(obj)
+                    obj.setGraphicsEffect(effect)
+                    effect.animation.start()
+            elif self.rim and (obj.objectName() in ("card", "hcard") or obj.property("kapocsCard")
+                               or any(obj is card for card, _ in self.w.home_page.dash.cards.values())):
+                if not self.w.home_page.dash.editing:
+                    self.hover_card = obj
+                    self.show_glow(obj, compact=False)
         return False
 
     def unshield(self):
@@ -472,9 +472,12 @@ class Extras(QObject):
                 rows.append(("Letöltés · " + item.name, lambda i=item: self.show_file(i.path)
                              if i.state == "done" and i.path else w.select(w.downloads_index)))
         folder = w.files_page.current() or save_dir()
+        excluded = getattr(getattr(w.files_page, "model", None), "excluded", ())
         try:
             with os.scandir(folder) as entries:
                 for entry in entries:
+                    if os.path.splitext(entry.name)[1].casefold() in excluded and not entry.is_dir():
+                        continue
                     if not entry.name.startswith("."):
                         rows.append(("Fájlok · " + entry.name, lambda p=entry.path: self.show_file(p)))
                     if len(rows) >= 5000:

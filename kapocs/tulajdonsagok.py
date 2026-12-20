@@ -10,6 +10,13 @@ import stat as _stat
 from PyQt6.QtCore import QFileInfo, QMimeDatabase  # noqa: E402
 from PyQt6.QtWidgets import QFileIconProvider, QFormLayout, QGridLayout  # noqa: E402
 
+HIDDEN_TYPES = "files/hidden_extensions"
+
+
+def hidden_types(settings):
+    return frozenset(settings.value(HIDDEN_TYPES, [], type=list))
+
+
 PERM_BITS = (("owner", "Tulajdonos", _stat.S_IRUSR, _stat.S_IWUSR, _stat.S_IXUSR),
              ("group", "Csoport", _stat.S_IRGRP, _stat.S_IWGRP, _stat.S_IXGRP),
              ("other", "Mindenki más", _stat.S_IROTH, _stat.S_IWOTH, _stat.S_IXOTH))
@@ -426,6 +433,21 @@ class PropertiesDialog(QDialog):
             row("Létrehozva", _when(info.birthTime()))
             row("Módosítva", _when(info.lastModified()))
             row("Megnyitva", _when(info.lastRead()))
+        self.hidden_type = None
+        ext = os.path.splitext(info.fileName())[1].casefold()
+        if single and info.isFile() and not info.isSymLink() and len(ext) > 1:
+            from . import nyelv
+            self.extension = ext
+            self.type_settings = getattr(getattr(parent, "ctrl", None), "settings", None)
+            if self.type_settings is None:
+                self.type_settings = QSettings(APP_ID, APP_ID)
+            label = {"hu": "Rejtett", "en": "Hidden", "de": "Ausgeblendet"}[nyelv.language]
+            hint = {"hu": "Minden {ext} fájl a Kapocsban",
+                    "en": "All {ext} files in Kapocs",
+                    "de": "Alle {ext}-Dateien in Kapocs"}[nyelv.language]
+            self.hidden_type = QCheckBox(hint.format(ext=ext.replace("&", "&&")) + "  (Ctrl+H)")
+            self.hidden_type.setChecked(ext in hidden_types(self.type_settings))
+            form.addRow(label + ":", self.hidden_type)
         lay.addLayout(form)
 
         # --- videó / hang adatai (egy médiafájlnál, a háttérben: hálózati meghajtón lassú lehet)
@@ -439,7 +461,6 @@ class PropertiesDialog(QDialog):
             self.media_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
             wait = QLabel("Beolvasás…" if shutil.which("ffprobe") else
                           "A videó adataihoz telepíteni kell az ffmpeg csomagot.")
-            wait.setStyleSheet("color: palette(placeholder-text);")
             self.media_form.addRow(wait)
             lay.addWidget(self.media_box)
             self._media.connect(self._on_media)
@@ -474,14 +495,12 @@ class PropertiesDialog(QDialog):
                         self.perm_boxes[bit] = cb
                         g.addWidget(cb, r, c)
                 self.mode_lab = QLabel(mode_text(self.mode))
-                self.mode_lab.setStyleSheet("color: palette(placeholder-text);")
                 g.addWidget(self.mode_lab, 5, 0, 1, 4)
                 if not mine:
                     note = QLabel("Csak olvasható meghajtón van, a jogosultságai nem módosíthatók."
                                   if ro else "Ez nem a te fájlod, a jogosultságait csak a tulajdonosa "
                                   "(vagy a rendszergazda) módosíthatja.")
                     note.setWordWrap(True)
-                    note.setStyleSheet("color: palette(placeholder-text);")
                     g.addWidget(note, 6, 0, 1, 4)
                 lay.addWidget(box)
 
@@ -553,7 +572,6 @@ class PropertiesDialog(QDialog):
             f.removeRow(0)
         if not res:
             lab = QLabel("Nem sikerült kiolvasni az adatait.")
-            lab.setStyleSheet("color: palette(placeholder-text);")
             f.addRow(lab)
         else:
             title, rows = res
@@ -564,6 +582,9 @@ class PropertiesDialog(QDialog):
                 lab.setWordWrap(True)
                 lab.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
                 f.addRow(f"{label}:" if label else "", lab)
+        # Az ffprobe után létrejövő sorok a párbeszédablak színeit kapják.
+        for child in self.media_box.findChildren(QLabel):
+            child.setPalette(self.palette())
         QTimer.singleShot(0, self._fit_height)          # az új sorok elrendezése után
 
     # --- a tördelt sorok ne vágódjanak le (nagy betűméretnél a Qt alulbecsüli a magasságot)
@@ -578,6 +599,19 @@ class PropertiesDialog(QDialog):
 
     def showEvent(self, e):
         super().showEvent(e)
+        from PyQt6.QtGui import QPalette, QColor
+        role = QPalette.ColorRole
+        palette = self.palette()
+        background = palette.color(role.Window)
+        foreground = palette.color(role.WindowText)
+        if abs(background.lightness() - foreground.lightness()) < 100:
+            foreground = QColor("#20252b" if background.lightness() >= 128 else "#f2f5f8")
+        # A Qt a nem explicit szerepköröket az alkalmazás üvegtémájából örökölné.
+        palette.setColor(role.WindowText, foreground)
+        self.setPalette(palette)
+        for child in self.findChildren(QWidget):
+            if isinstance(child, (QLabel, QGroupBox, QCheckBox)):
+                child.setPalette(palette)
         QTimer.singleShot(0, self._fit_height)
 
     def resizeEvent(self, e):
@@ -606,6 +640,14 @@ class PropertiesDialog(QDialog):
                     QMessageBox.warning(self, APP_NAME, f"Nem sikerült módosítani a jogosultságokat:\n"
                                                         f"{e.strerror or e}")
                     return
+        if self.hidden_type is not None:
+            extensions = set(hidden_types(self.type_settings))
+            if self.hidden_type.isChecked():
+                extensions.add(self.extension)
+            else:
+                extensions.discard(self.extension)
+            self.type_settings.setValue(HIDDEN_TYPES, sorted(extensions))
+            self.type_settings.sync()
         super().accept()
 
 

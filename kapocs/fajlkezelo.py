@@ -8,7 +8,7 @@ from .tavoli import *  # noqa: F401,F403
 from .kozeli import *  # noqa: F401,F403
 
 from configparser import ConfigParser, Error as ConfigError
-from PyQt6.QtCore import QMimeDatabase
+from PyQt6.QtCore import QMimeDatabase, QSortFilterProxyModel
 from PyQt6.QtWidgets import QStyledItemDelegate, QStyle, QStyleOptionViewItem  # noqa: E402
 from PyQt6.QtGui import QTextLayout, QTextOption, QPalette  # noqa: E402
 from .uvegtores import freed_text, list_break  # noqa: E402
@@ -16,7 +16,7 @@ from .almappa_kereso import SubfolderResults  # noqa: E402
 from .gorgetheto_menu import ScrollMenu  # noqa: E402
 from PyQt6.QtCore import QPointF, QRect, QVariantAnimation as _QVA, QEasingCurve as _QEC, QDir as _QDir  # noqa: E402
 from .meghajtok import *  # noqa: F401,F403
-from .tulajdonsagok import PropertiesDialog, _desktop_dirs, _default_desktop_id  # noqa: E402
+from .tulajdonsagok import PropertiesDialog, hidden_types, _desktop_dirs, _default_desktop_id  # noqa: E402
 from .archivum import *  # noqa: F401,F403
 from .elokep import ThumbLoader, kind_of, video_tool_missing  # noqa: F401
 from .atvitel import TransferPanel  # noqa: E402
@@ -552,6 +552,57 @@ def filter_names(model, views, filters):
     model.setNameFilters(filters)
 
 
+class FileTypeFilter(QSortFilterProxyModel):
+    """Közös kiterjesztésszűrő az ikon- és listanézethez."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.excluded = frozenset()
+        source = HuFileModel(self)
+        self.setSourceModel(source)
+        self.directoryLoaded = source.directoryLoaded
+        self.rootPath = source.rootPath
+        self.setReadOnly = source.setReadOnly
+        self.setNameFilterDisables = source.setNameFilterDisables
+        self.setNameFilters = source.setNameFilters
+        self.release = source.release
+        self.setFilter = source.setFilter
+        self.set_thumbs = source.set_thumbs
+
+    @property
+    def thumbs(self):
+        return getattr(self.sourceModel(), "thumbs", None)
+
+    def set_excluded(self, extensions):
+        if self.excluded != extensions:
+            self.excluded = extensions
+            self.invalidateFilter()
+
+    def filterAcceptsRow(self, row, parent):
+        if not self.excluded:
+            return True
+        source = self.sourceModel()
+        idx = source.index(row, 0, parent)
+        return source.isDir(idx) or os.path.splitext(source.fileName(idx))[1].casefold() not in self.excluded
+
+    def sort(self, column, order=Qt.SortOrder.AscendingOrder):
+        self.sourceModel().sort(column, order)
+
+    def setRootPath(self, path):
+        return self.mapFromSource(self.sourceModel().setRootPath(path))
+
+    def index(self, *args):
+        if args and isinstance(args[0], str):
+            return self.mapFromSource(self.sourceModel().index(*args))
+        return super().index(*args)
+
+    def fileName(self, idx):
+        return self.sourceModel().fileName(self.mapToSource(idx))
+
+    def filePath(self, idx):
+        return self.sourceModel().filePath(self.mapToSource(idx))
+
+
 class HuFileModel(QFileSystemModel):
     """Magyar oszlopfejlécek és méretek; képeknél és videóknál előkép az ikon helyett."""
     HEADERS = ("Név", "Méret", "Típus", "Módosítva")
@@ -1071,7 +1122,7 @@ class FilesPage(QWidget):
              lambda: open_file(self.current()))
         lay.addLayout(bar)
 
-        self.model = HuFileModel(self)
+        self.model = FileTypeFilter(self)
         self.thumb_loader = ThumbLoader(parent=self)
         self.apply_thumbs_opt()
         self.model.setReadOnly(True)
@@ -1389,7 +1440,7 @@ class FilesPage(QWidget):
     def _filter(self, text):
         text = text.strip()
         filter_names(self.model, (self.tree, self.icons), [f"*{text}*"] if text else [])
-        self.results.search(self.current(), text, self.b_hidden.isChecked())
+        self.results.search(self.current(), text, self.b_hidden.isChecked(), self.model.excluded)
 
     def _show_result(self, path):
         """Egy almappában lévő találat: megnyílik a mappája, és ki lesz jelölve."""
@@ -1402,6 +1453,7 @@ class FilesPage(QWidget):
         flt = F.AllEntries | F.NoDotAndDotDot | F.AllDirs
         if self.b_hidden.isChecked():
             flt |= F.Hidden
+        self.model.set_excluded(frozenset() if self.b_hidden.isChecked() else hidden_types(self.ctrl.settings))
         self.model.setFilter(flt)
         if hasattr(self, "ftree"):
             self.ftree.set_hidden(self.b_hidden.isChecked())
@@ -1409,7 +1461,8 @@ class FilesPage(QWidget):
     def _toggle_hidden(self, on):
         self.ctrl.settings.setValue("opt/files_hidden", on)
         self._apply_hidden()
-        self.results.search(self.current(), self.search.text(), on)
+        self.results.search(self.current(), self.search.text(), on, self.model.excluded)
+        self._update_status()
 
     # --- kijelölés, állapotsor
     def selected(self) -> list:
@@ -2092,5 +2145,8 @@ class FilesPage(QWidget):
         """Tulajdonságok ablak a kijelöltekhez (ha nincs kijelölés: a megnyitott mappához)."""
         paths = paths or self.selected() or [self.current()]
         dlg = PropertiesDialog(paths, self)
-        dlg.exec()
+        if dlg.exec() and dlg.hidden_type is not None:
+            self._apply_hidden()
+            self._filter(self.search.text())
+            self._update_status()
         dlg.deleteLater()
