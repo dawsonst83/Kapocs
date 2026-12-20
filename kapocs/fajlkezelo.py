@@ -19,7 +19,7 @@ from .meghajtok import *  # noqa: F401,F403
 from .tulajdonsagok import PropertiesDialog, hidden_types, _desktop_dirs, _default_desktop_id  # noqa: E402
 from .archivum import *  # noqa: F401,F403
 from .elokep import ThumbLoader, kind_of, video_tool_missing  # noqa: F401
-from .atvitel import TransferPanel  # noqa: E402
+from .atvitel import ArchiveEffects, TransferPanel  # noqa: E402
 from .ftp_nezet import tones  # noqa: E402
 from .utkozes import FolderDrop, lettered_path, same_item, transfer  # noqa: E402
 from .kepkicsi import can_shrink, shrink_image  # noqa: E402
@@ -136,6 +136,7 @@ def open_with_command(launcher: str, paths: list, which=shutil.which) -> list:
 
 class FileOps(QObject):
     """Másolás/áthelyezés a háttérben, hogy a nagy fájloknál se fagyjon le az ablak."""
+    sig_archive = pyqtSignal(tuple)
     sig_progress = pyqtSignal(str)
     sig_percent = pyqtSignal(int)      # 0–100: a folyamatjelző értéke; -1: nincs (elrejtés)
     sig_done = pyqtSignal(str)
@@ -283,6 +284,7 @@ class FileOps(QObject):
                 def prog(i, n):
                     self._emit(self.sig_progress, f"Tömörítés… {i * 100 // n}% – {name}")
                     self._emit(self.sig_percent, i * 100 // n)
+                self._emit(self.sig_archive, (False, path, os.path.dirname(path)))
                 make_archive(paths, path, fmt, prog)
                 self._emit(self.sig_done, f"✅ Elkészült: {name} ({human_size(os.path.getsize(path))})")
             except (OSError, ValueError) as e:
@@ -305,8 +307,10 @@ class FileOps(QObject):
                 self._emit(self.sig_percent, 0)
                 dest = unique_path(folder, archive_stem(a)) if own_folder else folder
                 try:
+                    self._emit(self.sig_archive, (True, a, dest))
                     extract_archive(a, dest, password, prog)
                 except PasswordNeeded:
+                    self._emit(self.sig_archive, ())
                     if own_folder:
                         shutil.rmtree(dest, ignore_errors=True)
                     try:
@@ -1034,6 +1038,7 @@ class FilesPage(QWidget):
         self.cut_mode = False
         self._can_cancel = False
         self.ops = FileOps(self)
+        self.archive_effects = ArchiveEffects(self, self.ops)
         self.ops.sig_progress.connect(self._set_status)
         self.ops.sig_done.connect(self._ops_done)
         self.ops.sig_percent.connect(self._set_percent)
@@ -1180,6 +1185,8 @@ class FilesPage(QWidget):
         lay.addWidget(self.results, 1)
 
         self.ftree = FolderTreePanel(self)
+        for view in (self.tree, self.icons, self.results.tree, self.results.icons, self.ftree.tree):
+            view.viewport().setProperty("kapocsFileItems", True)
         self.ftree.set_hidden(self.b_hidden.isChecked())
         self.apply_tree_opt()
         self.view = self.tree

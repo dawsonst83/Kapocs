@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PyQt6.QtCore import QObject, Qt, QEvent, QVariantAnimation, QEasingCurve, QRectF
 from PyQt6.QtGui import QCursor, QPainter, QColor, QPen, QRadialGradient, QShortcut, QKeySequence
-from PyQt6.QtWidgets import QGraphicsEffect, QToolButton, QComboBox, QAbstractSpinBox
+from PyQt6.QtWidgets import QTreeView, QGraphicsEffect, QToolButton, QComboBox, QAbstractSpinBox
 from PyQt6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QGroupBox, QHBoxLayout,
                              QInputDialog, QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton,
                              QTextBrowser, QVBoxLayout, QWidget)
@@ -16,7 +16,7 @@ from .common import save_dir
 GROUPS = (
     ("Megjelenés", (
         ("dynamic", "Dinamikus üveg", "A Prizma feliratainak és ikonjainak kontrasztja a háttérképet követi."),
-        ("rim", "Fénykövető üvegperem", "A kártyák, gombok és beviteli mezők peremén fény követi az egeret."),
+        ("rim", "Fénykövető üvegperem", "A fény követi az egeret a kártyák, gombok, beviteli mezők, meghajtók, fájlok és mappák peremén."),
         ("lift", "Lebegő gombok", "Az egér alatti gomb finoman megemelkedik. Energiatakarékos módban szünetel."),
         ("themes", "Saját témák", "Az elmentett üveg-, szín- és ikonbeállítások név szerinti kezelése."))),
     ("Biztonság", (
@@ -127,6 +127,26 @@ class Glow(QWidget):
         p.end()
 
 
+class FileGlow(Glow):
+    """Egyetlen átlátszó perem követi a látható sort vagy ikont."""
+    def follow(self, repaint=True):
+        viewport = self.parentWidget()
+        view = viewport.parentWidget()
+        pos = viewport.mapFromGlobal(QCursor.pos())
+        index = view.indexAt(pos)
+        if not index.isValid() or not viewport.rect().contains(pos):
+            self.hide()
+            return
+        rect = view.visualRect(index)
+        if isinstance(view, QTreeView):
+            rect.setLeft(0)
+            rect.setRight(viewport.width() - 1)
+        self.setGeometry(rect)
+        self.show()
+        if repaint:
+            self.update()
+
+
 class ButtonLift(QGraphicsEffect):
     """Csak a rajz mozdul el, a kattintási terület változatlan."""
     def __init__(self, button):
@@ -138,18 +158,35 @@ class ButtonLift(QGraphicsEffect):
         self.animation.setEndValue(1.0)
         self.animation.setEasingCurve(QEasingCurve.Type.OutCubic)
         self.animation.valueChanged.connect(self.frame)
+        self.animation.finished.connect(self.release, Qt.ConnectionType.QueuedConnection)
+
+    def release(self):
+        if self.progress == 0 and self.animation.direction() == QVariantAnimation.Direction.Backward:
+            self.parent().setGraphicsEffect(None)
 
     def frame(self, value):
         self.progress = value
         self.update()
 
     def boundingRectFor(self, rect):
-        return rect.adjusted(0, -3, 0, 0)
+        return rect.adjusted(-5, -9, 5, 4)
 
     def draw(self, painter):
+        # A drawSource közvetlen rajzoláskor figyelmen kívül hagyhatja az eltolást.
+        pixmap, _ = self.sourcePixmap(Qt.CoordinateSystem.LogicalCoordinates,
+                                           QGraphicsEffect.PixmapPadMode.NoPad)
+        rect = QRectF(self.sourceBoundingRect())
+        t = self.progress
+        dx = min(3.0, rect.width() * 0.015) * t
+        rect.adjust(-dx, -t, dx, t)
+        rect.translate(0, -round(6 * t))
         painter.save()
-        painter.translate(0, -round(3 * self.progress))
-        self.drawSource(painter)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        if not isinstance(self.parent(), QCheckBox):
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(0, 0, 0, round(75 * t)))
+            painter.drawRoundedRect(rect.translated(0, 4 * t), 7, 7)
+        painter.drawPixmap(rect, pixmap, QRectF(pixmap.rect()))
         painter.restore()
 
 
@@ -178,6 +215,8 @@ class Extras(QObject):
         self.clear_button()
         self.clear_glow()
         self.clear_glow(compact=True)
+        for effect in self.w.findChildren(ButtonLift):
+            effect.parent().setGraphicsEffect(None)
         self.lift = not eco and enabled(self.st, "lift")
         self.rim = not eco and enabled(self.st, "rim")
         app = QApplication.instance()
@@ -191,11 +230,16 @@ class Extras(QObject):
         if not enabled(self.st, "shield"):
             self.unshield()
 
-    def clear_button(self):
+    def clear_button(self, animate=False):
         from PyQt6 import sip
         button, self.button = self.button, None
         if button is not None and not sip.isdeleted(button) and isinstance(button.graphicsEffect(), ButtonLift):
-            button.setGraphicsEffect(None)
+            animation = button.graphicsEffect().animation
+            if animate and animation.currentTime() > 0:
+                animation.setDirection(QVariantAnimation.Direction.Backward)
+                animation.start()
+            else:
+                button.setGraphicsEffect(None)
 
     def clear_glow(self, compact=False):
         from PyQt6 import sip
@@ -210,6 +254,10 @@ class Extras(QObject):
     def show_glow(self, obj, compact):
         self.clear_glow(compact)
         obj.setAttribute(Qt.WidgetAttribute.WA_Hover)
+        if compact and obj.property("kapocsFileItems"):
+            self.control_glow = FileGlow(obj)
+            self.control_glow.follow()
+            return
         glow = Glow(obj, compact)
         if compact:
             self.control_glow = glow
@@ -226,10 +274,16 @@ class Extras(QObject):
             if obj is self.hover_control:
                 self.hover_control = None
                 self.clear_glow(compact=True)
-                self.clear_button()
+                self.clear_button(animate=kind == QEvent.Type.Leave)
             if obj is self.hover_card:
                 self.hover_card = None
                 self.clear_glow()
+        elif obj is self.hover_control and isinstance(self.control_glow, FileGlow):
+            if kind in (QEvent.Type.HoverMove, QEvent.Type.Resize):
+                self.control_glow.follow()
+            elif kind == QEvent.Type.Paint:
+                # Görgetés és átrendezés álló egér mellett is cserélheti a sort.
+                self.control_glow.follow(repaint=False)
         elif kind in (QEvent.Type.HoverMove, QEvent.Type.Resize):
             if obj is self.hover_control or obj is self.hover_card:
                 glow = self.control_glow if obj is self.hover_control else self.glow
@@ -241,16 +295,22 @@ class Extras(QObject):
             if (self.ctrl.locked or self.shield or not obj.isEnabled()
                     or not self.w.isAncestorOf(obj) or QApplication.mouseButtons()):
                 return False
-            button = isinstance(obj, (QPushButton, QToolButton))
-            if button or isinstance(obj, (QLineEdit, QComboBox, QAbstractSpinBox)):
+            button = isinstance(obj, (QPushButton, QToolButton, QCheckBox))
+            if self.rim and obj.property("kapocsFileItems"):
+                self.hover_control = obj
+                self.show_glow(obj, compact=True)
+            elif button or isinstance(obj, (QLineEdit, QComboBox, QAbstractSpinBox)):
                 self.hover_control = obj
                 if self.rim:
                     self.show_glow(obj, compact=True)
-                if self.lift and button and obj.graphicsEffect() is None:
+                if self.lift and button and (obj.graphicsEffect() is None or isinstance(obj.graphicsEffect(), ButtonLift)):
                     self.clear_button()
                     self.button = obj
-                    effect = ButtonLift(obj)
-                    obj.setGraphicsEffect(effect)
+                    effect = obj.graphicsEffect()
+                    if effect is None:
+                        effect = ButtonLift(obj)
+                        obj.setGraphicsEffect(effect)
+                    effect.animation.setDirection(QVariantAnimation.Direction.Forward)
                     effect.animation.start()
             elif self.rim and (obj.objectName() in ("card", "hcard") or obj.property("kapocsCard")
                                or any(obj is card for card, _ in self.w.home_page.dash.cards.values())):

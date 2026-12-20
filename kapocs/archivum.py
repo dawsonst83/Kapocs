@@ -77,20 +77,20 @@ def make_archive(paths, target, fmt, progress=None):
         if fmt == "zip":
             with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
                 for i, (full, arc, is_dir) in enumerate(files, 1):
-                    if progress and i % 20 == 0:
-                        progress(i, len(files))
                     if is_dir:
                         z.write(full, arc + "/")
                     elif os.path.islink(full):
                         continue                         # a ZIP nem tud linket: kimarad
                     else:
                         z.write(full, arc)
+                    if progress and i * 100 // len(files) != (i - 1) * 100 // len(files):
+                        progress(i, len(files))
         else:
             with tarfile.open(tmp, "w:gz", compresslevel=6) as t:
                 for i, (full, arc, is_dir) in enumerate(files, 1):
-                    if progress and i % 20 == 0:
-                        progress(i, len(files))
                     t.add(full, arc, recursive=False)
+                    if progress and i * 100 // len(files) != (i - 1) * 100 // len(files):
+                        progress(i, len(files))
         os.replace(tmp, target)
     finally:
         if os.path.exists(tmp):
@@ -131,14 +131,22 @@ def extract_archive(path, dest, password=None, progress=None):
         return
     if low.endswith((".tar", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz2")):
         with tarfile.open(path) as t:
+            entries = t.getmembers()
+
+            def members():
+                for i, member in enumerate(entries, 1):
+                    yield member
+                    if progress and i * 100 // len(entries) != (i - 1) * 100 // len(entries):
+                        progress(i * 100 // len(entries))
+
             try:
-                t.extractall(dest, filter="data")
+                t.extractall(dest, members=members(), filter="data")
             except TypeError:                                   # régebbi Python: kézi ellenőrzés
                 for m in t.getmembers():
                     target = os.path.realpath(os.path.join(dest, m.name))
                     if not target.startswith(real_dest + os.sep) or m.issym() or m.islnk():
                         raise ValueError(f"veszélyes elem az archívumban: {m.name}")
-                t.extractall(dest)
+                t.extractall(dest, members=members())
         return
     _extract_external(path, dest, password, progress)
 

@@ -611,3 +611,67 @@ def flipped(angle) -> float:
     """A lapjáról az élére forduló szilánk szélessége (-1..1); teljesen soha nem tűnik el."""
     q = math.cos(angle)
     return q if abs(q) > 0.12 else math.copysign(0.12, q)
+
+
+class ArchiveGlass(Uvegatvitel):
+    """Egy százalék egy lap. A keskeny tároló négy oszlopban tartja a 100 lapot."""
+    unpack = False
+
+    def reset(self):
+        super().reset()
+        self.slots = random.sample(range(100), 100)
+
+    def paintEvent(self, event):
+        w, h = self._size()
+        if min(w, h) < 25:
+            return
+        key = (w, h, self.devicePixelRatioF(), self.name, text_ink(), icon_ink(), tint(), pane_clear())
+        if key != self._key:
+            self._key = key
+            self._pane = pane_pixmap(w, h, self.devicePixelRatioF(), self.name, False)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.translate(PAD, (self.height() - h) // 2)
+        far = self.width() - 2 * PAD - w
+        panel = QRectF(far, 0, w, h)
+        radius = min(18., w * .055)
+        p.setPen(QPen(QColor(255, 255, 255, 72), 1))
+        p.setBrush(QColor(35, 50, 60, 42))
+        p.drawRoundedRect(panel.adjusted(.5, .5, -.5, -.5), radius, radius)
+        dpr = self._pane.devicePixelRatio()
+        pitch = h / 25
+        flight = dict(self.flying)
+        moving = []
+        for n, i in enumerate(self.order):
+            dx, dy = i % 10 * w / 10, i // 10 * h / 10
+            source = QRectF((PAD + dx) * dpr, (PAD + dy) * dpr, w / 10 * dpr, h / 10 * dpr)
+            t = flight[i] / FLIGHT if i in flight else float(n < self.started)
+            if self.unpack:
+                t = 1 - t
+            if t == 1:
+                p.drawPixmap(QRectF(far + dx, dy, w / 10, h / 10), self._pane, source)
+                continue
+            slot = self.slots[i]
+            x, y = 16 + slot // 25 * pitch, slot % 25 * pitch
+            u = t * t * (3 - 2 * t)
+            rect = QRectF(x + (far + dx - x) * u, y + (dy - y) * u,
+                          (pitch - 1) * (1 - u) + w / 10 * u, (pitch - 1) * (1 - u) + h / 10 * u)
+            if t:
+                moving.append((rect, source))
+            else:
+                p.fillRect(rect, QColor(211, 240, 255, 195))
+        for rect, source in moving:
+            p.drawPixmap(rect, self._pane, source)
+            p.setBrush(QColor(195, 234, 255, 75))
+            p.setPen(QPen(QColor(255, 255, 255, 240), 1.3))
+            p.drawRoundedRect(rect, 1, 1)
+        if self.shine not in (None, 1.0):
+            area = QRectF(16, 0, 4 * pitch, h) if self.unpack else panel
+            x = area.x() + area.width() * (1.6 * self.shine - .3)
+            clip = QPainterPath()
+            clip.addRoundedRect(area, radius, radius)
+            p.fillPath(clip, _gradient(x - area.width() * .2, 0, x + area.width() * .2, h * .3,
+                                       ((0, (255, 255, 255, 0)), (.5, (255, 255, 255, 215)),
+                                        (1, (255, 255, 255, 0)))))
+        p.end()

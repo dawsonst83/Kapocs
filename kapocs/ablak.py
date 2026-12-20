@@ -1317,6 +1317,9 @@ class MainWindow(QMainWindow):
         if locked and getattr(self.stack, "slide", None):
             self.stack.slide.stop()
         if locked:
+            from .atvitel import ArchivePanel
+            for panel in self.findChildren(ArchivePanel):
+                panel.to_background()
             self.side_anim.stop()
             self._set_side_width(SIDE_NARROW)
         for w in (self.side, self.side_space, self.stack):

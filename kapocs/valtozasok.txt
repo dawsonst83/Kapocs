@@ -1,5 +1,11 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.3.8
+- Becsomagoláskor 100 apró üveglapból áll össze a tábla, kicsomagoláskor pedig a tábla lapokra bomlik. Minden lap egy százalékot jelez. Az ablak akkora, mint áthelyezéskor.
+- A Beállítások → Üveghatás lapon külön kapcsolhatod be és próbálhatod ki a két animációt. A próba nem módosít fájlokat.
+- A Lebegő gombok most már láthatóan megemelkednek, majd finoman visszaereszkednek. A hatás a jelölőnégyzeteken is működik.
+- A fénykövető üvegperem a fájlokat és mappákat is kiemeli listában, ikonnézetben, a mappafában és a keresési találatok között.
+
 ## 3.3.7
 - A Beállítások → Névjegy lapon a Kapocs logójára kattintva indul a grafikus diagnosztika. Gyors és teljes ellenőrzés, egyperces teljesítménymérés és menthető jelentés áll rendelkezésre.
 - A kezdőlapi kártyák a helyükön maradnak. Az Extrák között a Lebegő gombok a műveletgombokat és a jobb felső ikonokat emeli meg.

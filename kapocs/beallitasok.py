@@ -1045,6 +1045,7 @@ class SettingsDialog(QDialog):
         self.glass_break_sound.setEnabled(self.glass_break.isChecked())
         self.glass_break.toggled.connect(self.glass_break_sound.setEnabled)
         v.addWidget(self.glass_break_sound)
+        self._archive_controls(v)
         t.addWidget(box)
         t.addStretch(1)
 
@@ -1408,7 +1409,7 @@ class SettingsDialog(QDialog):
         set_ink(self.ink["text"], self.ink["icon"])
         set_tint(self.own_tint, self.tint_strength.value())
         set_pane_clear(self.pane_clear.value())
-        for b in (self.copy_try, self.move_try, self.break_try):
+        for b in (self.copy_try, self.move_try, self.break_try, *self.archive_tries):
             b.setEnabled(False)
 
     def _end_demo(self):
@@ -1425,8 +1426,35 @@ class SettingsDialog(QDialog):
         set_ink(*saved[:2])
         set_tint(*saved[2:4])
         set_pane_clear(saved[4])
-        for b in (self.copy_try, self.move_try, self.break_try):
+        for b in (self.copy_try, self.move_try, self.break_try, *self.archive_tries):
             b.setEnabled(True)
+
+    def _archive_controls(self, v):
+        self.archive_checks = {}
+        self.archive_tries = []
+        for key, label in (("pack_glass", "Becsomagolási animáció"),
+                           ("unpack_glass", "Kicsomagolási animáció")):
+            row = QHBoxLayout()
+            check = QCheckBox(label)
+            check.setChecked(self.ctrl.opt(key, True))
+            self.archive_checks[key] = check
+            row.addWidget(check)
+            row.addStretch(1)
+            button = QPushButton("Kipróbálás")
+            button.clicked.connect(lambda _, unpack=key == "unpack_glass": self._try_archive(unpack))
+            self.archive_tries.append(button)
+            row.addWidget(button)
+            v.addLayout(row)
+
+    def _save_archive_controls(self):
+        for key, check in self.archive_checks.items():
+            self.ctrl.settings.setValue("opt/" + key, check.isChecked())
+
+    def _try_archive(self, unpack):
+        from .atvitel import ArchivePanel
+        self._start_demo()
+        self._demo_panel = ArchivePanel(self.window(), unpack, "Minta/Fotók.zip", "Fotók", demo=True)
+        self._demo_panel.closed.connect(self._end_demo)
 
     def _try_transfer(self, move):
         from .atvitel import ProbaPanel
@@ -1654,6 +1682,7 @@ class SettingsDialog(QDialog):
         st.setValue("glass/classic_intro", self.classic_intro.isChecked())
         st.setValue("opt/intro", self.intro.isChecked())
         st.setValue("opt/intro_sound", self.intro_sound.isChecked())
+        self._save_archive_controls()
         st.setValue("opt/glass_break", self.glass_break.isChecked())
         st.setValue("opt/glass_break_sound", self.glass_break_sound.isChecked())
         st.setValue(TEXT_KEY, self.ink["text"])

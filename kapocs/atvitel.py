@@ -8,9 +8,9 @@ import math
 
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
-from .uveglap import Csuszka, Uvegatvitel, faded, icon_ink, ink_bus, paint_backdrop, paint_frame, text_ink
+from .uveglap import ArchiveGlass, Csuszka, Uvegatvitel, faded, icon_ink, ink_bus, paint_backdrop, paint_frame, text_ink
 
-from PyQt6.QtCore import QPointF, QRectF  # noqa: E402
+from PyQt6.QtCore import QObject, QPointF, QRectF  # noqa: E402
 from PyQt6.QtGui import QPainterPath, QPen  # noqa: E402
 from PyQt6.QtWidgets import QGraphicsDropShadowEffect, QSizePolicy  # noqa: E402
 
@@ -84,6 +84,9 @@ class SpeedGraph(QWidget):
         edges = [round(i * (len(v) - 1) / (self.SMOOTH - 1)) for i in range(self.SMOOTH)]
         return [sum(v[a:b]) / (b - a) for a, b in zip(edges, edges[1:])] + [v[-1]]
 
+    format_rate = staticmethod(rate_text)
+    scale_max = staticmethod(nice_max)
+
     def paintEvent(self, _e):
         from .kezdolap_elemek import FANCY_CHARTS, Sparkline     # itt, mert az a modul közvetve erre épül
 
@@ -100,7 +103,7 @@ class SpeedGraph(QWidget):
         top, bottom = (24 if fancy else 8), self.height() - 8      # fent hely a buboréknak
         left, right = self.LABEL_W, self.width() - (8 if fancy else 4)
         h, w = bottom - top, max(1, right - left)
-        mx = nice_max(max(values + [self.avg, 0.0]))
+        mx = self.scale_max(max(values + [self.avg, 0.0]))
         n_lines = self.STEPS
         for i in range(n_lines + 1):                         # vízszintes rácsvonalak + feliratok
             y = top + h * i / n_lines
@@ -109,7 +112,7 @@ class SpeedGraph(QWidget):
             p.setPen(muted)
             p.drawText(QRectF(0, y - 9, left - 8, 18),
                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-                       rate_text(mx * (n_lines - i) / n_lines) if i < n_lines else "0 B/s")
+                       self.format_rate(mx * (n_lines - i) / n_lines) if i < n_lines else self.format_rate(0))
         p.setPen(QPen(grid, 1))
         for i in range(self.COLUMNS + 1):
             x = left + w * i / self.COLUMNS
@@ -135,10 +138,10 @@ class SpeedGraph(QWidget):
         if n >= 2 and fancy:
             peak = max(range(n), key=values.__getitem__)
             # a csúcs buboréka csak akkor kell, ha nem érne össze a mostani értékével
-            room = p.fontMetrics().horizontalAdvance(rate_text(mx)) + 24
+            room = p.fontMetrics().horizontalAdvance(self.format_rate(mx)) + 24
             if values[peak] > 0 and pts[-1].x() - pts[peak].x() > room:
-                self._bubble(p, pts[peak], rate_text(values[peak]), bottom)
-            self._bubble(p, pts[-1], rate_text(values[-1]), bottom)
+                self._bubble(p, pts[peak], self.format_rate(values[peak]), bottom)
+            self._bubble(p, pts[-1], self.format_rate(values[-1]), bottom)
         p.end()
 
     def _bubble(self, p, pt, text, bottom):
@@ -167,6 +170,7 @@ class TransferPanel(QDialog):
     módban, ahol a fejléc csak a Kezdőlapon látszik, a fájlkezelő alján lévő vékony sávval (strip) is.
     Jelzések: pause_requested(bool: szünet-e), cancel_requested(), open_dest(mappa),
     finished_hidden(szöveg): a művelet a háttérben ért véget."""
+    glass_type = Uvegatvitel
     pause_requested = pyqtSignal(bool)
     cancel_requested = pyqtSignal()
     open_dest = pyqtSignal(str)
@@ -213,7 +217,7 @@ class TransferPanel(QDialog):
         head.addWidget(self.sub, 1)
         lay.addLayout(head)
 
-        self.glass = Uvegatvitel(self)
+        self.glass = self.glass_type(self)
         lay.addWidget(self.glass)
         self.slider = Csuszka(self)
         lay.addWidget(self.slider)
@@ -491,7 +495,7 @@ class TransferPanel(QDialog):
         self._opener.stop()
         self._sampler.stop()
         self.strip.hide()
-        self.graph.push(0, self.stats.get("avg", 0))
+        self.graph.push(self.stats.get("final_value", 0), self.stats.get("avg", 0))
         head = text.lstrip("✅⚠️⛔❌ ").split(" (")[0] if text else "Kész"
         self.setWindowTitle(self.stats.get("verb", "Másolás"))
         self.title.setText(self.title.fontMetrics().elidedText(
@@ -663,3 +667,119 @@ class TransferTab(QToolButton):
 
 def _esc(s: str) -> str:
     return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+class ArchivePanel(TransferPanel):
+    """Az átvitel méretei és színei, a grafikonon a tényleges százalék."""
+    glass_type = ArchiveGlass
+    closed = pyqtSignal()
+
+    def __init__(self, parent, unpack, path, dest, demo=False, may_show=lambda: True):
+        self.demo = demo
+        super().__init__(parent, may_show=may_show, use_strip=False)
+        self.glass.unpack = unpack
+        self.graph.format_rate = lambda value: f"{value:.0f}%"
+        self.graph.scale_max = lambda value: 100.0
+        self._hider.setInterval(3200)
+        self._feeder = QTimer(self, interval=100)
+        self._feeder.timeout.connect(self.advance)
+        self.begin()
+        self.start_time = time.monotonic()
+        verb = "Kicsomagolás" if unpack else "Becsomagolás"
+        self.update_stats(dict(src=path, dest=dest, verb=verb + (" (próba)" if demo else ""),
+                               total=100, done=0))
+        if demo:
+            self._opener.stop()
+            self._center()
+            self.show()
+            self._feeder.start()
+
+    def _set_buttons(self):
+        super()._set_buttons()
+        self.pause_btn.hide()
+        self.cancel_btn.setVisible(not self.active or self.demo)
+        self.back_btn.setVisible(self.active and not self.demo)
+        self.back_btn.setToolTip("Az ablak elrejtése, a művelet fut tovább.")
+
+    def _refresh(self):
+        super()._refresh()
+        pct = self.stats["done"]
+        self.speed.setText(human_time(int(time.monotonic() - self.start_time)))
+        self.avg.setText("Eltelt idő")
+        self.amount.setText(f"{pct} / 100")
+        self.left.setText(human_time(math.ceil((time.monotonic() - self.start_time) * (100 - pct) / pct))
+                          if pct else "…")
+
+    def _sample(self):
+        if not self.may_show() and self.isVisible():
+            self.to_background()
+        if self.stats:
+            self.graph.push(self.stats["done"])
+            self.speed.setText(human_time(int(time.monotonic() - self.start_time)))
+
+    def progress(self, pct):
+        if self.active and pct > self.stats["done"]:
+            self.update_stats(dict(self.stats, done=min(99, pct)))
+
+    def advance(self):
+        pct = self.stats["done"] + 1
+        if pct == 100:
+            self.finish("✅ Próba kész, fájl nem változott")
+        else:
+            self.progress(pct)
+
+    def finish(self, text):
+        self._feeder.stop()
+        self.stats["final_value"] = 100 if text.startswith("✅") else self.stats["done"]
+        super().finish(text)
+        self.speed.setText(human_time(int(time.monotonic() - self.start_time)))
+        if text.startswith("✅"):
+            self.amount.setText("100 / 100")
+        if self.demo:
+            self._hider.start()
+
+    def _cancel_clicked(self):
+        self.hide()
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        if self.demo:
+            self._feeder.stop()
+            self._sampler.stop()
+            self.closed.emit()
+            self.deleteLater()
+
+
+class ArchiveEffects(QObject):
+    def __init__(self, page, ops):
+        super().__init__(page)
+        self.panel = None
+        ops.sig_archive.connect(self.start)
+        ops.sig_percent.connect(self.progress)
+        ops.sig_done.connect(self.finish)
+
+    def start(self, job):
+        if self.panel is not None:
+            self.panel.hide()
+            self.panel.deleteLater()
+            self.panel = None
+        page = self.parent()
+        ctrl = page.ctrl
+        if not job or not hasattr(ctrl, "opt"):
+            return
+        key = "unpack_glass" if job[0] else "pack_glass"
+        if ctrl.opt(key, True):
+            self.panel = ArchivePanel(page, *job, may_show=lambda: not getattr(ctrl, "locked", False))
+            self.panel.open_dest.connect(self.open_folder)
+
+    def open_folder(self, folder):
+        if os.path.isdir(folder):
+            self.parent().ctrl.window.open_folder(folder)
+
+    def progress(self, pct):
+        if self.panel is not None and self.panel.active:
+            self.panel.progress(pct)
+
+    def finish(self, text):
+        if self.panel is not None and self.panel.active:
+            self.panel.finish(text)
