@@ -128,12 +128,13 @@ class WebBridge(QObject):
     def __init__(self, ctrl):
         super().__init__()
         self.ctrl = ctrl
+        self.suspended = False
         self.sig_call.connect(self._run)
 
     def _run(self, job):
         fn, box, ev = job
         try:
-            box.append(fn())
+            box.append(None if self.suspended else fn())
         except Exception as e:                       # noqa: BLE001 – a hiba a kérésnek szól
             box.append(e)
         ev.set()
@@ -149,7 +150,34 @@ class WebBridge(QObject):
 
 
 class _WebServer(LimitedServer):
-    pass
+    def __init__(self, *args, **kwargs):
+        self.connections = set()
+        self.stopping = False
+        super().__init__(*args, **kwargs)
+
+    def process_request_thread(self, request, client_address):
+        with self._open_lock:
+            self.connections.add(request)
+            stopping = self.stopping
+        try:
+            if stopping:
+                request.close()
+            super().process_request_thread(request, client_address)
+        finally:
+            with self._open_lock:
+                self.connections.discard(request)
+
+    def disconnect_all(self):
+        import socket
+        with self._open_lock:
+            self.stopping = True
+            connections = list(self.connections)
+        for conn in connections:
+            try:
+                conn.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            conn.close()
 
 
 class WebCompanion:
@@ -216,6 +244,7 @@ class WebCompanion:
         except OSError as e:
             return f"A {port}-es port nem nyitható meg: {e}"
         srv.app = self
+        self.bridge.suspended = False
         self.httpd = srv
         threading.Thread(target=srv.serve_forever, name="kapocs-web", daemon=True).start()
         return ""
@@ -223,6 +252,7 @@ class WebCompanion:
     def stop(self):
         if self.httpd:
             try:
+                self.httpd.disconnect_all()
                 self.httpd.shutdown()
                 self.httpd.server_close()
             except OSError:
@@ -231,7 +261,7 @@ class WebCompanion:
 
     # --- hitelesítés
     def check_session(self, token):
-        if not token:
+        if not token or self.bridge.suspended:
             return None
         key = _sha(token)
         with self.lock:
@@ -259,6 +289,8 @@ class WebCompanion:
 
     def try_pin(self, ip, pin, name):
         with self.lock:
+            if self.bridge.suspended:
+                return None, "A webes elérés leállt."
             n, until = self.fails.get(ip, (0, 0))
             until = max(until, self.pause_until)
             if time.time() < until:

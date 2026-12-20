@@ -1,5 +1,11 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.3.5
+- Ha a clamui parancs elérhető, a jobb gombos menüben az „Ellenőrzés ClamUI-val” megnyitja a kijelölt fájlokat, mappát vagy meghajtót a ClamUI-ban.
+- A kézi és az automatikus víruskereső fájlonként 2047 MiB-ig vizsgál. A nagyobb videók ellenőrizetlenek maradnak, a Kapocs letiltja a hiányosan vizsgált letöltések megnyitását.
+- A vizsgálati korlátot külön jelezzük. A talált fenyegetések hiányos vizsgálatkor is megjelennek.
+- Bővültek az Extrák és a Prizma megjelenítési beállításai.
+
 ## 3.3.4
 - A szabad asztali kezdőképernyő új alapelrendezést kapott. Első indításkor és az Alaphelyzet gombbal jelenik meg. A mentett elrendezések megmaradnak.
 - Bal oldalt az oldalak alulról, jobb oldalt az ablakok felülről csúsznak be. Javítottuk az indítási effektet és a megnyitott programok füleinek kezelését.

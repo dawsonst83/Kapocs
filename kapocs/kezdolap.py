@@ -891,7 +891,7 @@ class HomePage(QWidget):
     def showEvent(self, e):
         super().showEvent(e)
         self.tick()
-        self.timer.start(2000)
+        self.timer.start(10000 if self.ctrl.settings.value("extra/eco", False, type=bool) else 2000)
         self.clock_timer.start()
         if not self.fetcher.cached() or time.time() - (self.fetcher.cached() or {}).get("fetched", 0) > 1800:
             self.refresh_weather()

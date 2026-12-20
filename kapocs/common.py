@@ -52,7 +52,7 @@ except ImportError:
 
 APP_ID = "kapocs"
 APP_NAME = "Kapocs"
-APP_VERSION = "3.3.4"
+APP_VERSION = "3.3.5"
 APP_AUTHORS = "Pezo"
 APP_PLATFORM = "CachyOS + KDE Plasma"          # erre a rendszerre készült (Kezdőlap fejléce, Névjegy)
 AUTOSTART_FILE = os.path.expanduser(f"~/.config/autostart/{APP_ID}.desktop")
@@ -390,13 +390,17 @@ def set_desktop_prism(enabled):
     _LOOK["desktop_prism"] = bool(enabled)
 
 
+def set_prism_ink(light=None):
+    _LOOK["prism_light"] = light
+
+
 def desktop_prism():
     return _LOOK.get("desktop_prism", False)
 
 
 def prism_stops():
-    # Az üveg legvilágosabb háttér előtt is adjon kontrasztot a szövegnek.
-    alpha = 238 - round(glass_clear() * .48)
+    # A fejléc, az oldalsáv és a középső üveglap ugyanazt a fedést használja.
+    alpha = round(255 * (100 - glass_clear()) / 100)
     colors = ((53, 32, 99), (18, 22, 43), (16, 61, 83)) if is_dark() else (
         (227, 215, 255), (250, 245, 255), (186, 239, 251))
     return [(pos, QColor(*rgb, alpha)) for pos, rgb in zip((0., .52, 1.), colors)]
@@ -405,7 +409,7 @@ def prism_stops():
 def prism_css():
     stops = ", ".join(f"stop:{pos} rgba({c.red()},{c.green()},{c.blue()},{c.alpha()})"
                       for pos, c in prism_stops())
-    return f"qlineargradient(x1:0,y1:0,x2:1,y2:0.65,{stops})"
+    return f"qlineargradient(x1:0,y1:0,x2:1,y2:1,{stops})"
 
 
 def is_dark() -> bool:
@@ -415,6 +419,8 @@ def is_dark() -> bool:
 
 def on_dark() -> bool:
     """Világos betű kell-e: sötét témában, vagy ha a világos téma átlátszó üvege sötét háttérkép előtt van."""
+    if desktop_prism() and _LOOK.get("prism_light") is not None:
+        return _LOOK["prism_light"]
     return _LOOK["dark"] or _CRYSTAL["light"]
 
 
@@ -536,7 +542,7 @@ def page_pane() -> dict:
 def page_ink() -> str:
     """Az oldalak betűszíne: a választott vagy a háttérhez igazodó; "" ha a téma színe érvényes."""
     if desktop_prism():
-        return "#f5f7ff" if is_dark() else "#15213e"
+        return "#f5f7ff" if on_dark() else "#15213e"
     return own_ink() or ("#F6F9FC" if _CRYSTAL["light"] else "")
 
 
@@ -581,7 +587,7 @@ def page_text(default: str, alpha: int = 255) -> str:
 
 def page_icon(default: str) -> str:
     if desktop_prism():
-        return "#d9efff" if is_dark() else "#283965"
+        return "#d9efff" if on_dark() else "#283965"
     return _PAGE["icon"] or _PANE.get("icon") or ("#EAF1F6" if _CRYSTAL["light"] else default)
 
 
@@ -613,9 +619,7 @@ def glass_color(r: int, g: int, b: int, a: int, dark: bool = None, solid: bool =
     least: ennyi fedés mindig marad (apró szövegű listák alatt)."""
     dark = on_dark() if dark is None else dark
     if desktop_prism() and not solid:
-        c = prism_stops()[1][1]
-        c.setAlpha(max(least, min(c.alpha(), a)))
-        return c
+        return prism_stops()[1][1]
     if _PANE:
         return _pane_color((182, 197, 203) if r + g + b > 135 else (144, 161, 169), a, solid, least)
     color = _page_tinted(_shaded(r, g, b, a, dark), dark)

@@ -180,6 +180,8 @@ class Controller:
         self._decide_dark()                       # a főablak már a jó színekkel épül fel
         self.apply_look()                         # az ablak előtt: így nem kell mindent kétszer stílusozni
         self.window = MainWindow(self)
+        from .extrak import Extras
+        self.extras = Extras(self)
         chat = self.window.remote_page.chat
         chat.unread_changed.connect(lambda _n: self.refresh_counts())
         chat.presence_changed.connect(self.refresh_counts)
@@ -307,6 +309,8 @@ class Controller:
 
     def _notify(self, title, body, icon, ms, *, notification=None, page=None, force=False):
         """Minden értesítés ezen megy át: bekerül a harang listájába, és felugrik, ha nincs Ne zavarjanak."""
+        if getattr(getattr(self, "extras", None), "shield", None):
+            return
         if notification is not None:
             def action():
                 self._open_notice(notification, None)
@@ -958,6 +962,12 @@ class Controller:
         if not self.lock_enabled():
             return
         self.locked = True
+        if hasattr(self, "extras"):
+            self.extras.unshield()
+            if self.extras.in_dialog:
+                dialog = self.app.activeModalWidget()
+                if isinstance(dialog, QDialog) and self.window.isAncestorOf(dialog):
+                    dialog.reject()
         from PyQt6 import sip
         dialog = getattr(self, "manual_scan", None)
         if dialog is not None and not sip.isdeleted(dialog):

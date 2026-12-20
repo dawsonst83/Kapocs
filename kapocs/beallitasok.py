@@ -40,7 +40,7 @@ PALETTE += [(f"{tone} {name}", QColor.fromHsl(hue, sat, light).name())
                               ("kék", 212), ("lila", 268), ("rózsa", 330))]
 
 # ---------------------------------------------------------------- mentés / visszatöltés
-_SKIP_KEYS = ("vpn/", "tailscale/", "geometry", "last", "lock/", "weather/last", "weather/geo/", "files/last/",
+_SKIP_KEYS = ("local_profiles/", "extra/", "vpn/", "tailscale/", "geometry", "last", "lock/", "weather/last", "weather/geo/", "files/last/",
               "app/last_version", "update/", "history", "web/tabs/",
               # titkok és bizalmi adatok: ne kerüljenek a mentésbe, és idegen mentésből se jöjjenek be
               "security/", "opt/firefox_cookies", "opt/lock_hide", "web/pin", "web/sessions", "coolercontrol/", "ls/trusted", "ls/trusted_ips",
@@ -83,7 +83,7 @@ def import_settings(st, path: str, password=None) -> int:
 
 # ================================================================ beállítások
 class SettingsDialog(QDialog):
-    TABS = ("general", "home", "messaging", "send", "drives", "glass", "security", "about")
+    TABS = ("general", "home", "messaging", "send", "drives", "glass", "security", "extras", "about")
     TAB_ALIASES = {"messenger": "messaging", "remote": "send", "nearby": "send",      # régi nevek
                    "vpn": "send"}                          # a Fájlküldés lap egyik része (show_tab odagörget)
 
@@ -1050,6 +1050,8 @@ class SettingsDialog(QDialog):
 
         # ---------------------------------------------------- Névjegy
         security.security_tab(self, new_tab(QIcon.fromTheme("security-high", ctrl.gear_icon), "Biztonság"))
+        from .extrak import settings_tab
+        settings_tab(self, new_tab(ctrl.gear_icon, "Extrák"))
         t = new_tab(ctrl.app_icon, "Névjegy")
         row = QHBoxLayout()
         logo = QLabel()
@@ -1601,6 +1603,9 @@ class SettingsDialog(QDialog):
         from .vpn import PROFILE_KEY
         self._end_demo()
         st = self.ctrl.settings
+        from . import extrak
+        if self.extra_checks["history"].isChecked():
+            extrak.data.remember(st, "history")
         for key, check in self.web_checks.items():
             st.setValue("web/" + key, check.isChecked())
         home = getattr(getattr(self.ctrl, "window", None), "home_page", None)
@@ -1736,6 +1741,7 @@ class SettingsDialog(QDialog):
             self.ctrl.start_nearby()
         else:
             self.ctrl.stop_nearby()
+        extrak.save_options(self)
         self.ctrl.window.update_sidebar()
         self.ctrl.apply_look()                     # téma + üveg egyszerre
         home = self.ctrl.window.home_page

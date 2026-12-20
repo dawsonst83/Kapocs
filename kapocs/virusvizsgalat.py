@@ -1,6 +1,7 @@
 """Kézi ClamAV-vizsgálat fájlokra, mappákra és csatolt meghajtókra."""
 import os
 import re
+import shutil
 import time
 
 from PyQt6 import sip
@@ -15,7 +16,20 @@ def add_action(menu, ctrl, paths, title="Víruskeresés"):
     targets = list(paths)
     action = menu.addAction(QIcon.fromTheme("security-high"), title)
     action.triggered.connect(lambda: start(ctrl, targets))
+    exe = shutil.which("clamui")
+    if exe and targets and all(os.path.isabs(path) for path in targets):
+        external = menu.addAction(QIcon.fromTheme("io.github.linx_systems.ClamUI", action.icon()),
+                                  "Ellenőrzés ClamUI-val")
+        external.triggered.connect(lambda: open_clamui(ctrl, exe, targets))
     return action
+
+
+def open_clamui(ctrl, exe, targets):
+    if getattr(ctrl, "locked", False):
+        return
+    ok, _ = QProcess.startDetached(exe, ["--open", *map(os.fspath, targets)])
+    if not ok:
+        QMessageBox.warning(ctrl.window, "ClamUI", "A ClamUI nem indítható el.")
 
 
 def start(ctrl, paths):
@@ -66,6 +80,8 @@ class ScanDialog(QDialog):
         self.running = self.stopped = False
         self.buffer = b""
         self.count = self.errors = self.limits = self.found = 0
+        self.limit_errors = 0
+        self.limit_error_line = None
         self.hits = set()
         self.t0 = time.monotonic()
         layout = QVBoxLayout(self)
@@ -115,7 +131,12 @@ class ScanDialog(QDialog):
         exe = security.scanner()
         env = QProcessEnvironment.systemEnvironment()
         env.insert("LC_ALL", "C")
-        args = ["--stdout", "--recursive", "--follow-dir-symlinks=0", "--follow-file-symlinks=0",
+        if len(self.paths) == 1 and security.oversized(self.paths[0]):
+            self.limits = 1
+            self.details.appendPlainText(security.SCAN_TEXT["limit"])
+            self.finish(0)
+            return
+        args = ["--stdout", *security.SCAN_LIMITS, "--recursive", "--follow-dir-symlinks=0", "--follow-file-symlinks=0",
                 "--cross-fs=no", "--alert-exceeds-max=yes", "--exclude-dir=^/(proc|sys|dev)(/|$)",
                 "--exclude-dir=^" + re.escape(str(security.QUARANTINE)) + "(/|$)"]
         if exe == str(security.ENGINE / "bin/clamscan"):
@@ -136,12 +157,18 @@ class ScanDialog(QDialog):
             self.parse(raw.decode("utf-8", "replace").rstrip("\r"))
 
     def parse(self, line):
+        if line == self.limit_error_line:
+            self.limit_errors += 1
+            self.limit_error_line = None
+            return
+        self.limit_error_line = None
         if line.endswith(": OK"):
             self.count += 1
         elif line.endswith(" FOUND"):
             self.count += 1
-            if "Heuristics.Limits.Exceeded" in line:
+            if line.rsplit(": ", 1)[-1].startswith("Heuristics.Limits.Exceeded"):
                 self.limits += 1
+                self.limit_error_line = line.rsplit(": ", 1)[0] + ": Virus(es) detected ERROR"
                 self.details.appendPlainText("Vizsgálati korlát: " + line.rsplit(": ", 1)[0])
                 return
             self.found += 1
@@ -158,7 +185,7 @@ class ScanDialog(QDialog):
         elif line.startswith("Total errors:"):
             value = line.partition(":")[2].strip()
             if value.isdigit():
-                self.errors = max(self.errors, int(value))
+                self.errors = max(self.errors, int(value) - self.limit_errors)
         elif "ERROR" in line or "WARNING" in line or "Access denied" in line:
             self.errors += 1
             self.details.appendPlainText(line)
@@ -191,12 +218,18 @@ class ScanDialog(QDialog):
         if self.stopped:
             title = "A víruskeresés megszakadt"
         else:
-            if code not in (0, 1) or status != QProcess.ExitStatus.NormalExit or (code == 1 and not (self.found or self.limits)):
+            if (code not in (0, 1) and not (code == 2 and self.limit_errors)) or status != QProcess.ExitStatus.NormalExit or (code == 1 and not (self.found or self.limits)):
                 self.errors = max(self.errors, 1)
-            if self.errors or self.limits or not self.count:
+            if self.found:
+                title = "Fenyegetést talált a ClamAV"
+                if self.errors or self.limits:
+                    title += " – a vizsgálat hiányos"
+            elif self.limits:
+                title = "A vizsgálat hiányos – elértük a vizsgálati korlátot"
+            elif self.errors or not self.count:
                 title = "A vizsgálat hiányos" if self.count else "Nincs ellenőrzött fájl"
             else:
-                title = "Fenyegetést talált a ClamAV" if self.found else "Nem találtam fenyegetést"
+                title = "Nem találtam fenyegetést"
         self.head.setText("<h2>" + title + "</h2>")
         self.bar.hide()
         self.stop_btn.hide()

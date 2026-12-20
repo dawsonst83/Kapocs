@@ -228,9 +228,7 @@ class GlassSidebar(QWidget):
         # Az ikonok és feliratok külön rajzolódnak, csak az üveglap áttetsző.
         glass = crystal()
         if desktop_prism():
-            for pos, color in prism_stops():
-                color.setAlpha(96 if dark else 88)
-                gradient.setColorAt(pos, color)
+            gradient.setStops(prism_stops())
         elif glass["strength"] > 0 and glass["fill"] is not None:
             gradient.setStops([(0, QColor(glass["fill"])), (1, QColor(glass["fill"]))])
         else:
@@ -267,7 +265,7 @@ def glass_qss(dark: bool) -> str:
     tone, line, text = (((24, 28, 34), "rgba(255,255,255,70)", "#F1F5F9") if dark
                         else ((255, 255, 255), "rgba(0,0,0,45)", "#1F2933"))
     text = page_text(text)
-    pane = ("rgba(255,255,255,12)" if desktop_prism() else glass_css(*tone, 150, dark, LIST_COVER))
+    pane = ("transparent" if desktop_prism() else glass_css(*tone, 150, dark, LIST_COVER))
     scrollbars += (
         f"QWidget#settingsPage QTabWidget::pane {{ background: {pane}; border: 1px solid {line}; border-radius: 8px; }}"
         f"QWidget#settingsPage QTabBar::tab {{ color: {text}; background: transparent; padding: 7px 12px;"
@@ -918,7 +916,16 @@ class MainWindow(QMainWindow):
     def _sync_crystal(self, on, mode, desktop_behind):
         """Az átlátszó üveg pereme csillog; világos témában a betű színe a mögötte lévő képhez igazodik
         (csillogas.py). Sötét témában a kártyák színe marad, a fill csak a kinyitott bal sávé."""
+        set_prism_ink()
         if desktop_prism():
+            if self.settings.value("extra/dynamic", False, type=bool):
+                if self._backdrop is None:
+                    self._backdrop = csillogas.Backdrop(kde_wallpaper, self)
+                    self._backdrop.changed.connect(self.apply_glass)
+                samples = self._backdrop.get()
+                if samples:
+                    from .extrak import light_ink
+                    set_prism_ink(light_ink(samples, prism_stops()[1][1]))
             set_crystal(.26, False, prism_stops()[1][1], framed=hasattr(self, "desktop_page_frame"))
             return
         if not on or page_pane() or not glass_clear():
@@ -968,6 +975,8 @@ class MainWindow(QMainWindow):
         self.lock_screen.apply_look()
         self.side.update()
         self.home_page.apply_style(on)
+        from .extrak import text_shadows
+        text_shadows(self.home_page, desktop_prism() and st.value("extra/dynamic", False, type=bool), on_dark())
         self.web_panel.apply_style(on)
         if getattr(self, "_quick_windows", None) is not None:
             self._quick_windows.show_frame()

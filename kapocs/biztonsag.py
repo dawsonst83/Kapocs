@@ -172,13 +172,26 @@ def update_database():
     event("Vírusadatbázis frissítése sikertelen")
 
 
+MAX_FILE_MIB = 2047
+SCAN_LIMITS = [f"--max-filesize={MAX_FILE_MIB}M", "--max-scansize=4095M"]
+
+
+def oversized(path):
+    try:
+        return os.path.isfile(path) and os.path.getsize(path) > MAX_FILE_MIB * 1024**2
+    except OSError:
+        return False
+
+
 def scan_file(path, isolate):
     file = Path(path)
     exe = scanner()
     if not exe or not file.is_absolute() or file.is_symlink() or not (file.is_file() or file.is_dir()):
         return "error"
+    if oversized(file):
+        return "limit"
     cmd = [exe, "--stdout", "--infected", "--recursive", "--follow-dir-symlinks=0",
-           "--follow-file-symlinks=0", "--cross-fs=no"]
+           "--follow-file-symlinks=0", "--cross-fs=no", *SCAN_LIMITS]
     env = None
     if exe == str(ENGINE / "bin/clamscan"):
         env = engine_env()
@@ -186,22 +199,22 @@ def scan_file(path, isolate):
     quarantine = None
     try:
         probe = subprocess.run(cmd + ["--alert-exceeds-max=yes", str(file)], env=env,
-                               capture_output=True, timeout=600)
-        limited = b"Heuristics.Limits.Exceeded" in probe.stdout
-        if probe.returncode == 0:
-            return "clean" if re.search(rb"Scanned files:\s*[1-9]", probe.stdout) else "error"
-        if probe.returncode != 1:
+                               capture_output=True, timeout=1800)
+        # A ClamAV méretkorlátnál 2-es kódot is adhat. A valódi találat elsőbbséget élvez.
+        hits = [line.rsplit(b": ", 1)[-1] for line in probe.stdout.splitlines() if line.endswith(b" FOUND")]
+        if not any(not hit.startswith(b"Heuristics.Limits.Exceeded") for hit in hits):
+            if hits:
+                return "limit"
+            if probe.returncode == 0 and re.search(rb"(?m)^Scanned files:\s*[1-9]", probe.stdout):
+                return "clean"
             return "error"
-        if limited and not any(line.endswith(b" FOUND") and b"Heuristics.Limits.Exceeded" not in line
-                               for line in probe.stdout.splitlines()):
-            return "limit"
         if not isolate:
             return "infected"
         # Második vizsgálat, már a méretkorlát-jelzés nélkül. Nagy fájl önmagában nem kerül karanténba.
         QUARANTINE.mkdir(mode=0o700, parents=True, exist_ok=True)
         quarantine = Path(tempfile.mkdtemp(dir=QUARANTINE))
         result = subprocess.run(cmd + ["--move=" + str(quarantine), str(file)], env=env,
-                                capture_output=True, timeout=600)
+                                capture_output=True, timeout=1800)
         if quarantine and any(quarantine.iterdir()):
             for f in quarantine.iterdir():
                 if f.is_file() and not f.is_symlink():
@@ -322,7 +335,7 @@ def save_security(dialog):
 
 
 def blocked(item):
-    return getattr(item, "scan_state", "") in ("pending", "infected", "isolated", "error")
+    return getattr(item, "scan_state", "") in ("pending", "infected", "isolated", "error", "limit")
 
 
 class Scanner(QObject):
@@ -402,7 +415,7 @@ class Scanner(QObject):
             self._next()
 
 
-SCAN_TEXT = {"limit": "Méret- vagy feldolgozási korlát, a vizsgálat hiányos",
+SCAN_TEXT = {"limit": "A vizsgálat hiányos – méret- vagy feldolgozási korlát (legfeljebb 2047 MiB fájlonként)",
              "pending": "Vírusvizsgálat folyamatban", "clean": "A vizsgálat nem talált fenyegetést",
              "error": "A vírusvizsgálat sikertelen, a fájl ellenőrizetlen",
              "infected": "Fenyegetés észlelve, megnyitás letiltva",

@@ -5,7 +5,7 @@ import weakref
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QFrame, QLabel, QVBoxLayout
 
-from .common import glass_clear, glass_css, is_dark, on_dark, page_ink, page_look, page_pane, page_text
+from .common import crystal, desktop_prism, glass_clear, glass_css, is_dark, on_dark, page_ink, page_look, page_pane, page_text
 from .elemek import button_qss
 
 # (az üveg árnyalata, a felirat színe)
@@ -144,6 +144,9 @@ def panel(widget, color="#f7fafd", border="#cad8e6", cover=False):
     def css():
         edge = translate(f"border:1px solid {border};")
         fill = f"background:{solid(color)};" if cover else translate(f"background:{color};")
+        if not cover and _GLASS["on"] and desktop_prism() and crystal()["framed"]:
+            # A közös asztali üveglap már megadja a teljes fedést.
+            fill = "background:transparent;"
         return f"QFrame#transferPanel {{{fill} {edge} border-radius:8px;}}"
     themed(widget, css)
 
