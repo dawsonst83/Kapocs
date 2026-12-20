@@ -1,4 +1,4 @@
-# Kapocs 3.3.6
+# Kapocs 3.3.7
 
 [Magyar](README.md) · [English](docs/README-en.md) · [Deutsch](docs/README-de.md)
 
@@ -40,7 +40,11 @@ A felső sávban a webkártyák halványbarnák, az aktív kártya karamellbarna
 
 A **Beállítások → Extrák** lapon jelöld be a kívánt funkciókat, majd mentsd a beállításokat. [A 12 extra részletes útmutatója](docs/Kapocs-3.3.6-leiras.html#extrak) bemutatja a használatukat, a gyorsbillentyűket és a korlátozásokat. A letöltött HTML-fájlt böngészőben nyisd meg, majd a tartalomjegyzékben válaszd az **Extrák és gyorsbillentyűk** pontot.
 
-Ha a kártyák nem emelkednek meg, kapcsold ki az **Energiatakarékos módot**, mentsd a beállításokat, és lépj ki a kezdőlap szerkesztési módjából.
+A **Lebegő gombok** a műveletgombokat és az ikonokat emeli meg. A kártyák a helyükön maradnak. A fénykövető perem külön kapcsolható. Energiatakarékos módban mindkét hatás szünetel.
+
+## Diagnosztika
+
+A **Beállítások → Névjegy** lapon kattints a Kapocs logójára. A gyors ellenőrzés automatikusan elindul. A teljes vizsgálat a programfájlokat és a helyi adatátvitelt is ellenőrzi. Az egyperces teljesítménymérés a főfolyamatot figyeli. A jelentést szövegfájlba mentheted.
 
 ## Mit tud?
 

@@ -1,5 +1,12 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.3.7
+- A Beállítások → Névjegy lapon a Kapocs logójára kattintva indul a grafikus diagnosztika. Gyors és teljes ellenőrzés, egyperces teljesítménymérés és menthető jelentés áll rendelkezésre.
+- A kezdőlapi kártyák a helyükön maradnak. Az Extrák között a Lebegő gombok a műveletgombokat és a jobb felső ikonokat emeli meg.
+- A külön kapcsolható fénykövető perem több oldalon megjelenik a kártyákon, a gombokon és a beviteli mezőkön is. Energiatakarékos módban mindkét egéreffekt szünetel.
+- A fájlok tulajdonságainál kiterjesztés alapján elrejthetsz fájltípusokat. A szűrést a keresés is figyelembe veszi.
+- Javult a megnyitott programablakok igazítása és a fülek kezelése gyors átméretezéskor.
+
 ## 3.3.6
 - A köszöntés melletti HU gombbal magyar, angol vagy német nyelvet választhatsz. A nyelvváltás újraindítást kér. A fordítások kísérletiek, egyes feliratok magyarul maradnak.
 - A privát HTTP-letöltések újraindítás és frissítés után is folytatódhatnak, ha a KWallet, a PyNaCl és a szerver támogatja. A megmaradt részfájlhoz új közvetlen linket is megadhatsz.
