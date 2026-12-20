@@ -65,9 +65,10 @@ def test_web_panel(ctrl_home, monkeypatch):
         assert p.card is b and b.isVisible()
         assert p.slide is not None
         p.slide.setCurrentTime(200)
-        assert b.y() < 0
+        assert b.x() > p.slide.endValue().x()
+        assert b.y() == p.slide.endValue().y()
         p.slide.setCurrentTime(540)
-        assert b.y() >= 0
+        assert b.pos() == p.slide.endValue()
         # Osztott nézet arányának %-os állítása (kártya ⋯ menü és közvetlen _set)
         w.resize(1600, 800)
         QTest.qWait(70)

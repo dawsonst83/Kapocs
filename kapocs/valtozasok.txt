@@ -1,5 +1,14 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.3.6
+- A köszöntés melletti HU gombbal magyar, angol vagy német nyelvet választhatsz. A nyelvváltás újraindítást kér. A fordítások kísérletiek, egyes feliratok magyarul maradnak.
+- A privát HTTP-letöltések újraindítás és frissítés után is folytatódhatnak, ha a KWallet, a PyNaCl és a szerver támogatja. A megmaradt részfájlhoz új közvetlen linket is megadhatsz.
+- A webkártyák fülei halványbarnák, az aktív kártyát sötétebb keret jelöli. A × elrejti a kártyát, a Szerkesztés → Rejtett kártyák menü visszahozza.
+- Az új webkártya a jobb oldalt tölti ki. A kezdeti szélesség 50%, az alapcím www.google.hu, a név google.
+- A jobb oldali programablakok és az osztott nézet webkártyái jobbról csúsznak be, így szabadon marad a felső sáv.
+- A Lebegő kártyák bekapcsolásakor a kártya finoman megemelkedik, nagyobb lesz, majd visszaereszkedik. Energiatakarékos módban a hatás szünetel.
+- A képes útmutató mind a 12 extrát, a gyorsbillentyűket és a webkártyák kezelését is bemutatja.
+
 ## 3.3.5
 - CachyOS és KDE Plasma alatt a telepítő a Kapocs másolása előtt ellenőrzi a szükséges programokat, köztük a ClamAV-ot és a ClamUI-t.
 - Frissítés után az első megnyitáskor a Kapocs felajánlja a hiányzó csomagok, a vírusadatbázis és a napi frissítés pótlását. A Beállítások → Biztonság oldalon később is elindíthatod.

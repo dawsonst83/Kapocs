@@ -566,9 +566,9 @@ def test_right_slide(app, monkeypatch, tmp_path):
                               frame_pane=pane.adjusted(-d, -d, d, d))
     scripts = []
     monkeypatch.setattr(mod, "_run_script", lambda name, script: scripts.append(script))
-    mod.QuickWindows.slide_down(manager, "second")
+    mod.QuickWindows.slide_from_right(manager, "second")
     settings.setValue("glass/reduced", True)
-    mod.QuickWindows.slide_down(manager, "first")
+    mod.QuickWindows.slide_from_right(manager, "first")
     script, = scripts
     engine = QJSEngine()
     result = engine.evaluate("""
@@ -589,13 +589,25 @@ def test_right_slide(app, monkeypatch, tmp_path):
     assert not result.isError(), result.toString()
     from kapocs.oldalvaltas import SLIDE_MS, smooth
     assert SLIDE_MS == 540
-    assert engine.evaluate("w.frameGeometry.y").toInt() == 100 - 720
+    assert engine.evaluate("w.frameGeometry.x").toInt() == 1600
     for ms in sorted({*range(16, SLIDE_MS, 16), 270, 540}):
-        current = engine.evaluate(f"clock={ms}; tick(); w.frameGeometry.y").toInt()
-        assert abs(current - (100 - 720 * (1 - smooth(ms / SLIDE_MS)))) <= 0.51
-    assert current == 100
+        current = engine.evaluate(f"clock={ms}; tick(); w.frameGeometry.x").toInt()
+        assert engine.evaluate("w.frameGeometry.y").toInt() == 100
+        assert abs(current - (800 + 800 * (1 - smooth(ms / SLIDE_MS)))) <= 0.51
+    assert current == 800
     # Új váltás, az ablakkezelő közben levágja az eltolást.
     result = engine.evaluate("(function() {" + script + "})();")
     assert not result.isError(), result.toString()
-    engine.evaluate("clock=600; w.frameGeometry.y=0; tick()")
+    engine.evaluate("clock=600; w.frameGeometry.x=1200; tick()")
     assert engine.evaluate("w.frameGeometry.y").toInt() == 100
+    assert engine.evaluate("w.frameGeometry.x").toInt() == 800
+    # A jobb oldali kijelző előtt csak 12 képpont szabad hely van.
+    engine.evaluate("workspace.screens=[{geometry:{x:1612,y:0,width:1920,height:1080}}]")
+    result = engine.evaluate("(function() {" + script + "})();")
+    assert not result.isError(), result.toString()
+    assert engine.evaluate("w.frameGeometry.x").toInt() == 812
+    assert engine.evaluate("clock=1140; tick(); w.frameGeometry.x").toInt() == 800
+    engine.evaluate("workspace.screens[0].geometry.x=1600")
+    result = engine.evaluate("(function() {" + script + "})();")
+    assert not result.isError(), result.toString()
+    assert engine.evaluate("w.frameGeometry.x").toInt() == 800

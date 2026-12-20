@@ -134,7 +134,14 @@ class HomePage(QWidget):
         f.setPixelSize(26)
         f.setBold(True)
         self.hello.setFont(f)
-        col.addWidget(self.hello)
+        from . import nyelv
+        greeting_row = QHBoxLayout()
+        greeting_row.setSpacing(8)
+        greeting_row.addWidget(self.hello)
+        self.language_btn = nyelv.selector(self)
+        greeting_row.addWidget(self.language_btn, 0, Qt.AlignmentFlag.AlignTop)
+        greeting_row.addStretch(1)
+        col.addLayout(greeting_row)
         drow = self.date_layout = QHBoxLayout()
         drow.setSpacing(6)
         self.date = QLabel()
@@ -841,7 +848,20 @@ class HomePage(QWidget):
 
     def add_webcard(self, url: str, title: str = "", panel_pct: int = PANEL_PCT_DEFAULT) -> "WebCard":
         """Új weblap-kártya a Kezdőlap végére. ValueError: nem weblap."""
-        card = self._attach_webcard(new_webcard(url, title, panel_pct=panel_pct))
+        data = new_webcard(url, title, panel_pct=panel_pct)
+        dash = self.dash
+        if dash.viewport_height >= 200 and dash.width() > 0:
+            cid = data["id"]
+            width = max(1, round(dash.width() * data["panel_pct"] / 100))
+            height = dash.viewport_height
+            if self.edit_bar.isVisible():
+                height += self.edit_bar.height() + self.home_body_layout.spacing()
+            data["height"] = min(8192, height)
+            dash.positions[cid] = (dash.width() - width, 0)
+            dash.web_widths[cid] = width
+            dash.moved.append(cid)
+            dash.save_positions()
+        card = self._attach_webcard(data)
         self._save_webcards()
         return card
 
@@ -849,6 +869,7 @@ class HomePage(QWidget):
         r = ask_webcard(self.window())
         if r:
             self.add_webcard(*r)
+            self.home_scroll.verticalScrollBar().setValue(0)
 
     def _webcard_changed(self, data: dict):
         self.dash.rename_card(data["id"], data["title"])
@@ -937,8 +958,12 @@ class HomePage(QWidget):
         """A köszöntés, a dátum és az óra."""
         now = datetime.now()
         name = str(self.ctrl.settings.value("home/name", "") or "") or user_first_name()
-        self.hello.setText(f"{greeting(now.hour)}{', ' + name if name else ''}!")
+        from . import nyelv
+        self.hello.setText(f"{nyelv.tr(greeting(now.hour))}{', ' + name if name else ''}!")
         week = now.isocalendar()[1]
+        if nyelv.language != "hu":
+            self.date.setText(nyelv.date_text(now, week))
+            return
         self.date.setText(f"{HU_DAYS[now.weekday()].capitalize()}, {HU_MONTHS[now.month - 1]} "
                           f"{now.day}. · {week}. hét · {now:%H:%M}")
 

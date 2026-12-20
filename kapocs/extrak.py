@@ -2,8 +2,9 @@
 import os
 from pathlib import Path
 
-from PyQt6.QtCore import QObject, QTimer, Qt, QEvent, QPoint, QRectF
+from PyQt6.QtCore import QObject, QTimer, Qt, QEvent, QVariantAnimation, QEasingCurve, QRectF
 from PyQt6.QtGui import QCursor, QPainter, QColor, QPen, QRadialGradient, QShortcut, QKeySequence
+from PyQt6.QtWidgets import QGraphicsDropShadowEffect
 from PyQt6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QGroupBox, QHBoxLayout,
                              QInputDialog, QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton,
                              QTextBrowser, QVBoxLayout, QWidget)
@@ -16,7 +17,7 @@ GROUPS = (
     ("Megjelenés", (
         ("dynamic", "Dinamikus üveg", "A Prizma feliratainak és ikonjainak kontrasztja a háttérképet követi."),
         ("rim", "Fénykövető üvegperem", "A kezdőlapi kártyák peremén fény követi az egeret."),
-        ("lift", "Lebegő kártyák", "A kezdőlapi kártya az egér alatt finoman megemelkedik."),
+        ("lift", "Lebegő kártyák", "A kezdőlapi kártya megemelkedik és nagyobb lesz. Energiatakarékos módban szünetel."),
         ("themes", "Saját témák", "Az elmentett üveg-, szín- és ikonbeállítások név szerinti kezelése."))),
     ("Biztonság", (
         ("shield", "Adatvédelmi pajzs", "A Kapocs főablakát takarja el. Az értesítések szünetelnek."),
@@ -130,7 +131,7 @@ class Extras(QObject):
         self.shield = None
         self.in_dialog = False
         self.card = self.glow = None
-        self.offset = 0
+        self.motions = {}
         self.timer = QTimer(self, interval=40)
         self.timer.timeout.connect(self.hover)
         self.shortcuts = {}
@@ -156,16 +157,76 @@ class Extras(QObject):
         if not enabled(self.st, "shield"):
             self.unshield()
 
-    def reset_hover(self):
+    def finish_motion(self, card):
         from PyQt6 import sip
-        if self.card is not None and not sip.isdeleted(self.card):
-            if self.card.pos() == self.origin - QPoint(0, self.offset):
-                self.card.move(self.origin)
+        motion = self.motions.pop(card, None)
+        if motion is None:
+            return
+        animation, origin, last, shadow = motion
+        animation.stop()
+        animation.deleteLater()
+        if not sip.isdeleted(card):
+            if card.geometry() == last:
+                card.setGeometry(origin)
+            if shadow is not None and card.graphicsEffect() is shadow:
+                card.setGraphicsEffect(None)
+
+    def lift_card(self, card):
+        from PyQt6 import sip
+        if card in self.motions:
+            animation = self.motions[card][0]
+            animation.setDirection(QVariantAnimation.Direction.Forward)
+            return
+        origin = card.geometry()
+        shadow = None
+        if card.graphicsEffect() is None:
+            shadow = QGraphicsDropShadowEffect(card)
+            shadow.setColor(QColor(0, 0, 0, 0))
+            card.setGraphicsEffect(shadow)
+        animation = QVariantAnimation(self)
+        animation.setDuration(220)
+        animation.setStartValue(0.0)
+        animation.setEndValue(1.0)
+        animation.setEasingCurve(QEasingCurve.Type.InOutCubic)
+        motion = [animation, origin, origin, shadow]
+        self.motions[card] = motion
+
+        def frame(t):
+            if sip.isdeleted(card) or card.geometry() != motion[2]:
+                self.finish_motion(card)
+                return
+            dx = round(origin.width() * .015 * t)
+            dy = round(origin.height() * .015 * t)
+            up = round(10 * t)
+            card.setGeometry(origin.adjusted(-dx, -dy - up, dx, dy - up))
+            motion[2] = card.geometry()
+            if shadow is not None and not sip.isdeleted(shadow):
+                shadow.setOffset(0, 8 * t)
+                shadow.setBlurRadius(4 + 20 * t)
+                shadow.setColor(QColor(0, 0, 0, round(115 * t)))
+
+        def finished():
+            if animation.direction() == QVariantAnimation.Direction.Backward:
+                self.finish_motion(card)
+
+        animation.valueChanged.connect(frame)
+        animation.finished.connect(finished)
+        animation.start()
+
+    def reset_hover(self, smooth=False):
+        from PyQt6 import sip
+        if not smooth:
+            for card in list(self.motions):
+                self.finish_motion(card)
+        elif self.card in self.motions:
+            animation = self.motions[self.card][0]
+            animation.setDirection(QVariantAnimation.Direction.Backward)
+            if animation.state() == QVariantAnimation.State.Stopped:
+                animation.start()
         if self.glow is not None and not sip.isdeleted(self.glow):
             self.glow.hide()
             self.glow.deleteLater()
         self.card = self.glow = None
-        self.offset = 0
 
     def hover(self):
         home = self.w.home_page
@@ -174,24 +235,21 @@ class Extras(QObject):
         if home.isVisible() and not (self.ctrl.locked or self.shield or dash.editing or QApplication.mouseButtons()):
             pos = QCursor.pos()
             for card, _ in dash.cards.values():
-                if card.isVisible() and card.rect().contains(card.mapFromGlobal(pos)):
+                bounds = self.motions[card][1] if card in self.motions else card.geometry()
+                if card.isVisible() and bounds.contains(card.parentWidget().mapFromGlobal(pos)):
                     target = card
                     break
         if target is not self.card:
-            self.reset_hover()
+            self.reset_hover(smooth=not dash.editing)
             if target is not None:
-                self.card, self.origin = target, target.pos()
+                self.card = target
+                if self.lift:
+                    self.lift_card(target)
                 if self.rim:
                     self.glow = Glow(target)
                     self.glow.show()
         if target is None:
             return
-        if self.lift:
-            if target.pos() != self.origin - QPoint(0, self.offset):
-                self.origin, self.offset = target.pos(), 0
-            if self.offset < 4:
-                self.offset += 1
-                target.move(self.origin - QPoint(0, self.offset))
         if self.glow:
             self.glow.setGeometry(target.rect())
             self.glow.update()

@@ -605,3 +605,45 @@ def test_firefox_private_windows():
         assert json.load(f)["incognito"] == "not_allowed"
     script = os.path.join(os.path.dirname(__file__), "firefox_adatvedelem.js")
     subprocess.run(["node", script], check=True, timeout=30)
+
+
+def test_private_restart_wallet(app, tmp, server, monkeypatch):
+    from kapocs import letoltes as dl, biztonsag
+    wallet = {}
+    monkeypatch.setattr(biztonsag, "wallet_entry", lambda k, v=None: wallet.setdefault(k, v))
+    monkeypatch.setattr(dl, "DL_STORE", os.path.join(tmp, "dl.json"))
+    m = _mgr(tmp)
+    _Handler.slow, _Handler.hold = True, threading.Event()
+    d = m.add(server + "/nagy.bin?secret=hidden", folder=tmp, source="telefon")
+    try:
+        assert _wait(app, lambda: d.done > 100000)
+        m.shutdown()
+        saved = open(dl.DL_STORE).read()
+        assert "hidden" not in saved and "resume_box" in saved
+    finally:
+        _Handler.slow = False
+        _Handler.hold.set()
+    m2 = dl.DownloadManager(store=dl.DL_STORE)
+    d2 = m2.items[0]
+    assert _wait(app, lambda: d2.state == "done"), d2.error
+    assert open(d2.path, "rb").read() == DATA
+    assert _Handler.seen[-1]["range"]
+    assert "resume_box" not in open(dl.DL_STORE).read()
+
+
+def test_replacement_checks_partial(app, tmp, server):
+    from kapocs.letoltes import Download
+    m = _mgr(tmp)
+    path = os.path.join(tmp, "test.bin")
+    d = Download(m, state="error", needs_link=True, path=path, total=len(DATA), folder=tmp)
+    m.items.append(d)
+    with open(d.part, "wb") as f:
+        f.write(b"x" * 150000)
+    d.replace_link(server + "/test.bin")
+    assert _wait(app, lambda: d.state == "error")
+    assert open(d.part, "rb").read() == b"x" * 150000
+    with open(d.part, "wb") as f:
+        f.write(DATA[:150000])
+    d.replace_link(server + "/test.bin")
+    assert _wait(app, lambda: d.state == "done"), d.error
+    assert open(path, "rb").read() == DATA

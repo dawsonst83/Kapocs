@@ -488,13 +488,13 @@ class CloseButton(QToolButton):
             super().paintEvent(event)
             return
         painter = QStylePainter(self)
-        painter.setPen(QColor(tab_ink(self.parent().isChecked())))
+        painter.setPen(QColor(self.parent().ink()))
         painter.setFont(self.font())
         painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.text())
 
 
 class HeaderTab(QToolButton):
-    """Egy megnyitott program vagy webkártya füle a fejlécben; a programokén bezáró X van a jobb felső sarokban.
+    """Egy megnyitott program vagy webkártya füle a fejlécben; bezáró X van a jobb felső sarokban.
 
     chosen: erre a fülre váltanak. Már az egérgomb lenyomásakor jön: váltáskor az ablakok közt vándorol a
     fókusz, és az elengedésre váró clicked jel ilyenkor elveszhet (kétszer kellett kattintani)."""
@@ -502,6 +502,7 @@ class HeaderTab(QToolButton):
 
     def __init__(self, label, icon, parent=None, on_close=None):
         super().__init__(parent)
+        self.is_web = False
         self.label, self.on_close, self.close_button = label, on_close, None
         self.setAutoRaise(True)
         self.setCheckable(True)
@@ -533,6 +534,9 @@ class HeaderTab(QToolButton):
         room = width - self.iconSize().width() - 24 - (16 if self.close_button is not None else 0)
         self.setText(self.fontMetrics().elidedText(self.label, Qt.TextElideMode.ElideRight, room))
 
+    def ink(self):
+        return "#382316" if self.is_web else tab_ink(self.isChecked())
+
     def set_activity(self, text):
         """A név alatti kisebb sor: mi történik épp a programban; üresen csak a név látszik."""
         if text == self.activity:
@@ -545,11 +549,21 @@ class HeaderTab(QToolButton):
 
     def paintEvent(self, event):
         glass = icon_style() == "glass"                          # egyszínű üveg, mint a bal sáv ikonjai
-        icon, ink = self.icon(), tab_ink(self.isChecked())
+        icon, ink = self.icon(), self.ink()
         painter = QStylePainter(self)
         size = self.iconSize()
         box = QRect(QPoint(7, (self.height() - size.height()) // 2), size)
-        paint_glass_tab(painter, self.rect(), self.isChecked(), self.underMouse())
+        if self.is_web:
+            painter.setRenderHint(painter.RenderHint.Antialiasing)
+            color = "#D9B18C" if self.isChecked() else "#EAD3BC"
+            painter.setBrush(QColor("#F3DFCA" if self.underMouse() else color))
+            pen = painter.pen()
+            pen.setColor(QColor("#754321" if self.isChecked() else "#AB805E"))
+            pen.setWidth(2 if self.isChecked() else 1)
+            painter.setPen(pen)
+            painter.drawRoundedRect(self.rect().adjusted(1, 1, -2, -2), 6, 6)
+        else:
+            paint_glass_tab(painter, self.rect(), self.isChecked(), self.underMouse())
         painter.setRenderHint(painter.RenderHint.SmoothPixmapTransform)
         if glass:
             painter.drawPixmap(box, one_color_icon(icon, size.width() * 2, ink))
@@ -979,7 +993,12 @@ if (window && window.closeable) window.closeWindow();
             button.deleteLater()
         self.web_buttons = {}
         for index, (cid, title, url) in enumerate(signature):
-            button = self.header_button(title, webikonok.icon_for(url, title))
+            button = self.header_button(title, webikonok.icon_for(url, title),
+                                        lambda cid=cid: self.close_web(cid))
+            button.is_web = True
+            button.setAccessibleName(f"Webkártya: {title}")
+            button.setToolTip(f"Webkártya · {html.escape(title)}")
+            button.close_button.setToolTip(f"{title} bezárása · Visszahozás: Szerkesztés → Rejtett kártyák")
             button.chosen.connect(lambda cid=cid: self.show_web(cid))
             self.row.insertWidget(index, button)
             self.web_buttons["web:" + cid] = button
@@ -993,6 +1012,11 @@ if (window && window.closeable) window.closeWindow();
         for (_cid, title, url), button in zip(self.web_signature or [], self.web_buttons.values()):
             if webikonok.host(url) == name:
                 button.setIcon(webikonok.icon_for(url, title))
+
+    def close_web(self, cid):
+        home = self.window.home_page
+        if not self.window.ctrl.locked and cid in home.web_cards and cid in home.dash.visible_ids():
+            home.dash.hide_card(cid)
 
     def show_web(self, cid):
         """A webkártyát hozza elő: a programablakok a tálcára kerülnek, a gombjukkal visszajönnek."""
@@ -1024,7 +1048,7 @@ for (const window of Array.from(workspace.windowList()))
         # A fókuszváltás első Wayland-válasza visszaállíthatja a régi helyet.
         def begin():
             if self.active == token and self.entries.get(token, {}).get("id") == target:
-                self.slide_down(target)
+                self.slide_from_right(target)
         self.later(60, begin)
 
     def keep_motion(self, name):
@@ -1040,7 +1064,7 @@ for (const window of Array.from(workspace.windowList()))
         while self.motion_scripts:
             _unload(self.motion_scripts.pop())
 
-    def slide_down(self, target):
+    def slide_from_right(self, target):
         # Külön időzítő, hogy egy gyors újabb váltás ne hagyja félúton az ablakot.
         from ..oldalvaltas import SLIDE_MS, slides_enabled
         if self.window.ctrl.locked or self.frame_pane is None or not slides_enabled(self.window.ctrl.settings):
@@ -1052,16 +1076,16 @@ const win = Array.from(workspace.windowList()).find(w => String(w.internalId) ==
 let slideTimer;
 if (win && win.moveable && !win.fullScreen && !win.minimized && typeof QTimer !== "undefined") {{
     // A Qt frameGeometry élő érték lehet. A cél a panel rögzített helye.
-    const x = {pane.x()}, topY = {pane.y()}, width = {pane.width()}, height = {pane.height()};
-    // A bal oldali Slide.frame tükörképe. Felső monitorra ne lógjon át.
-    const screenTop = win.output.geometry.y;
-    const above = Array.from(workspace.screens || []).some(output => {{
+    const left = {pane.x()}, y = {pane.y()}, width = {pane.width()}, height = {pane.height()};
+    // Végig a fejléc alatt maradunk. Jobb oldali kijelzőre ne nyúljon át az ablak.
+    const right = left + width;
+    let distance = width;
+    for (const output of Array.from(workspace.screens || [])) {{
         const g = output.geometry;
-        return g.y < screenTop && g.y + g.height > topY - height &&
-               g.x < x + width && g.x + g.width > x;
-    }});
-    const distance = above ? Math.min(height, topY - screenTop) : height;
-    let y = topY;
+        if (g.x >= right && g.y < y + height && g.y + g.height > y)
+            distance = Math.min(distance, g.x - right);
+    }}
+    let x = left;
     function aligned() {{
         if (!win || win.move || win.resize || win.fullScreen) return false;
         const r = win.frameGeometry;
@@ -1076,15 +1100,15 @@ if (win && win.moveable && !win.fullScreen && !win.minimized && typeof QTimer !=
                 // Ha az ablakkezelő korlátozza az eltolást, ne maradjon félúton.
                 if (win && !win.move && !win.resize && !win.fullScreen) {{
                     const r = win.frameGeometry;
-                    if (r.x === x && r.width === width && r.height === height &&
-                        r.y >= topY - distance && r.y < topY)
-                        win.frameGeometry = {{x:x, y:topY, width:width, height:height}};
+                    if (r.y === y && r.width === width && r.height === height &&
+                        r.x > left && r.x <= left + distance)
+                        win.frameGeometry = {{x:left, y:y, width:width, height:height}};
                 }}
                 timer.stop();
                 return;
             }}
             const t = Math.max(0, Math.min(1, (Date.now() - start) / {SLIDE_MS}));
-            y = topY - Math.round(distance * (1 - t * t * (3 - 2 * t)));
+            x = left + Math.round(distance * (1 - t * t * (3 - 2 * t)));
             win.frameGeometry = {{x:x, y:y, width:width, height:height}};
             if (t >= 1) timer.stop();
         }}

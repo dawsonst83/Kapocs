@@ -1131,7 +1131,7 @@ class Controller:
     def desktop_possible(self) -> bool:
         return bool(self.desktop_area) or _desktop_possible(self.app)
 
-    def request_restart(self):
+    def request_restart(self, *, language=None):
         if self.locked or self.quitting:
             return
         if not confirm(self._dialog_parent(), "Újraindítod a Kapocs alkalmazást?\n"
@@ -1147,6 +1147,9 @@ class Controller:
                          "Folyamatban lévő művelet vagy nyitott VPN-ablak miatt próbáld meg később.",
                          self.app_icon, 6000)
             return
+        from .nyelv import KEY, LANGUAGES
+        if language in LANGUAGES:
+            self.settings.setValue(KEY, language)
         self.settings.sync()
         self._restart_now(manual=True)
 
@@ -1356,6 +1359,8 @@ def main():
         return 2
     install_error_handlers()
     app = QApplication([sys.argv[0], *argv])
+    from . import nyelv
+    nyelv.install(app, QSettings(APP_ID, APP_ID))
     app.setApplicationName(APP_ID)
     app.setApplicationDisplayName(APP_NAME)
     app.setDesktopFileName(APP_ID)

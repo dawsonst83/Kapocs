@@ -109,7 +109,7 @@ def _clean(d) -> dict:
     except (TypeError, ValueError):
         height, zoom, refresh = DEFAULT_HEIGHT, DEFAULT_ZOOM, 0
     return dict(id=cid, url=url, title=str(d.get("title") or "").strip()[:60] or title_from_url(url),
-                height=max(200, min(1400, height)), zoom=max(25, min(300, zoom)),
+                height=max(200, min(8192, height)), zoom=max(25, min(300, zoom)),
                 refresh=refresh if refresh in dict(REFRESHES) else 0,
                 panel_pct=clamp_panel_pct(d.get("panel_pct", PANEL_PCT_DEFAULT)),
                 adblock=d.get("adblock", True) is not False)
@@ -1047,10 +1047,19 @@ def ask_webcard(parent, url: str = "", title: str = "", caption: str = "Új webl
                   "a kártya Beállítások menüjében pedig a magasságát, a nagyítást és az osztott nézet arányát.")
     info.setWordWrap(True)
     form.addRow(info)
+    new_card = not url and not title
+    if new_card:
+        url, title = "www.google.hu", "google"
     url_e = QLineEdit(url)
+    url_e.selectAll()
     url_e.setPlaceholderText("https://…")
     name_e = QLineEdit(title)
     name_e.setPlaceholderText("(üresen: a weboldal neve)")
+    def clear_default_name():
+        if new_card and not name_e.isModified() and name_e.text() == "google":
+            name_e.clear()
+
+    url_e.textEdited.connect(clear_default_name)
     urow = QHBoxLayout()
     urow.addWidget(url_e, 1)
     rb = QPushButton("Router")
@@ -1059,6 +1068,7 @@ def ask_webcard(parent, url: str = "", title: str = "", caption: str = "Új webl
     def fill_router():
         gw = default_gateway()
         if gw:
+            clear_default_name()
             url_e.setText(f"http://{gw}/")
             if not name_e.text().strip():
                 name_e.setText("Router")

@@ -158,7 +158,7 @@ class WebPanel(GlassFrame):
             curve = QEasingCurve(QEasingCurve.Type.BezierSpline)
             curve.addCubicBezierSegment(QPointF(1/3, 0), QPointF(2/3, 1), QPointF(1, 1))
             self.slide.setEasingCurve(curve)
-            self.slide.setStartValue(card.pos() - QPoint(0, card.height()))
+            self.slide.setStartValue(card.pos() + QPoint(card.width(), 0))
             self.slide.setEndValue(card.pos())
             self.slide.finished.connect(self.box.invalidate)
             self.slide.start()

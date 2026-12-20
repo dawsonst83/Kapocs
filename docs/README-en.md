@@ -1,0 +1,58 @@
+# Kapocs 3.3.6
+
+[Magyar](../README.md) · [English](README-en.md) · [Deutsch](README-de.md)
+
+Kapocs is a Linux desktop app for KDE Plasma. Manage files and downloads, connect your phone, and arrange websites and system monitors on your home screen.
+
+[Illustrated user guide](Kapocs-3.3.6-en.html) – Download the file and open it in a browser.
+
+## Choose your language
+
+Select HU, EN or DE next to the greeting. Save your work on open web pages before confirming the restart. Kapocs remembers your language. English and German translations are experimental. Some messages and screenshots are still in Hungarian.
+
+## Resume downloads
+
+After a restart or update, Kapocs tries to resume active HTTP downloads. Manually paused jobs stay paused. Private links and cookies are saved in encrypted form when KWallet and PyNaCl are available. KWallet holds the key. If a link was removed by an earlier version, has expired or was single-use, choose New link or Resume with a new link in the context menu. Enter a direct link to the same file. The server must support range requests. Keep the .part file.
+
+## Web cards
+
+Choose **Home → Edit → ＋ Web card**. The address and name default to `www.google.hu` and `google`. The new card fills the available height on the right and starts at half the width. You can change this percentage before adding it. Pinned cards take priority.
+
+Web cards have light brown tabs. The active web card has a caramel background and a dark border. An active external app has a turquoise tab. Click **×** to hide a web card. Restore it from **Edit → Hidden cards**.
+
+![Google and Firefox selected in turn](kapocs-fulek.png)
+
+## Features
+
+- **Home** shows a seven-day forecast, calendar, reminders, storage, CPU, GPU, memory and network activity. Drag cards in edit mode. Hold Shift to suspend snapping. Desktop and window layouts are saved separately.
+- **Messaging** brings Messenger, WhatsApp, Telegram, Google Messages, Discord and Gmail together. Check notifications with the bell icon or turn on Do Not Disturb.
+- **Files** provides drive shortcuts, Dolphin integration, a dual-pane FTP/NAS view and optional Google Drive access. External drives use `lsblk` and `udisksctl`. Shift+Delete permanently removes files after confirmation.
+- **Transfers** supports LocalSend on Wi-Fi and Magic Wormhole over the Internet. Connect phones through KDE Connect or the local web interface to share files and clipboard content.
+- **Downloads** accepts links from Firefox, file hosts, video sites, magnet links and torrent files. Choose 1–10 concurrent downloads. Up to 30 completed torrents can seed at once. Check transfer rates, filter statistics or extract archives.
+- **Personalization** includes light and dark themes, transparent panels, quick actions and Turbo mode. Open **Settings → Extras** to enable the [12 optional features](Kapocs-3.3.6-en.html#extrak). Power saving mode suspends hover effects.
+
+## Installation on CachyOS
+
+Use KDE Plasma 6 with Wayland. Run these commands for desktop mode. For window mode, replace the last line with `bash install.sh --autostart`.
+
+```bash
+git clone https://github.com/dawsonst83/Kapocs.git
+cd Kapocs
+bash install.sh --desktop
+```
+
+Select the grid icon to edit the desktop. Launch with `kapocs --desktop=szabad` or exit from the tray and use `kapocs --window`. Try without installing with `python3 inditas.py`. Uninstall with `bash install.sh --uninstall`.
+
+The installer checks dependencies. You can repeat this check under **Settings → Security**. Wi-Fi transfers use TCP/UDP port 53317. Set your weather location under Home in Settings. Weather data comes from [Open-Meteo](https://open-meteo.com/).
+
+## Scanning and updates
+
+Right-click files to scan with ClamAV or the separately installed ClamUI. Files over 2047 MiB are not fully scanned. Kapocs blocks opening incomplete scans directly. An incomplete scan alone does not mean an infection.
+
+Kapocs checks signed GitHub updates with the public key shipped since 3.0.4. OpenSSL checks the Ed25519 signature before unpacking. The archive and its signature are listed under [Releases](https://github.com/dawsonst83/Kapocs/releases).
+
+## Development and license
+
+The application lives in `kapocs/`. Install test dependencies with `pip install pytest PyQt6 PyQt6-WebEngine PyNaCl`, then run `python -m pytest -q tests`. See the [Hungarian installation notes](../Telepités.txt).
+
+Created by **Pezo**. [MIT license](../LICENSE). [Lucide icons](https://lucide.dev) under the ISC license.

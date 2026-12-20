@@ -1,4 +1,4 @@
-KAPOCS 3.3.5 – ASZTALI MÓD (KDE PLASMA WAYLAND)
+KAPOCS 3.3.6 – ASZTALI MÓD (KDE PLASMA WAYLAND)
 
 Asztali telepítés: bash install.sh --desktop
 Automatikus indítással: bash install.sh --desktop --autostart

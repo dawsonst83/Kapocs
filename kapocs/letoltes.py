@@ -8,6 +8,7 @@ from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .torrent import *  # noqa: F401,F403
 import html
+import re
 from . import biztonsag as security
 from .video import *  # noqa: F401,F403
 
@@ -285,6 +286,9 @@ class Download(QObject):
         self.ua = str(kw.get("ua") or "")
         self.cookies = list(kw.get("cookies") or [])
         self.needs_link = bool(kw.get("needs_link"))
+        self.saved_resume = kw.get("resume_box")
+        self.check_tail = bool(kw.get("check_tail"))
+        self.overlap = b""
         self._had_cookies = bool(self.cookies)
         self.nam = None
         self.added = float(kw.get("added") or time.time())
@@ -325,6 +329,8 @@ class Download(QObject):
         if self.state == "running":
             d["state"] = "queued"             # újraindításkor folytatja
         _protect_history(d)
+        if self.check_tail:
+            d["check_tail"] = True
         return d
 
     def _forget_session(self):
@@ -370,8 +376,17 @@ class Download(QObject):
         if self.part and os.path.isfile(self.part):
             offset = os.path.getsize(self.part)
         self.resume = offset > 0
+        self.overlap = b""
         if self.resume:
-            req.setRawHeader(b"Range", f"bytes={offset}-".encode())
+            if self.check_tail:
+                try:
+                    with open(self.part, "rb") as part:
+                        part.seek(max(0, offset - 65536))
+                        self.overlap = part.read(65536)
+                except OSError:
+                    self._fail("Nem olvasható a részfájl.")
+                    return
+            req.setRawHeader(b"Range", f"bytes={offset - len(self.overlap)}-".encode())
         self.done = offset
         self.state, self.error = "running", ""
         self.speed = 0.0
@@ -402,7 +417,7 @@ class Download(QObject):
             self._fail("A szerver fájl helyett weboldalt küldött" + (self.spent_link_hint(status) or
                        ". A már letöltött rész megmaradt; a Folytatás gombbal később újrapróbálhatod"))
             return
-        if self.resume and status != 206 and self.html_means_error():
+        if self.resume and status != 206 and (self.html_means_error() or self.check_tail or self.saved_resume):
             # fájltárhely: az elölről kezdés eldobná a már letöltött részt (és a link úgyis új kell)
             self._fail("A szerver nem engedte a folytatást" + self.spent_link_hint(status))
             return
@@ -411,7 +426,15 @@ class Download(QObject):
             self.note = "A szerver nem engedte a folytatást, ezért elölről kezdte."
         length = r.header(QNetworkRequest.KnownHeaders.ContentLengthHeader)
         crange = bytes(r.rawHeader(b"Content-Range")).decode("latin-1", "ignore")
-        self.total = parse_total(status, length, crange, self.done if self.resume else 0)
+        if self.resume:
+            match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+|\*)", crange.strip(), re.I)
+            if (not match or int(match[1]) != self.done - len(self.overlap)
+                    or int(match[2]) < int(match[1])
+                    or (self.total and str(self.total) != match[3])
+                    or (match[3] != "*" and int(match[2]) >= int(match[3]))):
+                self._fail("A szerver eltérő fájlrészt küldött. A részfájl megmaradt.")
+                return
+        self.total = parse_total(status, length, crange, self.done - len(self.overlap) if self.resume else 0)
         if not self.path:
             name = self.name or _response_name(r, self.url)
             if self.source == "firefox" and self.name and _opaque_name(name):
@@ -444,6 +467,13 @@ class Download(QObject):
         if self.fh is None or not data:
             return
         try:
+            if self.overlap:
+                count = min(len(data), len(self.overlap))
+                if data[:count] != self.overlap[:count]:
+                    self._fail("A link másik fájlra mutat. A részfájl megmaradt.")
+                    return
+                self.overlap = self.overlap[count:]
+                data = data[count:]
             self.fh.write(data)
         except OSError as e:
             self._fail(f"Írási hiba (megtelt a lemez?): {e.strerror or e}")
@@ -618,6 +648,16 @@ class Download(QObject):
             self.state = "paused"
             self.reply.abort()                          # a _finished menti a helyzetet
 
+    def replace_link(self, url):
+        if self.state != "error" or not valid_url(url):
+            return
+        self._forget_session()
+        self.url = url
+        self.saved_resume = None
+        self.needs_link = self._had_cookies = False
+        self.check_tail = True
+        self.resume_()
+
     def resume_(self):
         if self.needs_link:
             return
@@ -706,6 +746,8 @@ class DownloadManager(QObject):
 
     def __init__(self, parent=None, store: str = DL_STORE, autostart: bool = True):
         super().__init__(parent)
+        from .folytatas import ResumeStore
+        self.resume_store = ResumeStore(store == DL_STORE)
         self.store = store
         self._backup_needed = False
         self.items = []                  # a legújabb elöl
@@ -750,6 +792,7 @@ class DownloadManager(QObject):
                     before = d.copy()
                     _protect_history(d)
                     migrate |= before != d
+                    self.resume_store.restore(d)
                 previous = len(self.items)
                 self._restore_item(d)
                 if len(self.items) > previous and isinstance(d.get("scan"), str) and d["scan"] in security.SCAN_TEXT:
@@ -858,6 +901,8 @@ class DownloadManager(QObject):
         for item in self.items:
             if item.state != "cancelled":
                 entry = item.to_dict()
+                if isinstance(item, Download):
+                    self.resume_store.save(item, entry)
                 if getattr(item, "scan_state", "") in security.SCAN_TEXT:
                     entry["scan"] = item.scan_state
                 data.append(entry)
@@ -1448,9 +1493,11 @@ class DownloadCard(QFrame):
         self.detail.setText("  ·  ".join(p for p in parts if p))
         self.detail.setToolTip(self.detail.text())
         done = d.state == "done"
-        self.pause_btn.setEnabled((done and not security.blocked(d)) or (not done and d.state != "cancelled" and not getattr(d, "needs_link", False)))
+        self.pause_btn.setEnabled((done and not security.blocked(d)) or (not done and d.state != "cancelled"))
         self.pause_btn.setText("Megnyitás" if done else "Szünet" if d.active
                                else "Újra" if d.state == "error" and not d.done else "Folytatás")
+        if not done and getattr(d, "needs_link", False):
+            self.pause_btn.setText("Új link")
         if done and getattr(d, "scan_state", "") == "error":
             self.pause_btn.setEnabled(True)
             self.pause_btn.setText("Új vizsgálat")
@@ -1537,9 +1584,20 @@ class DownloadCard(QFrame):
         else:
             self._toggle()
 
+    def _new_link(self):
+        from PyQt6.QtWidgets import QInputDialog
+        url, ok = QInputDialog.getText(self, "Folytatás új linkkel",
+                                       "Ugyanannak a fájlnak az új, közvetlen letöltési címe:")
+        if ok and valid_url(url.strip()):
+            self.item.replace_link(url.strip())
+        elif ok:
+            QMessageBox.warning(self, APP_NAME, "Érvényes HTTP- vagy HTTPS-címet adj meg.")
+
     def _toggle(self):
         d = self.item
-        if d.active:
+        if getattr(d, "needs_link", False):
+            self._new_link()
+        elif d.active:
             d.pause()
         else:
             d.resume_()
@@ -1606,6 +1664,8 @@ class DownloadCard(QFrame):
             m.addAction("Küldés közeli eszközre…", lambda: ctrl.handle_command("send-nearby", [p]))
             m.addAction("Küldés távolra (kóddal)", lambda: ctrl.handle_command("send-remote", [p]))
             m.addSeparator()
+        if isinstance(self.item, Download) and self.item.state == "error":
+            m.addAction("Folytatás új linkkel…", self._new_link)
         page = getattr(self.item, "page", "")
         if page and self.item.state != "done":
             m.addAction(lucide_icon("globe", "#5D6166"), "Fájltárhely-oldal megnyitása",

@@ -1,6 +1,10 @@
-# Kapocs 3.3.5
+# Kapocs 3.3.6
 
-[Részletes, képes leírás kitalált adatokkal](docs/Kapocs-3.3.5-leiras.html) – letöltés után böngészőben nyisd meg.
+[Magyar](README.md) · [English](docs/README-en.md) · [Deutsch](docs/README-de.md)
+
+A Kapocs magyar, angol és német felülettel elérhető Linux-alkalmazás KDE Plasmához. Egy helyen kezelheted a fájlokat, a letöltéseket és a telefonos kapcsolatokat, a Kezdőlapon pedig weboldalakat és rendszeradatokat jeleníthetsz meg kártyákon.
+
+[Részletes, képes leírás kitalált adatokkal](docs/Kapocs-3.3.6-leiras.html) – letöltés után böngészőben nyisd meg.
 
 A Letöltések oldalon 1 és 10 között választhatsz párhuzamos letöltési helyet. Egyszerre legfeljebb 30 kész torrent oszt vissza. A torrentkártyákon a csatlakozott és az ismert partnerek száma, valamint a le- és feltöltött mennyiség látható. A gyűrű a letöltések darabszámát mutatja négy színnel: HTTP folyamatban, HTTP kész, torrent folyamatban, torrent seed. Egy torrent egynek számít, akárhány fájl van benne.
 
@@ -15,6 +19,28 @@ A Kapocs egy kis asztali program KDE Plasma 6-ra: egy helyen van benne az Üzene
 ![A Kapocs 3.0.0 asztali Kezdőlapja üvegfejléccel és oldalsávval](docs/kapocs-3-asztal.png)
 
 *A 3.0.0 asztali módjának helyi próbája. A személyes adatok ki vannak takarva.*
+
+## Nyelvválasztás
+
+A megszólítás melletti HU, EN vagy DE gombbal választhatsz nyelvet. Mentsd a megnyitott weboldalakon végzett munkádat, majd erősítsd meg az újraindítást. A Kapocs megjegyzi a választást. Az angol és a német fordítás kísérleti, egyes szövegek magyarul maradhatnak.
+
+## Letöltések folytatása
+
+Újraindítás vagy frissítés után a Kapocs megpróbálja folytatni a futó HTTP-letöltéseket. A kézzel szüneteltetett feladatok szünetelnek. A privát linkekhez és sütikhez titkosított mentés készül, ha a KWallet és a PyNaCl elérhető. A kulcsot a KWallet őrzi. Korábban eltávolított, lejárt vagy egyszer használatos címnél az Új link gombbal vagy a helyi menü Folytatás új linkkel parancsával add meg ugyanannak a fájlnak az új közvetlen címét. A szervernek támogatnia kell a részleges letöltést. Ne töröld a .part fájlt.
+
+## Webkártyák a 3.3.6-os verzióban
+
+A **Kezdőlap → Szerkesztés → ＋ Weblap kártya** ablakban az alapcím `www.google.hu`, a név `google`. Az új kártya alapból a jobb fél teljes elérhető magasságát kitölti. A szélességét már létrehozáskor megadhatod.
+
+A felső sávban a webkártyák halványbarnák, az aktív kártya karamellbarna. A külső program aktív füle türkiz. A webkártya fülén a **×** elrejti a kártyát. A **Szerkesztés → Rejtett kártyák** menüből visszahozhatod.
+
+![Aktív Google webkártya és aktív Firefox két külön sorban](docs/kapocs-fulek.png)
+
+## Extrák és gyorsbillentyűk
+
+A **Beállítások → Extrák** lapon jelöld be a kívánt funkciókat, majd mentsd a beállításokat. [A 12 extra részletes útmutatója](docs/Kapocs-3.3.6-leiras.html#extrak) bemutatja a használatukat, a gyorsbillentyűket és a korlátozásokat. A letöltött HTML-fájlt böngészőben nyisd meg, majd a tartalomjegyzékben válaszd az **Extrák és gyorsbillentyűk** pontot.
+
+Ha a kártyák nem emelkednek meg, kapcsold ki az **Energiatakarékos módot**, mentsd a beállításokat, és lépj ki a kezdőlap szerkesztési módjából.
 
 ## Mit tud?
 
@@ -37,7 +63,7 @@ A Kapocs egy kis asztali program KDE Plasma 6-ra: egy helyen van benne az Üzene
 - **📋 Vágólap megosztása** – egy kattintással a telefonra; a saját eszközödről érkező szöveg egyenesen a vágólapra kerül.
 - **🐬 Dolphin** – jobb klikk → „Küldés Kapoccsal”.
 - **📱 Telefon és tablet** – KDE Connect (akku, értesítések, csörgetés), és a Kapocs a telefon böngészőjében is: Kezdőlap, letöltés indítása linkről, a gép fájljai (le- és feltöltés), távirányító – QR-kóddal és PIN-nel párosítva, a házi wifin, házon kívül pedig Tailscale-lel (hogy ott mihez fér hozzá: Telefon és tablet oldal → Tailscale). Az Androidos telefon képernyője a gépen is látszik és vezérelhető ([scrcpy](https://github.com/Genymobile/scrcpy)). Az oldal alján a Xiaomi robotporszívó vezérlése található.
-- **⬇ Letöltések** – a Firefox letöltései a Kapocs letöltő bővítménnyel a Kapocsba kerülnek: szünet, folytatás, és megszakadás (vagy újraindítás) után ott folytatja, ahol abbamaradt. A letöltési sebesség diagramon követhető, az állapotok szerint szűrhető statisztika pedig darabszámot és fájlméreteket mutat. A kész archívum egy gombbal kibontható, és a videóknak, archívumoknak, torrenteknek külön mappa adható.
+- **⬇ Letöltések** – a Firefox letöltései a Kapocs letöltő bővítménnyel a Kapocsba kerülnek: szünet, folytatás, és a szerver támogatásával újraindítás után is folytatható. A letöltési sebesség diagramon követhető, az állapotok szerint szűrhető statisztika pedig darabszámot és fájlméreteket mutat. A kész archívum egy gombbal kibontható, és a videóknak, archívumoknak, torrenteknek külön mappa adható.
 - **🔗 Fájltárhelyek** – Rapidgator, Nitroflare, 1fichier és társai: a link a Kapocs saját kis ablakában nyílik meg, ott megoldod a captchát, és a letöltés a Kapocsban fut tovább; a hirdetéseket és a felugró ablakokat kiszűri.
 - **🧲 Torrent** – magnet link és .torrent fájl a Letöltések között ([libtorrent](https://libtorrent.org/)): előbb megkérdezi, hova töltse le, több fájlnál kiválaszthatod, mi kell; seedek, peerek, le- és feltöltési sebesség, és beállítható, meddig töltsön fel.
 - **▶ Videó letöltése** – a Letöltések oldal videómezőjébe a YouTube, a Vimeo, a TikTok vagy más támogatott oldal videólinkje illeszthető. A videó MP4 videóként vagy MP3 hangként töltődik le ([yt-dlp](https://github.com/yt-dlp/yt-dlp) és ffmpeg), szünettel és folytatással.
