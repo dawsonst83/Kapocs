@@ -86,7 +86,18 @@ def test_veszleallas(app):
     assert events == [socket.SHUT_RDWR, "closed"] and server.stopping
 
 
-def test_lebego_gombok(app):
+def test_lebego_gombok():
+    # A közös főablak elnyelheti az offscreen egéreseményeket.
+    # Saját Qt-folyamatban a próbaablak az egyetlen egércélpont.
+    import os
+    import subprocess
+    import sys
+    subprocess.run([sys.executable, "-B", "-c", "import runpy; runpy.run_path('tests/test_extrak.py', run_name='__main__')"],
+                   cwd=Path(__file__).resolve().parents[1], check=True, timeout=30,
+                   env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
+
+
+def _lebego_gombok(app):
     from types import SimpleNamespace
     from PyQt6.QtCore import QPoint, QTimer, Qt
     from PyQt6.QtTest import QTest
@@ -144,3 +155,8 @@ def test_lebego_gombok(app):
         assert extras.glow is extras.control_glow is None
         assert send.graphicsEffect() is clean.graphicsEffect() is None
         window.close()
+
+
+if __name__ == "__main__":
+    from PyQt6.QtWidgets import QApplication
+    _lebego_gombok(QApplication([]))

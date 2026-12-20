@@ -22,8 +22,14 @@ def test_tomorites_a_tulajdonsagok_elott(shared_ctrl, app, tmp, monkeypatch):
         w.stack.setCurrentWidget(page)
         w.show()
         for name in ("a.zip", "b.txt"):
-            item = page.model.index(os.path.join(tmp, name))
-            QTest.qWait(300)
+            # A háttérben betöltött lista rendezése érvénytelenítheti a korábbi indexet.
+            path = os.path.join(tmp, name)
+            for _ in range(100):
+                QTest.qWait(20)
+                item = page.model.index(path)
+                if item.isValid() and page.view.visualRect(item).height() > 0:
+                    break
+            assert item.isValid() and page.view.visualRect(item).height() > 0
             from PyQt6.QtCore import QItemSelectionModel
             flags = QItemSelectionModel.SelectionFlag
             page.view.selectionModel().setCurrentIndex(item, flags.ClearAndSelect | flags.Rows)
