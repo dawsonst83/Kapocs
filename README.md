@@ -1,6 +1,6 @@
-# Kapocs 3.3.2
+# Kapocs 3.3.5
 
-[Részletes, képes leírás kitalált adatokkal](docs/Kapocs-3.2.8-leiras.html) – letöltés után böngészőben nyisd meg.
+[Részletes, képes leírás kitalált adatokkal](docs/Kapocs-3.3.5-leiras.html) – letöltés után böngészőben nyisd meg.
 
 A Letöltések oldalon 1 és 10 között választhatsz párhuzamos letöltési helyet. Egyszerre legfeljebb 30 kész torrent oszt vissza. A torrentkártyákon a csatlakozott és az ismert partnerek száma, valamint a le- és feltöltött mennyiség látható. A gyűrű a letöltések darabszámát mutatja négy színnel: HTTP folyamatban, HTTP kész, torrent folyamatban, torrent seed. Egy torrent egynek számít, akárhány fájl van benne.
 
@@ -8,9 +8,9 @@ A külső meghajtók felismeréséhez az lsblk, csatolásukhoz és leválasztás
 
 A Kezdőlap rácsikonjára kattintva bármelyik kártyát áthúzhatod, a webkártyákat is. A Shift nyomva tartásával kikapcsolhatod az automatikus igazítást. Az ablakos és az asztali nézet külön menti a kártyák helyét.
 
-**Csevegés, fájlküldés és fájlkezelés egy ablakban – Linuxra.**
+**Csevegés, fájlküldés és fájlkezelés egy ablakban – CachyOS-re és KDE Plasmára.**
 
-A Kapocs egy kis asztali program KDE-re (és más Linux-asztalokra): egy helyen van benne az Üzenetküldés, a fájlküldés neten és wifin, egy egyszerű fájlkezelő, és egy Kezdőlap a gép állapotával.
+A Kapocs egy kis asztali program KDE Plasma 6-ra: egy helyen van benne az Üzenetküldés, a fájlküldés neten és wifin, egy egyszerű fájlkezelő, és egy Kezdőlap a gép állapotával.
 
 ![A Kapocs 3.0.0 asztali Kezdőlapja üvegfejléccel és oldalsávval](docs/kapocs-3-asztal.png)
 
@@ -44,11 +44,29 @@ A Kapocs egy kis asztali program KDE-re (és más Linux-asztalokra): egy helyen 
 - **☁ Google Drive** – választhatóan a bal sávban is (KDE Online fiókok vagy rclone).
 - **🔄 Frissítés** – a Kapocs jelzi, ha új verzió érhető el. A telepítés a Kezdőlapról vagy a Beállításokból indítható, és az Általános beállításokban kilépésre is időzíthető. A frissítéshez sikeres GitHub Actions-próbák kellenek. Az előző verzió visszaállítható.
 
+## Telepítés és pótlás CachyOS-en
+
+A Kapocs ajánlott környezete a CachyOS, KDE Plasma 6 és Wayland. A letöltött csomag mappájában futtasd a bash install.sh --desktop parancsot. A telepítő először a szükséges programokat ellenőrzi, és csak ezután másolja a Kapocsot a saját mappádba.
+
+Ha már használod a Kapocsot, telepítsd az aláírt frissítést. Az új verzió első megnyitásakor minden gép külön ellenőrzi, mi hiányzik. Az Igen választásával megnyílik a terminál. Nézd át a pacman csomaglistáját, majd hagyd jóvá a telepítést. A sudo jelszavát csak a saját gépeden add meg.
+
+A csomaglista kiterjed a vírusvédelemre, a KDE asztali módra, a telefonkapcsolatra, a videókra, a fájlátvitelre, a mentésre és a hardverkezelésre. A már meglévő csomagokat a telepítő kihagyja. A fiókok bejelentkezése és az eszközök párosítása külön lépés.
+
+Ha elhalasztod a pótlást, vagy nem érhető el egy csomag, nyisd meg a Beállítások → Biztonság → Összetevők ellenőrzése és pótlása menüpontot. A művelet után indítsd újra a Kapocsot, és itt ellenőrizd az eredményt.
+
+## Víruskeresés és nagy videók
+
+A fájlkezelőben kattints jobb gombbal egy fájlra vagy mappára. A Víruskeresés a Kapocsban fut. Az Ellenőrzés ClamUI-val a külön telepített ClamUI-nak adja át a kijelölést. Mindkét felület a ClamAV motorját használja.
+
+A Kapocs a letöltött és fogadott fájlokat a Beállítások → Biztonság oldalon megadottak szerint vizsgálja. Itt érhető el a karantén mappája, az utolsó vizsgálat és az eseménynapló is. A pótlás szükség esetén letölti a vírusadatbázist, és beállítja a napi FreshClam-frissítést.
+
+A Kapocs fájlonként 2047 MiB-ig vizsgál. Egy 10 GB-os videó ellenőrizetlen marad. A hiányos vizsgálat önmagában nem vírustalálat. A Kapocs letiltja az ilyen letöltés közvetlen megnyitását a letöltési listában.
+
 ## Asztali mód KDE Plasma Wayland alatt
 
 A Kapocs a többi ablak mögötti asztali rétegen fut, működő bal oldali menüvel és fejlécgombokkal. A Plasma panel és az alkalmazásindító továbbra is használható. A **szabad** nézetben a KDE háttérképe látszik a Kezdőlap kártyái között. A felső fejléc és a bal oldalsáv oldalváltáskor is látható marad. Ultraszéles kijelzőn a teljes szélességű asztali módból megnyitott oldalak a bal félben jelennek meg (3440 pixelen 1720 px). A Hálózat kártya a grafikon fölött megjeleníti az aktív Wi-Fi nevét, jelerősségét és frekvenciáját, ha az `iw` elérhető és a kártya elég széles.
 
-CachyOS / Arch Linuxon így az asztali mód lesz a Kapocs menüindítójának alapértelmezése:
+CachyOS-en így az asztali mód lesz a Kapocs menüindítójának alapértelmezése:
 
 ```bash
 git clone https://github.com/dawsonst83/Kapocs.git
@@ -56,7 +74,7 @@ cd Kapocs
 bash install.sh --desktop
 ```
 
-A `--autostart` kapcsolóval a Kapocs bejelentkezéskor is indul. Az asztali illesztőhöz KDE Plasma 6 és Wayland szükséges. A telepítő CachyOS / Arch alatt felteszi a fordításhoz szükséges Qt és LayerShellQt csomagokat. Más disztribúción az ezekhez tartozó Qt 6 fejlesztői csomag, a LayerShellQt fejlesztői csomag, C++ fordító és `pkg-config` szükséges.
+A `--autostart` kapcsolóval a Kapocs bejelentkezéskor is indul. Az asztali illesztőhöz KDE Plasma 6 és Wayland szükséges. A telepítő a fordításhoz szükséges csomagokat is ellenőrzi.
 
 - **Kezdőlap szerkesztése.** A jobb felső rácsikonnal bekapcsolható. A kártyákat szabadon helyezheted, a jobb és alsó szélükkel átméretezheted. Közel egymáshoz igazodnak. A Shift az adott húzásra kikapcsolja az igazítást.
 - **Területváltás.** Indítás: `kapocs --desktop=szabad`. Választható még: `teljes`, `bal`, `jobb`, `alul`. Mindegyik nézethez külön elrendezést ment. A meglévő elrendezéseket átveszi. Új szabad nézetben a képen látható elrendezés adja a kiindulópontot, kisebb kijelzőn a kártyák rácsba rendeződnek.
@@ -67,7 +85,7 @@ A telepítő a már beállított asztali elrendezést automatikusan átveszi KDE
 
 ## Telepítés ablakos módhoz
 
-CachyOS / Arch Linuxon (Debian/Ubuntu, Fedora és openSUSE is működik):
+CachyOS-en, KDE Plasma alatt
 
 ```bash
 git clone https://github.com/dawsonst83/Kapocs.git
@@ -75,7 +93,7 @@ cd Kapocs
 bash install.sh --autostart
 ```
 
-A telepítő csak a rendszer hivatalos tárolóiból telepít csomagot (PyQt6, Qt WebEngine, qt6-svg, magic-wormhole, openssl, pacman-contrib, 7zip, python-qrcode, libtorrent-rasterbar, yt-dlp, ffmpeg, rclone, fuse3), a programot pedig a saját mappádba teszi (`~/.local/lib/kapocs-app`), így jelszó csak a csomagokhoz kell. Az `--autostart` bejelentkezéskor a tálcán indítja.
+Az `--autostart` kapcsolóval a Kapocs bejelentkezéskor a tálcán indul.
 
 Ezután a menüben **Kapocs** néven találod. Az új verziókról értesítést kapsz.
 

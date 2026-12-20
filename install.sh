@@ -70,12 +70,8 @@ warn_video() {
     echo "FIGYELEM: a yt-dlp / ffmpeg nem települt, YouTube-videót nem tud letölteni a Kapocs." >&2
 }
 if command -v pacman >/dev/null; then          # CachyOS, Arch, Manjaro, EndeavourOS
-    sudo pacman -S --needed python-pyqt6 python-pyqt6-webengine qt6-svg magic-wormhole openssl pacman-contrib 7zip python-qrcode iw
-    sudo pacman -S --needed ffmpegthumbnailer || true      # videók előnézete a duplikátumkeresőben
-    sudo pacman -S --needed libtorrent-rasterbar || warn_torrent
-    sudo pacman -S --needed yt-dlp ffmpeg || warn_video
-    sudo pacman -S --needed rclone fuse3 || warn_ftp
-    sudo pacman -S --needed python-pynacl || echo "A fájlszéfhez PyNaCl szükséges." >&2
+    [[ -x /usr/bin/python3 ]] || sudo pacman -S --needed python
+    /usr/bin/python3 -I kapocs/fuggosegek.py --repair
 elif command -v apt-get >/dev/null; then       # Ubuntu, Linux Mint, Debian, Pop!_OS
     sudo apt-get update
     sudo apt-get install -y python3-pyqt6 python3-pyqt6.qtwebengine python3-pyqt6.qtsvg openssl iw
@@ -114,9 +110,6 @@ if (( ! desktop_mode && ! force_window )) && [[ "${XDG_SESSION_TYPE:-}" == "wayl
 fi
 
 if (( desktop_mode )); then
-    if command -v pacman >/dev/null; then
-        sudo pacman -S --needed gcc pkgconf qt6-base qt6-wayland layer-shell-qt
-    fi
     echo "==> Wayland asztali illesztő fordítása"
     if ! PYTHONDONTWRITEBYTECODE=1 python3 -c         'from kapocs.desktop import build_desktop_layer, runtime_directory; build_desktop_layer(runtime_directory())'; then
         echo "Az asztali módhoz a Qt 6 és a LayerShellQt 6 fejlesztői fájljai, pkg-config és C++ fordító szükséges." >&2

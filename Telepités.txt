@@ -1,4 +1,4 @@
-KAPOCS 3.3.2 – ASZTALI MÓD (KDE PLASMA WAYLAND)
+KAPOCS 3.3.5 – ASZTALI MÓD (KDE PLASMA WAYLAND)
 
 Asztali telepítés: bash install.sh --desktop
 Automatikus indítással: bash install.sh --desktop --autostart
@@ -10,10 +10,23 @@ A szabad nézet kártyái között a KDE háttérképe látszik.
 Módváltás előtt lépj ki a futó Kapocsból a tálcaikon Kilépés menüpontjával.
 A Kapocs futás közben tízpercenként ellenőrzi az új programverziót.
 
-Frissítés
-----------------------
-cd /mnt/samsung/2026_Project/2026_Kapocs_by_pezo/ && bash install.sh --autostart
+TELEPÍTÉS ÉS PÓTLÁS CACHYOS-EN
+------------------------------
+A Kapocs ajánlott környezete a CachyOS, KDE Plasma 6 és Wayland. A letöltött csomag mappájában futtasd a bash install.sh --desktop parancsot. A telepítő először a szükséges programokat ellenőrzi, és csak ezután másolja a Kapocsot a saját mappádba.
 
+Ha már használod a Kapocsot, telepítsd az aláírt frissítést. Az új verzió első megnyitásakor minden gép külön ellenőrzi, mi hiányzik. Az Igen választásával megnyílik a terminál. Nézd át a pacman csomaglistáját, majd hagyd jóvá a telepítést. A sudo jelszavát csak a saját gépeden add meg.
+
+A csomaglista kiterjed a vírusvédelemre, a KDE asztali módra, a telefonkapcsolatra, a videókra, a fájlátvitelre, a mentésre és a hardverkezelésre. A már meglévő csomagokat a telepítő kihagyja. A fiókok bejelentkezése és az eszközök párosítása külön lépés.
+
+Ha elhalasztod a pótlást, vagy nem érhető el egy csomag, nyisd meg a Beállítások → Biztonság → Összetevők ellenőrzése és pótlása menüpontot. A művelet után indítsd újra a Kapocsot, és itt ellenőrizd az eredményt.
+
+VÍRUSKERESÉS ÉS NAGY VIDEÓK
+---------------------------
+A fájlkezelőben kattints jobb gombbal egy fájlra vagy mappára. A Víruskeresés a Kapocsban fut. Az Ellenőrzés ClamUI-val a külön telepített ClamUI-nak adja át a kijelölést. Mindkét felület a ClamAV motorját használja.
+
+A Kapocs a letöltött és fogadott fájlokat a Beállítások → Biztonság oldalon megadottak szerint vizsgálja. Itt érhető el a karantén mappája, az utolsó vizsgálat és az eseménynapló is. A pótlás szükség esetén letölti a vírusadatbázist, és beállítja a napi FreshClam-frissítést.
+
+A Kapocs fájlonként 2047 MiB-ig vizsgál. Egy 10 GB-os videó ellenőrizetlen marad. A hiányos vizsgálat önmagában nem vírustalálat. A Kapocs letiltja az ilyen letöltés közvetlen megnyitását a letöltési listában.
 
 TELEPÍTÉS ÉS FRISSÍTÉS
 ----------------------
@@ -287,7 +300,6 @@ TORRENT (ÚJ A 2.0.3-BAN)
    Beállítások → Fájlküldés → Torrent: azonnal leálljon / arányig / amíg a Kapocs fut, és
    sebességkorlát le- és feltöltésre.
  - Kell hozzá a libtorrent csomag (a telepítő felteszi): sudo pacman -S libtorrent-rasterbar
-   (Ubuntu: sudo apt install python3-libtorrent).
 
 FTP / NAS – KÉTPANELES NÉZET (ÚJ A 2.1.1-BEN)
  - A bal sávban a szürke szerver-ikon. „＋ Új szerver…”: protokoll (SFTP ajánlott – a NAS-on
@@ -313,7 +325,6 @@ FTP / NAS – KÉTPANELES NÉZET (ÚJ A 2.1.1-BEN)
  - A megjegyzett jelszó a ~/.local/share/kapocs/ftp-szerverek.json fájlban van, csak te
    olvashatod; az rclone „elhomályosítja”, de ez nem erős titkosítás.
  - Kell hozzá az rclone és a fuse3 (a telepítő felteszi): sudo pacman -S rclone fuse3
-   (Ubuntu / Mint: sudo apt install rclone fuse3).
 
 WEBLAP A KEZDŐLAPON (ÚJ A 2.0.6-BAN)
  - Kezdőlap → jobb felül a rács-ikon → „＋ Weblap kártya”: írd be a címet (pl. hvg.hu,
@@ -329,9 +340,8 @@ YOUTUBE-VIDEÓ (ÚJ A 2.0.6-BAN)
  - Egyszerre csak egy videó: a lejátszási listát nem tölti le, csak a linkben lévő videót.
  - Szünet és folytatás itt is megy, a Kapocs újraindítása után is.
  - Kell hozzá a yt-dlp és az ffmpeg (a telepítő felteszi): sudo pacman -S yt-dlp ffmpeg
-   (Ubuntu: sudo apt install yt-dlp ffmpeg).
  - A YouTube gyakran változtat. Ha a letöltés hirtelen nem megy („Frissítsd a yt-dlp-t”),
-   frissítsd: sudo pacman -Syu yt-dlp. Ubuntun a tárolóban lévő változat gyakran régi.
+   frissítsd: sudo pacman -Syu yt-dlp.
  - Csak olyan videót tölts le, amihez jogod van (pl. a sajátod, vagy a feltöltő engedi).
 
 A FIREFOX-BŐVÍTMÉNY („Kapocs letöltő”) – egyszer kell beállítani

@@ -301,6 +301,11 @@ def security_tab(dialog, layout):
         QUARANTINE.mkdir(parents=True, mode=0o700, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(QUARANTINE)))
     v.addLayout(row)
+    if os.path.isfile("/usr/bin/pacman"):
+        from .fuggosegek import offer
+        dependencies = QPushButton("Összetevők ellenőrzése és pótlása…")
+        dependencies.clicked.connect(lambda: offer(dialog))
+        v.addWidget(dependencies)
     layout.addWidget(dialog.backup_box)
     group = QGroupBox("Biztonsági események")
     layout.addWidget(group)

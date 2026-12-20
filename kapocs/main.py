@@ -1096,6 +1096,9 @@ class Controller:
         last = str(self.settings.value("app/last_version", "") or "")
         if last == APP_VERSION:
             return
+        if is_installed_copy() and os.path.isfile("/usr/bin/pacman") and not self.locked:
+            from .fuggosegek import offer
+            offer(self._dialog_parent(), automatic=True)
         self.settings.setValue("app/last_version", APP_VERSION)
         news = changes_since(last) if last else []
         if not news:

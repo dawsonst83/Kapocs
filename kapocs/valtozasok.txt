@@ -1,6 +1,8 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
 ## 3.3.5
+- CachyOS és KDE Plasma alatt a telepítő a Kapocs másolása előtt ellenőrzi a szükséges programokat, köztük a ClamAV-ot és a ClamUI-t.
+- Frissítés után az első megnyitáskor a Kapocs felajánlja a hiányzó csomagok, a vírusadatbázis és a napi frissítés pótlását. A Beállítások → Biztonság oldalon később is elindíthatod.
 - Ha a clamui parancs elérhető, a jobb gombos menüben az „Ellenőrzés ClamUI-val” megnyitja a kijelölt fájlokat, mappát vagy meghajtót a ClamUI-ban.
 - A kézi és az automatikus víruskereső fájlonként 2047 MiB-ig vizsgál. A nagyobb videók ellenőrizetlenek maradnak, a Kapocs letiltja a hiányosan vizsgált letöltések megnyitását.
 - A vizsgálati korlátot külön jelezzük. A talált fenyegetések hiányos vizsgálatkor is megjelennek.
