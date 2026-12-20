@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 from PyQt6.QtCore import QEvent, QObject, QLocale, QLibraryInfo, QTranslator, Qt
 from PyQt6.QtWidgets import (QAbstractButton, QDialog, QGroupBox, QLabel, QLineEdit,
-                             QMenu, QPushButton, QTabWidget, QToolButton)
+                             QMenu, QPushButton, QTabWidget)
 
 LANGUAGES = {"hu": "Magyar", "en": "English", "de": "Deutsch"}
 KEY = "interface/language"

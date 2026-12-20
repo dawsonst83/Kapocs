@@ -412,9 +412,10 @@ class MainWindow(QMainWindow):
         for section in (self.nearby_page, self.remote_page):
             section.cards.setMinimumHeight(140)
             send_layout.addWidget(section, int(section is self.remote_page))
+        from .nyelv import tr as ui_text
         self.send_btn = SideButton(
             ctrl.remote_icon, "Fájlküldés – interneten vagy Wi-Fi-n",
-            on_drop=self.remote_page._dropped, parent=side, label="Fájlküldés")
+            on_drop=self.remote_page._dropped, parent=side, label=ui_text("Fájlküldés"))
         self.group.addButton(self.send_btn, self.remote_index)
         col.addWidget(self.send_btn)
 
