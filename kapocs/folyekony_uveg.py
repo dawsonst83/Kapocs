@@ -189,7 +189,8 @@ def shade(name, color):
     c = QColor(color)
     if c.isValid() and c.saturation() > 105:
         return c.lighter(125) if c.value() < 165 else c
-    return ('#42b8d5', '#55a8ea', '#42c9ca', '#83afdd')[sum(map(ord, name)) % 4]
+    tint = QColor(('#42b8d5', '#55a8ea', '#42c9ca', '#83afdd')[sum(map(ord, name)) % 4])
+    return tint.lighter(124) if c.lightness() > 160 else tint
 
 
 STOPS = (0, .09, .43, .47, .86, 1)

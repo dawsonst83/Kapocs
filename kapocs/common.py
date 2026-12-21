@@ -797,15 +797,16 @@ def lucide_pixmap(name: str, px: int, color: str = "#232629", width: float = 2.0
     key = (name, px, color, width, liquid)
     if key in _svg_cache:
         return _svg_cache[key]
-    if liquid:
-        mark = lucide_pixmap(name, max(128, px), "#ffffff", max(width, 2.2), raw=True)
-        pm = _liquid.tile(mark, _liquid.shade(name, color), px) if mark else None
-        _svg_cache[key] = pm
-        return pm
     pm = None
     try:
         with open(os.path.join(ICON_DIR, name + ".svg"), encoding="utf-8") as f:
             svg = f.read()
+        # A kitöltött állapotjelzéseknél a kért szín jelentést hordoz.
+        if liquid and 'fill="currentColor"' not in svg:
+            mark = lucide_pixmap(name, max(128, px), "#ffffff", max(width, 2.2), raw=True)
+            pm = _liquid.tile(mark, _liquid.shade(name, color), px) if mark else None
+            _svg_cache[key] = pm
+            return pm
         svg = (svg.replace('stroke="currentColor"', f'stroke="{color}"')
                .replace('fill="currentColor"', f'fill="{color}"'))        # a pöttyös ikonoknál
         svg = re.sub(r'stroke-width="[\d.]+"', f'stroke-width="{width}"', svg, count=1)
