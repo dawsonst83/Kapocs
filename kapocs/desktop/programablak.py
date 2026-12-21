@@ -629,6 +629,9 @@ class QuickWindows(QObject):
         self.registered = self.bus.registerObject(
             self.path, self, QDBusConnection.RegisterOption.ExportAllSlots)
         self.panel = QWidget()
+        # A fülek aktuális, rögzített szélessége nem lehet az ablak alsó korlátja.
+        # Különben a Qt már a resize esemény előtt megállítja a zsugorítást.
+        self.panel.setMinimumWidth(TAB_MIN_WIDTH)
         self.row = QHBoxLayout(self.panel)
         self.row.setContentsMargins(0, 0, 0, 0)
         self.row.setSpacing(4)
@@ -826,6 +829,8 @@ for (const window of Array.from(workspace.windowList())) {{
             self.row.removeWidget(button)
             button.hide()
             button.deleteLater()
+            self.row.activate()
+            self.window.home_page.header_layout.activate()
         if self.active == token:
             self.active = None
         self.refresh()
