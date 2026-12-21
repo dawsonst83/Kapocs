@@ -1,10 +1,4 @@
-"""Füstös üveglap: a másolás / áthelyezés ablaka és az üvegtörés közös kinézete.
-
-Az üveg színe és a színerőssége (set_tint), az átlátszósága (set_pane_clear), valamint a rajta lévő szöveg és ikon színe (set_ink) a
-Beállításokban választható.
-Az Uvegatvitel két lapot rajzol: minden átment 1% után egy kocka (a 100-ból) átcsúszik a bal oldaliról a jobb
-oldalira. Áthelyezésnél a bal oldali elfogy, másolásnál megmarad. Ha épp semmi nem mozog, nem rajzol.
-"""
+"""Fájlműveletek ikonjai és az üvegfelületek közös rajzolása."""
 import math
 import random
 
@@ -417,13 +411,14 @@ def region(cells, w, h, pad=PAD):
 
 
 class Uvegatvitel(QWidget):
-    """A két üveglap. set_percent(0..100) mozgatja; a kockák véletlen sorrendben mennek, de a helyük odaát is ugyanaz."""
+    """A két fájlikon. set_percent(0..100) mozgatja; a kockák véletlen sorrendben mennek, de a helyük odaát is ugyanaz."""
 
     def __init__(self, parent=None, height=144):
         super().__init__(parent)
         self.setFixedHeight(height)
         self.name, self.folder, self.move_mode = "", False, False
-        self._pane, self._key, self._shapes = None, None, {}
+        self.thumbnail = None
+        self._key = None
         self._clock = QElapsedTimer()
         self._timer = QTimer(self, interval=16)
         self._timer.timeout.connect(self._tick)
@@ -434,7 +429,9 @@ class Uvegatvitel(QWidget):
         return QSize(640, self.height())
 
     def reset(self):
-        self.order = random.sample(range(SIDE * SIDE), SIDE * SIDE)
+        self.thumbnail = None
+        self._key = None
+        self.order = sorted(range(100), key=lambda i: i % 10 * .55 - i // 10 + random.uniform(-2, 2))
         self.target, self.shown = 0.0, 0.0
         self.started = 0                             # ennyi kocka indult el (az order elejéről)
         self.flying = []                             # [[kocka, eltelt mp], …]
@@ -495,78 +492,100 @@ class Uvegatvitel(QWidget):
         return [i for i in self.order[:self.started] if i not in air]
 
     # --- rajz
-    def _size(self):
-        h = self.height() - 2 * PAD
-        w = min(300, int((self.width() - 2 * PAD) * 0.43))
-        return w - w % SIDE, h - h % SIDE
+    def _ends(self):
+        from .fajlikonok import document_icon, folder_icon
+        icon = self.thumbnail or (folder_icon() if self.folder else document_icon(self.name.rpartition(".")[2]))
+        return (icon, self.name), (icon, self.name)
 
-    def _shape(self, side, cells, w, h):
-        key = (frozenset(cells), w, h)
-        if self._shapes.get(side, (None,))[0] != key:
-            self._shapes[side] = (key, region(cells, w, h))
-        return self._shapes[side][1]
-
-    def _draw(self, p, side, cells, w, h):
-        if not cells:
-            return
-        path, edges = self._shape(side, cells, w, h)
-        p.save()
-        if len(cells) < SIDE * SIDE:
-            p.setClipPath(path)
-        p.drawPixmap(QPointF(-PAD, -PAD), self._pane)
-        p.restore()
-        p.setPen(QPen(QColor(240, 250, 253, 150), 1))
-        p.drawLines(edges)
-
-    def _cube(self, p, i, w, h, light, lifted):
-        dx, dy = w / SIDE, h / SIDE
-        box = QRectF(i % SIDE * dx, i // SIDE * dy, dx, dy)
-        if lifted:
-            _shadow(p, box, 2, 5, 16, 2)
-            dpr = self._pane.devicePixelRatio()
-            p.drawPixmap(box, self._pane, QRectF((box.x() + PAD) * dpr, (box.y() + PAD) * dpr, dx * dpr, dy * dpr))
-        if light > 0:
-            p.fillRect(box, QColor(250, 255, 255, int(215 * light)))
-        if lifted:
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(QColor(255, 255, 255, 240), 1.6))
-            p.drawRoundedRect(box, 1.5, 1.5)
-
-    def paintEvent(self, _e):
-        w, h = self._size()
-        if w < SIDE or h < SIDE:
-            return
-        key = (w, h, self.devicePixelRatioF(), self.name, self.folder, text_ink(), icon_ink(), tint(),
-               pane_clear())
+    def _prepare(self):
+        ends = self._ends()
+        dpr = self.devicePixelRatioF()
+        height = max(10, (self.height()-46)//10*10)
+        width = min(self.width()//3, round(height*1.6))//10*10
+        key = (height, width, dpr, *(icon.cacheKey() for icon, _ in ends))
         if key != self._key:
-            self._key, self._pane = key, pane_pixmap(w, h, self.devicePixelRatioF(), self.name, self.folder)
+            self.images = []
+            for icon, _ in ends:
+                pix = blank(width, height, dpr)
+                painter = QPainter(pix)
+                painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+                icon.paint(painter, 0, 0, width, height, Qt.AlignmentFlag.AlignCenter)
+                painter.end()
+                self.images.append(pix)
+            self._key = key
+        return width, height, ends
+
+    def paintEvent(self, event):
+        if self.width() < 90:
+            return
+        from .folyekony_uveg import caption
+        from .nevsav import label_lines
+        w, h, ends = self._prepare()
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        p.translate(PAD, (self.height() - h) // 2)
-        far, radius = self.width() - 2 * PAD - w, min(18.0, w * 0.055)
-        for x in (0, far):                                                      # a lapok üres helye
-            p.setPen(QPen(QColor(255, 255, 255, 72), 1))
-            p.setBrush(QColor(35, 50, 60, 42))
-            p.drawRoundedRect(QRectF(x + 0.5, 0.5, w - 1, h - 1), radius, radius)
-        self._draw(p, "left", self.order[self.started:] if self.move_mode else self.order, w, h)
-        p.save()
-        p.translate(far, 0)
-        self._draw(p, "right", self.arrived(), w, h)
-        if self.shine not in (None, 1.0):
-            x, clip = w * (1.6 * self.shine - 0.3), QPainterPath()
-            clip.addRoundedRect(QRectF(0, 0, w, h), radius, radius)
-            p.fillPath(clip, _gradient(x - w * 0.2, 0, x + w * 0.2, h * 0.3,
-                                       ((0, (255, 255, 255, 0)), (0.5, (255, 255, 255, 215)), (1, (255, 255, 255, 0)))))
-        p.restore()
+        p.translate((self.width()//2-w)//2, 3)
+        far = self.width()//2
+        dx, dy = w//10, h//10
+        def tile(i):
+            return QRectF(i % 10 * dx, i // 10 * dy, dx, dy)
+        def shard(i, j):
+            # A két fél eltérő ütemben érkezik, de együtt hézagmentesen fedik a képet.
+            r = tile(i if j == 0 else i ^ 1)
+            path = QPainterPath()
+            path.moveTo(r.topRight())
+            path.lineTo(r.bottomRight() if j else r.topLeft())
+            path.lineTo(r.bottomLeft())
+            path.closeSubpath()
+            return path
+
+        font = p.font()
+        font.setPixelSize(12)
+        p.setFont(font)
+        for side, cells in enumerate((self.order[self.started:] if self.move_mode else self.order, self.arrived())):
+            p.save()
+            p.translate(side*far, 0)
+            if cells:
+                p.save()
+                if len(cells) < 100:
+                    mask = QPainterPath()
+                    for i in cells:
+                        mask.addPath(shard(i, 0))
+                        mask.addPath(shard(i, 1))
+                    p.setClipPath(mask)
+                p.drawPixmap(0, 0, self.images[side])
+                p.restore()
+            name = ends[side][1]
+            if name:
+                tw = min(far-8, max(130, w))
+                rect = QRectF((w-tw)/2, h+4, tw, 35)
+                caption(p, rect, True)
+                p.setPen(QColor("white"))
+                lines = label_lines(name, p.fontMetrics(), tw-12)
+                p.drawText(rect, Qt.AlignmentFlag.AlignCenter, "\n".join(lines))
+            p.restore()
         for i, t in self.flying:
             f = t / FLIGHT
-            if not self.move_mode and f < 0.6:                                  # a másolt kocka helye felvillan
-                self._cube(p, i, w, h, 1 - f / 0.6, False)
-            p.save()
-            p.translate(far * f * f * (3 - 2 * f), 0)
-            self._cube(p, i, w, h, 0 if self.move_mode else (1 - f) * 0.8, True)
-            p.restore()
+            u = f*f*(3-2*f)
+            image = self.images[int(f >= .5)]
+            dpr = image.devicePixelRatio()
+            for j in (0, 1):
+                shape = shard(i, j)
+                box = shape.boundingRect()
+                source = QRectF(box.x()*dpr, box.y()*dpr, dx*dpr, dy*dpr)
+                wave = math.sin(math.pi*f)
+                p.save()
+                p.translate(box.center().x()+far*u, box.center().y()+wave*(17*math.sin(13*i+j*4)))
+                p.rotate(wave*(i%9-4)*28)
+                p.scale(1-.42*wave, 1-.42*wave)
+                r = QRectF(-dx/2, -dy/2, dx, dy)
+                triangle = shape.translated(-box.center())
+                p.setClipPath(triangle)
+                p.drawPixmap(r, image, source)
+                p.fillPath(triangle, QColor(172, 233, 255, int(128*wave)))
+                p.setPen(QPen(QColor(227, 250, 255, int(240*wave)), 1.4))
+                p.drawPath(triangle)
+                p.restore()
         p.end()
 
 
@@ -614,64 +633,17 @@ def flipped(angle) -> float:
 
 
 class ArchiveGlass(Uvegatvitel):
-    """Egy százalék egy lap. A keskeny tároló négy oszlopban tartja a 100 lapot."""
+    """Csomagoláskor a forrás megmarad, kicsomagoláskor a célmappa épül fel."""
     unpack = False
+    source_name = ""
+    source_folder = True
+    destination = ""
 
-    def reset(self):
-        super().reset()
-        self.slots = random.sample(range(100), 100)
-
-    def paintEvent(self, event):
-        w, h = self._size()
-        if min(w, h) < 25:
-            return
-        key = (w, h, self.devicePixelRatioF(), self.name, text_ink(), icon_ink(), tint(), pane_clear())
-        if key != self._key:
-            self._key = key
-            self._pane = pane_pixmap(w, h, self.devicePixelRatioF(), self.name, False)
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        p.translate(PAD, (self.height() - h) // 2)
-        far = self.width() - 2 * PAD - w
-        panel = QRectF(far, 0, w, h)
-        radius = min(18., w * .055)
-        p.setPen(QPen(QColor(255, 255, 255, 72), 1))
-        p.setBrush(QColor(35, 50, 60, 42))
-        p.drawRoundedRect(panel.adjusted(.5, .5, -.5, -.5), radius, radius)
-        dpr = self._pane.devicePixelRatio()
-        pitch = h / 25
-        flight = dict(self.flying)
-        moving = []
-        for n, i in enumerate(self.order):
-            dx, dy = i % 10 * w / 10, i // 10 * h / 10
-            source = QRectF((PAD + dx) * dpr, (PAD + dy) * dpr, w / 10 * dpr, h / 10 * dpr)
-            t = flight[i] / FLIGHT if i in flight else float(n < self.started)
-            if self.unpack:
-                t = 1 - t
-            if t == 1:
-                p.drawPixmap(QRectF(far + dx, dy, w / 10, h / 10), self._pane, source)
-                continue
-            slot = self.slots[i]
-            x, y = 16 + slot // 25 * pitch, slot % 25 * pitch
-            u = t * t * (3 - 2 * t)
-            rect = QRectF(x + (far + dx - x) * u, y + (dy - y) * u,
-                          (pitch - 1) * (1 - u) + w / 10 * u, (pitch - 1) * (1 - u) + h / 10 * u)
-            if t:
-                moving.append((rect, source))
-            else:
-                p.fillRect(rect, QColor(211, 240, 255, 195))
-        for rect, source in moving:
-            p.drawPixmap(rect, self._pane, source)
-            p.setBrush(QColor(195, 234, 255, 75))
-            p.setPen(QPen(QColor(255, 255, 255, 240), 1.3))
-            p.drawRoundedRect(rect, 1, 1)
-        if self.shine not in (None, 1.0):
-            area = QRectF(16, 0, 4 * pitch, h) if self.unpack else panel
-            x = area.x() + area.width() * (1.6 * self.shine - .3)
-            clip = QPainterPath()
-            clip.addRoundedRect(area, radius, radius)
-            p.fillPath(clip, _gradient(x - area.width() * .2, 0, x + area.width() * .2, h * .3,
-                                       ((0, (255, 255, 255, 0)), (.5, (255, 255, 255, 215)),
-                                        (1, (255, 255, 255, 0)))))
-        p.end()
+    def _ends(self):
+        from .fajlikonok import document_icon, folder_icon
+        archive = document_icon("zip"), self.name
+        if self.unpack:
+            return archive, (folder_icon(), self.destination or "Kicsomagolás")
+        icon = self.thumbnail or (folder_icon() if self.source_folder else
+                                  document_icon(self.source_name.rpartition(".")[2]))
+        return (icon, self.source_name or "Fájlok"), archive

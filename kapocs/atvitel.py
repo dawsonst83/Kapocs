@@ -447,7 +447,23 @@ class TransferPanel(QDialog):
         self.setWindowTitle(f"{verb} – {pct}%")
         src = st.get("src", "")
         name = os.path.basename(os.path.normpath(src)) if src else verb
-        self.glass.set_item(name, False, bool(st.get("move")))
+        folder = st.get("root_folder")
+        if folder:
+            name = os.path.basename(folder)
+        self.glass.set_item(name, bool(folder), bool(st.get("move")))
+        loader = getattr(getattr(self.parent(), "model", None), "thumbs", None)
+        source = getattr(self, "archive_source", src)
+        if loader is not None and source and not folder:
+            thumb = loader.icons.get(source)
+            if thumb is not None or source != getattr(self, "_last_source", None):
+                self.glass.thumbnail = thumb
+        else:
+            self.glass.thumbnail = None
+        tools = getattr(self.parent(), "tools", None)
+        folder_path = folder or (source if getattr(self.glass, "source_folder", False) else "")
+        if tools and folder_path:
+            self.glass.thumbnail = tools.icon(folder_path)
+        self._last_source = source
         self.glass.setToolTip(src)
         exact = done * 100 / total if total else 0
         self.glass.set_percent(exact)
@@ -674,10 +690,17 @@ class ArchivePanel(TransferPanel):
     glass_type = ArchiveGlass
     closed = pyqtSignal()
 
-    def __init__(self, parent, unpack, path, dest, demo=False, may_show=lambda: True):
+    def __init__(self, parent, unpack, path, dest, demo=False, may_show=lambda: True, source_info=("", True, 0)):
         self.demo = demo
         super().__init__(parent, may_show=may_show, use_strip=False)
         self.glass.unpack = unpack
+        self.glass.destination = os.path.basename(os.path.normpath(dest))
+        self.archive_source = ""
+        if not unpack:
+            source, folder, count = source_info
+            self.archive_source = source
+            self.glass.source_name = os.path.basename(source) or (f"{count} elem" if count else "Fotók")
+            self.glass.source_folder = folder
         self.graph.format_rate = lambda value: f"{value:.0f}%"
         self.graph.scale_max = lambda value: 100.0
         self._hider.setInterval(3200)
@@ -769,7 +792,7 @@ class ArchiveEffects(QObject):
             return
         key = "unpack_glass" if job[0] else "pack_glass"
         if ctrl.opt(key, True):
-            self.panel = ArchivePanel(page, *job, may_show=lambda: not getattr(ctrl, "locked", False))
+            self.panel = ArchivePanel(page, *job[:3], source_info=job[3] if len(job)>3 else ("", True, 0), may_show=lambda: not getattr(ctrl, "locked", False))
             self.panel.open_dest.connect(self.open_folder)
 
     def open_folder(self, folder):

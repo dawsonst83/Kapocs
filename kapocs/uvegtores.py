@@ -1,6 +1,4 @@
-"""Üvegtörés törléskor: a törölt fájl képét vagy sorát füstös üveglap borítja be, megreped, szilánkokra törik, a
-darabok forogva lehullanak és porrá válnak, közben megjelenik a felszabadult hely. Az üveg ugyanaz, mint a másolás
-ablakában (uveglap).
+"""Fájlok és mappák ikonjainak törése a törlés előtti állapotból.
 
 A képek a törlés előtt készülnek (Kep), az effekt egy átlátszó fedőrétegen fut, amelyen a kattintás átmegy. Egy
 képnél DURATION mp-ig tart, többnél gyorsabban, egymás után törnek. A hangja itt készül, WAV-ba számolva, és a
@@ -14,22 +12,21 @@ import tempfile
 import threading
 import time
 
-from PyQt6.QtCore import QElapsedTimer, QEvent, QLineF, QPoint, QPointF, QRect, QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
+from PyQt6.QtCore import QElapsedTimer, QEvent, QPoint, QPointF, QRect, QRectF, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QTransform, QRegion
 from PyQt6.QtWidgets import QTreeView, QWidget
 
 from . import intro
 from .common import human_size
-from .uveglap import blank, flipped, paint_glass, pane_pixmap, seen_through, text_ink, tinted
+from .uveglap import blank, paint_glass, seen_through, text_ink, tinted
 
-DURATION = 3.0                  # egy kép törése ennyi ideig tart
+DURATION = 5.6                  # egy kép törése ennyi ideig tart
 FAST = 1.6                      # több képnél ennyi
 STAGGER = 0.14                  # ennyivel később kezdi a következő
 MAX_TILES = 8                   # ennél több képet nem tör (a többi egyszerűen eltűnik)
-HIT, BREAK = 0.15, 0.55         # koppanás, szétesés (a 3 mp-es időben)
+HIT, BREAK = 0.4, 0.86         # koppanás, szétesés (a 3 mp-es időben)
 FALL = 120                      # a kép alja alatt ennyivel van a „padló”
-SIDE, ABOVE = 70, 24            # ennyivel lóghatnak ki oldalt és fölül a szilánkok
-GRAVITY = 640
+SIDE, ABOVE = 220, 110            # ennyivel lóghatnak ki oldalt és fölül a szilánkok
 COVER = 150                     # ennyire fedi az üveg a törölt elem képét (255: teljesen)
 
 
@@ -105,11 +102,8 @@ def shatter_strip(w, h, rnd, pieces=110):
 
 
 class _Shard:
-    __slots__ = ("pix", "half", "x", "y", "vx", "vy", "a", "w", "f", "fw", "wait", "size", "on")
-
-
-class _Dust:
-    __slots__ = ("x", "y", "vx", "vy", "r", "life", "age", "color")
+    __slots__ = ("x0", "y0", "x", "y", "path", "size", "dist", "z", "phase", "ax", "ay", "az",
+                 "vx", "vy", "acc", "bottom", "wait")
 
 
 class Kep:
@@ -131,11 +125,24 @@ class Kep:
         return kep
 
     @classmethod
+    def from_icon(cls, icon, rect, dpr):
+        kep = cls.__new__(cls)
+        kep.pix = blank(rect.width(), rect.height(), dpr)
+        p = QPainter(kep.pix)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        icon.paint(p, QRect(QPoint(), rect.size()), Qt.AlignmentFlag.AlignCenter)
+        p.end()
+        kep.rect, kep.text, kep.ready = rect, "", True
+        return kep
+
+    @classmethod
     def sample(cls, window, center):
-        """Mintakép a kipróbáláshoz, a center körül: egy kész üveglap a beállított színekkel."""
-        w, h, kep = 300, 190, cls.__new__(cls)
-        kep.pix = pane_pixmap(w, h, window.devicePixelRatioF(), "minta.mp4", pad=0)
-        kep.rect, kep.text, kep.ready = QRect(center.x() - w // 2, center.y() - h // 2, w, h), "+4,2 GB", True
+        from .fajlikonok import document_icon
+        size = max(80, min(320, int(window.width()*.5), int(window.height()*.55)))
+        rect = QRect(0, 0, size, size)
+        rect.moveCenter(center)
+        kep = cls.from_icon(document_icon("mp4"), rect, window.devicePixelRatioF())
+        kep.text = "+4,2 GB"
         return kep
 
     def glazed(self) -> QPixmap:
@@ -181,7 +188,7 @@ class ListaTores:
         self.view, self.paths = view, list(paths)
         until = time.monotonic() + 0.4                      # sok mappánál a mérés ne tartsa fel a törlést
         self.sizes = {p: measure(p, until) for p in self.paths}
-        self.rects, self.pix = {}, None
+        self.rects, self.icons = {}, {}
 
     def picture(self):
         """A látszó elemek helye és a lista képe."""
@@ -201,25 +208,21 @@ class ListaTores:
                 r.setWidth(min(area_.width(), view.header().length()))
             seen = r & area_
             if seen.height() * 2 >= r.height() and seen.width() * 2 >= r.width():
-                self.rects[p] = seen
-        if self.rects:
-            self.pix = self._opaque(view)
+                from .fajlikonok import folder_icon, document_icon
+                from .nevsav import layout
+                from PyQt6.QtCore import QSize
+                icon = index.data(Qt.ItemDataRole.DecorationRole)
+                media = hasattr(icon, "availableSizes") and QSize(256, 160) in icon.availableSizes()
+                if not media and not (os.path.isdir(p) and hasattr(icon, "availableSizes") and icon.availableSizes()):
+                    icon = folder_icon() if os.path.isdir(p) else document_icon(os.path.splitext(p)[1][1:])
+                if rows:
+                    size = max(36, min(70, 2*r.height()))
+                    box = QRect(r.left()+6, r.center().y()-size//2, size, size)
+                else:
+                    box, _, _ = layout(r, view.fontMetrics(), icon, max(32, view.iconSize().width()))
+                if not box.isEmpty():
+                    self.rects[p], self.icons[p] = box, icon
         return self
-
-    @staticmethod
-    def _opaque(view):
-        """A lista képe a mögötte lévő háttérrel együtt: az üvegen ne üssön át a közben felcsúszó sor."""
-        port, window = view.viewport(), view.window()
-        shot = window.grab(QRect(port.mapTo(window, QPoint(0, 0)), port.size()))
-        pix = QPixmap(shot.size())
-        pix.setDevicePixelRatio(shot.devicePixelRatio())
-        base = view.palette().color(view.palette().ColorRole.Base)
-        base.setAlpha(255)
-        pix.fill(base)
-        p = QPainter(pix)
-        p.drawPixmap(0, 0, shot)
-        p.end()
-        return pix
 
     def gone(self) -> list:
         return [p for p in self.paths if not os.path.lexists(p)]
@@ -229,25 +232,15 @@ class ListaTores:
         sizes = [self.sizes[p] for p in self.gone()]
         return None if not sizes or None in sizes else sum(sizes)
 
-    def panes(self) -> list:
-        left = sorted((self.rects[p] for p in self.gone() if p in self.rects), key=lambda r: (r.y(), r.x()))
-        if not isinstance(self.view, QTreeView):
-            return left[:MAX_TILES]
-        out = []
-        for r in left:
-            if out and r.y() <= out[-1].bottom() + 3:
-                out[-1] = out[-1] | r
-            else:
-                out.append(r)
-        return out[:MAX_TILES]
-
     def play(self, sound=True, trash=False):
-        panes = self.panes()
-        if not panes or self.pix is None or not self.view.isVisible():
+        paths = sorted((p for p in self.gone() if p in self.rects),
+                       key=lambda p: (self.rects[p].y(), self.rects[p].x()))
+        if not paths or not self.view.isVisible():
             return None
         window = self.view.window()
         corner = self.view.viewport().mapTo(window, QPoint(0, 0))
-        kepek = [Kep.piece(self.pix, r, corner) for r in panes]
+        kepek = [Kep.from_icon(self.icons[p], self.rects[p].translated(corner), window.devicePixelRatioF())
+                 for p in paths[:MAX_TILES]]
         size, main = self.freed(), kepek[len(kepek) // 2]
         if size:                                             # az összeg egyszer, középen
             main.text = human_size(size) if trash else "+" + human_size(size)
@@ -272,134 +265,150 @@ def list_break(ctrl, view, paths):
 
 
 class _Glass:
+    """A mozgást az eltelt időből számolja, így képkockakimaradáskor sem csúszik el a hang."""
+
     def __init__(self, kep, origin, rnd, delay, light):
         self.kep, self.delay, self.t = kep, delay, 0.0
         self.pix = kep.glazed()
         self.x, self.y = kep.rect.x() - origin.x(), kep.rect.y() - origin.y()
         self.w, self.h = kep.rect.width(), kep.rect.height()
         self.floor = self.y + self.h + FALL
-        self.hit, self.cracks, polygons = (
-            shatter_strip(self.w, self.h, rnd, 70 if light else 130) if self.w > 3 * self.h
-            else shatter(self.w, self.h, rnd, 9 if light else 15))
-        self.reach = max(d for _a, _b, d in self.cracks)
-        self.rnd, self.dust, self.light = rnd, [], light
-        self.shards = [self._shard(p) for p in polygons]
+        self.light = light
+        self.hit, _, polygons = (
+            shatter_strip(self.w, self.h, rnd, 55 if light else 110) if self.w > 3 * self.h
+            else shatter(self.w, self.h, rnd, 10 if light else 21))
+        self.zoom = min(.22, 75 / self.w, 70 / self.h)
+        self.unit = max(.26, min(1.0, math.sqrt(self.w*self.h / (696*318))))
+        mask = QPainterPath()
+        if kep.ready:
+            # Az átlátszó részekből ne keletkezzenek szilánkok.
+            small = self.pix.scaled(self.w, self.h)
+            bitmap = small.mask()
+            if bitmap.isNull():
+                mask.addRect(QRectF(0, 0, self.w, self.h))
+            else:
+                mask.addRegion(QRegion(bitmap))
+            mask = mask.simplified()
+        else:
+            mask.addRoundedRect(QRectF(0, 0, self.w, self.h), kep.radius(), kep.radius())
+        self.shards = []
+        u = rnd.uniform
+        for points in polygons:
+            path = QPainterPath()
+            path.addPolygon(QPolygonF([QPointF(x, y) for x, y in points]))
+            path.closeSubpath()
+            path = path.intersected(mask)
+            if path.isEmpty():
+                continue
+            s = _Shard()
+            s.x0, s.y0 = (sum(axis)/len(points) for axis in zip(*points))
+            s.x, s.y = self.x+s.x0, self.y+s.y0
+            s.path = path.translated(-s.x0, -s.y0)
+            s.size = math.sqrt(area(points))
+            dx, dy = s.x0-self.hit[0], s.y0-self.hit[1]
+            s.dist = math.hypot(dx, dy) / math.hypot(self.w, self.h)
+            s.z, s.phase = u(-1, 1), u(0, 2*math.pi)
+            s.ax, s.ay, s.az = u(-3, 3), u(-3, 3), u(-1.6, 1.6)
+            s.vx = max(-165, min(165, dx*.45 + u(-80, 80)*self.unit))
+            s.vy = dy*.5 + u(-110, 5)*self.unit
+            s.acc = max(120, (self.h/2 + FALL)*.87)*u(.86, 1.22)
+            s.bottom = self.floor + s.z*27*self.unit - s.size*.07
+            s.wait = BREAK + .22*s.dist - .04*math.cos(s.phase)
+            self.shards.append(s)
+        self.shards.sort(key=lambda s: s.z)
+        self.dust = [(u(0, 2*math.pi), u(80, 460)*self.unit, u(1, 5)*self.unit,
+                      u(-9, 9), u(0, .35), u(.7, 1.15)) for _ in range(36 if light else 150)]
 
-    def _shard(self, points):
-        """A szilánk képe előre elkészül, hogy esés közben csak forgatni kelljen."""
-        s, rnd = _Shard(), self.rnd
-        cx, cy = sum(p[0] for p in points) / len(points), sum(p[1] for p in points) / len(points)
-        half = math.ceil(max(math.hypot(p[0] - cx, p[1] - cy) for p in points)) + 1
-        dpr = self.pix.devicePixelRatio() or 1.0
-        s.pix = QPixmap(round(2 * half * dpr), round(2 * half * dpr))
-        s.pix.setDevicePixelRatio(dpr)
-        s.pix.fill(Qt.GlobalColor.transparent)
-        path = QPainterPath()
-        path.addPolygon(QPolygonF([QPointF(x - cx + half, y - cy + half) for x, y in points]))
-        path.closeSubpath()
-        p = QPainter(s.pix)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setClipPath(path)
-        p.drawPixmap(QPointF(half - cx, half - cy), self.pix)
-        # innentől csak oda fest, ahol üveg van: a lekerekített sarkon kívülre nem
-        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceAtop)
-        shine = QLinearGradient(0, 0, 2 * half, 2 * half)                   # üveges csillanás
-        shine.setColorAt(rnd.uniform(0.1, 0.35), QColor(255, 255, 255, rnd.randint(5, 36)))
-        shine.setColorAt(rnd.uniform(0.45, 0.6), QColor(255, 255, 255, rnd.randint(50, 140)))
-        shine.setColorAt(rnd.uniform(0.7, 0.9), QColor(60, 85, 100, 30))
-        p.fillPath(path, shine)
-        p.setClipping(False)
-        small = min(1.0, area(points) / 250)                                # apró szilánkot ne fedjen el az éle
-        for color, width in ((QColor(40, 62, 76, 90), 4 * small), (QColor(250, 255, 255, 235), 1 + small)):
-            p.setPen(QPen(color, width))
-            p.drawPath(path)
-        p.end()
-        dx, dy = cx - self.hit[0], cy - self.hit[1]
-        dist = math.hypot(dx, dy) or 1.0
-        v = rnd.uniform(20, 95) * (1 - min(0.75, dist / max(1, self.reach)))
-        s.half, s.x, s.y, s.size = half, self.x + cx, self.y + cy, area(points)
-        s.vx, s.vy = dx / dist * v, dy / dist * v - rnd.uniform(0, 45)
-        s.a, s.w, s.on = 0.0, rnd.uniform(-185, 185), True
-        s.f, s.fw = 0.0, rnd.uniform(-5, 5)                 # bukfenc: közben az élére is fordul
-        s.wait = BREAK + dist / 420 + rnd.uniform(0, 0.16)
-        return s
+    @staticmethod
+    def smooth(n):
+        n = max(0.0, min(1.0, n))
+        return n*n*(3-2*n)
 
-    def _burst(self, s):
-        rnd = self.rnd
-        for _ in range(int(min(5 if self.light else 12, 2 + s.size / 60))):
-            d = _Dust()
-            d.x, d.y = s.x + rnd.uniform(-9, 9), self.floor - rnd.uniform(0, 5)
-            d.vx, d.vy = rnd.uniform(-46, 46) + s.vx * 0.25, -rnd.uniform(8, 88)
-            d.r, d.life, d.age = rnd.uniform(0.6, 2.0), rnd.uniform(0.6, 1.3), 0.0
-            d.color = rnd.choice(((240, 250, 253), (205, 220, 227), (158, 176, 186)))
-            self.dust.append(d)
-
-    def step(self, dt):
-        """dt: eltelt idő a 3 mp-es időben."""
-        self.t += dt
-        for s in self.shards:
-            if s.on and self.t > s.wait:
-                s.vy += GRAVITY * dt
-                s.x += s.vx * dt
-                s.y += s.vy * dt
-                s.a += s.w * dt
-                s.f += s.fw * dt
-                if s.y > self.floor - 3:
-                    s.on = False
-                    self._burst(s)
-        drag = max(0.0, 1 - 1.7 * dt)
-        for d in self.dust:
-            d.age += dt
-            d.vy += 165 * dt
-            d.vx *= drag
-            d.x += d.vx * dt
-            d.y = min(self.floor, d.y + d.vy * dt)
-        self.dust = [d for d in self.dust if d.age < d.life]
+    def _piece(self, p, s, zoom):
+        crack = self.smooth((self.t-HIT-.36*s.dist)*21)
+        if not crack:
+            return
+        tau = max(0, (self.t-s.wait)*1.87)
+        k = tau*.52 + tau*tau*.42
+        base = self.y + self.h/2 + (s.y0-self.h/2)*zoom
+        # A padlóval való metszés idejét a függőleges mozgásegyenlet adja.
+        land = (math.sqrt(s.vy**2 + 4*s.acc*max(0, s.bottom-base))-s.vy)/(2*s.acc)
+        fall, rem = min(land, k), max(0, k-land)
+        s.y = base + fall*(s.vy+s.acc*fall)
+        s.x = self.x + self.w/2 + (s.x0-self.w/2)*zoom + s.vx*(fall+.22*(1-math.exp(-rem*4)))
+        settle = self.smooth((k-land+.05)/.49)
+        if rem:
+            bounce = (2*s.acc*land+s.vy)*(.255+.11*math.sin(s.phase))
+            for _ in range(4):
+                if rem < bounce/s.acc:
+                    s.y -= rem*(bounce-s.acc*rem)
+                    break
+                rem -= bounce/s.acc
+                bounce *= .39
+        turn = .035*self.smooth((self.t-.62)/.32) + min(3, k)
+        b = s.ax*turn*(1-settle)+settle*1.43
+        c = s.ay*turn*(1-settle)
+        scale = zoom*(1+s.z*.32*self.smooth(k))
+        light = (.5+.5*math.cos(s.phase+6*b+3*c))**6
+        p.save()
+        p.setOpacity(crack*(1-self.smooth((self.t-2.39-.075*s.z)/.46)))
+        p.translate(s.x, s.y)
+        p.scale(scale, scale)
+        p.setTransform(QTransform(math.cos(c), math.sin(b)*math.sin(c), 0, math.cos(b), 0, 0), True)
+        p.rotate(math.degrees(s.az*min(k, land+.36)))
+        p.setPen(QPen(QColor(3, 14, 24, 195), 1.3))
+        p.drawPath(s.path)
+        if self.t >= BREAK:
+            p.save()
+            p.setClipPath(s.path)
+            p.drawPixmap(QPointF(-s.x0, -s.y0), self.pix)
+            p.restore()
+        if k:
+            beam = QLinearGradient(-s.size*.3, -s.size*.5, s.size*.4, s.size*.6)
+            for pos, val in ((0, 13), (.36, 51), (.38, 8), (1, 29)):
+                beam.setColorAt(pos, QColor(197, 234, 255, int((val+light*138)*self.smooth(turn*3))))
+            p.fillPath(s.path, beam)
+        p.setPen(QPen(QColor(215, 243, 255, round(75+light*175)), .65+light*1.3))
+        p.drawPath(s.path.translated(0, -.75))
+        p.restore()
 
     def paint(self, p):
         t = self.t
-        box = QRectF(self.x, self.y, self.w, self.h)
+        if not 0 <= t < 3:
+            return
+        zoom = 1+self.zoom*self.smooth(t/1.34)
+        p.save()
         if t < BREAK:
-            shake = self.rnd.uniform(-2.5, 2.5) if HIT < t < HIT + 0.12 else 0
-            if t < HIT:                                     # az üveg a koppanásig tűnik elő a képen
-                p.drawPixmap(QPointF(self.x, self.y), self.kep.pix)
-                p.setOpacity(t / HIT)
-            p.drawPixmap(QPointF(self.x + shake, self.y), self.pix)
-            p.setOpacity(1.0)
-            if t > HIT:
-                grown = (t - HIT) / 0.22 * self.reach * 1.6
-                p.save()
-                glass = QPainterPath()
-                radius = self.kep.radius()
-                glass.addRoundedRect(box.translated(shake, 0), radius, radius)
-                p.setClipPath(glass)
-                p.translate(self.x + shake, self.y)
-                lines = []
-                for a, b, dist in self.cracks:
-                    if dist < grown:
-                        f = min(1.0, (grown - dist) / 46)
-                        lines.append(QLineF(a[0], a[1], a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f))
-                for color, off in ((QColor(35, 55, 68, 125), 1), (QColor(250, 255, 255, 240), 0)):   # világoson is lássék
-                    p.setPen(QPen(color, 1.1))
-                    p.drawLines([line.translated(off, off) for line in lines])
-                flash = 1 - (t - HIT) / 0.16
-                if flash > 0:
-                    p.fillRect(QRectF(0, 0, self.w, self.h), QColor(255, 255, 255, int(95 * flash)))
-                p.restore()
-        else:
-            for s in self.shards:
-                if s.on:
-                    p.save()
-                    p.translate(s.x, s.y)
-                    p.rotate(s.a)
-                    p.scale(flipped(s.f), 1)
-                    p.drawPixmap(QPointF(-s.half, -s.half), s.pix)
-                    p.restore()
+            p.save()
+            p.translate(self.x+self.w/2, self.y+self.h/2)
+            p.scale(zoom, zoom)
+            p.drawPixmap(QPointF(-self.w/2, -self.h/2), self.pix)
+            p.restore()
+        for s in self.shards:
+            self._piece(p, s, zoom)
         p.setPen(Qt.PenStyle.NoPen)
-        for d in self.dust:
-            p.setBrush(QColor(*d.color, int(255 * min(1.0, (d.life - d.age) * 2.2))))
-            p.drawEllipse(QPointF(d.x, d.y), d.r, d.r)
-        f = (t - 1.35) / 1.3
+        for angle, speed, size, spin, delay, grav in self.dust:
+            q = (t-HIT)*1.87-delay
+            if q <= 0:
+                continue
+            k = .35*q+.34*q*q
+            x = self.x+self.hit[0]+math.cos(angle)*speed*k
+            y = self.y+self.hit[1]+math.sin(angle)*speed*k+155*k*k*grav
+            opacity = (1-self.smooth((t-2.38)/.46))*(.5+.38*math.cos(k*spin))
+            p.setBrush(QColor(220, 244, 255, int(255*opacity)))
+            if y < self.floor:
+                p.save()
+                p.translate(x, y)
+                p.rotate(math.degrees(spin*k))
+                p.drawPolygon(QPolygonF([QPointF(0, -size), QPointF(size, size*.7), QPointF(-size*.6, size*.3)]))
+                p.restore()
+            secs = t*1.87-2.44-delay*2.7
+            if secs > 0:
+                x = self.x+self.w/2+math.cos(angle)*speed*.78+math.sin(angle)*min(secs,.8)*145*self.unit
+                y = self.floor+math.sin(spin)*21*self.unit-abs(math.sin(secs*7))*95*math.exp(-secs*2.9)*grav
+                p.drawEllipse(QPointF(x,y), size*.64, size*.32)
+        p.restore()
+        f = (t - 1.78) / 1.08
         if self.kep.text and 0 < f < 1:
             p.setOpacity(min(1.0, f * 6, (1 - f) * 4))
             font = QFont(p.font())
@@ -446,13 +455,13 @@ class Uvegtores(QWidget):
             if k.text:                                      # alacsony soron a felirat föléje lóg
                 middle = k.rect.center()
                 zone = zone.united(QRect(middle.x() - 110, middle.y() - 60, 220, 100))
-        self.setGeometry(zone.adjusted(-SIDE, -ABOVE, SIDE, FALL + 6).intersected(window.rect()))
+        self.setGeometry(zone.adjusted(-SIDE, -ABOVE, SIDE, FALL + 38).intersected(window.rect()))
         rnd = random.Random(seed)
         one = len(kepek) == 1
         self.speed = 3.0 / (DURATION if one else FAST)
         self.glasses = [_Glass(k, self.pos(), rnd, i * STAGGER, not one) for i, k in enumerate(kepek)]
         self.length = (DURATION if one else FAST) + (len(kepek) - 1) * STAGGER
-        self._last, self._over, self._view = 0.0, False, None
+        self._over, self._view = False, None
         self._clock = QElapsedTimer()
         self._timer = QTimer(self, interval=16)
         self._timer.timeout.connect(self._tick)
@@ -474,11 +483,8 @@ class Uvegtores(QWidget):
 
     def _tick(self):
         now = self._clock.elapsed() / 1000
-        dt = min(0.05, now - self._last)                  # egy megakadás után se ugorjanak át a padlón
-        self._last = now
         for g in self.glasses:
-            if now >= g.delay:
-                g.step(dt * self.speed)
+            g.t = max(0, now - g.delay) * self.speed
         if now >= self.length:
             self.stop()
         else:
@@ -508,7 +514,9 @@ class Uvegtores(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         for g in self.glasses:
+            p.save()
             g.paint(p)
+            p.restore()
         p.end()
 
 

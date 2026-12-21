@@ -12,7 +12,8 @@ from PyQt6.QtCore import QAbstractTableModel, QFileInfo, QModelIndex, QSortFilte
 from PyQt6.QtWidgets import (QAbstractItemView, QFileIconProvider, QHeaderView, QLabel, QListView, QStackedWidget,
                              QTreeView, QVBoxLayout, QWidget)
 
-from .common import human_size
+from .common import human_size, icon_style
+from .fajlikonok import folder_icon, document_icon
 from .elokep import kind_of
 
 LIMIT = 500                                  # ennyi találat után megáll
@@ -139,7 +140,12 @@ class ResultModel(QAbstractTableModel):
                 picture = loader.get(path)
                 if picture is not None:
                     return picture
-            return self.provider.icon(QFileInfo(path))
+            info = QFileInfo(path)
+            if icon_style() == "liquid" and not info.isSymLink():
+                if folder and hasattr(self, "folder_tools"):
+                    return self.folder_tools.icon(path)
+                return folder_icon() if folder else document_icon(info.suffix())
+            return self.provider.icon(info)
         if role == Qt.ItemDataRole.TextAlignmentRole and column == 2:
             return Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         return None

@@ -1409,7 +1409,7 @@ class MainWindow(QMainWindow):
             if self.stack.currentIndex() == self.files_index and fp.drive and fp.drive.key == d.key:
                 fp.go(d.path)                # ugyanarra az ikonra kattintva: a meghajtó gyökere
             else:
-                fp.open_drive(d, self.settings.value(f"files/last/{d.key}", ""))
+                fp.open_drive(d, self.settings.value(f"files/last/{d.key}", "") if self.ctrl.opt("restore_session", True) else "")
             self.stack.setCurrentIndex(self.files_index)
             self.group.button(index).setChecked(True)
             self.settings.setValue("last", self.files_index)

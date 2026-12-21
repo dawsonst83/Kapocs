@@ -147,7 +147,7 @@ MAX_KEPT_TABS = 30
 
 def load_tabs(settings, cid):
     """([{url, title, start}], az aktív lap sorszáma). A start lap címe üres, ha a kártya saját címe nyílik meg."""
-    if not settings.value(KEEP_TABS_KEY, True, type=bool):
+    if not settings.value("opt/restore_session", True, type=bool) or not settings.value(KEEP_TABS_KEY, True, type=bool):
         return [], 0
     try:
         data = json.loads(str(settings.value(TABS_KEY + cid, "") or "{}"))

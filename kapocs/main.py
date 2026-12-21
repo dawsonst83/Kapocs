@@ -3,6 +3,7 @@ import html
 from . import biztonsag as security
 import subprocess
 
+from . import fajlikonok as _art
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .messenger import *  # noqa: F401,F403
@@ -57,6 +58,7 @@ class Controller:
         self.settings = QSettings(APP_ID, APP_ID)
         protect_settings(self.settings)
         set_icon_style(self.settings.value(ICON_STYLE_KEY, "liquid"))     # az ikonok már ezzel a stílussal készülnek
+        _art.set_folder_color(self.settings.value(_art.FOLDER_KEY, _art.COLORS[0][1]))
         load_page_look(self.settings)
         self.notices = NoticeCenter(self.settings)
         add_new_services(self.settings)             # pl. a Gmail egyszer bekapcsol a frissítés után
@@ -136,6 +138,7 @@ class Controller:
             menu.addAction(self.tray_send)
             self.tray_clip = menu.addMenu(self.nearby_icon, "Vágólap küldése")
             self.tray_clip.aboutToShow.connect(self._fill_clip_menu)
+            self.clip_action = menu.addAction("Vágólap-előzmények", lambda: self.comfort.history())
             shot = menu.addMenu(self.phone_icon, "Képernyőkép a telefonra")
             shot.addAction("Teljes képernyő", lambda: self.screenshot_to_phone(False))
             shot.addAction("Terület kijelölése…", lambda: self.screenshot_to_phone(True))
@@ -152,6 +155,9 @@ class Controller:
             a = QAction("Névjegy", menu)
             a.triggered.connect(self.show_about)
             menu.addAction(a)
+            self.tray_restart = QAction("Újraindítás", menu)
+            self.tray_restart.triggered.connect(self.request_restart)
+            menu.addAction(self.tray_restart)
             a = QAction("Kilépés", menu)
             a.triggered.connect(self.quit)
             menu.addAction(a)
@@ -180,6 +186,8 @@ class Controller:
         self._decide_dark()                       # a főablak már a jó színekkel épül fel
         self.apply_look()                         # az ablak előtt: így nem kell mindent kétszer stílusozni
         self.window = MainWindow(self)
+        from .kenyelem import Comfort
+        self.comfort = Comfort(self)
         from .extrak import Extras
         self.extras = Extras(self)
         chat = self.window.remote_page.chat
@@ -218,6 +226,8 @@ class Controller:
         self.peek_timer.start(10 * 60 * 1000)
 
     def _update_tray_menu(self):
+        self.tray_restart.setEnabled(not self.locked and not self.quitting)
+        self.clip_action.setVisible(not self.locked and self.opt("clip_history", True))
         self.tray_clip.menuAction().setVisible(self.ls_core is not None)
         self.tray_lock.setVisible(self.lock_enabled() and not self.locked)
         self.tray_send.setVisible(self.opt("show_remote", True) or self.opt("show_nearby", True))
@@ -285,6 +295,9 @@ class Controller:
         self.window.setWindowTitle(f"{APP_NAME} ({total})" if total else APP_NAME)
         self.window.setWindowIcon(icon)
         if self.tray is not None:
+            if self.opt("tray_progress", True):
+                from .kenyelem import progress_icon
+                icon = progress_icon(icon, self.downloads)
             self.tray.setIcon(icon)
             parts = [f"{s.name}: {s.count}" for s in self.services if s.count]
             if chat_unread:
@@ -899,7 +912,10 @@ class Controller:
 
     def _busy(self) -> bool:
         """Fut-e bármi, amit egy újraindítás megszakítana (átvitel vagy letöltés)."""
-        return bool(self._busy_cards() or self.downloads.active() or self._file_ops_busy()
+        return bool(self.downloads.active() or self._other_work_active())
+
+    def _other_work_active(self) -> bool:
+        return bool(self._busy_cards() or self._file_ops_busy()
                     or getattr(self.window, "vpn_process", None))
 
     def _file_ops_busy(self) -> bool:
@@ -926,6 +942,7 @@ class Controller:
         set_glass_shade(self.settings.value(GLASS_SHADE_KEY, GLASS_SHADE_DEFAULT))
         set_glass_clear(self.settings.value(GLASS_CLEAR_KEY, GLASS_CLEAR_DEFAULT))
         set_icon_style(self.settings.value(ICON_STYLE_KEY, "liquid"))
+        _art.set_folder_color(self.settings.value(_art.FOLDER_KEY, _art.COLORS[0][1]))
         return dark
 
     def apply_look(self):
@@ -950,6 +967,7 @@ class Controller:
         load_ink(self.settings)
         load_page_look(self.settings)
         set_icon_style(self.settings.value(ICON_STYLE_KEY, "liquid"))
+        _art.set_folder_color(self.settings.value(_art.FOLDER_KEY, _art.COLORS[0][1]))
         from .folyekony_uveg import install_controls
         install_controls(self.app)
         self.app.setStyleSheet(button_qss(dark))         # türkiz gombok mindenhol
@@ -964,6 +982,8 @@ class Controller:
         if not self.lock_enabled():
             return
         self.locked = True
+        if hasattr(self, "comfort"):
+            self.comfort.clear()
         if hasattr(self, "extras"):
             self.extras.unshield()
             if self.extras.in_dialog:
@@ -982,8 +1002,13 @@ class Controller:
         self.idle.last = time.monotonic()
         self.locked = False
         self.window.set_locked(False)
-        self.window.select(self.window.home_index if self.opt("start_home", True)
-                           else int(self.settings.value("last", 0)))
+        comfort = getattr(self, "comfort", None)
+        if getattr(comfort, "after_unlock", None):
+            comfort.resume(comfort.after_unlock)
+            comfort.after_unlock = None
+        else:
+            self.window.select(self.window.home_index if self.opt("start_home", True)
+                               else int(self.settings.value("last", 0)))
         if not getattr(self, "_changes_shown", False):
             self._changes_shown = True
             QTimer.singleShot(500, self.show_changes_if_updated)
@@ -1136,15 +1161,28 @@ class Controller:
     def request_restart(self, *, language=None):
         if self.locked or self.quitting:
             return
-        if not confirm(self._dialog_parent(), "Újraindítod a Kapocs alkalmazást?\n"
-                       "A beállításaid megmaradnak. A megnyitott weboldalakon a nem mentett adatok elveszhetnek."):
+        warned = bool(self.downloads.active())
+        warning = ("Aktív vagy várakozó letöltések vannak. Biztosan újraindítod a Kapocsot?\n"
+                   "A Kapocs menti a letöltések állapotát. A folytatható letöltések újraindítás után "
+                   "folytatódnak, másokat esetleg újra kell indítanod.")
+        note = "A beállításaid megmaradnak. A megnyitott weboldalakon a nem mentett adatok elveszhetnek."
+        question = warning if warned else "Újraindítod a Kapocs alkalmazást?"
+        if not confirm(self._dialog_parent(), question + "\n" + note):
             return
+        if self.locked or self.quitting:
+            return
+        # A megerősítő ablak közben is indulhat letöltés.
+        if not warned and self.downloads.active():
+            if not confirm(self._dialog_parent(), warning):
+                return
+            warned = True
         if self.locked or self.quitting:
             return
         from PyQt6 import sip
         scan = getattr(self, "manual_scan", None)
         scanning = scan is not None and not sip.isdeleted(scan) and scan.running
-        if scanning or self.updater.busy or self.restart_pending or self.update_on_exit or self.power_after or self._busy():
+        busy = self._other_work_active() if warned else self._busy()
+        if scanning or self.updater.busy or self.restart_pending or self.update_on_exit or self.power_after or busy:
             self._notify("A Kapocs most nem indítható újra",
                          "Folyamatban lévő művelet vagy nyitott VPN-ablak miatt próbáld meg később.",
                          self.app_icon, 6000)
@@ -1157,7 +1195,13 @@ class Controller:
 
     def _restart_now(self, *, manual=False):
         self.restart_pending = False
-        restart_app(show=manual or self.window.isVisible(), drop_mode=self.mode_changed, manual=manual)
+        if self.opt("restore_session", True) and not self.locked:
+            self.comfort.remember()
+        # A torrentek mentése tovább tarthat az indító két másodperces késleltetésénél.
+        if manual:
+            self._manual_restart = (True, self.mode_changed)
+        else:
+            restart_app(show=self.window.isVisible(), drop_mode=self.mode_changed, manual=False)
         self.quitting = True
         if not self.desktop_area:
             self.window.settings.setValue("geometry", self.window.saveGeometry())
@@ -1246,6 +1290,9 @@ class Controller:
 
     def shutdown(self):
         """Az oldalakat a profilok előtt kell törölni, különben a QtWebEngine figyelmeztet."""
+        self.comfort.timer.stop()
+        self.comfort.clear()
+        QApplication.clipboard().dataChanged.disconnect(self.comfort.capture)
         self.app.removeEventFilter(self.window)
         if self.tray is not None:
             self.tray.hide()
@@ -1431,7 +1478,11 @@ def main():
         QTimer.singleShot(300, lambda: ctrl.handle_command(cmd, paths))
     elif "--hidden" not in argv or ctrl.tray is None:
         ctrl.show_window()
+    ctrl.comfort.restore(cmd == "show")
 
     code = app.exec()
     ctrl.shutdown()
+    pending = getattr(ctrl, "_manual_restart", None)
+    if pending:
+        restart_app(show=pending[0], drop_mode=pending[1], manual=True)
     return code

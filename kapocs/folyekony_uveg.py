@@ -56,19 +56,22 @@ def lens(p, path, tint):
     p.restore()
 
 
-def caption(p, rect, light_text):
+def caption(p, rect, light_text, selected=False):
     p.save()
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     r = QRectF(rect)
-    colors = ('#a587aac6', '#9d426582') if light_text else ('#ceffffff', '#91c5e1f4')
+    colors = ('#c5193955', '#cc102e48') if light_text else ('#daffffff', '#bed7eaf7')
+    if selected:
+        colors = ('#ec186983', '#eb0b4562')
     p.setBrush(_gradient(r.topLeft(), r.bottomLeft(), list(enumerate(colors))))
-    p.setPen(QPen(QColor('#adffffff'), 1))
-    p.drawRoundedRect(r, r.height()/2, r.height()/2)
+    p.setPen(QPen(QColor('#b5e7ff' if selected else '#96c8ddf0' if light_text else '#799fb6'), 1))
+    radius = min(15, r.height()/2)
+    p.drawRoundedRect(r, radius, radius)
     p.restore()
 
 
 @lru_cache(maxsize=64)
-def file_icon(kind, mark=None):
+def file_icon(kind, mark=None, *, tint='#3bb9fa'):
     pm = QPixmap(384, 384)
     pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)
@@ -85,7 +88,7 @@ def file_icon(kind, mark=None):
         path.quadTo(90, 21, 90, 27)
         path.lineTo(90, 78)
         path.closeSubpath()
-        lens(p, path, '#248bc4')
+        lens(p, path, QColor(tint).darker(135))
         front = QPainterPath()
         front.moveTo(7, 78)
         front.lineTo(7, 41)
@@ -98,7 +101,7 @@ def file_icon(kind, mark=None):
         front.quadTo(93, 85, 86, 85)
         front.lineTo(14, 85)
         front.quadTo(7, 85, 7, 78)
-        lens(p, front, '#3bb9fa')
+        lens(p, front, tint)
     else:
         path.moveTo(18, 83)
         path.lineTo(18, 11)

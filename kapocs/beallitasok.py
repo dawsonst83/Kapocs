@@ -14,6 +14,7 @@ from .naptar_iras import CalendarLinkDialog, linked
 from .rendszer import board_fans, fan_choice, fmt_rpm  # noqa: F401
 from PyQt6.QtWidgets import QComboBox, QSlider  # noqa: E402
 from . import biztonsag as security
+from . import fajlikonok as _art
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .messenger import *  # noqa: F401,F403
@@ -257,6 +258,7 @@ class SettingsDialog(QDialog):
         self.icon_look.currentIndexChanged.connect(lambda _i: self._shade_timer.start())
         row.addWidget(self.icon_look, 1)
         v.addLayout(row)
+        v.addLayout(self._folder_colors())
         look = v
         self.desktop_prism = QCheckBox("Prizma üveg a saját háttérkép fölött – a feliratok és a kártyák a témát követik")
         self.desktop_prism.setChecked(ctrl.settings.value("glass/desktop_prism", True, type=bool))
@@ -994,10 +996,13 @@ class SettingsDialog(QDialog):
 
         # ---------------------------------------------------- Üveghatás
         t = new_tab(QIcon(glass_swatch(TINT_DEFAULT, 64, 64)), "Üveghatás")
+        from . import kenyelem
+        t.addWidget(kenyelem.controls(self))
         t.addWidget(self.look_box)
         from .prizma import EffectPanel
         self.effects = EffectPanel(ctrl.settings, bool(getattr(ctrl, "desktop_area", None)))
         t.addWidget(self.effects)
+        t.addWidget(kenyelem.profiles(self))
 
         def preview_theme():
             mode = self.look.currentData()
@@ -1354,6 +1359,33 @@ class SettingsDialog(QDialog):
         self._show_tint()
         self._set_ink(INK_DEFAULT, INK_DEFAULT)
 
+    def _folder_colors(self):
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Mappák színe"))
+        folder_box = self.folder_color_box = QComboBox()
+        folder_box.setIconSize(QSize(30, 26))
+        for label, color in _art.COLORS:
+            folder_box.addItem(_art.folder_icon(color), label, color)
+        row.addWidget(folder_box, 1)
+        custom = QPushButton("Egyéni szín…")
+        row.addWidget(custom)
+        folder_sample = QLabel()
+        row.addWidget(folder_sample)
+
+        def select_color(color):
+            if not color:
+                return
+            if folder_box.findData(color) < 0:
+                folder_box.addItem(_art.folder_icon(color), "Egyéni · " + color, color)
+            folder_box.setCurrentIndex(folder_box.findData(color))
+            folder_sample.setPixmap(_art.folder_icon(color).pixmap(46, 40))
+
+        self.pick_folder_color = select_color
+        select_color(_art.folder_color())
+        folder_box.currentIndexChanged.connect(lambda _: select_color(folder_box.currentData()))
+        custom.clicked.connect(lambda: select_color(self._ask_color(folder_box.currentData(), "Mappák színe")))
+        return row
+
     def _ask_color(self, start, title) -> str:
         """Színválasztó: színmező, csúszka, pipetta, és beírható RGB-, HSV- és #-érték. "": mégse."""
         from PyQt6.QtWidgets import QColorDialog
@@ -1669,6 +1701,7 @@ class SettingsDialog(QDialog):
         st.setValue(GLASS_CLEAR_KEY, self.glass_clear.value())
         for key, name in PAGE_KEYS.items():
             st.setValue(name, self.page_colors[key])
+        st.setValue(_art.FOLDER_KEY, self.folder_color_box.currentData())
         st.setValue(ICON_STYLE_KEY, self.icon_look.currentData())
         st.setValue(PAGE_PANE_KEY, self.page_pane.isChecked())
         st.setValue("opt/show_vacuum", self.show_vacuum.isChecked())
@@ -1687,6 +1720,8 @@ class SettingsDialog(QDialog):
         st.setValue("glass/classic_intro", self.classic_intro.isChecked())
         st.setValue("opt/intro", self.intro.isChecked())
         st.setValue("opt/intro_sound", self.intro_sound.isChecked())
+        from . import kenyelem
+        kenyelem.save_options(self, st)
         self._save_archive_controls()
         st.setValue("opt/glass_break", self.glass_break.isChecked())
         st.setValue("opt/glass_break_sound", self.glass_break_sound.isChecked())
@@ -1776,6 +1811,11 @@ class SettingsDialog(QDialog):
         extrak.save_options(self)
         self.ctrl.window.update_sidebar()
         self.ctrl.apply_look()                     # téma + üveg egyszerre
+        page = getattr(self.ctrl.window, "files_page", None)
+        if page is not None:
+            page._set_icon_size(page.icons.iconSize().width())
+            for view in (page.icons, page.tree, page.results.icons, page.results.tree, page.ftree.tree):
+                view.viewport().update()
         home = self.ctrl.window.home_page
         home.rebuild_disks(force=True)
         if city_changed:

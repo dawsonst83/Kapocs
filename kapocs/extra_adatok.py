@@ -9,7 +9,7 @@ from . import biztonsag as security
 from .common import DATA_DIR
 
 THEME = ("glass/clear", "glass/shade", "glass/theme", "glass/page_text", "glass/page_icon",
-         "glass/page_tint", "glass/page_strength", "glass/icon_style", "glass/desktop_prism",
+         "glass/page_tint", "glass/page_strength", "glass/icon_style", "glass/folder_color", "glass/desktop_prism",
          "glass/text_color", "glass/icon_color", "glass/page_pane", "glass/pane_color",
          "glass/pane_strength", "glass/pane_clear", "glass/blur", "look/mode", "opt/glass", "extra/dynamic", "extra/rim", "extra/lift")
 DESK = ("home/layout",) + tuple("home/" + mode + "_card_positions" + suffix

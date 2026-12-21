@@ -1,5 +1,14 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.4.0
+- A Beállítások → Üveghatás → Kényelmi funkciók alatt tíz új funkció kapcsolható külön-külön. Alapból mindegyik be van kapcsolva.
+- A Folyékony üveg ikonnézetben a mappák színe a jobb gombos menüből egyenként választható. A mappaikonban legfeljebb három fájl látszik, rámutatáskor fény fut végig az ikonon. A kétsoros névsáv kibontva a teljes fájlnevet mutatja.
+- A szóköz gyorsnézetet nyit. A Ctrl+Z a fájlkezelőben a legutóbbi visszavonható műveletet vonja vissza. A másolat a kukába kerül. Felülírás, végleges törlés és meghajtók közötti áthelyezés nem vonható vissza.
+- Az üvegkuka a tartalom előnézetét mutatja. Másoláskor, áthelyezéskor, csomagoláskor, kibontáskor és törléskor a fájltípus ikonja vagy a rendelkezésre álló bélyegkép szerepel az animációban.
+- Ctrl+Shift+V: a vágólap legutóbbi 20 eleme a memóriában. Érzékeny szöveg is bekerülhet. Zároláskor és kilépéskor az előzmény törlődik.
+- A tálcaikonon látszik a letöltések haladása. A tálcamenüből a Kapocs megerősítés után aktív letöltés mellett is újraindítható. A folytatás lehetősége a letöltés típusától és a kiszolgálótól függ.
+- Saját üvegtémák menthetők. Újraindításkor visszatér az aktív oldal, a mappa és a menthető webkártyalapok. A privát böngészőlapok nem kerülnek mentésre.
+
 ## 3.3.9
 - A fájlkezelő ikonnézetében az üveges kép- és videóelőképek lekerekített keretet és külön névsávot kapnak. A videókat középen lejátszásjel mutatja.
 - A Beállítások → Üveghatás → Megjelenés alatt választható a Folyékony üveg ikonstílus. Új telepítésnél ez az alapértelmezés, a korábbi választásod megmarad.

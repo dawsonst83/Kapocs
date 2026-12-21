@@ -1,6 +1,8 @@
 """Fájlkezelő: a böngésző oldal (ikon- és listanézet, mappafa, fájlműveletek)."""
 import html
-from .folyekony_uveg import caption, file_icon
+from .folyekony_uveg import caption
+from .fajlikonok import folder_icon, document_icon
+from . import nevsav, fajleszkozok
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .messenger import *  # noqa: F401,F403
@@ -30,8 +32,31 @@ NAME_LINES = 3  # ennyi sorban fér ki a fájlnév az ikonnézetben
 
 
 class IconNameDelegate(QStyledItemDelegate):
-    """Ikonnézet: a fájlnév több sorba törve (szóköz nélkül is),
-    és csak az utolsó sor rövidül középen, hogy a vége (pl. .part1.rar) látsszon."""
+    """Üvegnézetben kétsoros névsáv, más témákban többsoros felirat."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        if isinstance(parent, QListView):
+            self.full_name = nevsav.FullName(parent)
+            self.glint = False
+            self.hovered = QRect()
+            self.flash = _QVA(self)
+            self.flash.setDuration(510)
+            self.flash.setStartValue(0.)
+            self.flash.setEndValue(1.)
+            self.flash.valueChanged.connect(lambda _: parent.viewport().update(self.hovered))
+            parent.entered.connect(self._enter)
+
+    def _enter(self, index):
+        if self.glint and icon_style() == "liquid":
+            self.flash.stop()
+            self.hovered = self.parent().visualRect(index)
+            self.flash.start()
+
+    def helpEvent(self, event, view, option, index):
+        if icon_style() == "liquid" and hasattr(self, "full_name") and self.full_name.isVisible():
+            return True
+        return super().helpEvent(event, view, option, index)
 
     def sizeHint(self, option, index):
         view = self.parent()
@@ -73,31 +98,50 @@ class IconNameDelegate(QStyledItemDelegate):
         top = r.top() + 4
         mode = QIcon.Mode.Selected if opt.state & QStyle.StateFlag.State_Selected else QIcon.Mode.Normal
         liquid = icon_style() == "liquid"
-        media = liquid and kind_of(opt.text or "") and QSize(256, 160) in opt.icon.availableSizes()
-        if media:
-            height = min(isz.height(), round((r.width() - 8) * 160 / 256))
-            span = round(height * 256 / 160)
-            box = QRect(r.x() + (r.width() - span) // 2, top + isz.height() - height, span, height)
-            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-            painter.drawPixmap(box, opt.icon.pixmap(256, 160))
-        else:
-            opt.icon.paint(painter, QRect(r.left() + (r.width() - isz.width()) // 2, top,
-                                          isz.width(), isz.height()), Qt.AlignmentFlag.AlignCenter, mode)
         fm = opt.fontMetrics
         width = r.width() - 8
+        painter.setFont(opt.font)
+        if liquid:
+            px = self.parent().iconSize().width() if self.parent() else isz.width()
+            box, strip, media = nevsav.layout(r, fm, opt.icon, px)
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            if media:
+                painter.drawPixmap(box, opt.icon.pixmap(256, 160))
+            else:
+                opt.icon.paint(painter, box, Qt.AlignmentFlag.AlignCenter, mode)
+            if (getattr(self, "glint", False) and self.hovered == r and self.flash.state() == _QVA.State.Running
+                    and opt.state & QStyle.StateFlag.State_MouseOver):
+                from PyQt6.QtGui import QLinearGradient
+                pix = opt.icon.pixmap(box.size())
+                shine = QPainter(pix)
+                shine.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+                x = (self.flash.currentValue()*1.7-.35)*pix.width()
+                grad = QLinearGradient(x-20, 0, x+20, pix.height()*.22)
+                for stop, alpha in ((0,0),(.5,150),(1,0)):
+                    grad.setColorAt(stop, QColor(255,255,255,alpha))
+                shine.fillRect(pix.rect(), grad)
+                shine.end()
+                painter.drawPixmap(box, pix)
+            selected = mode == QIcon.Mode.Selected
+            light = selected or opt.palette.color(QPalette.ColorRole.Text).lightness() > 128
+            caption(painter, strip, light, selected)
+            painter.setPen(QColor("#ffffff" if light else "#102f46"))
+            name = (opt.text or "").replace("\n", " ").replace("\r", " ")
+            lines = nevsav.label_lines(name, fm, strip.width()-10)
+            y = strip.y() + (strip.height() - len(lines)*fm.height())//2
+            for line in lines:
+                area = QRect(strip.x(), y, strip.width(), fm.height())
+                painter.drawText(area, Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextSingleLine, line)
+                y += fm.height()
+            painter.restore()
+            return
+        opt.icon.paint(painter, QRect(r.left() + (r.width() - isz.width()) // 2, top,
+                                      isz.width(), isz.height()), Qt.AlignmentFlag.AlignCenter, mode)
         y = top + isz.height() + 4
         role = (QPalette.ColorRole.HighlightedText if opt.state & QStyle.StateFlag.State_Selected
                 else QPalette.ColorRole.Text)
         painter.setPen(opt.palette.color(role))
-        painter.setFont(opt.font)
-        if media:
-            width = span
-        lines = self._lines(opt.text or "", fm, max(1, width - 12) if liquid else width)
-        if liquid and lines and role == QPalette.ColorRole.Text:
-            span = width if media else min(width, max(fm.horizontalAdvance(t) for t in lines) + 12)
-            caption(painter, QRect(r.x() + (r.width() - span) // 2, y - 2,
-                                   span, len(lines) * fm.height() + 4),
-                    opt.palette.color(role).lightness() > 128)
+        lines = self._lines(opt.text or "", fm, width)
         for t in lines:
             painter.drawText(QRect(r.x() + (r.width() - width) // 2, y, width, fm.height()),
                              Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, t)
@@ -154,6 +198,8 @@ def open_with_command(launcher: str, paths: list, which=shutil.which) -> list:
 class FileOps(QObject):
     """Másolás/áthelyezés a háttérben, hogy a nagy fájloknál se fagyjon le az ablak."""
     sig_archive = pyqtSignal(tuple)
+    sig_undo = pyqtSignal(list)
+    track_undo = False
     sig_progress = pyqtSignal(str)
     sig_percent = pyqtSignal(int)      # 0–100: a folyamatjelző értéke; -1: nincs (elrejtés)
     sig_done = pyqtSignal(str)
@@ -248,6 +294,7 @@ class FileOps(QObject):
         self._job = dict(verb=verb, move=False, n=0, count=len(pairs), dest=dest)
         self._emit(self.sig_cancellable, True)
         self._emit(self.sig_percent, 0)
+        reversible = []
         for n, (src, folder) in enumerate(pairs, 1):
             if self._cancel.is_set():
                 cancelled = True
@@ -255,7 +302,10 @@ class FileOps(QObject):
             self._job["n"] = n
             try:
                 os.makedirs(folder, exist_ok=True)
-                self._copy_file(src, unique_path(folder, os.path.basename(src)), verb)
+                target = unique_path(folder, os.path.basename(src))
+                self._copy_file(src, target, verb)
+                if self.track_undo:
+                    reversible.append(fajleszkozok.record("copy", src, target))
             except InterruptedError:
                 cancelled = True
                 break
@@ -264,6 +314,8 @@ class FileOps(QObject):
         self._emit(self.sig_cancellable, False)
         self._job = {}
         self._pause.clear()
+        if reversible:
+            self._emit(self.sig_undo, reversible)
         self._emit(self.sig_done, "⛔ Másolás megszakítva – a félkész fájl törölve, az eddig átmásoltak megmaradtak."
                    if cancelled else f"⚠ Másolás: {errors} elem nem sikerült." if errors
                    else f"✅ Másolás kész ({len(pairs)} elem).")
@@ -301,7 +353,9 @@ class FileOps(QObject):
                 def prog(i, n):
                     self._emit(self.sig_progress, f"Tömörítés… {i * 100 // n}% – {name}")
                     self._emit(self.sig_percent, i * 100 // n)
-                self._emit(self.sig_archive, (False, path, os.path.dirname(path)))
+                source = paths[0] if len(paths) == 1 else ""
+                self._emit(self.sig_archive, (False, path, os.path.dirname(path),
+                                              (source, not source or os.path.isdir(source), len(paths))))
                 make_archive(paths, path, fmt, prog)
                 self._emit(self.sig_done, f"✅ Elkészült: {name} ({human_size(os.path.getsize(path))})")
             except (OSError, ValueError) as e:
@@ -496,13 +550,14 @@ class FileOps(QObject):
         self._emit(self.sig_cancellable, bool(self._total))
         if self._total:
             self._emit(self.sig_percent, 0)
+        reversible = []
         for n, (src_n, rename) in enumerate(jobs, 1):
             if self._cancel.is_set():
                 cancelled = True
                 break
             name = names.get(src_n) or os.path.basename(src_n)
             if self._job:
-                self._job["n"] = n
+                self._job.update(n=n, root_folder=src_n if os.path.isdir(src_n) else "")
             if not self._total:
                 self._emit(self.sig_progress, f"{verb}… ({n}/{len(jobs)}) {name}")
             target = os.path.join(dest, name)
@@ -538,6 +593,8 @@ class FileOps(QObject):
                     self._copy_file(src_n, target, verb)
                     if move:
                         os.remove(src_n)
+                if self.track_undo and not overwrite:
+                    reversible.append(fajleszkozok.record("move" if move else "copy", src_n, target))
             except InterruptedError:
                 cancelled = True
                 break
@@ -546,6 +603,8 @@ class FileOps(QObject):
         self._emit(self.sig_cancellable, False)
         self._job = {}
         self._pause.clear()
+        if reversible:
+            self._emit(self.sig_undo, reversible)
         if cancelled:
             self._emit(self.sig_done, f"⛔ {verb} megszakítva – a félkész fájl törölve, az eredeti megmaradt.")
         else:
@@ -624,19 +683,6 @@ class FileTypeFilter(QSortFilterProxyModel):
         return self.sourceModel().filePath(self.mapToSource(idx))
 
 
-_FILE_MARKS = {ext: name for name, extensions in (
-    ("package", "zip tar rar gz xz 7z bz2 deb rpm"),
-    ("image", "png jpg jpeg gif bmp svg webp avif heic"),
-    ("film", "mp4 mov avi webm mkv m4v"),
-    ("headphones", "mp3 wav flac aac ogg m4a"),
-    ("layout-grid", "xlsx xls ods csv"),
-    ("globe", "html htm url"),
-    ("disc", "iso img"),
-    ("settings", "ini cfg conf json yaml toml"),
-    ("file-text", "pdf doc docx odt rtf"),
-) for ext in extensions.split()}
-
-
 class HuFileModel(QFileSystemModel):
     """Magyar oszlopfejlécek és méretek; képeknél és videóknál előkép az ikon helyett."""
     HEADERS = ("Név", "Méret", "Típus", "Módosítva")
@@ -690,11 +736,9 @@ class HuFileModel(QFileSystemModel):
                         return t
             if icon_style() == "liquid" and not self.fileInfo(index).isSymLink():
                 if self.isDir(index):
-                    return file_icon("folder")
-                ext = self.fileInfo(index).suffix().lower()
-                glyph = _FILE_MARKS.get(ext)
-                mark = lucide_pixmap(glyph, 160, "#254a68", raw=True) if glyph else None
-                return file_icon("document", mark)
+                    tools = getattr(self, "folder_tools", None)
+                    return tools.icon(self.filePath(index)) if tools else folder_icon()
+                return document_icon(self.fileInfo(index).suffix())
             ic = super().data(index, role)
             if isinstance(ic, QIcon) and not ic.isNull() and ic.availableSizes():
                 return ic
@@ -712,7 +756,7 @@ def move_to_trash(path: str) -> bool:
     try:
         r = QFile.moveToTrash(path)
         if (r[0] if isinstance(r, tuple) else r):
-            return True
+            return (r[1] or True) if isinstance(r, tuple) else True
     except Exception:
         pass
     gio = shutil.which("gio")
@@ -1162,6 +1206,7 @@ class FilesPage(QWidget):
         bar.addWidget(self.b_hidden)
         tbtn(SP.SP_DirOpenIcon, "system-file-manager", "Megnyitás a rendszer fájlkezelőjében (Dolphin)",
              lambda: open_file(self.current()))
+        trash_button = tbtn(SP.SP_TrashIcon, "user-trash", "Kuka előnézete", lambda: self.tools.show_bin())
         lay.addLayout(bar)
 
         self.model = FileTypeFilter(self)
@@ -1262,6 +1307,19 @@ class FilesPage(QWidget):
                 for v in (self.tree, self.icons):
                     QShortcut(QKeySequence(k), v, activated=fn,
                               context=Qt.ShortcutContext.WidgetShortcut)
+        self.tools = fajleszkozok.FileTools(self, trash_button)
+        self.model.sourceModel().folder_tools = self.tools
+        self.results.model.folder_tools = self.tools
+        self.ops.sig_undo.connect(self.tools.remember)
+        self.tools.shortcuts = []
+        for view in (self.icons, self.tree, self.results.icons, self.results.tree):
+            for feature, seq, fn in (("quick_preview", "Space", self.tools.preview),
+                                     ("file_undo", "Ctrl+Z", self.tools.revert)):
+                action = QShortcut(QKeySequence(seq), view, activated=fn,
+                                   context=Qt.ShortcutContext.WidgetShortcut)
+                action.setProperty("feature", feature)
+                action.setEnabled(self.tools.enabled[feature])
+                self.tools.shortcuts.append(action)
         key(["Backspace", "Alt+Up"], self.up)
         key(["Alt+Left"], self.back)
         key(["Alt+Right"], self.forward)
@@ -1312,8 +1370,14 @@ class FilesPage(QWidget):
     def _set_icon_size(self, px):
         px = max(32, min(192, px))
         self.icons.setIconSize(QSize(px, px))
-        lines = self.icons.fontMetrics().height() * NAME_LINES
-        self.icons.setGridSize(QSize(px + 72, px + lines + 16))
+        fm = self.icons.fontMetrics()
+        width = px + 72
+        if icon_style() == "liquid":
+            width = max(90, round(1.17*px)+22)
+            height = max(px, 46) + 2*fm.height() + 30
+        else:
+            height = px + fm.height() * NAME_LINES + 16
+        self.icons.setGridSize(QSize(width, height))
         self.ctrl.settings.setValue("files/icon_size", px)
         if hasattr(self, "results"):                     # az első beállításkor még nincs meg
             self.results.set_icon_size(self.icons.iconSize(), self.icons.gridSize())
@@ -1385,6 +1449,7 @@ class FilesPage(QWidget):
             self.future.clear()
         self.search.clear()
         self.thumb_loader.clear_pending()
+        self.tools.reset()
         idx = self.model.setRootPath(path)
         for v in (self.tree, self.icons):
             v.clearSelection()
@@ -1848,6 +1913,7 @@ class FilesPage(QWidget):
         except OSError as e:
             QMessageBox.warning(self.window(), APP_NAME, f"Nem sikerült átnevezni:\n{e}")
             return
+        self.tools.remember([fajleszkozok.record("rename", old, new)])
         self.thumb_loader.forget(old)
         self.thumb_loader.forget(new)
 
@@ -1866,7 +1932,16 @@ class FilesPage(QWidget):
         if not confirm(self.window(), f"Kukába teszed: {what}?", center=self):
             return
         glass = self._glass(sel)
-        bad = [p for p in sel if not move_to_trash(p)]
+        bad, records = [], []
+        for path in sel:
+            target = move_to_trash(path)
+            if not target:
+                bad.append(path)
+            elif isinstance(target, str):
+                self.tools.recent.add(target)
+                records.append(fajleszkozok.record("trash", path, target))
+        self.tools.remember(records)
+        self.tools.refresh_bin()
         self._break(glass, trash=True)
         for p in sel:
             if p not in bad:
@@ -2006,6 +2081,10 @@ class FilesPage(QWidget):
         if sel:
             if len(sel) == 1:
                 m.addAction("Megnyitás", lambda: self._open_path(sel[0]))
+                if self.tools.enabled["quick_preview"]:
+                    m.addAction("Gyorsnézet  ·  Szóköz", self.tools.preview)
+                if os.path.isdir(sel[0]) and self.tools.enabled["folder_colors"]:
+                    self.tools.color_menu(m, sel[0])
             if all(os.path.isfile(p) for p in sel):
                 self._add_open_with_menu(m, sel)
             from .virusvizsgalat import add_action
@@ -2083,6 +2162,8 @@ class FilesPage(QWidget):
         m.addSeparator()
         m.addAction((lucide_icon("file-text") if icon_style() == "liquid" else QIcon.fromTheme("document-properties")), "Tulajdonságok\tAlt+Enter",
                     lambda: self.properties(sel or [self.current()]))
+        if self.tools.enabled["file_undo"] and self.tools.stack:
+            m.addAction("Visszavonás  ·  Ctrl+Z", self.tools.revert)
         m.exec(self.view.viewport().mapToGlobal(pos))
 
     def _transfer_roots(self) -> list:
@@ -2124,7 +2205,7 @@ class FilesPage(QWidget):
                 return
             for label, root_path in roots:
                 sub = ScrollMenu(label, menu)
-                sub.setIcon((file_icon("folder") if icon_style() == "liquid" else QIcon.fromTheme("folder")))
+                sub.setIcon((folder_icon() if icon_style() == "liquid" else QIcon.fromTheme("folder")))
                 menu.addMenu(sub)
                 self._bind_transfer_folder_menu(sub, root_path, sel, move)
 
@@ -2174,11 +2255,11 @@ class FilesPage(QWidget):
             def add(into, entry):
                 name, norm_sub = entry[0], os.path.normpath(entry[1])
                 if any(norm_sub == x or norm_sub.startswith(x + os.sep) for x in sel_norms):
-                    blocked = into.addAction((file_icon("folder") if icon_style() == "liquid" else QIcon.fromTheme("folder")), name)
+                    blocked = into.addAction((folder_icon() if icon_style() == "liquid" else QIcon.fromTheme("folder")), name)
                     blocked.setEnabled(False)
                     return blocked
                 child = ScrollMenu(name, into)
-                child.setIcon((file_icon("folder") if icon_style() == "liquid" else QIcon.fromTheme("folder")))
+                child.setIcon((folder_icon() if icon_style() == "liquid" else QIcon.fromTheme("folder")))
                 self._bind_transfer_folder_menu(child, norm_sub, sel, move)
                 return into.addMenu(child)
             menu.set_entries(subdirs, add)

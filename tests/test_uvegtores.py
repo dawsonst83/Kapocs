@@ -276,8 +276,13 @@ def test_nas_oldal_torlese(shared_ctrl, app, tmp, quiet, monkeypatch, mode):
     monkeypatch.setattr(ftp_oldal, "confirm", lambda *a, **k: True)
     page._delete(panel, [f"{folder}/a.txt", f"{folder}/b.txt"])
     effect, = _effect(w)
-    assert len(effect.glasses) == (1 if mode == "rows" else 2) and len(quiet) == 1   # szomszédos sorok: egy tábla
-    assert effect.glasses[0].kep.pix.toImage().pixelColor(3, 3).alpha() == 255       # nem üt át rajta a lista
+    # Egy törött fájlikon minden eltűnt elemhez, az ikonon kívül átlátszó.
+    assert len(effect.glasses) == 2 and len(quiet) == 1
+    for glass in effect.glasses:
+        image = glass.kep.pix.toImage()
+        assert image.pixelColor(0, 0).alpha() == 0
+        assert image.pixelColor(image.width()//2, image.height()//2).alpha() > 0
+        assert glass.shards
     assert panel.freed == 4096 and not os.path.exists(f"{folder}/a.txt")
     assert _wait(app, lambda: not _effect(w))
     panel.set_view(before)
