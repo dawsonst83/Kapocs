@@ -564,7 +564,8 @@ def test_ikonok_stilusa(shared_ctrl, app):
         img = icon.pixmap(64, 64).toImage()
         return any(img.pixelColor(x, y).alpha() > 120 and img.pixelColor(x, y).hsvSaturation() > 120
                    for x in range(4, 60, 4) for y in range(4, 58, 4))
-    assert c.icon_style() == "color"
+    before = c.icon_style()
+    c.set_icon_style("color")
     tile = c.mac_tile_icon("house", "#F7931E")
     pm = QPixmap(48, 48)
     pm.fill(QColor("#ff0000"))
@@ -587,7 +588,7 @@ def test_ikonok_stilusa(shared_ctrl, app):
         assert c.icon_style() == "color"
     finally:
         c.set_page_look()
-        c.set_icon_style("color")
+        c.set_icon_style(before)
         d.deleteLater()
         shared_ctrl.apply_look()
 

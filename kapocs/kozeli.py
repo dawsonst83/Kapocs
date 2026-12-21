@@ -329,6 +329,9 @@ class NearbyPage(QFrame):
         self.status.setText(text)
 
     def _icon_for(self, dev):
+        from .common import icon_style, lucide_icon
+        if icon_style() == "liquid":
+            return lucide_icon("smartphone" if dev.type == "mobile" else "monitor")
         names = (("smartphone", "phone", "pda") if dev.type == "mobile"
                  else ("computer", "computer-laptop", "video-display"))
         for n in names:

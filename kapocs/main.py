@@ -56,7 +56,7 @@ class Controller:
         self.notification_page = None
         self.settings = QSettings(APP_ID, APP_ID)
         protect_settings(self.settings)
-        set_icon_style(self.settings.value(ICON_STYLE_KEY, "color"))     # az ikonok már ezzel a stílussal készülnek
+        set_icon_style(self.settings.value(ICON_STYLE_KEY, "liquid"))     # az ikonok már ezzel a stílussal készülnek
         load_page_look(self.settings)
         self.notices = NoticeCenter(self.settings)
         add_new_services(self.settings)             # pl. a Gmail egyszer bekapcsol a frissítés után
@@ -925,7 +925,7 @@ class Controller:
         set_dark(dark)
         set_glass_shade(self.settings.value(GLASS_SHADE_KEY, GLASS_SHADE_DEFAULT))
         set_glass_clear(self.settings.value(GLASS_CLEAR_KEY, GLASS_CLEAR_DEFAULT))
-        set_icon_style(self.settings.value(ICON_STYLE_KEY, "color"))
+        set_icon_style(self.settings.value(ICON_STYLE_KEY, "liquid"))
         return dark
 
     def apply_look(self):
@@ -949,7 +949,9 @@ class Controller:
         set_glass_clear(self.settings.value(GLASS_CLEAR_KEY, GLASS_CLEAR_DEFAULT))
         load_ink(self.settings)
         load_page_look(self.settings)
-        set_icon_style(self.settings.value(ICON_STYLE_KEY, "color"))
+        set_icon_style(self.settings.value(ICON_STYLE_KEY, "liquid"))
+        from .folyekony_uveg import install_controls
+        install_controls(self.app)
         self.app.setStyleSheet(button_qss(dark))         # türkiz gombok mindenhol
         if hasattr(self, "window"):
             self.window.apply_glass()

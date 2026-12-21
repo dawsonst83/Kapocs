@@ -1,5 +1,6 @@
 """Fájlkezelő: a böngésző oldal (ikon- és listanézet, mappafa, fájlműveletek)."""
 import html
+from .folyekony_uveg import caption, file_icon
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .messenger import *  # noqa: F401,F403
@@ -71,9 +72,17 @@ class IconNameDelegate(QStyledItemDelegate):
         isz = opt.decorationSize
         top = r.top() + 4
         mode = QIcon.Mode.Selected if opt.state & QStyle.StateFlag.State_Selected else QIcon.Mode.Normal
-        opt.icon.paint(painter, QRect(r.left() + (r.width() - isz.width()) // 2, top,
-                                      isz.width(), isz.height()),
-                       Qt.AlignmentFlag.AlignCenter, mode)
+        liquid = icon_style() == "liquid"
+        media = liquid and kind_of(opt.text or "") and QSize(256, 160) in opt.icon.availableSizes()
+        if media:
+            height = min(isz.height(), round((r.width() - 8) * 160 / 256))
+            span = round(height * 256 / 160)
+            box = QRect(r.x() + (r.width() - span) // 2, top + isz.height() - height, span, height)
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            painter.drawPixmap(box, opt.icon.pixmap(256, 160))
+        else:
+            opt.icon.paint(painter, QRect(r.left() + (r.width() - isz.width()) // 2, top,
+                                          isz.width(), isz.height()), Qt.AlignmentFlag.AlignCenter, mode)
         fm = opt.fontMetrics
         width = r.width() - 8
         y = top + isz.height() + 4
@@ -81,8 +90,16 @@ class IconNameDelegate(QStyledItemDelegate):
                 else QPalette.ColorRole.Text)
         painter.setPen(opt.palette.color(role))
         painter.setFont(opt.font)
-        for t in self._lines(opt.text or "", fm, width):
-            painter.drawText(QRect(r.left() + 4, y, width, fm.height()),
+        if media:
+            width = span
+        lines = self._lines(opt.text or "", fm, max(1, width - 12) if liquid else width)
+        if liquid and lines and role == QPalette.ColorRole.Text:
+            span = width if media else min(width, max(fm.horizontalAdvance(t) for t in lines) + 12)
+            caption(painter, QRect(r.x() + (r.width() - span) // 2, y - 2,
+                                   span, len(lines) * fm.height() + 4),
+                    opt.palette.color(role).lightness() > 128)
+        for t in lines:
+            painter.drawText(QRect(r.x() + (r.width() - width) // 2, y, width, fm.height()),
                              Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, t)
             y += fm.height()
         painter.restore()
@@ -607,6 +624,19 @@ class FileTypeFilter(QSortFilterProxyModel):
         return self.sourceModel().filePath(self.mapToSource(idx))
 
 
+_FILE_MARKS = {ext: name for name, extensions in (
+    ("package", "zip tar rar gz xz 7z bz2 deb rpm"),
+    ("image", "png jpg jpeg gif bmp svg webp avif heic"),
+    ("film", "mp4 mov avi webm mkv m4v"),
+    ("headphones", "mp3 wav flac aac ogg m4a"),
+    ("layout-grid", "xlsx xls ods csv"),
+    ("globe", "html htm url"),
+    ("disc", "iso img"),
+    ("settings", "ini cfg conf json yaml toml"),
+    ("file-text", "pdf doc docx odt rtf"),
+) for ext in extensions.split()}
+
+
 class HuFileModel(QFileSystemModel):
     """Magyar oszlopfejlécek és méretek; képeknél és videóknál előkép az ikon helyett."""
     HEADERS = ("Név", "Méret", "Típus", "Módosítva")
@@ -658,6 +688,13 @@ class HuFileModel(QFileSystemModel):
                     t = th.get(p)
                     if t is not None:
                         return t
+            if icon_style() == "liquid" and not self.fileInfo(index).isSymLink():
+                if self.isDir(index):
+                    return file_icon("folder")
+                ext = self.fileInfo(index).suffix().lower()
+                glyph = _FILE_MARKS.get(ext)
+                mark = lucide_pixmap(glyph, 160, "#254a68", raw=True) if glyph else None
+                return file_icon("document", mark)
             ic = super().data(index, role)
             if isinstance(ic, QIcon) and not ic.isNull() and ic.availableSizes():
                 return ic
@@ -1074,7 +1111,7 @@ class FilesPage(QWidget):
             b = QToolButton()
             ic = lucide_icon(lucide_for.get(theme, ""), "#3B4350") if theme in lucide_for else QIcon()
             b.setIcon(ic if not ic.isNull() else QIcon.fromTheme(theme, st.standardIcon(sp)))
-            b.setIconSize(QSize(20, 20))
+            b.setIconSize(QSize(30, 30) if icon_style() == "liquid" else QSize(20, 20))
             b.setToolTip(tip)
             b.setAutoRaise(True)
             b.clicked.connect(fn)
@@ -1116,7 +1153,7 @@ class FilesPage(QWidget):
             self.b_hidden.setText("👁")
         else:
             self.b_hidden.setIcon(eye)
-            self.b_hidden.setIconSize(QSize(20, 20))
+            self.b_hidden.setIconSize(self.b_home.iconSize())
         self.b_hidden.setCheckable(True)
         self.b_hidden.setAutoRaise(True)
         self.b_hidden.setToolTip("Rejtett fájlok mutatása (Ctrl+H)")
@@ -1686,7 +1723,7 @@ class FilesPage(QWidget):
                 if match is None and desktop_id != current:
                     continue
                 label = f"{name} ({desktop_id[:-8]})" if names.count(name) > 1 else name
-                picture = QIcon(icon) if os.path.isabs(icon) else QIcon.fromTheme(icon)
+                picture = liquid_icon(QIcon(icon) if os.path.isabs(icon) else QIcon.fromTheme(icon))
                 action = sub.addAction(picture if not picture.isNull() else lucide_icon("layout-grid", "#5D6166"),
                                        label.replace("&", "&&") + (("   ✓ mostani" if always else "   (alapértelmezett)") if desktop_id == current else ""))
                 if desktop_id == current:
@@ -2015,8 +2052,8 @@ class FilesPage(QWidget):
         if sel:
             use_trash = self.ctrl.opt("files_trash", False)
             if use_trash:
-                m.addAction(QIcon.fromTheme("user-trash"), "Kukába\tDel", self.trash)
-            m.addAction(QIcon.fromTheme("edit-delete"),
+                m.addAction((lucide_icon("trash-2") if icon_style() == "liquid" else QIcon.fromTheme("user-trash")), "Kukába\tDel", self.trash)
+            m.addAction((lucide_icon("x") if icon_style() == "liquid" else QIcon.fromTheme("edit-delete")),
                         "Végleges törlés\tShift+Del" if use_trash else "Törlés\tDel",
                         self.delete_forever)
             m.addAction("Elérési út másolása",
@@ -2030,7 +2067,7 @@ class FilesPage(QWidget):
                         lambda: self.disk_usage(target))
         folder = target or self.current()
         m.addAction("Megnyitás a Dolphinban", lambda: open_file(folder))
-        m.addAction(QIcon.fromTheme("utilities-terminal"), "Megnyitás Konsole terminálban",
+        m.addAction((lucide_icon("monitor") if icon_style() == "liquid" else QIcon.fromTheme("utilities-terminal")), "Megnyitás Konsole terminálban",
                     lambda: self._open_konsole(folder))
         if sel:
             m.addSeparator()
@@ -2044,7 +2081,7 @@ class FilesPage(QWidget):
                             "Kibontás saját mappába", lambda: self.ops.extract(arcs, self.current(), True))
                 m.addAction("Kibontás ide", lambda: self.ops.extract(arcs, self.current(), False))
         m.addSeparator()
-        m.addAction(QIcon.fromTheme("document-properties"), "Tulajdonságok\tAlt+Enter",
+        m.addAction((lucide_icon("file-text") if icon_style() == "liquid" else QIcon.fromTheme("document-properties")), "Tulajdonságok\tAlt+Enter",
                     lambda: self.properties(sel or [self.current()]))
         m.exec(self.view.viewport().mapToGlobal(pos))
 
@@ -2087,7 +2124,7 @@ class FilesPage(QWidget):
                 return
             for label, root_path in roots:
                 sub = ScrollMenu(label, menu)
-                sub.setIcon(QIcon.fromTheme("folder"))
+                sub.setIcon((file_icon("folder") if icon_style() == "liquid" else QIcon.fromTheme("folder")))
                 menu.addMenu(sub)
                 self._bind_transfer_folder_menu(sub, root_path, sel, move)
 
@@ -2137,11 +2174,11 @@ class FilesPage(QWidget):
             def add(into, entry):
                 name, norm_sub = entry[0], os.path.normpath(entry[1])
                 if any(norm_sub == x or norm_sub.startswith(x + os.sep) for x in sel_norms):
-                    blocked = into.addAction(QIcon.fromTheme("folder"), name)
+                    blocked = into.addAction((file_icon("folder") if icon_style() == "liquid" else QIcon.fromTheme("folder")), name)
                     blocked.setEnabled(False)
                     return blocked
                 child = ScrollMenu(name, into)
-                child.setIcon(QIcon.fromTheme("folder"))
+                child.setIcon((file_icon("folder") if icon_style() == "liquid" else QIcon.fromTheme("folder")))
                 self._bind_transfer_folder_menu(child, norm_sub, sel, move)
                 return into.addMenu(child)
             menu.set_entries(subdirs, add)

@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PyQt6.QtCore import QObject, Qt, QEvent, QVariantAnimation, QEasingCurve, QRectF
 from PyQt6.QtGui import QCursor, QPainter, QColor, QPen, QRadialGradient, QShortcut, QKeySequence
-from PyQt6.QtWidgets import QTreeView, QGraphicsEffect, QToolButton, QComboBox, QAbstractSpinBox
+from PyQt6.QtWidgets import QDialogButtonBox, QTreeView, QGraphicsEffect, QToolButton, QComboBox, QAbstractSpinBox
 from PyQt6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QGroupBox, QHBoxLayout,
                              QInputDialog, QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton,
                              QTextBrowser, QVBoxLayout, QWidget)
@@ -175,6 +175,9 @@ class ButtonLift(QGraphicsEffect):
         # A drawSource közvetlen rajzoláskor figyelmen kívül hagyhatja az eltolást.
         pixmap, _ = self.sourcePixmap(Qt.CoordinateSystem.LogicalCoordinates,
                                            QGraphicsEffect.PixmapPadMode.NoPad)
+        if pixmap.isNull():
+            self.drawSource(painter)
+            return
         rect = QRectF(self.sourceBoundingRect())
         t = self.progress
         dx = min(3.0, rect.width() * 0.015) * t
@@ -303,7 +306,9 @@ class Extras(QObject):
                 self.hover_control = obj
                 if self.rim:
                     self.show_glow(obj, compact=True)
-                if self.lift and button and (obj.graphicsEffect() is None or isinstance(obj.graphicsEffect(), ButtonLift)):
+                # A párbeszédablak alsó gombsorán az emelést levághatja a szülő.
+                if (self.lift and button and not isinstance(obj.parentWidget(), QDialogButtonBox)
+                        and (obj.graphicsEffect() is None or isinstance(obj.graphicsEffect(), ButtonLift))):
                     self.clear_button()
                     self.button = obj
                     effect = obj.graphicsEffect()

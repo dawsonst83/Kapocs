@@ -106,6 +106,9 @@ SIDE_HOVER = ("#EEB04A", "#E07D2C")   # az egér alatti gomb háttere: narancs s
 
 def button_qss(dark: bool, solid: bool = False) -> str:
     """Üveghatású gombok a Kapocs világos és sötét témájához. solid: bármilyen háttéren olvasható, tömörebb."""
+    if icon_style() == "liquid":
+        from .folyekony_uveg import button_style
+        return button_style(dark, solid)
     if dark:
         gloss, tint = "rgba(147,232,224,105)", "rgba(26,118,134,170)"
         hover, pressed = "rgba(95,209,196,180)", "rgba(22,108,124,210)"
@@ -275,12 +278,62 @@ class SideButton(QToolButton):
             self.update()
             self.order.finish()
 
+    def _glass_row(self, p, r, hot):
+        from .common import _tile_args
+        dark = on_dark()
+        selected = self.isChecked() or self.isDown()
+        ink = QColor("#f4fdff" if dark or selected else "#102f46")
+        r = r.adjusted(1, 2, -1, -2)
+        gradient = QLinearGradient(r.topLeft(), r.bottomLeft())
+        if selected:
+            colors = ("#8beeff", "#167990", "#06506a", "#43cbdc")
+            alpha = 210 if self.isDown() else 177
+        else:
+            colors = (("#c4faff", "#4386a8", "#104465", "#65bddd") if dark else
+                      ("#ffffff", "#d0f1ff", "#8acbea", "#edffff"))
+            alpha = 119 if hot else 76
+        for pos, rgb, extra in zip((0, .13, .86, 1), colors, (63, 12, 0, 29)):
+            color = QColor(rgb)
+            color.setAlpha(min(255, alpha + extra))
+            gradient.setColorAt(pos, color)
+        edge = QLinearGradient(r.topLeft(), r.bottomLeft())
+        edge.setColorAt(0, QColor(255, 255, 255, 225))
+        edge.setColorAt(.55, QColor(150, 214, 240, 104))
+        edge.setColorAt(1, QColor(95, 190, 218, 183))
+        p.setBrush(gradient)
+        p.setPen(QPen(QColor("#ffda89") if self.hasFocus() else edge, 1))
+        p.drawRoundedRect(r, 10, 10)
+        p.setPen(ink)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        x = (SIDE_ICON_COL - 22) // 2
+        y = (self.height() - 22) // 2
+        icon = self.icon()
+        glyph, _, letter = _tile_args.get(icon.cacheKey(), (None, None, None))
+        mark = lucide_pixmap(glyph, 66, ink.name(), 1.8, raw=True) if glyph else None
+        if mark is not None:
+            p.drawPixmap(x, y, 22, 22, mark)
+        elif letter:
+            p.save()
+            p.drawRoundedRect(QRectF(x+1, y+1, 20, 20), 4, 4)
+            font = self.font()
+            font.setPixelSize(12)
+            p.setFont(font)
+            p.drawText(QRect(x, y, 22, 22), Qt.AlignmentFlag.AlignCenter, letter[:2])
+            p.restore()
+        else:
+            icon.paint(p, QRect(x-1, y-1, 24, 24))
+        return ink
+
     def paintEvent(self, _e):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         hot = (self.underMouse() or self._drag or self.moving) and self.isEnabled()
-        if hot:
+        liquid = icon_style() == "liquid"
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, liquid)
+        if liquid:
+            ink = self._glass_row(p, r, hot)
+        elif hot:
             g = QLinearGradient(r.topLeft(), r.bottomRight())
             a, b = QColor(SIDE_HOVER[0]), QColor(SIDE_HOVER[1])
             if self.isDown():
@@ -292,15 +345,16 @@ class SideButton(QToolButton):
             p.setBrush(QColor(255, 255, 255, 46) if on_dark() else QColor(0, 0, 0, 30))
         else:
             p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.drawRoundedRect(r, 9, 9)
-        isz = self.iconSize().width()
-        off = (SIDE_ICON_COL - isz) // 2
-        styled_icon(self.icon()).paint(p, QRect(off, (self.height() - isz) // 2, isz, isz))
+        if not liquid:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.drawRoundedRect(r, 9, 9)
+            isz = self.iconSize().width()
+            off = (SIDE_ICON_COL - isz) // 2
+            styled_icon(self.icon()).paint(p, QRect(off, (self.height() - isz) // 2, isz, isz))
         # név: csak ha a gomb szélesebb az ikonoszlopnál (kicsúszott sáv)
         room = self.width() - SIDE_ICON_COL - 10
         if room > 12:
-            col = QColor("#FFFFFF") if hot else self.palette().color(QPalette.ColorRole.WindowText)
+            col = ink if liquid else QColor("#FFFFFF") if hot else self.palette().color(QPalette.ColorRole.WindowText)
             col.setAlphaF(min(1.0, room / 90))           # becsúszás közben fokozatosan jelenik meg
             p.setPen(col)
             f = QFont(self.font())

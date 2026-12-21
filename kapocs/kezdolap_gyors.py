@@ -7,7 +7,7 @@ from PyQt6.QtWidgets import QComboBox, QFileDialog, QHBoxLayout, QInputDialog, Q
 
 from PyQt6.QtGui import QIcon
 
-from .common import open_file_checked
+from .common import open_file_checked, liquid_icon, icon_style
 from .elemek import mac_tile_icon
 from .kezdolap_elemek import HCard
 from .meghajtok import set_places
@@ -149,9 +149,11 @@ def quick_action_icon(item):
         _, icon_name = _read_desktop(os.path.basename(target), [os.path.dirname(target)])
         icon = QIcon(icon_name) if os.path.isabs(icon_name) else QIcon.fromTheme(icon_name)
         if not icon.isNull():
-            return icon
+            return liquid_icon(icon)
         return mac_tile_icon("layout-grid", "#3B82F6")
     if item["kind"] == "folder":
+        if icon_style() == "liquid":
+            return mac_tile_icon("folder")
         return QIcon.fromTheme("folder", mac_tile_icon("folder", "#DB9C36"))
     return mac_tile_icon("zap", "#C4523B", letter="ϟ")
 

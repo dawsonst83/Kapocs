@@ -58,7 +58,7 @@ def app_icon(name: str) -> QIcon:
     if name and os.path.isabs(name) and os.path.exists(name):
         return QIcon(name)
     ic = QIcon.fromTheme(name) if name else QIcon()
-    return ic if not ic.isNull() else QIcon.fromTheme("application-x-executable")
+    return liquid_icon(ic if not ic.isNull() else QIcon.fromTheme("application-x-executable"))
 
 
 def _cpu_text(a) -> str:

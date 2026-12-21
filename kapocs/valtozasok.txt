@@ -1,5 +1,12 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.3.9
+- A fájlkezelő ikonnézetében az üveges kép- és videóelőképek lekerekített keretet és külön névsávot kapnak. A videókat középen lejátszásjel mutatja.
+- A Beállítások → Üveghatás → Megjelenés alatt választható a Folyékony üveg ikonstílus. Új telepítésnél ez az alapértelmezés, a korábbi választásod megmarad.
+- A gombok, beviteli mezők, jelölőnégyzetek és az oldalsáv világos és sötét témában is követik az üvegstílust. A fájlkezelőben a mappák és a dokumentumok saját üvegikont kaptak.
+- A Letöltések → Kártyák panelen négy üvegstílus közül választhatsz. A háttérfedés állítható, a homályosítás a Kapocs saját hátterével használható.
+- A párbeszédablakok alsó gombsora rámutatáskor a helyén marad, így a Mentés gombot nem vágja le az emelési effektus.
+
 ## 3.3.8
 - Becsomagoláskor 100 apró üveglapból áll össze a tábla, kicsomagoláskor pedig a tábla lapokra bomlik. Minden lap egy százalékot jelez. Az ablak akkora, mint áthelyezéskor.
 - A Beállítások → Üveghatás lapon külön kapcsolhatod be és próbálhatod ki a két animációt. A próba nem módosít fájlokat.

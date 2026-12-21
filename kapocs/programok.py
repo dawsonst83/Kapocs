@@ -222,7 +222,7 @@ def app_icon(app: App) -> QIcon:
     ic = QIcon.fromTheme(app.icon)
     if ic.isNull():
         ic = QIcon.fromTheme(app.binary)
-    return ic if not ic.isNull() else lucide_icon("layout-grid", "#1E9BA8", 48)
+    return liquid_icon(ic) if not ic.isNull() else lucide_icon("layout-grid", "#1E9BA8", 48)
 
 
 # ---------------------------------------------------------------- indítás

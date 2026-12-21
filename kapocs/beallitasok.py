@@ -1374,6 +1374,7 @@ class SettingsDialog(QDialog):
             apply(color)
         for i, (name, color) in enumerate(PALETTE):
             swatch = QToolButton()
+            swatch.setProperty("keepColor", True)
             swatch.setFixedSize(28, 28)
             swatch.setToolTip(name)
             swatch.setAccessibleName(name)
@@ -1559,7 +1560,11 @@ class SettingsDialog(QDialog):
     def _preview_glass(self, shade, clear, page=None, icons=None, pane=None):
         set_page_pane(self._pane_look() if pane is None else pane)
         set_page_look(**(page or self.page_colors))
+        previous_style = icon_style()
         set_icon_style(icons or self.icon_look.currentData())
+        if previous_style != icon_style():
+            from .elemek import button_qss
+            QApplication.instance().setStyleSheet(button_qss(is_dark()))
         for i, icon in enumerate(self._tab_icons):
             self.tabs.setTabIcon(i, styled_icon(icon))
         set_glass_shade(shade)

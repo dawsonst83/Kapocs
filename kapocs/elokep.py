@@ -178,7 +178,9 @@ class ThumbLoader(QObject):
         try:
             img = make_thumb(path)
             if img is not None:
-                img = to_square(img, video=kind_of(path) == "video")
+                from .common import icon_style
+                render = glass_preview if icon_style() == "liquid" else to_square
+                img = render(img, video=kind_of(path) == "video")
         except Exception:                          # noqa: BLE001 – egy hibás fájl ne állítsa le a többit
             img = None
         try:
@@ -200,3 +202,48 @@ class ThumbLoader(QObject):
 
     def shutdown(self):
         self.pool.shutdown(wait=False, cancel_futures=True)
+
+
+def glass_preview(img, video=False):
+    """Üveges bélyegkép külön vásznon, az eredeti képarány megőrzésével."""
+    from PyQt6.QtCore import Qt, QRectF, QPointF
+    from PyQt6.QtGui import QLinearGradient, QPainterPath, QPolygonF
+    out = QImage(256, 160, QImage.Format.Format_ARGB32_Premultiplied)
+    out.fill(0)
+    p = QPainter(out)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    rim = QLinearGradient(0, 0, 0, 160)
+    rim.setColorAt(0, QColor(211, 245, 255, 235))
+    rim.setColorAt(.55, QColor(96, 182, 232, 150))
+    rim.setColorAt(1, QColor(172, 221, 255, 220))
+    p.setPen(QPen(rim, 1.4))
+    p.setBrush(QColor(84, 164, 220, 126))
+    p.drawRoundedRect(QRectF(1, 1, 254, 158), 10, 10)
+    area = QRectF(3, 3, 250, 154)
+    mask = QPainterPath()
+    mask.addRoundedRect(area, 8, 8)
+    p.setClipPath(mask)
+    p.fillPath(mask, QColor(10, 34, 55, 215))
+    size = img.size().scaled(250, 154, Qt.AspectRatioMode.KeepAspectRatio)
+    dest = QRectF(0, 0, size.width(), size.height())
+    dest.moveCenter(area.center())
+    if size.width() < 249 or size.height() < 153:
+        p.setOpacity(.32)
+        p.drawImage(area, img.scaled(12, 8, Qt.AspectRatioMode.IgnoreAspectRatio,
+                                      Qt.TransformationMode.SmoothTransformation))
+        p.setOpacity(1)
+    p.drawImage(dest, img)
+    shine = QLinearGradient(0, 0, 65, 155)
+    for stop, alpha in ((0, 112), (.59, 19), (.61, 0), (1, 0)):
+        shine.setColorAt(stop, QColor(255, 255, 255, alpha))
+    p.fillPath(mask, shine)
+    if video:
+        p.setBrush(QColor(8, 32, 52, 140))
+        p.setPen(QPen(QColor(255, 255, 255, 228), 1.2))
+        p.drawEllipse(QPointF(128, 80), 16, 16)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor("white"))
+        p.drawPolygon(QPolygonF([QPointF(124, 71), QPointF(137, 80), QPointF(124, 89)]))
+    p.end()
+    return out

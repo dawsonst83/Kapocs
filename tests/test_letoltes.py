@@ -466,7 +466,10 @@ def betu(app, request):
     app.setFont(old)
 
 
-def test_kartya_maga_a_folyamatjelzo(app, betu):
+def test_kartya_maga_a_folyamatjelzo(app, betu, monkeypatch):
+    from kapocs import common
+    # Az egyszínű folyamatjelző és az egysoros fejléc a hagyományos téma része.
+    monkeypatch.setitem(common._ICON_STYLE, "value", "color")
     from types import SimpleNamespace
     from PyQt6.QtGui import QColor
     from kapocs.letoltes import Download, DownloadCard, contrast, readable

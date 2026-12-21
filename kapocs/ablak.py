@@ -1063,7 +1063,7 @@ class MainWindow(QMainWindow):
                                   "Leválasztás és leállítás" if drive.mounted else "Leállítás (kihúzás előtt)")
             for a in (action, stop):
                 a.setEnabled(drive.device not in self.external_volumes.jobs)
-        scan = menu.addAction(QIcon.fromTheme("security-high"), "Meghajtó vírusvizsgálata") if drive.usable else None
+        scan = menu.addAction(liquid_icon(QIcon.fromTheme("security-high")), "Meghajtó vírusvizsgálata") if drive.usable else None
         chosen = menu.exec(button.mapToGlobal(pos))
         menu.deleteLater()
         if chosen is None or chosen not in (action, stop, scan) or self.ctrl.locked or drive not in self.drive_ids.values():

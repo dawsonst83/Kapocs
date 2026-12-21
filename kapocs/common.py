@@ -1,5 +1,6 @@
 """Közös alapok: importok, beállítás-konstansok, segédfüggvények, ikonok."""
 
+from . import folyekony_uveg as _liquid
 import hashlib
 import html as _html_mod
 import http.client
@@ -52,7 +53,7 @@ except ImportError:
 
 APP_ID = "kapocs"
 APP_NAME = "Kapocs"
-APP_VERSION = "3.3.8"
+APP_VERSION = "3.3.9"
 APP_AUTHORS = "Pezo"
 APP_PLATFORM = "CachyOS + KDE Plasma"          # erre a rendszerre készült (Kezdőlap fejléce, Névjegy)
 AUTOSTART_FILE = os.path.expanduser(f"~/.config/autostart/{APP_ID}.desktop")
@@ -790,11 +791,17 @@ except ImportError:                       # qt6-svg nélkül: a régi, rajzolt i
 _svg_cache = {}
 
 
-def lucide_pixmap(name: str, px: int, color: str = "#232629", width: float = 2.0):
+def lucide_pixmap(name: str, px: int, color: str = "#232629", width: float = 2.0, *, raw=False):
     """Egy Lucide ikon adott méretben és színben; None, ha nem rajzolható."""
-    key = (name, px, color, width)
+    liquid = not raw and icon_style() == "liquid"
+    key = (name, px, color, width, liquid)
     if key in _svg_cache:
         return _svg_cache[key]
+    if liquid:
+        mark = lucide_pixmap(name, max(128, px), "#ffffff", max(width, 2.2), raw=True)
+        pm = _liquid.tile(mark, _liquid.shade(name, color), px) if mark else None
+        _svg_cache[key] = pm
+        return pm
     pm = None
     try:
         with open(os.path.join(ICON_DIR, name + ".svg"), encoding="utf-8") as f:
@@ -830,6 +837,8 @@ def lucide_icon(name: str, color: str = "#232629", px: int = 48, width: float = 
 
 def badge_lucide(name: str, bg: str, shape: str = "circle", fallback=None) -> QIcon:
     """Színes kör vagy lekerekített négyzet, benne fehér Lucide jellel (a bal sávhoz)."""
+    if icon_style() == "liquid":
+        return mac_tile_icon(name, bg, fallback=fallback)
     glyph = lucide_pixmap(name, 34, "#FFFFFF", 2.2)
     if glyph is None:
         return fallback() if fallback else QIcon()
@@ -864,8 +873,8 @@ def squircle_path(x: float, y: float, size: float, n: float = 5.0, steps: int = 
 
 # Az ikoncsempék stílusa (Beállítások → Üveghatás → Megjelenés)
 ICON_STYLE_KEY = "glass/icon_style"
-ICON_STYLES = (("color", "Színes"), ("glass", "Üveg, egyszínű"), ("tinted", "Üveg, színes"))
-_ICON_STYLE = {"value": "color"}
+ICON_STYLES = (("liquid", "Folyékony üveg"), ("color", "Színes"), ("glass", "Üveg, egyszínű"), ("tinted", "Üveg, színes"))
+_ICON_STYLE = {"value": "liquid"}
 _tile_cache = {}
 _tile_args = {}                 # ikon (cacheKey) → a csempe adatai: stílusváltáskor ebből rajzolható újra
 _tile_done = set()              # ezeken már rajta van a stílus (pl. számjelvénnyel)
@@ -880,18 +889,28 @@ def icon_style() -> str:
     return _ICON_STYLE["value"]
 
 
+def liquid_icon(icon):
+    """Külső ikonok csak a folyékony üveg témában kapnak csempét."""
+    return styled_icon(icon) if icon_style() == "liquid" else icon
+
+
 def styled_icon(icon: QIcon) -> QIcon:
     """Egy kész ikon a most beállított stílusban: a csempék újrarajzolva, a programok saját ikonja egyszínű
     üvegnél fehéren, üvegcsempére téve."""
     key = icon.cacheKey()
     if key in _tile_args:
         return mac_tile_icon(*_tile_args[key])
-    if icon.isNull() or key in _tile_done or icon_style() != "glass":
+    if icon.isNull() or key in _tile_done or icon_style() not in ("glass", "liquid"):
         return icon
-    cached = (key, page_icon("#ffffff"), is_dark())
+    cached = (key, icon_style(), page_icon("#ffffff"), is_dark())
     if cached not in _wrapped:
         if len(_wrapped) > 300:                          # a meghajtók ikonja időnként újra készül
             _wrapped.clear()
+        if icon_style() == "liquid":
+            mark = icon.pixmap(128, 128)
+            _wrapped[cached] = QIcon(_liquid.tile(mark, "#56b9dc", 160, logo=True))
+            _tile_done.add(_wrapped[cached].cacheKey())
+            return _wrapped[cached]
         pm, p = _canvas()
         _glass_tile(p, 4, 2, 56)
         p.drawPixmap(15, 13, _one_color(icon.pixmap(34, 34), page_icon("#ffffff")))
@@ -946,6 +965,8 @@ TAB_ACTIVE, TAB_ACTIVE_INK = "#12B5C4", "#06262B"      # az aktív fül a grafik
 
 def tab_ink(checked=False) -> str:
     """Egy fejlécfül feliratának és egyszínű ikonjának színe."""
+    if icon_style() == "liquid":
+        return "#ffffff" if checked or on_dark() else "#102f46"
     return TAB_ACTIVE_INK if checked else page_icon("#FFFFFF" if on_dark() else "#2B323A")
 
 
@@ -957,7 +978,9 @@ def paint_glass_tab(p, rect, checked=False, hover=False):
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     path = QPainterPath()
     path.addRoundedRect(r, 9, 9)
-    if checked:
+    if icon_style() == "liquid":
+        p.fillPath(path, _liquid.tab_surface(on_dark(), checked, hover))
+    elif checked:
         p.fillPath(path, QColor(TAB_ACTIVE))
     elif hover:
         p.fillPath(path, QColor(255, 255, 255, 40 if on_dark() else 110))
@@ -1060,6 +1083,16 @@ def mac_tile_icon(glyph: str = None, color: str = "#0A7CFF", letter: str = None,
     """Modern, Mac-stílusú csempe: színátmenet, finom árnyék és fény, fehér jel vagy betű.
     Üveg módban áttetsző, színezett „üveglap” fényes peremmel."""
     style = icon_style()
+    if style == "liquid" and glass is None:
+        key = (style, glyph, color, letter)
+        if key not in _tile_cache:
+            mark = lucide_pixmap(glyph, 160, "#ffffff", 2.2, raw=True) if glyph else None
+            if mark is None and not letter:
+                return fallback() if fallback else QIcon()
+            icon = QIcon(_liquid.tile(mark, _liquid.shade(glyph or "", color), 192, letter))
+            _tile_cache[key] = icon
+            _tile_args[icon.cacheKey()] = (glyph, color, letter)
+        return _tile_cache[key]
     mono = glass is None and style == "glass"
     glass = style == "tinted" if glass is None else glass
     key = (glyph, color, (letter or "")[:2], bool(glass)) + ((page_icon("#ffffff"), is_dark()) if mono else ())
@@ -1067,7 +1100,7 @@ def mac_tile_icon(glyph: str = None, color: str = "#0A7CFF", letter: str = None,
         return _tile_cache[key]
     from PyQt6.QtGui import QLinearGradient
     from PyQt6.QtCore import QPointF
-    pm_glyph = lucide_pixmap(glyph, 34, page_icon("#ffffff") if mono else "#FFFFFF", 2.1) if glyph else None
+    pm_glyph = lucide_pixmap(glyph, 34, page_icon("#ffffff") if mono else "#FFFFFF", 2.1, raw=True) if glyph else None
     if glyph and pm_glyph is None and letter is None:
         return fallback() if fallback else QIcon()
     if mono:

@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import QBoxLayout, QSizePolicy
 from .atvitel_stilus import _GLASS, accent, base_style, glass_fill, ink, panel, themed, translate
 from .letoltes_vezerlok import DownloadGrid, DownloadTools, category, folded_width, sorted_folder, type_folder
 from .tarhely_nev import provider
+from .letoltes_uveg import CardGlass, paint_card
 from .letoltes_statisztika import DownloadSpeedChart, DownloadStatistics, download_status
 from PyQt6.QtNetwork import (QNetworkAccessManager, QNetworkRequest, QNetworkReply,  # noqa: E402
                              QNetworkCookie, QNetworkCookieJar)
@@ -1263,6 +1264,13 @@ class DownloadBarLabel(QLabel):
             painter.setPen(own)
             painter.drawText(rect, int(self.alignment()), text)
             return
+        if icon_style() == "liquid":
+            dark = on_dark()
+            painter.setPen(QColor(0, 10, 25, 180) if dark else QColor(255, 255, 255, 185))
+            painter.drawText(rect.translated(0, 1), int(self.alignment()), text)
+            painter.setPen(QColor("#f7fcff" if dark else "#102f46"))
+            painter.drawText(rect, int(self.alignment()), text)
+            return
         # a kitöltés széle a szövegen is átmehet: a két oldalán külön, a háttérhez illő színnel
         edge = max(0, min(self.width(), card.fill_width() - self.mapTo(card, QPoint()).x()))
         track, fill = card.colors()
@@ -1319,17 +1327,26 @@ class DownloadCard(QFrame):
         self.page, self.item, self._tone = page, item, "blue"
         lay = QVBoxLayout(self)
         lay.setSpacing(5)
-        lay.setContentsMargins(11, 7, 11, 7)
+        liquid = icon_style() == "liquid"
+        frame_style = self.styleSheet()
+        themed(self, lambda: "QFrame#card {background:transparent; border:none;}" if icon_style() == "liquid" else frame_style)
+        if liquid:
+            lay.setContentsMargins(15, 11, 15, 11)
+        else:
+            lay.setContentsMargins(11, 7, 11, 7)
         self.head = head = QHBoxLayout()
         head.setSpacing(12)
         self.title = DownloadBarLabel(Qt.AlignmentFlag.AlignLeft, Qt.TextElideMode.ElideRight)
         title_font = self.title.font()
+        if liquid:
+            title_font.setPixelSize(max(15, self.fontMetrics().height() - 1))
         title_font.setBold(True)
         self.title.setFont(title_font)
         self.title.setMinimumWidth(40)
         self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         head.addWidget(self.title, 1)
         self.detail = DownloadBarLabel(Qt.AlignmentFlag.AlignRight, Qt.TextElideMode.ElideMiddle)
+
         self.detail.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         head.addWidget(self.detail)
         lay.addLayout(head)
@@ -1348,13 +1365,14 @@ class DownloadCard(QFrame):
         self.folder_btn.clicked.connect(self._folder)
         self.close_btn = QPushButton("Mégse")
         self.close_btn.clicked.connect(self._close)
+        button_height = 31 if liquid else 27
         button_width = max(self.pause_btn.fontMetrics().horizontalAdvance(label)
                            for label in ("Megnyitás", "Folytatás", "Leállítás")) + 32
         for button in (self.pause_btn, self.folder_btn, self.close_btn):
-            button.setFixedSize(button_width, 27)
+            button.setFixedSize(button_width, button_height)
             actions.addWidget(button)
         self.extract_btn = QPushButton("Kibontás")        # csak kész archívumnál, és ha elfér
-        self.extract_btn.setFixedSize(button_width, 27)
+        self.extract_btn.setFixedSize(button_width, button_height)
         self.extract_btn.setToolTip("Kibontás saját mappába, az archívum mellé. Az archívum megmarad.")
         self.extract_btn.clicked.connect(lambda: self.page.extract(self.item))
         actions.insertWidget(1, self.extract_btn)
@@ -1379,8 +1397,16 @@ class DownloadCard(QFrame):
     def _set_type(self, text, rgb, dark_ink):
         self.badge.setText(text)
         self.badge.setToolTip("A letöltés típusa")
-        themed(self.badge, lambda: f"QLabel {{color:{'#FFFFFF' if on_dark() else dark_ink}; border:1px solid "
+        themed(self.badge, lambda: DownloadCard._badge_css(text) if icon_style() == "liquid" else f"QLabel {{color:{'#FFFFFF' if on_dark() else dark_ink}; border:1px solid "
                f"rgba({rgb[0]},{rgb[1]},{rgb[2]},150); border-radius:7px; background:{glass_fill(rgb)}; font-size:12px;}}")
+
+    @staticmethod
+    def _badge_css(text):
+        hue = {"Torrent": "179,110,32", "Videó": "121,87,177"}.get(text, "30,120,168")
+        return (f"QLabel {{color:white; border:1px solid rgba(232,246,255,177);"
+                f"border-radius:9px; background:qlineargradient("
+                f"x1:0,y1:0,x2:0,y2:1,stop:0 rgba(248,249,255,168),stop:.32 rgba({hue},218),"
+                "stop:1 rgba(20,40,58,214)); font-size:12px;}")
 
     # --- a kártya maga a folyamatjelző
     def colors(self):
@@ -1391,6 +1417,9 @@ class DownloadCard(QFrame):
         return round(self.width() * max(0, bar.value()) / bar.maximum()) if bar.maximum() else 0
 
     def paintEvent(self, event):
+        if icon_style() == "liquid":
+            paint_card(self, on_dark())
+            return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         shape = QPainterPath()
@@ -1417,8 +1446,10 @@ class DownloadCard(QFrame):
     def _fit_head(self):
         """Az állapot a név mellett, jobbra; keskeny kártyán alatta. Csak a kártya szélessége dönt, hogy letöltés
         közben, a változó számoktól ne ugráljon."""
-        width, button = self.contentsRect().width() - 22, self.close_btn.width()
-        one_row = width >= self.ONE_ROW * self.fontMetrics().averageCharWidth()
+        width, button = self.contentsRect().width() - (30 if icon_style() == "liquid" else 22), self.close_btn.width()
+        align = Qt.AlignmentFlag.AlignLeft if icon_style() == "liquid" else Qt.AlignmentFlag.AlignRight
+        self.detail.setAlignment(align | Qt.AlignmentFlag.AlignVCenter)
+        one_row = icon_style() != "liquid" and width >= self.ONE_ROW * self.fontMetrics().averageCharWidth()
         if one_row != (self.head.indexOf(self.detail) >= 0):
             if one_row:
                 self.layout().removeWidget(self.detail)
@@ -1974,7 +2005,15 @@ class DownloadsPage(QWidget):
         header.addWidget(QLabel("<b style='font-size:19px'>Letöltések</b>  <span style='color:#5078cb'>●</span>"), 1)
         self.total_label = QLabel()
         header.addWidget(self.total_label)
+        self.card_glass = CardGlass(self, getattr(ctrl, "settings", None) or QSettings(APP_ID, APP_ID))
+        self.glass_toggle = QPushButton("Kártyák")
+        self.glass_toggle.setToolTip("Az üveg színe, fedése és homályosítása")
+        self.glass_toggle.setCheckable(True)
+        self.glass_toggle.toggled.connect(self.card_glass.setVisible)
+        self.glass_toggle.setVisible(icon_style() == "liquid")
+        header.addWidget(self.glass_toggle)
         lay.addLayout(header)
+        lay.addWidget(self.card_glass)
         self.input_panels = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         lay.addLayout(self.input_panels)
         link_panel = QFrame()

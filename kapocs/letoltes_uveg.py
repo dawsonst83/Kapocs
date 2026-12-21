@@ -1,0 +1,158 @@
+"""A letöltési kártyák közös üvegfelülete és élő előnézete."""
+from PyQt6.QtCore import Qt, QRectF, QPoint
+from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
+from PyQt6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QSlider,
+                             QButtonGroup, QVBoxLayout)
+
+PRESETS = (
+    ("Kristálytiszta (Aero)", "#2588dc", 16, 3),
+    ("Enyhén fagyott", "#abcde8", 34, 9),
+    ("Smaragd", "#17b89e", 23, 4),
+    ("Kék-türkiz", "#0fbddd", 28, 5),
+)
+
+
+class CardGlass(QFrame):
+    def __init__(self, page, settings):
+        super().__init__(page)
+        self.page, self.settings = page, settings
+        self.cache = None
+        self.setObjectName("glassOptions")
+        self.setStyleSheet("""
+        QFrame#glassOptions {border:1px solid rgba(164,210,239,145); border-radius:14px;
+          background:rgba(78,133,173,35);}
+        QSlider::groove:horizontal {height:5px; background:rgba(112,162,200,125);
+          border:1px solid rgba(187,225,249,150); border-radius:3px;}
+        QSlider::sub-page:horizontal {background:#359fce; border-radius:3px;}
+        QSlider::handle:horizontal {width:16px; margin:-6px 0; border-radius:7px;
+          border:1px solid #e6f8ff; background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 white,stop:1 #47baf5);}
+        QSlider::handle:horizontal:disabled {background:#7993a5;}
+        """)
+        self.presets = QButtonGroup(self)
+        layout = QVBoxLayout(self)
+        choices = QHBoxLayout()
+        layout.addLayout(choices)
+        for i, (name, *_) in enumerate(PRESETS):
+            button = QPushButton(name)
+            button.setCheckable(True)
+            self.presets.addButton(button, i)
+            choices.addWidget(button)
+        choices.addStretch()
+        row = QHBoxLayout()
+        layout.addLayout(row)
+        self.cover = self.slider(row, "Háttérfedés", 85, "%")
+        self.blur = self.slider(row, "Homályosítás", 18, " px")
+        self.choose(self.read("preset", 0, len(PRESETS)-1))
+        self.cover.setValue(self.read("cover", self.cover.value(), 85))
+        self.blur.setValue(self.read("blur", self.blur.value(), 18))
+        self.presets.idClicked.connect(self.choose)
+        self.cover.valueChanged.connect(self.refresh)
+        self.blur.valueChanged.connect(self.refresh)
+        self.hide()
+
+    def read(self, key, default, limit):
+        try:
+            return max(0, min(limit, int(self.settings.value("downloads/glass/" + key, default))))
+        except (ValueError, TypeError):
+            return default
+
+    def slider(self, row, name, maximum, unit):
+        slider = QSlider(Qt.Orientation.Horizontal)
+        slider.setAccessibleName(name)
+        slider.setRange(0, maximum)
+        value = QLabel("0" + unit)
+        value.setMinimumWidth(44)
+        slider.valueChanged.connect(lambda n: value.setText(str(n) + unit))
+        row.addWidget(QLabel(name))
+        row.addWidget(slider, 1)
+        row.addWidget(value)
+        return slider
+
+    def choose(self, i):
+        self.presets.button(i).setChecked(True)
+        _, _, cover, blur = PRESETS[i]
+        self.cover.setValue(cover)
+        self.blur.setValue(blur)
+        if self.isVisible():
+            self.refresh()
+
+    def refresh(self):
+        for key, value in (("preset", self.presets.checkedId()), ("cover", self.cover.value()),
+                           ("blur", self.blur.value())):
+            self.settings.setValue("downloads/glass/" + key, value)
+        for card in self.page.cards_by_id.values():
+            card.update()
+
+    def background(self):
+        central = getattr(self.page.window(), "central", None)
+        if getattr(central, "transparent_home", False) or getattr(central, "page_boundary", None) is not None:
+            return None
+        if not getattr(central, "enabled", False) or not hasattr(central, "background"):
+            return None
+        return central
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        enabled = self.background() is not None
+        self.blur.setEnabled(enabled)
+        self.blur.setToolTip("" if enabled else "A homályosításhoz kapcsold be a Kapocs saját üveghátterét.")
+
+    def paint_blur(self, p, card, shape):
+        central = self.background()
+        radius = self.blur.value()
+        if not radius or central is None or not central.isAncestorOf(card):
+            return
+        source = central.background()
+        key = (source.cacheKey(), radius, central.width(), central.height())
+        if self.cache is None or self.cache[0] != key:
+            smooth = Qt.TransformationMode.SmoothTransformation
+            small = source.scaled(max(1, central.width() // (radius+1)),
+                                  max(1, central.height() // (radius+1)),
+                                  Qt.AspectRatioMode.IgnoreAspectRatio, smooth)
+            small.setDevicePixelRatio(1)
+            self.cache = key, small
+        p.save()
+        p.setClipPath(shape)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        pos = card.mapTo(central, QPoint())
+        p.drawPixmap(central.rect().translated(-pos), self.cache[1])
+        p.restore()
+
+
+def paint_card(card, dark):
+    options = getattr(card.page, "card_glass", None)
+    preset = PRESETS[options.presets.checkedId() if options else 0]
+    cover = options.cover.value() if options else preset[2]
+    p = QPainter(card)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    rect = QRectF(card.rect()).adjusted(.8, .8, -.8, -.8)
+    shape = QPainterPath()
+    shape.addRoundedRect(rect, 14, 14)
+    if options:
+        options.paint_blur(p, card, shape)
+    tint = QColor("#ec8531" if card._tone == "orange" else preset[1])
+    body = QColor("#041930" if dark else "#f5fbff")
+    body.setAlpha(round(cover*2.55))
+    p.fillPath(shape, body)
+    width = card.fill_width()
+    if width:
+        p.save()
+        p.setClipRect(0, 0, width, card.height())
+        tint.setAlpha(96 if card._tone == "blue" else 45)
+        p.fillPath(shape, tint)
+        p.restore()
+    gleam = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+    for at, alpha in ((0, 118), (.18, 54), (.46, 9), (1, 0)):
+        gleam.setColorAt(at, QColor(226, 246, 255, alpha))
+    p.fillPath(shape, gleam)
+    if 0 < width < card.width():
+        p.save()
+        p.setClipPath(shape)
+        p.fillRect(0, card.height()-4, width, 3, QColor(125, 232, 255, 195) if dark else QColor(0, 99, 149, 190))
+        p.restore()
+    edge = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+    edge.setColorAt(0, QColor(255, 255, 255, 220))
+    edge.setColorAt(1, QColor(196, 230, 255, 155) if dark else QColor(56, 121, 165, 165))
+    p.setPen(QPen(edge, 1.25))
+    p.drawPath(shape)
+    p.end()
