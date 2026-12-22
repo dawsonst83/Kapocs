@@ -220,11 +220,13 @@ def button_colors(dark, hover):
 @lru_cache(maxsize=8)
 def button_style(dark, solid, local=False):
     """Qt-stíluslap a feliratos és eszköztárgombokhoz."""
-    def surface(colors):
+    from .felulet import alpha as surface_alpha
+
+    def surface(colors, opacity):
         stops = []
         for pos, rgb in zip(STOPS, colors.split()):
             c = QColor('#' + rgb)
-            alpha = 249 if solid else 213
+            alpha = 249 if solid else surface_alpha("buttons", opacity)
             stops.append(f"stop:{pos} rgba({c.red()},{c.green()},{c.blue()},{alpha})")
         return "qlineargradient(x1:0,y1:0,x2:0,y2:1," + ",".join(stops) + ")"
 
@@ -234,10 +236,10 @@ def button_style(dark, solid, local=False):
     else:
         ink, muted, focus = "#102f46", "#536777", "#07568e"
         off = "rgba(210,225,236,190)"
-    normal = surface(button_colors(dark, False))
-    hover = surface(button_colors(dark, True))
-    active = surface(ACTIVE)
-    down = surface("14324e 0b3d58 104862 14516b 1c6380 50a1b3")
+    normal = surface(button_colors(dark, False), 76)
+    hover = surface(button_colors(dark, True), 115)
+    active = surface(ACTIVE, 186)
+    down = surface("14324e 0b3d58 104862 14516b 1c6380 50a1b3", 205)
     css = f"""
     QPushButton, QToolButton {{
         background: {normal}; color: {ink}; border-radius: 10px;

@@ -836,6 +836,15 @@ def lucide_icon(name: str, color: str = "#232629", px: int = 48, width: float = 
     return QIcon(pm) if pm is not None else QIcon()
 
 
+def header_icon(name: str, color: str, px: int) -> QIcon:
+    """A fejléc üveggombján elég egyetlen, kontrasztos vonalrajz."""
+    if icon_style() != "liquid":
+        return lucide_icon(name, color, px)
+    ink = "#FFFFFF" if on_dark() else "#102F46"
+    pm = lucide_pixmap(name, px, ink, 2.2, raw=True)
+    return QIcon(pm) if pm is not None else QIcon()
+
+
 def badge_lucide(name: str, bg: str, shape: str = "circle", fallback=None) -> QIcon:
     """Színes kör vagy lekerekített négyzet, benne fehér Lucide jellel (a bal sávhoz)."""
     if icon_style() == "liquid":
@@ -926,6 +935,32 @@ _RIM = {"on": False}
 def set_glass_rim(flag: bool):
     """Egyszínű üvegnél a kártyák pereme is megcsillan, mint az ikonoké."""
     _RIM["on"] = bool(flag)
+
+
+def paint_bar_rim(widget, rect):
+    """A fejléc és az oldalsáv pereme gyenge csillogásnál is látszik."""
+    from PyQt6.QtGui import QLinearGradient
+    if rect.width() < 8 or rect.height() < 8:
+        return
+    p = QPainter(widget)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    edge = QLinearGradient(rect.topLeft(), rect.bottomRight())
+    edge.setColorAt(0, QColor(255, 255, 255, 238))
+    edge.setColorAt(.45, QColor(183, 234, 255, 135))
+    edge.setColorAt(.74, QColor(100, 189, 225, 160))
+    edge.setColorAt(1, QColor(235, 255, 255, 225))
+    p.setPen(QPen(QColor(192, 239, 255, 38), 3))
+    p.drawRoundedRect(rect.adjusted(2.5, 2.5, -2.5, -2.5), 11.5, 11.5)
+    if widget.underMouse() and getattr(widget, "follow_light", False):
+        from PyQt6.QtGui import QCursor, QRadialGradient
+        glow = QRadialGradient(widget.mapFromGlobal(QCursor.pos()).toPointF(), 106)
+        glow.setColorAt(0, QColor(241, 255, 255, 240))
+        glow.setColorAt(1, QColor(90, 231, 255, 0))
+        p.setPen(QPen(glow, 4))
+        p.drawRoundedRect(rect.adjusted(2, 2, -2, -2), 12, 12)
+    p.setPen(QPen(edge, 1.5))
+    p.drawRoundedRect(rect.adjusted(.9, .9, -.9, -.9), 13.1, 13.1)
+    p.end()
 
 
 def paint_glass_rim(widget, radius: float = 14, inner=False):

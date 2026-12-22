@@ -99,6 +99,11 @@ def home_style(glass: bool, dark: bool = None, theme="", inner=False) -> str:
         border = "rgba(255,255,255,70)" if dark else "rgba(255,255,255,215)"
         muted = "#d6deef" if dark else "#374466"
         blue, green, pink = ("#75ebff", "#8ff9ca", "#ffc2eb") if dark else ("#00517a", "#075c4f", "#86275a")
+    if glass and bg != "transparent":
+        import re
+        from .felulet import alpha
+        bg = re.sub(r"(rgba\([^)]*,\s*)(\d+)(\))",
+                    lambda m: m[1] + str(alpha("cards", int(m[2]))) + m[3], bg)
     return (f"QFrame#hcard {{ background: {bg}; border: 1px solid {border}; border-radius: 14px; }}"
             "QFrame#hcard QLabel { background: transparent; }"
             f"QFrame#pchip {{ background: {bg}; border: 1px solid {border}; border-radius: 12px; }}"

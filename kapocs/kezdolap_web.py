@@ -51,7 +51,7 @@ def add_split_ratio_menu(menu, card):
         a = sub.addAction(f"{pct}% kártya / {100 - pct}% oldal")
         a.setCheckable(True)
         a.setChecked(cur_pct == pct)
-        a.triggered.connect(lambda _=False, p=pct: card._set(panel_pct=p))
+        a.triggered.connect(lambda _=False, p=pct: card._set(panel_pct=p, resize_home=True))
     sub.addSeparator()
     custom = sub.addAction(
         f"Egyéni ({cur_pct}%)…" if cur_pct not in PANEL_PCT_PRESETS else "Egyéni (%)…")
@@ -381,6 +381,7 @@ class CardTabs(QStackedWidget):
 class WebCard(HCard):
     """Egy weboldal a Kezdőlapon. Jelzések: changed(dict) – beállítás változott; remove_requested(id)."""
     changed = pyqtSignal(dict)
+    home_width_requested = pyqtSignal(str, int)
     remove_requested = pyqtSignal(str)
     download_requested = pyqtSignal(object)
     video_requested = pyqtSignal(str)
@@ -905,10 +906,12 @@ class WebCard(HCard):
         else:
             self.timer.stop()
 
-    def _set(self, **kw):
+    def _set(self, *, resize_home=False, **kw):
         url_changed = "url" in kw and kw["url"] != self.data["url"]
         self.data.update(kw)
         self.apply()
+        if resize_home and not self.in_panel:
+            self.home_width_requested.emit(self.data["id"], self.data["panel_pct"])
         if url_changed:
             self.start_url, self.start_replaced = "", False
         if url_changed and self.firefox_mode:
@@ -1006,13 +1009,13 @@ class WebCard(HCard):
             "(A fennmaradó rész a bal oldali oldalé.)",
             cur, PANEL_PCT_RANGE[0], PANEL_PCT_RANGE[1], 1)
         if ok:
-            self._set(panel_pct=pct)
+            self._set(panel_pct=pct, resize_home=True)
 
     def edit(self):
         r = ask_webcard(self.window(), self.data["url"], self.data["title"],
                         "Weblap kártya módosítása", self.data.get("panel_pct", PANEL_PCT_DEFAULT))
         if r:
-            self._set(url=r[0], title=r[1], panel_pct=r[2])
+            self._set(url=r[0], title=r[1], panel_pct=r[2], resize_home=r[2] != self.data.get("panel_pct"))
 
     def _remove(self):
         if confirm(self.window(), f"Törlöd a(z) „{self.data['title']}” weblap kártyát a Kezdőlapról?"):

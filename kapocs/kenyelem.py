@@ -47,7 +47,8 @@ def profiles(form):
         name = name.strip()[:60]
         if not ok or not name:
             return
-        form.saved_glass[name] = dict(shade=form.glass_shade.value(), clear=form.glass_clear.value(),
+        form.saved_glass[name] = dict(ui={k: v.value() for k, v in form.ui_sliders.items()},
+            shade=form.glass_shade.value(), clear=form.glass_clear.value(),
             tint=form.own_tint, strength=form.tint_strength.value(), pane=form.pane_clear.value(),
             folder=form.folder_color_box.currentData(), ink=dict(form.ink),
             effect=form.effects.effects.checkedId(), speed=form.effects.speeds.checkedId(),
@@ -60,6 +61,9 @@ def profiles(form):
         d = form.saved_glass.get(combo.currentText())
         if not d:
             return
+        for key, value in d.get("ui", {}).items():
+            if key in form.ui_sliders:
+                form.ui_sliders[key].setValue(value)
         form.glass.setChecked(d["glass"])
         form.glass_shade.setValue(d["shade"])
         form.glass_clear.setValue(d["clear"])

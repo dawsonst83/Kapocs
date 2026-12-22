@@ -105,12 +105,15 @@ def test_theme_roundtrip(shared_ctrl, monkeypatch):
     panel = next(g for g in form.findChildren(QGroupBox) if g.title() == "Saját üvegtémák")
     save, load, remove = panel.findChildren(QPushButton)
     form.glass_shade.setValue(28)
+    form.ui_sliders["motion"].setValue(150)
     form.pick_folder_color("#aa55ff")
     save.click()
     form.glass_shade.setValue(76)
+    form.ui_sliders["motion"].setValue(100)
     form.pick_folder_color("#bb66ff")
     load.click()
     assert form.glass_shade.value() == 28 and form.folder_color_box.currentData() == "#aa55ff"
+    assert form.ui_sliders["motion"].value() == 150
     remove.click()
     assert "Színes" not in form.saved_glass
     form.reject()

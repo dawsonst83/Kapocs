@@ -14,7 +14,7 @@ DEFAULT_AREA = "szabad"
 def add_pause_button(page, runtime, *, live_page=False):
     from PyQt6.QtCore import QTimer
     from PyQt6.QtWidgets import QToolButton
-    from ..common import lucide_icon
+    from ..common import header_icon
     from ..kezdolap import _hdr_icon_color
     from .szunet import is_paused, set_paused
 
@@ -35,7 +35,7 @@ def add_pause_button(page, runtime, *, live_page=False):
             elif not page.timer.isActive():
                 page.tick()
                 page.timer.start(2000)
-        button.setIcon(lucide_icon("play" if paused else "pause", _hdr_icon_color(), 40))   # mint a többi fejlécikon
+        button.setIcon(header_icon("play" if paused else "pause", _hdr_icon_color(), 40))   # mint a többi fejlécikon
         button.setToolTip(label)
         button.setAccessibleName(label)
 

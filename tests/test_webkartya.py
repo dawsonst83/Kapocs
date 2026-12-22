@@ -70,6 +70,7 @@ def test_tobb_weblap_kartya_a_kezdolapon(ctrl_home):
     p30 = next(act for act in split_act.menu().actions() if act.text().startswith("30%"))
     p30.trigger()
     assert a.data["panel_pct"] == 30
+    assert h.dash.web_widths[ida] == round(h.dash.width() * .30)
     assert {d["id"]: d for d in load_webcards(st)}[ida]["panel_pct"] == 30
     h.edit_btn.setChecked(False)
     # törlés

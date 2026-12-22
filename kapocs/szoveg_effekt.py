@@ -4,6 +4,7 @@ import math
 import os
 import random
 
+from . import felulet
 from PyQt6 import sip
 from PyQt6.QtCore import QElapsedTimer, QPoint, QRect, QRectF, Qt, QTimer
 from PyQt6.QtGui import QColor, QPainter
@@ -42,7 +43,7 @@ class _Torn(QWidget):
         self.timer.start()
 
     def _tick(self):
-        now = self.clock.elapsed()
+        now = self.clock.elapsed() * felulet.speed()
         self.q = min(1.0, now / DURATION_MS)
         if now - self.seeded >= RESEED_MS:
             self.seeded = now

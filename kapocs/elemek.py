@@ -291,7 +291,7 @@ class SideButton(QToolButton):
         else:
             colors = (("#c4faff", "#4386a8", "#104465", "#65bddd") if dark else
                       ("#ffffff", "#d0f1ff", "#8acbea", "#edffff"))
-            alpha = 119 if hot else 76
+            alpha = 144 if hot else 76
         for pos, rgb, extra in zip((0, .13, .86, 1), colors, (63, 12, 0, 29)):
             color = QColor(rgb)
             color.setAlpha(min(255, alpha + extra))

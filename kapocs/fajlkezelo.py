@@ -11,6 +11,7 @@ from .tavoli import *  # noqa: F401,F403
 from .kozeli import *  # noqa: F401,F403
 
 from configparser import ConfigParser, Error as ConfigError
+from . import felulet
 from PyQt6.QtCore import QMimeDatabase, QSortFilterProxyModel
 from PyQt6.QtWidgets import QStyledItemDelegate, QStyle, QStyleOptionViewItem  # noqa: E402
 from PyQt6.QtGui import QTextLayout, QTextOption, QPalette  # noqa: E402
@@ -51,6 +52,7 @@ class IconNameDelegate(QStyledItemDelegate):
         if self.glint and icon_style() == "liquid":
             self.flash.stop()
             self.hovered = self.parent().visualRect(index)
+            self.flash.setDuration(felulet.duration(510))
             self.flash.start()
 
     def helpEvent(self, event, view, option, index):
@@ -916,6 +918,7 @@ class FolderTreePanel(QFrame):
         self.anim.stop()
         self.anim.setStartValue(self._w)
         self.anim.setEndValue(self.WIDE if wide else self.NARROW)
+        self.anim.setDuration(felulet.duration(190))
         self.anim.start()
 
     def enterEvent(self, e):

@@ -7,12 +7,13 @@ from pathlib import Path
 
 from . import biztonsag as security
 from .common import DATA_DIR
+from .felulet import KEYS as UI_KEYS
 
-THEME = ("glass/clear", "glass/shade", "glass/theme", "glass/page_text", "glass/page_icon",
+THEME = UI_KEYS + ("glass/clear", "glass/shade", "glass/theme", "glass/page_text", "glass/page_icon",
          "glass/page_tint", "glass/page_strength", "glass/icon_style", "glass/folder_color", "glass/desktop_prism",
          "glass/text_color", "glass/icon_color", "glass/page_pane", "glass/pane_color",
          "glass/pane_strength", "glass/pane_clear", "glass/blur", "look/mode", "opt/glass", "extra/dynamic", "extra/rim", "extra/lift")
-DESK = ("home/layout",) + tuple("home/" + mode + "_card_positions" + suffix
+DESK = ("home/layout", "desktop/quick_width", "workspace/ratios") + tuple("home/" + mode + "_card_positions" + suffix
                                 for mode in ("desktop", "window") for suffix in ("", "_pinned", "_moved"))
 # Csak megjelenítés és kezelőfelület. A jogosultságok és a hitelesítés nem állíthatók vissza profillal.
 HISTORY = THEME + DESK + ("opt/fancy_charts", "opt/side_expand", "opt/start_home",

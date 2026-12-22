@@ -9,7 +9,7 @@ from kapocs.kezdolap_hutes import _CoolerControlController
 from kapocs.kezdolap_openrgb import OpenRGBCard
 
 
-def paint_desktop_glass(widget, glass):
+def paint_desktop_glass(widget, glass, layer="cards"):
     rect = QRectF(widget.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
     if rect.isEmpty():
         return
@@ -23,7 +23,15 @@ def paint_desktop_glass(widget, glass):
         if desktop_prism():
             gradient = QLinearGradient(rect.topLeft(), rect.bottomRight())
             gradient.setStops(prism_stops())
-        painter.setBrush(crystal_fill(gradient))
+        from kapocs.felulet import alpha
+        brush = crystal_fill(gradient)
+        if isinstance(brush, QColor):
+            brush.setAlpha(alpha(layer, brush.alpha()))
+        else:
+            for pos, color in brush.stops():
+                color.setAlpha(alpha(layer, color.alpha()))
+                brush.setColorAt(pos, color)
+        painter.setBrush(brush)
     else:
         painter.setBrush(widget.palette().base())
     border = QColor(255, 255, 255, 110 if dark else 225)

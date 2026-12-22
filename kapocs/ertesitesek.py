@@ -11,7 +11,7 @@ from PyQt6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen
 from PyQt6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu, QPushButton,
                              QToolButton, QVBoxLayout, QWidget, QWidgetAction)
 
-from .common import HEADER_BUTTON, HEADER_ICON, lucide_icon
+from .common import HEADER_BUTTON, HEADER_ICON, header_icon
 from .turbo import is_turbo
 
 DND_KEY = "notices/dnd"
@@ -95,7 +95,7 @@ class NoticeButton(QToolButton):
     def sync(self):
         quiet = self.center.quiet
         self.setChecked(quiet)
-        self.setIcon(lucide_icon("bell-off" if quiet else "bell", "#FFFFFF" if quiet else self.color, 64))
+        self.setIcon(header_icon("bell-off" if quiet else "bell", "#FFFFFF" if quiet else self.color, 64))
         count = self.center.unseen
         self.update()
         self.setToolTip(("Ne zavarjanak: az értesítések nem ugranak fel." if quiet else "Értesítések")

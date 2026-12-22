@@ -1,11 +1,12 @@
 """A kattintható asztal kompakt kártyanézetei."""
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QRectF, Qt
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import QBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 
 from kapocs import kezdolap_racs
 from kapocs.kezdolap import HomePage
+from kapocs.common import icon_style, paint_bar_rim
 from .kompakt_vezerlok import paint_desktop_glass
 
 
@@ -13,12 +14,16 @@ class DesktopHeaderGlass(QWidget):
     def __init__(self, ctrl):
         super().__init__()
         self.ctrl = ctrl
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 8, 12, 8)
         layout.setSpacing(6)
 
     def paintEvent(self, event):
-        paint_desktop_glass(self, self.ctrl.opt("glass", True))
+        glass = self.ctrl.opt("glass", True)
+        paint_desktop_glass(self, glass, "bars")
+        if glass and icon_style() == "liquid":
+            paint_bar_rim(self, QRectF(self.rect()))
 
 
 class DesktopHomePage(HomePage):

@@ -14,12 +14,13 @@ from .video import *  # noqa: F401,F403
 
 from urllib.parse import unquote as _unquote
 from PyQt6.QtCore import QPointF, QRectF
-from PyQt6.QtGui import QPainterPath
+from PyQt6.QtGui import QFont, QPainterPath
 from PyQt6.QtWidgets import QBoxLayout, QSizePolicy
 
 from .atvitel_stilus import _GLASS, accent, base_style, glass_fill, ink, panel, themed, translate
 from .letoltes_vezerlok import DownloadGrid, DownloadTools, category, folded_width, sorted_folder, type_folder
 from .tarhely_nev import provider
+from . import felulet
 from .letoltes_uveg import CardGlass, paint_card
 from .letoltes_statisztika import DownloadSpeedChart, DownloadStatistics, download_status
 from PyQt6.QtNetwork import (QNetworkAccessManager, QNetworkRequest, QNetworkReply,  # noqa: E402
@@ -1265,10 +1266,15 @@ class DownloadBarLabel(QLabel):
             painter.drawText(rect, int(self.alignment()), text)
             return
         if icon_style() == "liquid":
-            dark = on_dark()
-            painter.setPen(QColor(0, 10, 25, 180) if dark else QColor(255, 255, 255, 185))
-            painter.drawText(rect.translated(0, 1), int(self.alignment()), text)
-            painter.setPen(QColor("#f7fcff" if dark else "#102f46"))
+            if self is card.title and card._tone == "green" and card.item.state != "error":
+                painter.setPen(QPen(QColor("#64ffb7" if on_dark() else "#007449"), 2.4))
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+                y = rect.center().y()
+                painter.drawLine(1, y, 5, y + 4)
+                painter.drawLine(5, y + 4, 14, y - 5)
+                rect.adjust(20, 0, 0, 0)
+                text = self.fontMetrics().elidedText(self.text(), self.elide, max(0, rect.width()))
+            painter.setPen(QColor("#ffffff" if on_dark() else "#061b2b"))
             painter.drawText(rect, int(self.alignment()), text)
             return
         # a kitöltés széle a szövegen is átmehet: a két oldalán külön, a háttérhez illő színnel
@@ -1326,12 +1332,12 @@ class DownloadCard(QFrame):
         card_frame(self)
         self.page, self.item, self._tone = page, item, "blue"
         lay = QVBoxLayout(self)
-        lay.setSpacing(5)
         liquid = icon_style() == "liquid"
+        lay.setSpacing(2 if liquid else 5)
         frame_style = self.styleSheet()
         themed(self, lambda: "QFrame#card {background:transparent; border:none;}" if icon_style() == "liquid" else frame_style)
         if liquid:
-            lay.setContentsMargins(15, 11, 15, 11)
+            lay.setContentsMargins(15, 5, 15, 5)
         else:
             lay.setContentsMargins(11, 7, 11, 7)
         self.head = head = QHBoxLayout()
@@ -1353,9 +1359,16 @@ class DownloadCard(QFrame):
         self.actions = actions = QHBoxLayout()
         actions.setSpacing(4)
         self.bar = DownloadProgress(self)
+        self.shine = QTimer(self, interval=50)
+        self.shine.timeout.connect(self._shine_frame)
         self.info = DownloadBarLabel(Qt.AlignmentFlag.AlignLeft, Qt.TextElideMode.ElideRight)      # a gombok előtt, kisebb betűvel
         small = self.info.font()
-        small.setPixelSize(11)
+        if liquid:
+            small.setPixelSize(max(14, self.fontMetrics().ascent()))
+            small.setWeight(QFont.Weight.Medium)
+            self.detail.setFont(small)
+        else:
+            small.setPixelSize(11)
         self.info.setFont(small)
         self.info.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         actions.addWidget(self.info, 1)
@@ -1365,7 +1378,7 @@ class DownloadCard(QFrame):
         self.folder_btn.clicked.connect(self._folder)
         self.close_btn = QPushButton("Mégse")
         self.close_btn.clicked.connect(self._close)
-        button_height = 31 if liquid else 27
+        button_height = 27
         button_width = max(self.pause_btn.fontMetrics().horizontalAdvance(label)
                            for label in ("Megnyitás", "Folytatás", "Leállítás")) + 32
         for button in (self.pause_btn, self.folder_btn, self.close_btn):
@@ -1403,10 +1416,12 @@ class DownloadCard(QFrame):
     @staticmethod
     def _badge_css(text):
         hue = {"Torrent": "179,110,32", "Videó": "121,87,177"}.get(text, "30,120,168")
-        return (f"QLabel {{color:white; border:1px solid rgba(232,246,255,177);"
+        ink = "#ffffff" if on_dark() else "#061b2b"
+        base = "20,40,58,145" if on_dark() else "235,248,255,90"
+        return (f"QLabel {{color:{ink}; border:1px solid rgba(232,246,255,177);"
                 f"border-radius:9px; background:qlineargradient("
-                f"x1:0,y1:0,x2:0,y2:1,stop:0 rgba(248,249,255,168),stop:.32 rgba({hue},218),"
-                "stop:1 rgba(20,40,58,214)); font-size:12px;}")
+                f"x1:0,y1:0,x2:0,y2:1,stop:0 rgba(248,249,255,85),stop:.32 rgba({hue},115),"
+                f"stop:1 rgba({base})); font-size:12px; font-weight:600;}}")
 
     # --- a kártya maga a folyamatjelző
     def colors(self):
@@ -1418,6 +1433,8 @@ class DownloadCard(QFrame):
 
     def paintEvent(self, event):
         if icon_style() == "liquid":
+            if not self.shine.isActive() and self._can_shine():
+                self.shine.start()
             paint_card(self, on_dark())
             return
         painter = QPainter(self)
@@ -1542,6 +1559,18 @@ class DownloadCard(QFrame):
         self.close_btn.setText("Törlés" if d.finished else "Mégse")
         self.close_btn.setToolTip("Törlés a listából (a fájl megmarad)" if d.finished
                                   else "A letöltés megszakítása")
+
+    def _shine_frame(self):
+        if not self._can_shine():
+            self.shine.stop()
+            return
+        self.update(max(0, self.fill_width() - 34), 0, 35, self.height())
+
+    def _can_shine(self):
+        return (self.isVisible() and not self.visibleRegion().isEmpty() and icon_style() == "liquid"
+                and self.item.state == "running"
+                and self._tone == "blue" and 0 < self.fill_width() < self.width()
+                and not felulet.quiet_motion())
 
     def _progress_style(self, done):
         warning = self.item.state in ("error", "waiting")

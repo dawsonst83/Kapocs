@@ -28,6 +28,7 @@ from .router import RouterPage, ROUTER_COLOR  # noqa: F401
 from .porszivo_oldal import VacuumPage
 from .ebresztes import mac_for  # noqa: F401
 
+from . import felulet
 from PyQt6.QtGui import QLinearGradient, QRadialGradient as _QRadialGradient
 from PyQt6.QtCore import QPointF as _QPointF
 from PyQt6.QtCore import QVariantAnimation, QEasingCurve, QEvent
@@ -207,6 +208,7 @@ class GlassSidebar(QWidget):
         super().__init__(parent)
         self.glass = False
         self.setAutoFillBackground(True)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
 
     def set_glass(self, enabled):
         self.glass = enabled
@@ -241,11 +243,21 @@ class GlassSidebar(QWidget):
         border = QColor(230, 240, 255, 110 if dark else 210)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for offset in (3, 2, 1):
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(QColor(0, 12, 27, 10 * (4 - offset)), 1.5))
+            painter.drawRoundedRect(rect.adjusted(-offset, -offset + 2, offset, offset + 2), 14 + offset, 14 + offset)
+        for pos, color in gradient.stops():
+            color.setAlpha(felulet.alpha("bars", color.alpha()))
+            gradient.setColorAt(pos, color)
         painter.setBrush(gradient)
         painter.setPen(Qt.PenStyle.NoPen if crystal()["strength"] > 0 else QPen(border, 1.4))
         painter.drawRoundedRect(rect, 14, 14)
         painter.end()
-        paint_crystal(self, rect.adjusted(-0.5, -0.5, 0.5, 0.5))
+        outer = rect.adjusted(-0.5, -0.5, 0.5, 0.5)
+        paint_crystal(self, outer)
+        if icon_style() == "liquid":
+            paint_bar_rim(self, outer)
 
 
 def glass_qss(dark: bool) -> str:
@@ -919,14 +931,16 @@ class MainWindow(QMainWindow):
         (csillogas.py). Sötét témában a kártyák színe marad, a fill csak a kinyitott bal sávé."""
         set_prism_ink()
         if desktop_prism():
-            if self.settings.value("extra/dynamic", False, type=bool):
+            if self.settings.value("extra/dynamic", True, type=bool):
                 if self._backdrop is None:
                     self._backdrop = csillogas.Backdrop(kde_wallpaper, self)
                     self._backdrop.changed.connect(self.apply_glass)
                 samples = self._backdrop.get()
                 if samples:
                     from .extrak import light_ink
-                    set_prism_ink(light_ink(samples, prism_stops()[1][1]))
+                    fill = QColor(prism_stops()[1][1])
+                    fill.setAlpha(felulet.alpha("cards", fill.alpha()))
+                    set_prism_ink(light_ink(samples, fill))
             set_crystal(.26, False, prism_stops()[1][1], framed=hasattr(self, "desktop_page_frame"))
             return
         if not on or page_pane() or not glass_clear():
@@ -977,7 +991,7 @@ class MainWindow(QMainWindow):
         self.side.update()
         self.home_page.apply_style(on)
         from .extrak import text_shadows
-        text_shadows(self.home_page, desktop_prism() and st.value("extra/dynamic", False, type=bool), on_dark())
+        text_shadows(self.home_page, desktop_prism() and st.value("extra/dynamic", True, type=bool), on_dark())
         self.web_panel.apply_style(on)
         if getattr(self, "_quick_windows", None) is not None:
             self._quick_windows.show_frame()
@@ -1302,6 +1316,7 @@ class MainWindow(QMainWindow):
         self.side_anim.stop()
         self.side_anim.setStartValue(self.side.width())
         self.side_anim.setEndValue(SIDE_WIDE if wide else SIDE_NARROW)
+        self.side_anim.setDuration(felulet.duration(190))
         self.side_anim.start()
 
     def _set_side_width(self, w: int):
@@ -1330,6 +1345,9 @@ class MainWindow(QMainWindow):
             self._quick_windows.show_frame()
         if locked:
             self.lock_screen.setGeometry(self.central.rect())
+            manager = getattr(self, "_quick_windows", None)
+            if manager is not None:
+                manager.preview.clear()
             self.lock_screen.show()
             self.lock_screen.raise_()
         else:

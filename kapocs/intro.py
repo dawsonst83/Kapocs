@@ -17,6 +17,7 @@ import threading
 import time
 import wave
 
+from . import felulet
 from PyQt6.QtCore import Qt, QTimer, QRectF, QElapsedTimer
 from PyQt6.QtGui import QPainter
 from PyQt6.QtWidgets import QWidget
@@ -96,7 +97,7 @@ class Szetcsuszas(QWidget):
         self.update()
 
     def _tick(self):
-        t = self._clock.elapsed() / 1000
+        t = self._clock.elapsed() * felulet.speed() / 1000
         if t - self._last_seed >= SEED_EVERY:
             self._last_seed = t
             self.strips = make_strips(self.height(), self._rnd)

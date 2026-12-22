@@ -1,4 +1,7 @@
 """A letöltési kártyák közös üvegfelülete és élő előnézete."""
+import time
+
+from . import felulet
 from PyQt6.QtCore import Qt, QRectF, QPoint
 from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QSlider,
@@ -119,6 +122,17 @@ class CardGlass(QFrame):
         p.restore()
 
 
+def progress_color(card):
+    state = getattr(card.item, "state", "")
+    if state == "error":
+        return "#ed414b"
+    if card._tone == "green":
+        return None
+    if state in ("paused", "waiting"):
+        return "#ff9428"
+    return "#00c65b"
+
+
 def paint_card(card, dark):
     options = getattr(card.page, "card_glass", None)
     preset = PRESETS[options.presets.checkedId() if options else 0]
@@ -130,25 +144,43 @@ def paint_card(card, dark):
     shape.addRoundedRect(rect, 14, 14)
     if options:
         options.paint_blur(p, card, shape)
-    tint = QColor("#ec8531" if card._tone == "orange" else preset[1])
+    # A hagyományos kártya „green” állapota a befejezett letöltés.
+    color = progress_color(card)
+    tint = QColor(color or "transparent")
     body = QColor("#041930" if dark else "#f5fbff")
-    body.setAlpha(round(cover*2.55))
+    body.setAlpha(felulet.alpha("cards", round(cover*2.55)))
     p.fillPath(shape, body)
-    width = card.fill_width()
+    width = card.fill_width() if color else 0
     if width:
         p.save()
         p.setClipRect(0, 0, width, card.height())
-        tint.setAlpha(96 if card._tone == "blue" else 45)
+        tint.setAlpha(128)
         p.fillPath(shape, tint)
+        if card.shine.isActive() and card._can_shine():
+            x = width - 32 + 40 * ((time.monotonic() * felulet.speed()) % 1)
+            light = QLinearGradient(x - 7, 0, x + 7, 0)
+            for pos, opacity in ((0, 0), (.5, 170), (1, 0)):
+                light.setColorAt(pos, QColor(230, 255, 249, opacity))
+            p.setClipPath(shape, Qt.ClipOperation.IntersectClip)
+            p.fillRect(max(0, width - 34), 0, 34, card.height(), light)
         p.restore()
+    # Az áttetsző kártyán a háttérkép ne nyelje el az apró feliratokat.
+    veil = QColor("#031528" if dark else "#f5fbff")
+    veil.setAlpha(felulet.alpha("cards", max(0, round((70 - cover) * 1.9))))
+    p.fillPath(shape, veil)
     gleam = QLinearGradient(rect.topLeft(), rect.bottomLeft())
-    for at, alpha in ((0, 118), (.18, 54), (.46, 9), (1, 0)):
+    for at, alpha in ((0, 118), (.18, 24 if dark else 54), (.46, 9), (1, 0)):
         gleam.setColorAt(at, QColor(226, 246, 255, alpha))
     p.fillPath(shape, gleam)
     if 0 < width < card.width():
         p.save()
         p.setClipPath(shape)
-        p.fillRect(0, card.height()-4, width, 3, QColor(125, 232, 255, 195) if dark else QColor(0, 99, 149, 190))
+        p.fillRect(0, card.height()-4, width, 3, tint.lighter(125) if dark else tint.darker(135))
+        p.restore()
+    if color and card.item.state in ("error", "paused", "waiting"):
+        p.save()
+        p.setClipPath(shape)
+        p.fillRect(1, 1, 5, card.height() - 2, QColor(color))
         p.restore()
     edge = QLinearGradient(rect.topLeft(), rect.bottomLeft())
     edge.setColorAt(0, QColor(255, 255, 255, 220))

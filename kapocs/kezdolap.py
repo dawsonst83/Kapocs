@@ -22,6 +22,7 @@ from .kezdolap_programok import *  # noqa: F401,F403
 from .kezdolap_racs import *  # noqa: F401,F403
 from .desktop.szabad_racs import WindowDashboard as DashWidget
 from .kezdolap_web import *  # noqa: F401,F403
+from .common import header_icon
 from .turbo import TurboButton
 from .ertesitesek import NoticeButton
 from .kezdolap_hutes import *  # noqa: F401,F403
@@ -196,7 +197,7 @@ class HomePage(QWidget):
         for icon, tip, action in (("lock", "Zárolás", "lock"), ("log-out", "Kijelentkezés", "logout"),
                                   ("rotate-cw", "Újraindítás", "reboot"), ("power", "Leállítás", "shutdown")):
             b = QToolButton()
-            b.setIcon(lucide_icon(icon, _hdr_icon_color(), 40))
+            b.setIcon(header_icon(icon, _hdr_icon_color(), 40))
             self._hdr_icons.append((b, icon))
             b.setIconSize(QSize(HEADER_ICON, HEADER_ICON))
             b.setFixedSize(HEADER_BUTTON, HEADER_BUTTON)
@@ -216,7 +217,7 @@ class HomePage(QWidget):
         self.turbo_btn.status_changed.connect(self.notice_btn.sync)
         prow.insertWidget(1, self.notice_btn)
         self.edit_btn = QToolButton()
-        self.edit_btn.setIcon(lucide_icon("layout-grid", _hdr_icon_color(), 40))
+        self.edit_btn.setIcon(header_icon("layout-grid", _hdr_icon_color(), 40))
         self._hdr_icons.append((self.edit_btn, "layout-grid"))
         self.edit_btn.setIconSize(QSize(HEADER_ICON, HEADER_ICON))
         self.edit_btn.setFixedSize(HEADER_BUTTON, HEADER_BUTTON)
@@ -720,7 +721,7 @@ class HomePage(QWidget):
         # újra kell rajzolni őket, különben sötét módú (halvány) ikon marad világos háttéren
         color = _hdr_icon_color()
         for b, name in getattr(self, "_hdr_icons", ()):
-            b.setIcon(lucide_icon(name, color, 40))
+            b.setIcon(header_icon(name, color, 40))
         self.turbo_btn.set_color(color)
         self.notice_btn.set_color(color)
         if getattr(self, "header_glass", None) is not None:
@@ -837,6 +838,7 @@ class HomePage(QWidget):
         if download_handler is not None:
             card.download_requested.connect(download_handler)
         card.video_requested.connect(self._download_web_video)
+        card.home_width_requested.connect(self._set_home_web_width)
         card.changed.connect(self._webcard_changed)
         card.remove_requested.connect(self.remove_webcard)
         self.web_cards[data["id"]] = card
@@ -870,6 +872,22 @@ class HomePage(QWidget):
         if r:
             self.add_webcard(*r)
             self.home_scroll.verticalScrollBar().setValue(0)
+
+    def _set_home_web_width(self, cid, pct):
+        """A Kezdőlap a jobb paneltől eltérően pixelben menti a szélességet."""
+        dash = self.dash
+        if cid not in self.web_cards or dash.width() <= 1:
+            return
+        card = self.web_cards[cid]
+        width = max(1, round(dash.width() * pct / 100))
+        x, y = dash.positions.get(cid, (card.x(), card.y()))
+        right = x + dash.web_widths.get(cid, card.width())
+        dash.positions[cid] = (max(0, min(right, dash.width()) - width), y)
+        dash.web_widths[cid] = width
+        if cid in dash.moved:
+            dash.moved.remove(cid)
+        dash.moved.append(cid)
+        dash.save_positions()
 
     def _webcard_changed(self, data: dict):
         self.dash.rename_card(data["id"], data["title"])

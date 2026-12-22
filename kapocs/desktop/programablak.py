@@ -10,6 +10,7 @@ import tempfile
 import time
 import uuid
 
+from .. import felulet
 from PyQt6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer, pyqtClassInfo, pyqtSignal, pyqtSlot
 from PyQt6.QtDBus import QDBusConnection, QDBusMessage
 from PyQt6.QtGui import QColor
@@ -398,12 +399,13 @@ def _unload(name):
     _kwin_call("/Scripting", "org.kde.kwin.Scripting", "unloadScript", name)
 
 
-def _run_script(name, source):
+def _run_script(name, source, *, qml=False):
     try:
         with tempfile.TemporaryDirectory(prefix="kapocs-kwin-") as directory:
-            script = Path(directory) / "main.js"
+            script = Path(directory) / ("main.qml" if qml else "main.js")
             script.write_text(source, encoding="utf-8")
-            reply = _kwin_call("/Scripting", "org.kde.kwin.Scripting", "loadScript", str(script), name)
+            method = "loadDeclarativeScript" if qml else "loadScript"
+            reply = _kwin_call("/Scripting", "org.kde.kwin.Scripting", method, str(script), name)
             args = reply.arguments()
             if reply.type() != QDBusMessage.MessageType.ReplyMessage or not args or args[0] < 0:
                 return False
@@ -568,6 +570,8 @@ class HeaderTab(QToolButton):
             painter.drawRoundedRect(self.rect().adjusted(1, 1, -2, -2), 6, 6)
         else:
             paint_glass_tab(painter, self.rect(), self.isChecked(), self.underMouse())
+        if self.isChecked():
+            painter.fillRect(8, self.height() - 4, self.width() - 16, 3, QColor("#18e6d3"))
         painter.setRenderHint(painter.RenderHint.SmoothPixmapTransform)
         if glass:
             painter.drawPixmap(box, one_color_icon(icon, size.width() * 2, ink))
@@ -621,6 +625,8 @@ class QuickWindows(QObject):
     def __init__(self, window):
         super().__init__(window)
         self.window = window
+        from .elozet import Preview
+        self.preview = Preview(self)
         self.closed = False
         self.entries = {}
         self.active = None
@@ -697,6 +703,13 @@ class QuickWindows(QObject):
 
     def eventFilter(self, receiver, event):
         kind = event.type()
+        if receiver is self.preview.button and kind in (QEvent.Type.Leave, QEvent.Type.Hide,
+                                                       QEvent.Type.MouseButtonPress):
+            self.preview.clear()
+        if kind == QEvent.Type.ToolTip and isinstance(receiver, HeaderTab) and receiver.parent() is self.panel:
+            if self.preview.show(receiver):
+                event.accept()
+                return True
         if kind not in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress):
             return False
         if not isinstance(receiver, QWidget) or receiver.window() is not self.window:
@@ -837,6 +850,7 @@ for (const window of Array.from(workspace.windowList())) {{
         _unload(token)
 
     def close(self):
+        self.preview.clear()
         self.clear_motion()
         self.release_shortcuts()
         self.closed = True
@@ -1109,7 +1123,7 @@ for (const window of Array.from(workspace.windowList()))
 
     def slide_from_right(self, target):
         # Külön időzítő, hogy egy gyors újabb váltás ne hagyja félúton az ablakot.
-        from ..oldalvaltas import SLIDE_MS, slides_enabled
+        from ..oldalvaltas import TAB_SLIDE_MS, slides_enabled
         if self.window.ctrl.locked or self.frame_pane is None or not slides_enabled(self.window.ctrl.settings):
             return
         pane = self.frame_pane.adjusted(FRAME, FRAME, -FRAME, -FRAME)
@@ -1150,7 +1164,7 @@ if (win && win.moveable && !win.fullScreen && !win.minimized && typeof QTimer !=
                 timer.stop();
                 return;
             }}
-            const t = Math.max(0, Math.min(1, (Date.now() - start) / {SLIDE_MS}));
+            const t = Math.max(0, Math.min(1, (Date.now() - start) / {felulet.duration(TAB_SLIDE_MS)}));
             x = left + Math.round(distance * (1 - t * t * (3 - 2 * t)));
             win.frameGeometry = {{x:x, y:y, width:width, height:height}};
             if (t >= 1) timer.stop();

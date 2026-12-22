@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 
+from . import felulet
 from PyQt6.QtCore import QElapsedTimer, QEvent, QPoint, QPointF, QRect, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QTransform, QRegion
 from PyQt6.QtWidgets import QTreeView, QWidget
@@ -482,7 +483,7 @@ class Uvegtores(QWidget):
         return w
 
     def _tick(self):
-        now = self._clock.elapsed() / 1000
+        now = self._clock.elapsed() * felulet.speed() / 1000
         for g in self.glasses:
             g.t = max(0, now - g.delay) * self.speed
         if now >= self.length:

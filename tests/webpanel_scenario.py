@@ -64,10 +64,10 @@ def test_web_panel(ctrl_home, monkeypatch):
         p.choose(p.choices.findData(bi))
         assert p.card is b and b.isVisible()
         assert p.slide is not None
-        p.slide.setCurrentTime(200)
+        p.slide.setCurrentTime(p.slide.duration() // 2)
         assert b.x() > p.slide.endValue().x()
         assert b.y() == p.slide.endValue().y()
-        p.slide.setCurrentTime(540)
+        p.slide.setCurrentTime(p.slide.duration())
         assert b.pos() == p.slide.endValue()
         # Osztott nézet arányának %-os állítása (kártya ⋯ menü és közvetlen _set)
         w.resize(1600, 800)
@@ -83,6 +83,17 @@ def test_web_panel(ctrl_home, monkeypatch):
         QTest.qWait(70)
         assert (row.stretch(row.indexOf(w.stack)), row.stretch(row.indexOf(p))) == (35, 65)
         assert p.width() > w.stack.width()
+        from PyQt6.QtCore import QPoint
+        handle = p.handle
+        assert handle.isVisible()
+        origin = handle.rect().center()
+        QTest.mousePress(handle, Qt.MouseButton.LeftButton, pos=origin)
+        QTest.mouseMove(handle, origin + QPoint(140, 0))
+        assert b.data["panel_pct"] == 65
+        QTest.mouseRelease(handle, Qt.MouseButton.LeftButton,
+                           pos=origin)
+        assert 20 <= b.data["panel_pct"] < 65
+        assert row.stretch(row.indexOf(p)) == b.data["panel_pct"]
         h.remove_webcard(bi)
         assert p.card is a
         w.select(w.home_index)

@@ -587,13 +587,13 @@ def test_right_slide(app, monkeypatch, tmp_path):
         var workspace={windowList:function(){return [w];}};
     """ + script)
     assert not result.isError(), result.toString()
-    from kapocs.oldalvaltas import SLIDE_MS, smooth
-    assert SLIDE_MS == 540
+    from kapocs.oldalvaltas import TAB_SLIDE_MS, smooth
+    assert 0 < TAB_SLIDE_MS <= 200
     assert engine.evaluate("w.frameGeometry.x").toInt() == 1600
-    for ms in sorted({*range(16, SLIDE_MS, 16), 270, 540}):
+    for ms in sorted({*range(16, TAB_SLIDE_MS, 16), TAB_SLIDE_MS // 2, TAB_SLIDE_MS}):
         current = engine.evaluate(f"clock={ms}; tick(); w.frameGeometry.x").toInt()
         assert engine.evaluate("w.frameGeometry.y").toInt() == 100
-        assert abs(current - (800 + 800 * (1 - smooth(ms / SLIDE_MS)))) <= 0.51
+        assert abs(current - (800 + 800 * (1 - smooth(ms / TAB_SLIDE_MS)))) <= 0.51
     assert current == 800
     # Új váltás, az ablakkezelő közben levágja az eltolást.
     result = engine.evaluate("(function() {" + script + "})();")

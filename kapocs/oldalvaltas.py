@@ -1,5 +1,6 @@
 """Felfelé lapozás a bal oldalsáv belső oldalain."""
 
+from . import felulet
 from PyQt6 import sip
 from PyQt6.QtCore import QElapsedTimer, QRectF, Qt, QTimer
 from PyQt6.QtGui import QColor, QLinearGradient, QPainter
@@ -9,6 +10,7 @@ from .prizma_inditas import smooth, snapshot
 
 
 SLIDE_MS = 540
+TAB_SLIDE_MS = 160
 
 
 class Slide(QWidget):
@@ -34,7 +36,7 @@ class Slide(QWidget):
         if self.stack.currentWidget() is not self.page or not self.stack.isVisible():
             self.stop()
             return
-        self.frame(self.elapsed.elapsed() / 1000)
+        self.frame(self.elapsed.elapsed() * felulet.speed() / 1000)
 
     def frame(self, t):
         if t >= 1.15:

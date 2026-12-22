@@ -1,4 +1,5 @@
 """Ikonhoz igazított névsáv és a lista felett kibomló teljes fájlnév."""
+from . import felulet
 from PyQt6.QtCore import QEvent, QRect, QSize, Qt, QPropertyAnimation, QEasingCurve
 from PyQt6.QtGui import QPainter, QColor
 from PyQt6.QtWidgets import QWidget
@@ -111,6 +112,7 @@ class FullName(QWidget):
             self.raise_()
             self.animation.setStartValue(strip)
             self.animation.setEndValue(self.target)
+            self.animation.setDuration(felulet.duration(145))
             self.animation.start()
         return False
 

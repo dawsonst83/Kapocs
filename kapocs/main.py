@@ -57,6 +57,8 @@ class Controller:
         self.notification_page = None
         self.settings = QSettings(APP_ID, APP_ID)
         protect_settings(self.settings)
+        from . import felulet
+        felulet.load(self.settings)
         set_icon_style(self.settings.value(ICON_STYLE_KEY, "liquid"))     # az ikonok már ezzel a stílussal készülnek
         _art.set_folder_color(self.settings.value(_art.FOLDER_KEY, _art.COLORS[0][1]))
         load_page_look(self.settings)
@@ -968,6 +970,8 @@ class Controller:
         load_page_look(self.settings)
         set_icon_style(self.settings.value(ICON_STYLE_KEY, "liquid"))
         _art.set_folder_color(self.settings.value(_art.FOLDER_KEY, _art.COLORS[0][1]))
+        from . import felulet
+        felulet.load(self.settings)
         from .folyekony_uveg import install_controls
         install_controls(self.app)
         self.app.setStyleSheet(button_qss(dark))         # türkiz gombok mindenhol

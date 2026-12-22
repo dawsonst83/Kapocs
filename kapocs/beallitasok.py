@@ -319,6 +319,8 @@ class SettingsDialog(QDialog):
         self.clear_row.setEnabled(self.glass.isChecked())
         self.glass.toggled.connect(self.clear_row.setEnabled)
         v.addWidget(self.clear_row)
+        from . import felulet
+        self.ui_sliders = felulet.controls(ctrl.settings, v)
         self._shade_timer = QTimer(self, singleShot=True, interval=60)
         self._shade_timer.timeout.connect(
             lambda: self._preview_glass(self.glass_shade.value(), self.glass_clear.value()))
@@ -1715,6 +1717,8 @@ class SettingsDialog(QDialog):
             manager = getattr(window, "_quick_windows", None)
             if manager is not None:
                 manager.bind_shortcuts()
+        for key, slider in self.ui_sliders.items():
+            st.setValue("ui/" + key, slider.value())
         self.effects.save(st)
         st.setValue("glass/slide_pages", self.slide_pages.isChecked())
         st.setValue("glass/classic_intro", self.classic_intro.isChecked())

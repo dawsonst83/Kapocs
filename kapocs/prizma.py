@@ -2,6 +2,7 @@
 
 import math
 
+from . import felulet
 from PyQt6.QtCore import QElapsedTimer, QPoint, QPointF, QRectF, QSize, Qt, QTimer
 from PyQt6.QtGui import (
     QColor,
@@ -158,6 +159,7 @@ class GlassIntro(Szetcsuszas):
     def __init__(self, window, settings):
         super().__init__(window, window.central, False)
         self.effect, self.speed, _ = options(settings, bool(getattr(window.ctrl, "desktop_area", None)))
+        self.speed *= felulet.speed()
         self.audio_enabled = settings.value("opt/intro_sound", True, type=bool)
         self.audio = None
         self.parts = []
@@ -486,7 +488,7 @@ class EffectPanel(QWidget):
         self.percent.setText(f"{round(100 * ms / self.slider.maximum())}%")
 
     def tick(self):
-        self.position += self.clock.restart() * SPEEDS[self.speeds.checkedId()]
+        self.position += self.clock.restart() * felulet.speed() * SPEEDS[self.speeds.checkedId()]
         self.slider.setValue(min(self.slider.maximum(), round(self.position)))
         if self.slider.value() >= self.slider.maximum():
             self.stop()

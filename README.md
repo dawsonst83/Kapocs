@@ -36,6 +36,16 @@ A felső sávban a webkártyák halványbarnák, az aktív kártya karamellbarna
 
 ![Aktív Google webkártya és aktív Firefox két külön sorban](docs/kapocs-fulek.png)
 
+## Üveg, fülek és munkaterületek
+
+A **Beállítások → Üveghatás** lapon külön állítható a gombok, a kártyák és a sávok áttetszősége. A kártyák és sávok 50%-os állása a téma eredeti fedését tartja meg. Az animációsebesség 25–200% között állítható. A saját üvegtémák ezeket az értékeket is megjegyzik.
+
+Az aktív ablak fülét türkiz csík jelöli. Tartsd az egeret egy fülön az előnézethez. A beépített böngésző a már betöltött lapot mutatja, a külső programokhoz a KWin miniatűrnézete szükséges. Privát lapokhoz nincs kép. Osztott nézetben a jobb oldali webkártya bal szélén lévő fogantyút húzd. Az új arányt a Kapocs elengedéskor menti.
+
+A **Ctrl+Alt+Shift+M** billentyűkkel nevet adhatsz a kártyák elrendezésének, majd később visszatöltheted. A munkaterület tartalmazza a webkártyák osztási arányait és a programablakok szélességét is. A mentés a meglévő kártyákra vonatkozik. A **Beállítások → Extrák** lapon kapcsolhatod be a munkaterületeket, ha korábban kikapcsoltad őket.
+
+Az üveg letöltéskártyákon a zöld jelzi a folyamatban lévő letöltést, a narancs a szünetet és a várakozást, a piros a hibát. A kész és visszaosztott fájlok áttetsző kártyát és zöld pipát kapnak.
+
 ## Extrák és gyorsbillentyűk
 
 A **Beállítások → Extrák** lapon jelöld be a kívánt funkciókat, majd mentsd a beállításokat. [A 12 extra részletes útmutatója](docs/Kapocs-3.3.6-leiras.html#extrak) bemutatja a használatukat, a gyorsbillentyűket és a korlátozásokat. A letöltött HTML-fájlt böngészőben nyisd meg, majd a tartalomjegyzékben válaszd az **Extrák és gyorsbillentyűk** pontot.

@@ -1,7 +1,9 @@
 """Külön bekapcsolható asztali funkciók."""
+import json
 import os
 from pathlib import Path
 
+from . import felulet
 from PyQt6.QtCore import QObject, Qt, QEvent, QVariantAnimation, QEasingCurve, QRectF
 from PyQt6.QtGui import QCursor, QPainter, QColor, QPen, QRadialGradient, QShortcut, QKeySequence
 from PyQt6.QtWidgets import QDialogButtonBox, QTreeView, QGraphicsEffect, QToolButton, QComboBox, QAbstractSpinBox
@@ -26,6 +28,7 @@ GROUPS = (
         ("panic", "Vészlezárás", "Kapocs-jelszó kell. Leállítja a webes elérést, párosításokat, csevegést és fájlküldést."))),
     ("Kényelem", (
         ("search", "Gyorskereső", "Oldalak, beállítások, letöltések és az aktuális mappa fájljai."),
+        ("preview", "Fülelőnézet", "Az egér alatt megmutatja a lap kicsinyített képét vagy az ablak adatait."),
         ("spaces", "Munkaterületek", "A kezdőlapi kártyák elrendezése, méretei és láthatósága."),
         ("history", "Időgép", "Az utolsó 20 felületi beállítás mentése. Jelszavak és jogosultságok nélkül."),
         ("eco", "Energiatakarékos mód", "Ritkább rendszerfigyelés, szünetelő egéreffektek. A riasztások változatlanok."))))
@@ -35,7 +38,7 @@ NAMES = {key: title for _, rows in GROUPS for key, title, _ in rows}
 
 
 def enabled(st, key):
-    return st.value("extra/" + key, False, type=bool)
+    return st.value("extra/" + key, key in ("spaces", "rim", "dynamic", "preview"), type=bool)
 
 
 def settings_tab(form, layout):
@@ -153,7 +156,7 @@ class ButtonLift(QGraphicsEffect):
         super().__init__(button)
         self.progress = 0.0
         self.animation = QVariantAnimation(self)
-        self.animation.setDuration(140)
+        self.animation.setDuration(felulet.duration(140))
         self.animation.setStartValue(0.0)
         self.animation.setEndValue(1.0)
         self.animation.setEasingCurve(QEasingCurve.Type.OutCubic)
@@ -180,16 +183,16 @@ class ButtonLift(QGraphicsEffect):
             return
         rect = QRectF(self.sourceBoundingRect())
         t = self.progress
-        dx = min(3.0, rect.width() * 0.015) * t
-        rect.adjust(-dx, -t, dx, t)
-        rect.translate(0, -round(6 * t))
+        # A kész feliratot ne nagyítsuk, fizikai képpontonként emeljük.
+        scale = pixmap.devicePixelRatio()
+        rect.translate(0, -round(6 * t * scale) / scale)
         painter.save()
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
         if not isinstance(self.parent(), QCheckBox):
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(0, 0, 0, round(75 * t)))
             painter.drawRoundedRect(rect.translated(0, 4 * t), 7, 7)
-        painter.drawPixmap(rect, pixmap, QRectF(pixmap.rect()))
+        painter.drawPixmap(rect.topLeft(), pixmap)
         painter.restore()
 
 
@@ -222,6 +225,10 @@ class Extras(QObject):
             effect.parent().setGraphicsEffect(None)
         self.lift = not eco and enabled(self.st, "lift")
         self.rim = not eco and enabled(self.st, "rim")
+        for bar in (getattr(self.w, "side", None), getattr(home, "header_glass", None)):
+            if bar is not None:
+                bar.follow_light = self.rim
+                bar.update()
         app = QApplication.instance()
         app.removeEventFilter(self)
         self.w.removeEventFilter(self)
@@ -271,6 +278,8 @@ class Extras(QObject):
 
     def eventFilter(self, obj, event):
         kind = event.type()
+        if kind in (QEvent.Type.HoverMove, QEvent.Type.Leave) and getattr(obj, "follow_light", False):
+            obj.update()
         if obj is self.w and self.shield and kind == QEvent.Type.Resize:
             self.shield.setGeometry(self.w.rect())
         if kind in (QEvent.Type.Leave, QEvent.Type.Hide, QEvent.Type.EnabledChange):
@@ -337,6 +346,9 @@ class Extras(QObject):
         if self.shield:
             self.unshield()
             return
+        manager = getattr(self.w, "_quick_windows", None)
+        if manager is not None:
+            manager.preview.clear()
         self.shield = QPushButton("Adatvédelmi pajzs aktív\nKattints a visszatéréshez · Ctrl+Alt+Shift+H", self.w)
         self.shield.setStyleSheet("background:#101a31;color:white;font-size:20px;border:0;")
         self.shield.setGeometry(self.w.rect())
@@ -433,6 +445,10 @@ class Extras(QObject):
             if ok and name and not self.ctrl.locked:
                 if name in records:
                     raise ValueError("Ez a név már foglalt.")
+                if kind == "spaces":
+                    home = self.w.home_page
+                    ratios = {cid: card.data["panel_pct"] for cid, card in home.web_cards.items()}
+                    self.st.setValue("workspace/ratios", json.dumps(ratios))
                 data.remember(self.st, kind, name)
             return
         name, ok = QInputDialog.getItem(self.w, title, "Mentett állapot", list(reversed(records)), 0, False)
@@ -440,7 +456,6 @@ class Extras(QObject):
             return
         if action == "Törlés":
             if QMessageBox.question(self.w, title, "Törlöd a kiválasztott mentést?") == QMessageBox.StandardButton.Yes:
-                import json
                 del records[name]
                 self.st.setValue("local_profiles/" + kind, json.dumps(records, ensure_ascii=False))
             return
@@ -458,6 +473,22 @@ class Extras(QObject):
             from .kezdolap_racs import load_layout
             home.dash.layout_data = load_layout(self.st, home.dash.defaults)
             home.dash.load_positions()
+            if kind == "spaces":
+                from .kezdolap_web import clamp_panel_pct
+                try:
+                    ratios = json.loads(self.st.value("workspace/ratios", "{}"))
+                except (TypeError, ValueError):
+                    ratios = {}
+                if isinstance(ratios, dict):
+                    for cid, card in home.web_cards.items():
+                        if cid in ratios:
+                            card.data["panel_pct"] = clamp_panel_pct(ratios[cid])
+                    home._save_webcards()
+                    home.web_title_changed.emit()
+                from .desktop.programablak import _quick_pane
+                manager = getattr(self.w, "_quick_windows", None)
+                if manager is not None and (pane := _quick_pane(self.w)) is not None:
+                    manager.resize_windows(pane)
             home._dash_changed()
         self.ctrl.apply_look()
         self.w.update_sidebar()

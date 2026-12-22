@@ -1,6 +1,7 @@
 """A Kezdőlap aktív webkártyája az oldalsávból megnyitott nézet mellett."""
-from PyQt6.QtCore import QEasingCurve, QPoint, QPointF, QPropertyAnimation, QRectF
-from PyQt6.QtWidgets import QComboBox, QSizePolicy, QVBoxLayout
+from . import felulet
+from PyQt6.QtCore import Qt, QEasingCurve, QPoint, QPointF, QPropertyAnimation, QRectF
+from PyQt6.QtWidgets import QWidget, QComboBox, QSizePolicy, QVBoxLayout
 
 from .common import GAP
 from .kezdolap_elemek import GlassFrame
@@ -13,6 +14,50 @@ def split_line(width, pct) -> int:
     return width - round(width * pct / 100)
 
 
+class SplitHandle(QWidget):
+    """Húzáskor csak a kiosztás változik. Elengedéskor mentjük az arányt."""
+    def __init__(self, panel):
+        super().__init__(panel)
+        self.setCursor(Qt.CursorShape.SplitHCursor)
+        self.setAccessibleName("Osztott nézet aránya")
+        self.setToolTip("Húzd az osztóvonalat a webkártya méretezéséhez")
+        self.setStyleSheet("background:rgba(56,198,211,148);border-radius:3px")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.drag_card = None
+
+    def mousePressEvent(self, event):
+        panel = self.parentWidget()
+        if event.button() == Qt.MouseButton.LeftButton and not panel.owner.ctrl.locked and panel.card:
+            self.drag_card = panel.card
+            self.start_x = event.globalPosition().x()
+            self.original = self.pct = clamp_panel_pct(panel.card.data.get("panel_pct"))
+            event.accept()
+
+    def mouseMoveEvent(self, event):
+        panel = self.parentWidget()
+        if self.drag_card is None or panel.owner.ctrl.locked or self.drag_card is not panel.card:
+            return
+        delta = self.start_x - event.globalPosition().x()
+        width = panel.owner.central.width() if hasattr(panel.owner, "desktop_content_row") else (
+            panel.width() + panel.owner.stack.width())
+        self.pct = clamp_panel_pct(self.original + round(100 * delta / max(1, width)))
+        panel._apply_split_ratio(panel.card, self.pct)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() != Qt.MouseButton.LeftButton or not self.drag_card:
+            return
+        self.mouseMoveEvent(event)
+        panel = self.parentWidget()
+        card, self.drag_card = self.drag_card, None
+        if card is panel.card and not panel.owner.ctrl.locked and self.pct != self.original:
+            card._set(panel_pct=self.pct)
+        panel.align()
+
+    def hideEvent(self, event):
+        self.drag_card = None
+        super().hideEvent(event)
+
+
 class WebPanel(GlassFrame):
     def __init__(self, window):
         super().__init__(window.central)
@@ -22,6 +67,7 @@ class WebPanel(GlassFrame):
         self.selected = None
         self.slide = None
         self.card = None
+        self.handle = SplitHandle(self)
         self.choices = QComboBox()
         self.choices.setAccessibleName("Webkártya a jobb oldalon")
         self.choices.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
@@ -36,6 +82,10 @@ class WebPanel(GlassFrame):
         window.stack.currentChanged.connect(self.sync)
         self.home.dash.changed.connect(self.sync)
         self.home.web_title_changed.connect(self.sync)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.handle.setGeometry(0, max(0, (self.height() - 70) // 2), GAP, min(70, self.height()))
 
     def glass_rect(self):
         """A keret a stíluslap margóin belül van (lásd: apply_style)."""
@@ -71,6 +121,7 @@ class WebPanel(GlassFrame):
             self.slide.stop()
             self.slide.deleteLater()
             self.slide = None
+        self.handle.drag_card = None
         self.card = None
         dash = self.home.dash
         dash.panel_id = None
@@ -83,8 +134,8 @@ class WebPanel(GlassFrame):
             card.setMaximumHeight(16777215)
             self.home._reflow()
 
-    def _apply_split_ratio(self, card):
-        pct = clamp_panel_pct(card.data.get("panel_pct", PANEL_PCT_DEFAULT))
+    def _apply_split_ratio(self, card, preview=None):
+        pct = preview if preview is not None else clamp_panel_pct(card.data.get("panel_pct", PANEL_PCT_DEFAULT))
         layout = getattr(self.owner, "desktop_content_row", None)
         left = getattr(self.owner, "desktop_page_frame", None)
         if layout is None or left is None:
@@ -114,7 +165,7 @@ class WebPanel(GlassFrame):
     def align(self):
         """Ablakméret vagy margó változása után újra az osztásvonalhoz igazít."""
         if self.card is not None:
-            self._apply_split_ratio(self.card)
+            self._apply_split_ratio(self.card, self.handle.pct if self.handle.drag_card is self.card else None)
 
     def sync(self, *_):
         home = self.home
@@ -135,7 +186,7 @@ class WebPanel(GlassFrame):
         self.choices.setCurrentIndex(ids.index(self.selected))
         self.choices.setVisible(len(ids) > 1)
         card = home.web_cards[self.selected]
-        from .oldalvaltas import SLIDE_MS, slides_enabled
+        from .oldalvaltas import TAB_SLIDE_MS, slides_enabled
         animate = (self.card is not None and self.card is not card and self.isVisible()
                    and not self.owner.ctrl.locked and slides_enabled(self.owner.settings))
         if self.card is not card:
@@ -148,13 +199,14 @@ class WebPanel(GlassFrame):
             card.setMaximumHeight(16777215)
             self.box.addWidget(card, 1)
             card.show()
+        self.handle.raise_()
         self._apply_split_ratio(card)
         self.setVisible(not self.owner.ctrl.locked)
         if animate:
             self.box.activate()
             self.choices.raise_()
             self.slide = QPropertyAnimation(card, b"pos", self)
-            self.slide.setDuration(SLIDE_MS)
+            self.slide.setDuration(felulet.duration(TAB_SLIDE_MS))
             curve = QEasingCurve(QEasingCurve.Type.BezierSpline)
             curve.addCubicBezierSegment(QPointF(1/3, 0), QPointF(2/3, 1), QPointF(1, 1))
             self.slide.setEasingCurve(curve)
