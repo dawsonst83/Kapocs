@@ -1023,6 +1023,8 @@ class Controller:
                 self._play_intro()
         if pc:
             QTimer.singleShot(300, lambda: self.handle_command(*pc))
+        from .virusvizsgalat import ask_waiting
+        QTimer.singleShot(400, lambda: ask_waiting(self))
         pending, self.pending_texts = self.pending_texts, []
         for snd, txt in pending:                          # zárolás alatt érkezett üzenetek
             QTimer.singleShot(800, lambda snd=snd, txt=txt: self.on_ls_text(snd, txt))

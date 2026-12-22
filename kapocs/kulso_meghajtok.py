@@ -117,6 +117,7 @@ class ExternalVolumes(QObject):
     changed = pyqtSignal()
     completed = pyqtSignal(str, str, str)
     appeared = pyqtSignal(list)                      # most bedugott meghajtók nevei (induláskor nem szól)
+    ready = pyqtSignal(str)                          # most bedugott meghajtó csatolási pontja, bedugásonként egyszer
     stopped = pyqtSignal(str, str, str)              # (név, stop_disk állapota, ok)
     stopping = pyqtSignal(str)                       # lassú leállítás: még tart
     _stop_done = pyqtSignal(str, str, str, str)      # a háttérszálból
@@ -126,6 +127,7 @@ class ExternalVolumes(QObject):
         self.volumes = {}
         self.jobs = {}
         self.known = None                            # az előző felderítéskor látott eszközök
+        self.waiting = set()                         # bedugva, de még nincs csatolva
         self._stop_done.connect(self._stop_finished)
         self.scan = QProcess(self)
         self.scan.finished.connect(self._scanned)
@@ -148,12 +150,19 @@ class ExternalVolumes(QObject):
 
     def _update(self, volumes):
         new = [label for dev, (label, *_) in volumes.items() if self.known is not None and dev not in self.known]
+        if self.known is not None:
+            self.waiting = (self.waiting & set(volumes)) | (set(volumes) - self.known)
         self.known = set(volumes)
         if volumes != self.volumes:
             self.volumes = volumes
             self.changed.emit()
         if new:
             self.appeared.emit(new)
+        for dev in sorted(self.waiting):
+            roots = volumes[dev][1]
+            if roots:
+                self.waiting.discard(dev)
+                self.ready.emit(roots[0])
 
     def stop(self, dev, label):
         """Leválasztás és leállítás a háttérben; a végén a stopped jelzés szól."""

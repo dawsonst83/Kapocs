@@ -18,6 +18,11 @@ class FakeCtrl:
     def lock(self): self.locked = True
 
 
+def set_pin(w, pin="123456"):
+    w.new_pin()
+    w._pin = pin
+
+
 @pytest.fixture
 def web(app, tmp, monkeypatch):
     from kapocs.web import WebCompanion
@@ -25,9 +30,9 @@ def web(app, tmp, monkeypatch):
     monkeypatch.setattr(w, "roots", lambda: [("Teszt", os.path.join(tmp, "gyoker"))])
     os.makedirs(os.path.join(tmp, "gyoker", "al"))
     open(os.path.join(tmp, "titok.txt"), "w").write("nem szabad")
-    w.st().setValue("web/pin", "123456")
     w.st().remove("web/sessions")
     assert w.start(53431) == ""
+    set_pin(w)
     yield w
     w.stop()
 
@@ -392,7 +397,8 @@ def test_web_ellenorzesek_es_szalbiztonsag(web, tmp):
     assert 'data-dir="' in html_out and 'onchange="up(this.dataset.dir)"' in html_out
     assert all(x in JS_CARDS for x in ("esc(c.title)", "esc(l)", "esc(r[0])", "esc(r[1])", "esc(c.link)"))
 
-    # Párhuzamos párosítások nem veszítik el egymás munkamenetét
+    # Ugyanazzal a PIN-nel egyszerre próbálkozó eszközök közül csak egy párosodhat
+    set_pin(web)
     tokens = []
     lock = threading.Lock()
     def pair(idx):
@@ -405,8 +411,12 @@ def test_web_ellenorzesek_es_szalbiztonsag(web, tmp):
         t.start()
     for t in threads:
         t.join()
-    assert len(tokens) == 6
-    assert all(web.check_session(tok) is not None for tok in tokens)
+    assert len(tokens) == 1
+
+    # Új PIN-nel további eszközök jöhetnek, és egyik munkamenet sem vész el
+    for i in range(3):
+        tokens.append(web.try_pin(f"192.168.1.{i + 10}", web.pin(), "x")[0])
+    assert all(web.check_session(tok) is not None for tok in tokens + [cookie])
 
 
 def test_pin_zarolas_tul_sok_hiba(web):
@@ -599,6 +609,36 @@ def test_pin_probalgatas_tobb_cimrol_es_lejart_parositas(web):
     web.save_sessions(d)
     assert web.check_session(token) is None and web.sessions() == {}
     assert web.try_pin("192.168.1.201", "ékezet", "x")[0] is None
+
+
+def test_pin_egyszer_hasznalatos_es_lejar(web, monkeypatch):
+    from kapocs import web as W
+    token, _ = web.try_pin("192.168.1.5", "123456", "Első")
+    assert web.check_session(token)
+    for pin in ("123456", ""):                                            # felhasznált vagy üres kóddal nem megy
+        assert web.try_pin("192.168.1.6", pin, "Második")[0] is None
+    fresh = web.pin()
+    assert re.fullmatch(r"\d{6}", fresh) and fresh != "123456" and fresh == web.pin()
+    assert f"pin={fresh}" in web.pair_url()
+    now = web._clock()
+    monkeypatch.setattr(web, "_clock", lambda: now + W.PIN_MINUTES * 60 + 5)
+    token2, err = web.try_pin("192.168.1.7", fresh, "Késő")
+    assert token2 is None and "lejárt" in err
+    assert web.pin() != fresh                                             # a gépen már az új látszik
+    assert web.check_session(token) and len(web.sessions()) == 1          # a párosított eszköz megmaradt
+    assert not web.st().contains("web/pin")
+
+
+def test_a_telefon_oldal_kiirja_az_uj_pint(web, app):
+    from types import SimpleNamespace as N
+    from kapocs.telefon import PhonePage
+    calls = []
+    page = N(ctrl=N(web=web), shown_pin=web.pin(), refresh_web=lambda: calls.append(web.pin()))
+    PhonePage._refresh_pin(page)
+    assert not calls
+    web.try_pin("192.168.1.5", "123456", "x")
+    PhonePage._refresh_pin(page)
+    assert len(calls) == 1 and calls[0] != "123456"
 
 
 def test_mentesbe_nem_kerul_titok(app, tmp):

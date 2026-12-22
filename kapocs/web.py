@@ -2,7 +2,7 @@
 Kezdőlap kicsiben, letöltés indítása linkről, fájlok böngészése/letöltése/feltöltése, távirányító.
 
 Biztonság: csak helyi hálózatról (privát IP) vagy a gép saját Tailscale-hálózatáról, HTTPS (a Kapocs saját tanúsítványával),
-párosítás PIN-kóddal (a QR-kód a gép képernyőjén tartalmazza), utána hosszú életű,
+párosítás egyszer használatos, 10 percig élő PIN-kóddal (a QR-kód a gép képernyőjén tartalmazza), utána hosszú életű,
 csak a lenyomatával tárolt munkamenet-süti; minden módosító kérés CSRF-tokennel."""
 from .naptar import *  # noqa: F401,F403
 
@@ -26,6 +26,7 @@ AWAY_RIGHTS = (("downloads", True, "Letöltés indítása és a letöltések ál
                ("files", False, "Fájlok megnézése és letöltése, csak ezekből a mappákból:"),
                ("upload", False, "Feltöltés is a telefonról ezekbe a mappákba"))
 ALL_RIGHTS = frozenset(key for key, _default, _text in AWAY_RIGHTS)
+PIN_MINUTES = 10                  # ennyi ideig él egy párosító PIN-kód; sikeres párosítás után azonnal új kell
 PIN_TOTAL_FAILS, PIN_PAUSE = 20, 900      # bármennyi eszközről összesen ennyi hiba után szünetel a párosítás (mp)
 
 
@@ -186,6 +187,7 @@ class WebCompanion:
         self.data_dir = data_dir
         self.bridge = WebBridge(ctrl)
         self.httpd = None
+        self._pin, self._pin_until = "", 0.0         # csak a memóriában él, lemezre nem kerül
         self.fails = {}                              # ip -> (db, tiltás vége)
         self.total_fails, self.pause_until = 0, 0.0  # minden cím együtt: a címét váltogató próbálkozó ellen
         self.lock = threading.RLock()
@@ -195,18 +197,27 @@ class WebCompanion:
     def st():
         return QSettings(APP_ID, APP_ID)
 
+    @staticmethod
+    def _clock() -> float:
+        return time.clock_gettime(time.CLOCK_BOOTTIME)      # az alvás ideje is számít, az óra átállítása nem
+
+    def _live_pin(self) -> str:
+        """Az érvényes PIN, vagy "" (lejárt, vagy még nem kérte a Telefon oldal): ilyenkor nem lehet párosítani."""
+        return self._pin if self._clock() < self._pin_until else ""
+
     def pin(self) -> str:
+        """A gépen megjelenő PIN-kód; ha a régi lejárt vagy már felhasználták, újat ad."""
         with self.lock:
-            st = self.st()
-            p = str(st.value("web/pin", "") or "")
-            if not re.fullmatch(r"\d{6}", p):
-                p = f"{secrets.randbelow(10 ** 6):06d}"
-                st.setValue("web/pin", p)
-            return p
+            if not self._live_pin():
+                self.new_pin()
+            return self._pin
 
     def new_pin(self):
         with self.lock:
-            self.st().setValue("web/pin", f"{secrets.randbelow(10 ** 6):06d}")
+            old = self._pin
+            while self._pin == old:
+                self._pin = f"{secrets.randbelow(10 ** 6):06d}"
+            self._pin_until = self._clock() + PIN_MINUTES * 60
 
     def sessions(self) -> dict:
         with self.lock:
@@ -233,6 +244,7 @@ class WebCompanion:
         if self.httpd:
             return ""
         self.port = port
+        self.st().remove("web/pin")                  # a 3.4.1-ig használt, állandó PIN
         cert = ensure_cert(os.path.join(self.data_dir, "localsend"))
         if not cert:
             return "Nincs tanúsítvány (hiányzik az openssl?)."
@@ -295,15 +307,17 @@ class WebCompanion:
             until = max(until, self.pause_until)
             if time.time() < until:
                 return None, f"Túl sok hibás próbálkozás. Várj {int(until - time.time()) + 1} mp-et."
-            if not secrets.compare_digest(str(pin).encode(), self.pin().encode()):
+            live = self._live_pin()
+            if not live or not secrets.compare_digest(str(pin).encode(), live.encode()):
                 n += 1
                 self.total_fails += 1
                 if self.total_fails >= PIN_TOTAL_FAILS:
                     self.total_fails, self.pause_until = 0, time.time() + PIN_PAUSE
                 self.fails[ip] = (n, time.time() + (30 * (n - 4) if n >= 5 else 0))
-                return None, "Hibás PIN-kód."
+                return None, "Hibás PIN-kód, vagy már lejárt. A mostani kódot a gépen, a Telefon oldalon látod."
             self.fails.pop(ip, None)
             self.total_fails = 0
+            self._pin, self._pin_until = "", 0.0             # egyszer használatos
             token = secrets.token_urlsafe(32)
             d = self.sessions()
             d[_sha(token)] = dict(name=(name or "Telefon")[:40], created=time.time(), last=time.time(), ip=ip)

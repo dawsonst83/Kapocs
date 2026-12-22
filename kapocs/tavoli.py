@@ -277,7 +277,7 @@ class TransferCard(QFrame):
         if ok and self.mode == "receive":
             try:
                 for entry in sorted(os.listdir(self.tmpdir)):
-                    dest = unique_path(self.downloads, entry)
+                    dest = unique_path(self.downloads, visible_name(entry))      # rejtett név ne maradjon
                     shutil.move(os.path.join(self.tmpdir, entry), dest)
                     self.results.append(dest)
             except OSError as e:

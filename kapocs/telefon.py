@@ -345,6 +345,7 @@ class PhonePage(QWidget):
         self.setStyleSheet(home_style(ctrl.opt("glass", True), inner=True))
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
+        self.timer.timeout.connect(self._refresh_pin)
         self.refresh_web()
 
     def apply_style(self, glass):
@@ -414,8 +415,14 @@ class PhonePage(QWidget):
         self.ctrl.web.new_pin()
         self.refresh_web()
 
+    def _refresh_pin(self):
+        """Ha a kiírt PIN lejárt vagy felhasználták, az új PIN, a QR-kód és az eszközlista jelenik meg."""
+        if self.ctrl.web.httpd is not None and self.ctrl.web.pin() != self.shown_pin:
+            self.refresh_web()
+
     def refresh_web(self):
         on = self.ctrl.web.httpd is not None
+        self.shown_pin = self.ctrl.web.pin() if on else ""
         self.new_pin_btn.setEnabled(on)
         away = self.ctrl.web.tailscale_url() if on else ""
         self.away_btn.setVisible(bool(away))
@@ -437,8 +444,8 @@ class PhonePage(QWidget):
             self.web_text.setText(
                 f"<b>1.</b> Olvasd be a QR-kódot a telefon kamerájával, vagy nyisd meg ezt a címet:<br>"
                 f"<span style='font-size:15px'><b>{base}</b></span><br>"
-                f"<b>2.</b> PIN-kód: <span style='font-size:20px;letter-spacing:3px'><b>{self.ctrl.web.pin()}</b>"
-                f"</span><br><b>3.</b> A böngésző első alkalommal figyelmeztet, mert a Kapocs saját "
+                f"<b>2.</b> PIN-kód: <span style='font-size:20px;letter-spacing:3px'><b>{self.shown_pin}</b>"
+                f"</span> (egy eszközhöz, {PIN_MINUTES} percig; utána magától újat mutat)<br><b>3.</b> A böngésző első alkalommal figyelmeztet, mert a Kapocs saját "
                 f"tanúsítványt használ: „Speciális” → „Tovább a webhelyre”. Ez a saját hálózatodon rendben van."
                 + (f"<br><b>Házon kívül:</b> {away} (a telefonon is fusson a Tailscale; ezen a címen "
                    f"egyszer külön párosítani kell). Hogy ott mihez férhet hozzá, lejjebb, a Tailscale részben állíthatod." if away else

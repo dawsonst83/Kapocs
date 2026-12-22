@@ -7,9 +7,10 @@ import time
 from PyQt6 import sip
 from PyQt6.QtCore import QProcess, QProcessEnvironment, QTimer, Qt
 from PyQt6.QtGui import QIcon
-from PyQt6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit,
+from PyQt6.QtWidgets import (QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit,
                              QProgressBar, QPushButton, QVBoxLayout)
 from . import biztonsag as security
+from .uvegkerdes import MARGINS, GlassDialog, GlassQuestion
 
 
 def add_action(menu, ctrl, paths, title="Víruskeresés"):
@@ -56,6 +57,88 @@ def start(ctrl, paths):
     return dlg
 
 
+def _on_drive(path, root):
+    return path == root or path.startswith(root.rstrip("/") + "/")
+
+
+def ask_start(ctrl, path):
+    """Most bedugott és csatolt meghajtó: Igen / Nem kérdés. Zárolt Kapocsnál a feloldás után kérdez."""
+    if not ctrl.settings.value("security/scan_usb", True, type=bool) or not security.scanner():
+        return
+    if getattr(ctrl, "locked", False):
+        waiting = ctrl.__dict__.setdefault("scan_asks", [])
+        if path not in waiting:
+            waiting.append(path)
+        return
+    box = GlassQuestion(ctrl.window, "Víruskeresés • Kapocs", os.path.basename(path.rstrip("/")) or path,
+                        "Meghajtó csatlakoztatva. Elindítod a víruskeresést?")
+    box.accepted.connect(lambda: auto_start(ctrl, path))
+
+    def watch():
+        if getattr(ctrl, "locked", False):                       # zárolás alatt ne látsszon; utána újra kérdez
+            box.close()
+            ask_start(ctrl, path)
+        elif not os.path.ismount(path):                          # közben kihúzták
+            box.close()
+    timer = QTimer(box, interval=1000)
+    timer.timeout.connect(watch)
+    timer.start()
+    box.show()
+    return box
+
+
+def ask_waiting(ctrl):
+    """Feloldás után: a zárolás alatt bedugott meghajtók kérdései."""
+    waiting, ctrl.scan_asks = getattr(ctrl, "scan_asks", []), []
+    for path in waiting:
+        if os.path.ismount(path):
+            ask_start(ctrl, path)
+
+
+def auto_start(ctrl, path):
+    """Meghajtó vizsgálata ablak nélkül: a Kezdőlap fejlécében látszik, a találat ablakban is megjelenik.
+    Ha épp megy egy vizsgálat, utána következik."""
+    if not security.scanner():
+        return
+    queue = ctrl.__dict__.setdefault("scan_queue", [])
+    if path not in queue:
+        queue.append(path)
+    _next(ctrl)
+
+
+def _next(ctrl):
+    queue = getattr(ctrl, "scan_queue", None)
+    live = getattr(ctrl, "manual_scan", None)
+    if live is not None and sip.isdeleted(live):
+        live = None
+    if not queue or (live is not None and live.running):
+        return
+    path = queue.pop(0)
+    if not os.path.ismount(path):                    # közben kihúzták
+        _next(ctrl)
+        return
+    if live is not None:
+        if live.found or live.isVisible():           # a találatokat és a nyitva hagyott eredményt nem dobja el
+            live.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        else:
+            live.deleteLater()
+    ctrl.manual_scan = ScanDialog(ctrl, [path])
+    ctrl.manual_scan.begin()
+
+
+def stop_on(ctrl, path):
+    """Leválasztás előtt: az ezen a meghajtón futó vagy sorban álló vizsgálat leáll, különben foglalt maradna."""
+    if not path:
+        return
+    queue = getattr(ctrl, "scan_queue", None)
+    if queue:
+        queue[:] = [p for p in queue if not _on_drive(p, path)]
+    live = getattr(ctrl, "manual_scan", None)
+    if live is not None and not sip.isdeleted(live) and live.running and any(_on_drive(p, path) for p in live.paths):
+        live.stop()
+        live.proc.waitForFinished(3000)
+
+
 def show_last(ctrl, parent):
     report = getattr(ctrl, "manual_scan", None)
     if report is None or sip.isdeleted(report):
@@ -70,7 +153,7 @@ def show_last(ctrl, parent):
     report.activateWindow()
 
 
-class ScanDialog(QDialog):
+class ScanDialog(GlassDialog):
     def __init__(self, ctrl, paths):
         super().__init__(ctrl.window)
         self.ctrl, self.paths = ctrl, paths
@@ -85,6 +168,7 @@ class ScanDialog(QDialog):
         self.hits = set()
         self.t0 = time.monotonic()
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(*MARGINS)
         self.head = QLabel("<h2>Víruskeresés</h2>")
         layout.addWidget(self.head)
         self.scope = QLabel()
@@ -94,6 +178,7 @@ class ScanDialog(QDialog):
         layout.addWidget(self.scope)
         self.bar = QProgressBar()
         self.bar.setRange(0, 0)
+        self.bar.setTextVisible(False)
         layout.addWidget(self.bar)
         self.stats = QLabel("A ClamAV betölti a vírusadatbázist…")
         self.stats.setWordWrap(True)
@@ -116,6 +201,8 @@ class ScanDialog(QDialog):
         self.dismiss = QPushButton("Háttérben")
         self.dismiss.clicked.connect(self.reject)
         row.addWidget(self.dismiss)
+        self.own_look(self.isolate, self.stop_btn, self.dismiss)
+        self.shade(self.head, self.scope, self.stats)
         self.proc = QProcess(self)
         self.proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.proc.readyReadStandardOutput.connect(self.consume)
@@ -123,6 +210,19 @@ class ScanDialog(QDialog):
         self.proc.errorOccurred.connect(self.error)
         self.timer = QTimer(self, interval=500)
         self.timer.timeout.connect(self.refresh)
+
+    def publish(self):
+        """A vizsgálat állása a Kezdőlap fejlécében."""
+        home = getattr(self.ctrl.window, "home_page", None)
+        if home is not None:
+            home.show_scan(self)
+
+    def place(self):
+        """Rövid név a fejlécbe: a meghajtó vagy a mappa neve."""
+        if len(self.paths) != 1:
+            return f"{len(self.paths)} elem"
+        name = os.path.basename(self.paths[0].rstrip("/")) or self.paths[0]
+        return name if len(name) <= 24 else name[:23] + "…"
 
     def begin(self):
         self.running = True
@@ -195,6 +295,7 @@ class ScanDialog(QDialog):
         summary = (f"Vizsgált fájlok: {self.count}   •   Találat: {self.found}   •   Hibák: {self.errors}"
                    f"   •   Korlát miatt hiányos: {self.limits}   •   Idő: {sec // 60}:{sec % 60:02}")
         self.stats.setText(summary)
+        self.publish()
         return summary
 
     def stop(self):
@@ -244,6 +345,7 @@ class ScanDialog(QDialog):
         self.ctrl._notify(title, summary, self.ctrl.app_icon, 9000)
         if self.found and not getattr(self.ctrl, "locked", False):
             self.showNormal()
+        QTimer.singleShot(0, lambda ctrl=self.ctrl: _next(ctrl))
 
     def quarantine(self):
         if QMessageBox.question(self, "Karantén", f"Újraellenőrizzem a kijelölt helyeken talált "

@@ -53,7 +53,7 @@ except ImportError:
 
 APP_ID = "kapocs"
 APP_NAME = "Kapocs"
-APP_VERSION = "3.4.1"
+APP_VERSION = "3.4.2"
 APP_AUTHORS = "Pezo"
 APP_PLATFORM = "CachyOS + KDE Plasma"          # erre a rendszerre készült (Kezdőlap fejléce, Névjegy)
 AUTOSTART_FILE = os.path.expanduser(f"~/.config/autostart/{APP_ID}.desktop")
@@ -359,6 +359,12 @@ def short_path(path: str) -> str:
     if path == home or path.startswith(home + os.sep):
         return "~" + path[len(home):]
     return path
+
+
+def visible_name(name: str) -> str:
+    """Idegentől kapott fájl vagy mappa neve, a kezdő pontok helyett „_” jellel. Rejtett név (pl. .bash_profile)
+    a saját mappába mentve bejelentkezéskor magától lefuthatna."""
+    return "_" + name.lstrip(".") if name.startswith(".") else name
 
 
 def unique_path(folder: str, name: str) -> str:

@@ -1,5 +1,11 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.4.2
+- Pendrive vagy külső lemez csatolásakor a Kapocs megkérdezi, elindítsa-e a víruskeresést (Igen / Nem). A kérdés és a víruskeresés ablaka a másoláséval egyező üveges kinézetű. A Beállítások → Biztonság lapon kikapcsolható.
+- A víruskeresés állása és eredménye a Kezdőlap fejlécében, a frissítés jelzése mellett is látszik. Rákattintva megnyílnak a részletek. A Kapocsból indított leválasztás előbb leállítja a meghajtón futó keresést.
+- A telefonos párosítás PIN-kódja egyszer használatos, és 10 perc után lejár. A Telefon oldal magától mutatja az újat, a már párosított eszközök továbbra is működnek.
+- A wifin vagy kóddal fogadott fájlok és mappák neve nem kezdődhet ponttal, így idegen fájl nem kerülhet rejtve a gépre. A .bash_profile például _bash_profile néven érkezik.
+
 ## 3.4.1
 - Oldalváltáskor a fény feleakkora sebességgel halad át a képernyőn. Az oldal mozgása ugyanolyan gyors marad.
 - Gyorsabb az ablakváltás. Az aktív fület türkiz csík jelöli, rámutatáskor a támogatott ablakok előnézete is megjelenik.

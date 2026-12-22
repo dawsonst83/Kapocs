@@ -20,13 +20,16 @@ class _Abort(Exception):
 
 
 def safe_parts(name):
-    """A küldő által megadott fájlnévből biztonságos útvonal-darabok (nincs '..', nincs abszolút út)."""
+    """A küldő által megadott fájlnévből biztonságos útvonal-darabok (nincs '..', nincs abszolút út).
+    A legfelső név nem lehet rejtett; egy fogadott mappán belül a .gitignore és társai megmaradnak."""
     parts = []
     for p in re.split(r"[\\/]+", str(name or "")):
         p = re.sub(r"[\x00-\x1f]", "", p).strip()
         if p in ("", ".", ".."):
             continue
         parts.append(p[:200])
+    if parts:
+        parts[0] = visible_name(parts[0])
     return parts or None
 
 

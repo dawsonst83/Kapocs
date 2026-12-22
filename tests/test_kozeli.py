@@ -119,6 +119,15 @@ def test_tobb_adat_vagy_internetes_kuldo_elutasitva(tmp_path):
     assert core._upload(good, query, "192.168.1.5") == 200 and (tmp_path / "a.txt").read_bytes() == b"jo!!"
 
 
+def test_rejtett_nev_nem_marad_rejtett():
+    from kapocs.localsend import safe_parts
+    assert safe_parts(".bash_profile") == ["_bash_profile"]
+    assert safe_parts("/../.config/autostart/x.desktop") == ["_config", "autostart", "x.desktop"]
+    assert safe_parts(" \x00.xprofile") == ["_xprofile"] and safe_parts("...") == ["_"]
+    assert safe_parts("projekt/.gitignore") == ["projekt", ".gitignore"]      # mappán belül megmarad
+    assert safe_parts("nyár.kép.jpg") == ["nyár.kép.jpg"]
+
+
 def test_tul_sok_nyitott_kapcsolat_nem_foglalja_le(tmp_path):
     import socket
     from http.server import BaseHTTPRequestHandler

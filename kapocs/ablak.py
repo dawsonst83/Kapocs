@@ -465,6 +465,7 @@ class MainWindow(QMainWindow):
         self.external_volumes.changed.connect(self.rebuild_drives)
         self.external_volumes.completed.connect(self._volume_completed)
         self.external_volumes.stopped.connect(self._disk_stopped)
+        self.external_volumes.ready.connect(self._offer_scan)
         self.external_volumes.appeared.connect(lambda names: self.ctrl.notify(
             "Meghajtó csatlakozott", f"{', '.join(names)}: a bal sávban az ikonjára kattintva nyithatod meg."))
         self.external_volumes.stopping.connect(lambda label: self.ctrl.notify(
@@ -1069,7 +1070,7 @@ class MainWindow(QMainWindow):
         if self.ctrl.locked:
             return
         menu = QMenu(self)
-        from .virusvizsgalat import start
+        from .virusvizsgalat import start, stop_on
         action = stop = None
         if drive.external:
             action = menu.addAction(lucide_icon("eject", "#5D6166"), "Leválasztás" if drive.mounted else "Csatolás")
@@ -1089,9 +1090,17 @@ class MainWindow(QMainWindow):
         if chosen is scan:
             start(self.ctrl, [drive.path])
         elif chosen is stop:
+            stop_on(self.ctrl, drive.path)                          # a futó keresés foglalná a meghajtót
             self.external_volumes.stop(drive.device, drive.label)
         else:
+            if drive.mounted:
+                stop_on(self.ctrl, drive.path)
             self.external_volumes.operate(drive)
+
+    def _offer_scan(self, path):
+        """Most bedugott és csatolt meghajtó: megkérdezi, induljon-e víruskeresés (Beállítások → Biztonság)."""
+        from .virusvizsgalat import ask_start
+        ask_start(self.ctrl, path)
 
     def _disk_stopped(self, label, state, reason):
         """Csak akkor írja, hogy kihúzható, ha a lemez tényleg eltűnt a rendszerből."""

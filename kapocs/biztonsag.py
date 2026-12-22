@@ -254,6 +254,7 @@ def security_tab(dialog, layout):
     for key, text, default in (
         ("scan", "Letöltések és fogadott fájlok vizsgálata ClamAV-val", True),
         ("isolate", "Találat esetén a fájl áthelyezése karanténba", True),
+        ("scan_usb", "Víruskeresés felajánlása pendrive és külső lemez csatolásakor", True),
         ("phishing", "Gyanús webcímek blokkolása a webkártyán és az üzenetküldőben", True),
         ("unknown", "Ismeretlen LocalSend-eszközök elutasítása kérdés nélkül", False),
         ("log", "Helyi biztonsági napló (legfeljebb 200 esemény, fájlnevek és üzenetek nélkül)", True)):

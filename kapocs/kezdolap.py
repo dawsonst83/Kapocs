@@ -169,6 +169,16 @@ class HomePage(QWidget):
         self.app_upd.hide()
         self.app_version = None
         drow.addWidget(self.app_upd)
+        self.scan_chip = QPushButton()               # futó víruskeresés, majd az eredménye (show_scan)
+        self.scan_chip.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.scan_chip.setObjectName("upd")
+        self.scan_chip.setIcon(QIcon.fromTheme("security-high", lucide_icon("search", "#FFFFFF")))
+        self.scan_chip.clicked.connect(self.open_scan)
+        self.scan_chip.hide()
+        self.scan_dialog, self.scan_alerts = None, []
+        self.scan_hide = QTimer(self, singleShot=True, interval=30000)
+        self.scan_hide.timeout.connect(self.scan_chip.hide)
+        drow.addWidget(self.scan_chip)
         drow.addStretch(1)
         col.addLayout(drow)
         head.addLayout(col, 1)
@@ -1727,6 +1737,56 @@ class HomePage(QWidget):
             self.upd.setText("· a rendszer naprakész")
             self.upd.setToolTip("")
         self._place_app_update()
+
+    # --- víruskeresés a fejlécben
+    def show_scan(self, dlg):
+        """A víruskereső hívja. A találat addig látszik, amíg meg nem nyitják; a tiszta eredmény fél perc múlva eltűnik."""
+        self.scan_dialog = dlg
+        if dlg.found and not dlg.running and dlg not in self.scan_alerts:
+            self.scan_alerts.append(dlg)
+        self._draw_scan()
+
+    def _draw_scan(self):
+        from PyQt6 import sip
+        self.scan_alerts = [d for d in self.scan_alerts if not sip.isdeleted(d)]
+        dlg = self.scan_alerts[0] if self.scan_alerts else self.scan_dialog
+        self.scan_hide.stop()
+        if dlg is None or sip.isdeleted(dlg):
+            self.scan_chip.hide()
+            return
+        if dlg.found:
+            text, color = f"Fenyegetés: {dlg.found}", "#A32020"
+        elif dlg.running:
+            text, color = "Víruskeresés", "#184588"
+        elif dlg.stopped:
+            text, color = "Víruskeresés leállítva", "#56606C"
+        elif dlg.errors or dlg.limits or not dlg.count:
+            text, color = "Hiányos víruskeresés", "#8A5200"
+        else:
+            text, color = "Nincs fenyegetés", "#17693B"
+        text += f" · {dlg.place()}"
+        if dlg.running:
+            text += f" · {dlg.count} fájl" if dlg.count else " · előkészítés…"
+        elif color in ("#17693B", "#56606C"):
+            self.scan_hide.start()
+        self.scan_chip.setText(text.replace("&", "&&"))
+        self.scan_chip.setToolTip("Kattints a részletekért")
+        self.scan_chip.setStyleSheet(
+            f"QPushButton {{ background: {color}; color: white; border: 1px solid #d6e5ff;"
+            " border-radius: 9px; padding: 5px 11px; font-weight: 700; }"
+            " QPushButton:hover, QPushButton:focus { border: 1px solid white; }")
+        self.scan_chip.show()
+
+    def open_scan(self):
+        from PyQt6 import sip
+        dlg = self.scan_alerts.pop(0) if self.scan_alerts else self.scan_dialog
+        if dlg is not None and not sip.isdeleted(dlg):
+            dlg.showNormal()
+            dlg.raise_()
+            dlg.activateWindow()
+            if not dlg.running and dlg is self.scan_dialog:
+                self.scan_dialog = None              # megnézte: a fejlécből eltűnhet
+        self._draw_scan()
 
     # --- új Kapocs-verzió
     def set_app_update(self, version):

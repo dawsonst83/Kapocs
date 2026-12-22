@@ -1,4 +1,4 @@
-# Kapocs 3.4.1
+# Kapocs 3.4.2
 
 [Magyar](README.md) · [English](docs/README-en.md) · [Deutsch](docs/README-de.md)
 
@@ -76,7 +76,7 @@ A **Beállítások → Névjegy** lapon kattints a Kapocs logójára. A gyors el
 - **⚡ Túrbó** – a felső sáv villám gombja játékhoz az scx_bpfland vagy az scx_lavd processzorütemezőre vált (`scx-scheds` és `scx-tools` csomag, sched-ext támogatású kernel szükséges).
 - **📋 Vágólap megosztása** – egy kattintással a telefonra; a saját eszközödről érkező szöveg egyenesen a vágólapra kerül.
 - **🐬 Dolphin** – jobb klikk → „Küldés Kapoccsal”.
-- **📱 Telefon és tablet** – KDE Connect (akku, értesítések, csörgetés), és a Kapocs a telefon böngészőjében is: Kezdőlap, letöltés indítása linkről, a gép fájljai (le- és feltöltés), távirányító – QR-kóddal és PIN-nel párosítva, a házi wifin, házon kívül pedig Tailscale-lel (hogy ott mihez fér hozzá: Telefon és tablet oldal → Tailscale). Az Androidos telefon képernyője a gépen is látszik és vezérelhető ([scrcpy](https://github.com/Genymobile/scrcpy)). Az oldal alján a Xiaomi robotporszívó vezérlése található.
+- **📱 Telefon és tablet** – KDE Connect (akku, értesítések, csörgetés), és a Kapocs a telefon böngészőjében is: Kezdőlap, letöltés indítása linkről, a gép fájljai (le- és feltöltés), távirányító – QR-kóddal és egyszer használatos, 10 percig érvényes PIN-nel párosítva, a házi wifin, házon kívül pedig Tailscale-lel (hogy ott mihez fér hozzá: Telefon és tablet oldal → Tailscale). Az Androidos telefon képernyője a gépen is látszik és vezérelhető ([scrcpy](https://github.com/Genymobile/scrcpy)). Az oldal alján a Xiaomi robotporszívó vezérlése található.
 - **⬇ Letöltések** – a Firefox letöltései a Kapocs letöltő bővítménnyel a Kapocsba kerülnek: szünet, folytatás, és a szerver támogatásával újraindítás után is folytatható. A letöltési sebesség diagramon követhető, az állapotok szerint szűrhető statisztika pedig darabszámot és fájlméreteket mutat. A kész archívum egy gombbal kibontható, és a videóknak, archívumoknak, torrenteknek külön mappa adható.
 - **🔗 Fájltárhelyek** – Rapidgator, Nitroflare, 1fichier és társai: a link a Kapocs saját kis ablakában nyílik meg, ott megoldod a captchát, és a letöltés a Kapocsban fut tovább; a hirdetéseket és a felugró ablakokat kiszűri.
 - **🧲 Torrent** – magnet link és .torrent fájl a Letöltések között ([libtorrent](https://libtorrent.org/)): előbb megkérdezi, hova töltse le, több fájlnál kiválaszthatod, mi kell; seedek, peerek, le- és feltöltési sebesség, és beállítható, meddig töltsön fel.

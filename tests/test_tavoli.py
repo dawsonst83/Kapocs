@@ -26,6 +26,19 @@ def test_kuldes_teljes_uttal(app, tmp, monkeypatch):
     assert seen == [["send", os.path.join(tmp, "-v.txt")]]
 
 
+def test_kapott_rejtett_nev_lathato_lesz(app, tmp, monkeypatch):
+    from PyQt6.QtCore import QProcess
+    from kapocs.tavoli import TransferCard
+    c = TransferCard(None, "/bin/false", "receive", code="7-a-b")
+    c.downloads, c.tmpdir = os.path.join(tmp, "le"), os.path.join(tmp, "ideig")
+    os.makedirs(c.downloads)
+    os.makedirs(c.tmpdir)
+    open(os.path.join(c.tmpdir, ".bash_profile"), "w").close()
+    monkeypatch.setattr(c, "_succeed", lambda: None)
+    c._finished(0, QProcess.ExitStatus.NormalExit)
+    assert os.listdir(c.downloads) == ["_bash_profile"]
+
+
 def test_felhasznalt_kod_nem_kerul_vissza(shared_ctrl, app):
     from PyQt6.QtWidgets import QApplication
     page = shared_ctrl.window.remote_page
