@@ -5,6 +5,7 @@ Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mu
 - Az osztott nézet aránya egérrel húzható és a Kezdőlapon is állítható. A mentett munkaterületek megjegyzik a panelarányokat.
 - A Beállítások → Üveghatás lapon külön állítható a gombok, a kártyák és a sávok áttetszősége, valamint az animációk sebessége.
 - Az üvegkeret követi az egeret. A fejléc ikonjai és a kiemelt gombok feliratai élesebbek.
+- A futófény a letöltés teljes zöld szakaszán végighalad.
 - A kisebb letöltéskártyákon a zöld a folyamatban lévő letöltést, a narancs a szünetet és a várakozást, a piros a hibát jelzi. A kész és visszaosztott fájlok áttetsző kártyát és zöld pipát kapnak.
 
 ## 3.4.0

@@ -67,3 +67,13 @@ def test_preview(app, tmp_path):
         thumbnail_source('";', 0, 0)
     uid = "55ac5878-e6f3-4111-9817-8215100e322b"
     assert uid in thumbnail_source(uid, 12, 38)
+
+
+@pytest.mark.parametrize("width", (1, 32, 580, 1920))
+def test_shine_band(width):
+    from kapocs.letoltes_uveg import shine_band
+    first, radius = shine_band(width, 0)
+    last, _ = shine_band(width, 1)
+    assert first + radius == 0
+    assert last - radius == width
+    assert abs(shine_band(width, .5)[0] - width / 2) <= .5

@@ -21,7 +21,7 @@ from .atvitel_stilus import _GLASS, accent, base_style, glass_fill, ink, panel, 
 from .letoltes_vezerlok import DownloadGrid, DownloadTools, category, folded_width, sorted_folder, type_folder
 from .tarhely_nev import provider
 from . import felulet
-from .letoltes_uveg import CardGlass, paint_card
+from .letoltes_uveg import CardGlass, paint_card, shine_band
 from .letoltes_statisztika import DownloadSpeedChart, DownloadStatistics, download_status
 from PyQt6.QtNetwork import (QNetworkAccessManager, QNetworkRequest, QNetworkReply,  # noqa: E402
                              QNetworkCookie, QNetworkCookieJar)
@@ -1359,7 +1359,8 @@ class DownloadCard(QFrame):
         self.actions = actions = QHBoxLayout()
         actions.setSpacing(4)
         self.bar = DownloadProgress(self)
-        self.shine = QTimer(self, interval=50)
+        self.shine_phase = 0.0
+        self.shine = QTimer(self, interval=33)
         self.shine.timeout.connect(self._shine_frame)
         self.info = DownloadBarLabel(Qt.AlignmentFlag.AlignLeft, Qt.TextElideMode.ElideRight)      # a gombok előtt, kisebb betűvel
         small = self.info.font()
@@ -1564,7 +1565,13 @@ class DownloadCard(QFrame):
         if not self._can_shine():
             self.shine.stop()
             return
-        self.update(max(0, self.fill_width() - 34), 0, 35, self.height())
+        width = self.fill_width()
+        previous = self.shine_phase
+        self.shine_phase = (previous + self.shine.interval() / felulet.duration(2200)) % 1
+        # A régi és az új fénysáv helyét rajzoljuk újra, nem a teljes kártyát.
+        for phase in (previous, self.shine_phase):
+            x, radius = shine_band(width, phase)
+            self.update(x - radius - 1, 0, 2 * radius + 2, self.height())
 
     def _can_shine(self):
         return (self.isVisible() and not self.visibleRegion().isEmpty() and icon_style() == "liquid"

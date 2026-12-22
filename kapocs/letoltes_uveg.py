@@ -1,6 +1,4 @@
 """A letöltési kártyák közös üvegfelülete és élő előnézete."""
-import time
-
 from . import felulet
 from PyQt6.QtCore import Qt, QRectF, QPoint
 from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
@@ -122,6 +120,12 @@ class CardGlass(QFrame):
         p.restore()
 
 
+def shine_band(width, phase):
+    """Egy kör alatt a teljes kitöltést bejárja, a két végén kifut a képből."""
+    radius = min(54, max(10, width // 12))
+    return round((width + 2 * radius) * phase) - radius, radius
+
+
 def progress_color(card):
     state = getattr(card.item, "state", "")
     if state == "error":
@@ -157,12 +161,12 @@ def paint_card(card, dark):
         tint.setAlpha(128)
         p.fillPath(shape, tint)
         if card.shine.isActive() and card._can_shine():
-            x = width - 32 + 40 * ((time.monotonic() * felulet.speed()) % 1)
-            light = QLinearGradient(x - 7, 0, x + 7, 0)
-            for pos, opacity in ((0, 0), (.5, 170), (1, 0)):
+            x, radius = shine_band(width, card.shine_phase)
+            light = QLinearGradient(x - radius, 0, x + radius, 0)
+            for pos, opacity in ((0, 0), (.36, 55), (.5, 160), (.64, 55), (1, 0)):
                 light.setColorAt(pos, QColor(230, 255, 249, opacity))
             p.setClipPath(shape, Qt.ClipOperation.IntersectClip)
-            p.fillRect(max(0, width - 34), 0, 34, card.height(), light)
+            p.fillRect(x - radius, 0, 2 * radius, card.height(), light)
         p.restore()
     # Az áttetsző kártyán a háttérkép ne nyelje el az apró feliratokat.
     veil = QColor("#031528" if dark else "#f5fbff")
