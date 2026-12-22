@@ -1,5 +1,12 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.4.1
+- Gyorsabb az ablakváltás. Az aktív fület türkiz csík jelöli, rámutatáskor a támogatott ablakok előnézete is megjelenik.
+- Az osztott nézet aránya egérrel húzható és a Kezdőlapon is állítható. A mentett munkaterületek megjegyzik a panelarányokat.
+- A Beállítások → Üveghatás lapon külön állítható a gombok, a kártyák és a sávok áttetszősége, valamint az animációk sebessége.
+- Az üvegkeret követi az egeret. A fejléc ikonjai és a kiemelt gombok feliratai élesebbek.
+- A kisebb letöltéskártyákon a zöld a folyamatban lévő letöltést, a narancs a szünetet és a várakozást, a piros a hibát jelzi. A kész és visszaosztott fájlok áttetsző kártyát és zöld pipát kapnak.
+
 ## 3.4.0
 - A Beállítások → Üveghatás → Kényelmi funkciók alatt tíz új funkció kapcsolható külön-külön. Alapból mindegyik be van kapcsolva.
 - A Folyékony üveg ikonnézetben a mappák színe a jobb gombos menüből egyenként választható. A mappaikonban legfeljebb három fájl látszik, rámutatáskor fény fut végig az ikonon. A kétsoros névsáv kibontva a teljes fájlnevet mutatja.
