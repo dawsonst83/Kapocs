@@ -11,6 +11,8 @@ from .prizma_inditas import smooth, snapshot
 
 SLIDE_MS = 540
 TAB_SLIDE_MS = 160
+SHINE_START = 0.43
+SHINE_SECONDS = 1.44
 
 
 class Slide(QWidget):
@@ -39,7 +41,7 @@ class Slide(QWidget):
         self.frame(self.elapsed.elapsed() * felulet.speed() / 1000)
 
     def frame(self, t):
-        if t >= 1.15:
+        if t >= SHINE_START + SHINE_SECONDS:
             self.stop()
             return
         self.t = t
@@ -66,8 +68,8 @@ class Slide(QWidget):
             p.setOpacity(1 - smooth(self.t / 0.51))
             p.drawPixmap(0, self.yoffset - h, self.previous)
             p.restore()
-        if self.t > 0.43:
-            x = (w + h * 0.55 + w * 0.4) * (self.t - 0.43) / 0.72 - w * 0.2
+        if self.t > SHINE_START:
+            x = (w + h * 0.55 + w * 0.4) * (self.t - SHINE_START) / SHINE_SECONDS - w * 0.2
             g = QLinearGradient(x - w * 0.15, 0, x + w * 0.15, w * 0.165)
             for pos, alpha in ((0, 0), (0.38, 15), (0.5, 68), (0.62, 28), (1, 0)):
                 g.setColorAt(pos, QColor(225, 246, 255, alpha))

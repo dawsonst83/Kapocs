@@ -1,6 +1,7 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
 ## 3.4.1
+- Oldalváltáskor a fény feleakkora sebességgel halad át a képernyőn. Az oldal mozgása ugyanolyan gyors marad.
 - Gyorsabb az ablakváltás. Az aktív fület türkiz csík jelöli, rámutatáskor a támogatott ablakok előnézete is megjelenik.
 - Az osztott nézet aránya egérrel húzható és a Kezdőlapon is állítható. A mentett munkaterületek megjegyzik a panelarányokat.
 - A Beállítások → Üveghatás lapon külön állítható a gombok, a kártyák és a sávok áttetszősége, valamint az animációk sebessége.

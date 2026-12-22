@@ -122,6 +122,8 @@ def test_oldalvaltas_es_gyors_kattintas(shared_ctrl, app):
         win.stack.slide.frame(.25)
         assert 0 < win.home_page.y() < win.stack.height()
         win.stack.slide.frame(1.2)
+        assert win.stack.slide is not None and win.stack.currentWidget().y() == 0
+        win.stack.slide.frame(1.9)
         assert win.stack.slide is None and win.home_page.y() == 0
         win.home_btn.click()
         assert win.stack.slide is None
@@ -136,6 +138,8 @@ def test_oldalvaltas_es_gyors_kattintas(shared_ctrl, app):
         win.clean_btn.click()
         assert win.downloads_page.y() == 0
         win.stack.slide.frame(1.2)
+        assert win.stack.slide is not None and win.stack.currentWidget().y() == 0
+        win.stack.slide.frame(1.9)
         assert win.stack.slide is None and win.clean_page.y() == 0
         win.settings.setValue("glass/reduced", True)
         win.downloads_btn.click()
