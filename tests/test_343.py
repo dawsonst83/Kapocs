@@ -244,3 +244,34 @@ def test_kuka_uvegablak(shared_ctrl, app):
         assert any(label.text() == "Nincs megjeleníthető elem." for label in dialog.findChildren(QLabel)) is hidden
         assert not dialog.grab().isNull()
         dialog.deleteLater()
+
+
+def test_webkartya_a_program_mellett_nem_porog(ctrl_home):
+    """Programablak mellett a webkártya elrendezése véget ér: korábban végtelen kör lett belőle, és lefagyott az ablak."""
+    from PyQt6.QtTest import QTest
+    home, app = ctrl_home
+    dash = home.dash
+    if not hasattr(dash, "set_beside"):
+        import pytest
+        pytest.skip("csak az asztali rácsban")
+    card = home.add_webcard("http://localhost:9/egy", "Próba")
+    grid, calls = dash.grid, []
+    real = grid.settle
+
+    def counted(geometry):
+        calls.append(geometry)
+        assert len(calls) < 60, "az elrendezés önmagát hívogatja"
+        real(geometry)
+    grid.settle = counted
+    try:
+        QTest.qWait(200)
+        for limit in (700, 420, 900, 0):
+            calls.clear()
+            dash.set_beside(limit)
+            QTest.qWait(300)
+            assert len(calls) < 20
+    finally:
+        del grid.settle
+        dash.set_beside(0)
+        home.remove_webcard(card.data["id"])
+        app.processEvents()

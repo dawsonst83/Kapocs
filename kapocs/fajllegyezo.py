@@ -225,7 +225,11 @@ class WheelFan(QObject):
         self.under, self.since, self.scrolled = "", 0.0, 0.0
         self.view.viewport().installEventFilter(self)
         self.view.verticalScrollBar().valueChanged.connect(self._scrolled)
-        pane.thumb_loader.ready.connect(lambda path: fan.update() if fan.isVisible() else None)
+        pane.thumb_loader.ready.connect(self._thumb_ready)
+
+    def _thumb_ready(self, _path):
+        if self.fan.isVisible():
+            self.fan.update()
 
     def _scrolled(self, *_):
         self.scrolled = time.monotonic()

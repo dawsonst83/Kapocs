@@ -157,6 +157,9 @@ class WebGridItem(QWidgetItem):
 
 
 class DesktopCardGrid(QGridLayout):
+    again = False
+    planned = {}                               # a programablak melletti webkártyák helye, amíg az elrendezés tart
+
     def addWidget(self, widget, *args):
         dash = self.parentWidget()
         if any(cid in dash.web_widths and card is widget for cid, (card, _) in dash.cards.items()):
@@ -176,12 +179,39 @@ class DesktopCardGrid(QGridLayout):
 
     def setGeometry(self, geometry):
         dash = self.parentWidget()
+        if dash.arranging:                     # egy átméretezett kártya kért új elrendezést, miközben ez még tart
+            self.again = True
+            return
+        for _ in range(2):                     # a kérését egy második kör teljesíti; több nem kell, és nem pöröghet
+            self.again = False
+            self.settle(geometry)
+            if not self.again:
+                break
+
+    def where(self, card) -> QRect:
+        return QRect(self.planned.get(card) or card.geometry())
+
+    def put(self, dash, cid, card, target):
+        """Programablak mellett a webkártya végleges helyét a fit_beside adja meg. Addig nem méretezzük át, mert
+        a szélesből keskenyre váltás új elrendezést kérne, az megint szélesre állítaná, és így tovább."""
+        if dash.beside and not dash.editing and cid.startswith("web-"):
+            size = target.size().expandedTo(card.minimumSize()).boundedTo(card.maximumSize())
+            self.planned[card] = QRect(target.topLeft(), size)
+        elif card.geometry() != target:
+            card.setGeometry(target)
+
+    def settle(self, geometry):
+        dash = self.parentWidget()
+        self.planned = {}
         dash.room_height = max(geometry.height(), self.natural_height(geometry.width()))
         dash.arranging = True                  # a magasság csak a végleges helyekből számolódjon
         try:
             self.arrange(geometry)
             bottom = dash.fit_beside(geometry.width())
+            for card, rect in self.planned.items():
+                card.setGeometry(rect)
         finally:
+            self.planned = {}
             dash.arranging = False
         wanted = max(dash.wanted_height, bottom)
         dash.setMinimumHeight(max(wanted, self.natural_height(geometry.width())) if dash.editing else wanted)
@@ -235,11 +265,10 @@ class DesktopCardGrid(QGridLayout):
             if cid == "cooling":
                 target.moveTop(rgb_rect.bottom() + gap + 1)
             target.moveTopLeft(free_card_position(target, occupied, bounds, gap))
-            if card.geometry() != target:
-                card.setGeometry(target)
+            self.put(dash, cid, card, target)
             if cid in dash.positions:
                 card.raise_()
-            occupied.append(card.geometry())
+            occupied.append(self.where(card))
         dash.setMinimumHeight(max(dash.viewport_height, max((r.bottom() + 1 for r in occupied), default=0)))
 
     @staticmethod
@@ -282,10 +311,9 @@ class DesktopCardGrid(QGridLayout):
             bounds.setHeight(max(bounds.height(), target.bottom() + 1))
             if cid not in pinned or any(target.intersects(rect) for rect in occupied):
                 target.moveTopLeft(free_card_position(target, occupied, bounds, gap))
-            if card.geometry() != target:
-                card.setGeometry(target)
-            occupied.append(card.geometry())
-            bounds.setHeight(max(bounds.height(), card.geometry().bottom() + 1))
+            self.put(dash, cid, card, target)
+            occupied.append(self.where(card))
+            bounds.setHeight(max(bounds.height(), self.where(card).bottom() + 1))
         dash.setMinimumHeight(max(dash.viewport_height, max((r.bottom() + 1 for r in occupied), default=0)))
 
 
@@ -459,10 +487,12 @@ class DesktopDashboard(DashWidget):
             card = self.cards[cid][0]
             return (max(card.minimumWidth(), card.minimumSizeHint().width()),
                     min(card.maximumHeight(), self.minimum_card_height(cid, wide)))
-        rects = {cid: self.cards[cid][0].geometry() for cid in self.visible_ids() if cid != self.panel_id}
+        rects = {cid: self.grid.where(self.cards[cid][0]) for cid in self.visible_ids() if cid != self.panel_id}
         places = beside_rects(rects, self.beside, width, self.grid.spacing(), least)
         for cid, rect in places.items():
-            self.cards[cid][0].setGeometry(rect)
+            card = self.cards[cid][0]
+            self.grid.planned.pop(card, None)
+            card.setGeometry(rect)
         return max((rect.y() + rect.height() for rect in places.values()), default=0)
 
     def _scroll_step(self):

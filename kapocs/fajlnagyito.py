@@ -214,7 +214,10 @@ class LensWatch(QObject):
         self.pane, self.lens, self.view = pane, lens, pane.icons
         self.view.viewport().installEventFilter(self)
         self.view.installEventFilter(self)
-        self.view.verticalScrollBar().valueChanged.connect(lambda *_: lens.shut(now=True))
+        self.view.verticalScrollBar().valueChanged.connect(self._scrolled)
+
+    def _scrolled(self, *_):
+        self.lens.shut(now=True)
 
     def eventFilter(self, obj, event):
         kind = event.type()

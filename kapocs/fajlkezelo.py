@@ -1259,6 +1259,9 @@ class FilesPage(QWidget):
             self.ops = FileOps(self)
             self.archive_effects = ArchiveEffects(self, self.ops)
             self.ops.sig_progress.connect(self._set_status)
+            # Az oldal törlése a későbbi állapotfrissítést is megszünteti.
+            self._status_timer = QTimer(self, singleShot=True, interval=5000)
+            self._status_timer.timeout.connect(self._status_again)
             self.ops.sig_done.connect(self._ops_done)
             self.ops.sig_percent.connect(self._set_percent)
             self.ops.sig_password.connect(self._ask_archive_password)
@@ -2088,7 +2091,10 @@ class FilesPage(QWidget):
         self.stop_btn.hide()
         self.status.setText(text)
         self._update_free()
-        QTimer.singleShot(5000, lambda: self.pane()._update_status())
+        self._status_timer.start()
+
+    def _status_again(self):
+        self.pane()._update_status()
 
     def _update_free(self):
         try:

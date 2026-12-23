@@ -203,7 +203,10 @@ class VersionLayers(QObject):
             signal.connect(self.changed)
         self.view.viewport().installEventFilter(self)
         for bar in (self.view.verticalScrollBar(), self.view.horizontalScrollBar()):
-            bar.valueChanged.connect(lambda *_: self.fan.close_fan(now=True))
+            bar.valueChanged.connect(self._scrolled)
+
+    def _scrolled(self, *_):
+        self.fan.close_fan(now=True)
 
     def changed(self, *_):
         if not self.timer.isActive():                        # sok változásnál is legfeljebb negyed másodpercenként

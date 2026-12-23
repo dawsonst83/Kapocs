@@ -40,7 +40,10 @@ class CaptionFill(QObject):
             for item in getattr(downloads, "items", ()):
                 self.downloaded(item)
             downloads.item_changed.connect(self.downloaded)
-            downloads.removed.connect(lambda item: self.drop(self._download_path(item)))
+            downloads.removed.connect(self._download_removed)
+
+    def _download_removed(self, item):
+        self.drop(self._download_path(item))
 
     # --- honnan jön az adat
     def set(self, path, part):

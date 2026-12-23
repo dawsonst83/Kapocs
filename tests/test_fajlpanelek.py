@@ -386,6 +386,23 @@ def test_uvegeffektek_huzaskor(page, folders, shared_ctrl, monkeypatch):
             st.setValue(extra_uveg.KEY, old)
 
 
+def test_allapotfrissites_megszunik_az_oldallal(shared_ctrl, app):
+    from PyQt6 import sip
+    from PyQt6.QtCore import QEvent
+
+    page = fajlkezelo.FilesPage(shared_ctrl)
+    try:
+        page._ops_done("Kész")
+        timer = page._status_timer
+        assert timer.isActive() and timer.isSingleShot()
+        assert timer.interval() == 5000
+    finally:
+        page.deleteLater()
+        app.sendPostedEvents(page, QEvent.Type.DeferredDelete)
+    assert sip.isdeleted(timer)
+    app.processEvents()
+
+
 def test_fenyszalak(page, folders, shared_ctrl):
     import json
     from kapocs import extra_uveg

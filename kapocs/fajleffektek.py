@@ -7,6 +7,7 @@ import math
 import os
 import random
 import time
+from functools import partial
 
 from PyQt6.QtCore import QMimeData, QPoint, QPointF, QRect, QRectF, Qt, QTimer
 from PyQt6.QtGui import (QColor, QDrag, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
@@ -361,12 +362,12 @@ class GlassFx(QWidget):
     # --- fényszálak a kijelölt elemek között
     def watch(self, view):
         """A nézet kijelölésének, kattintásainak és görgetésének követése."""
-        view.clicked.connect(lambda index: self.clicked(view, index))
-        view.selectionModel().selectionChanged.connect(lambda *_: self.recheck())
+        view.clicked.connect(partial(self.clicked, view))
+        view.selectionModel().selectionChanged.connect(self.recheck)
         for bar in (view.verticalScrollBar(), view.horizontalScrollBar()):
-            bar.valueChanged.connect(lambda *_: self.recheck())
+            bar.valueChanged.connect(self.recheck)
 
-    def recheck(self):
+    def recheck(self, *_):
         self.net_due = 0.0
         self.wake()
 

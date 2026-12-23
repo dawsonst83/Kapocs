@@ -84,3 +84,19 @@ def _takaritas():
     yield
     import gc
     gc.collect()
+
+
+@pytest.fixture(autouse=True)
+def _rejtett_hibak(_takaritas):
+    """Az eseménykezelőkben és időzítőkben keletkezett hiba is buktassa meg a próbát. Kezelő nélkül a PyQt ilyenkor
+    az egész futást leállíthatja, mint a GitHubon a 3.4.4 első feltöltésekor."""
+    errors, old = [], sys.excepthook
+
+    def hook(kind, value, trace):
+        import traceback
+        errors.append("".join(traceback.format_exception(kind, value, trace)))
+    sys.excepthook = hook
+    yield
+    if sys.excepthook is hook:
+        sys.excepthook = old
+    assert not errors, "Hiba egy eseménykezelőben:\n" + "\n".join(errors[:3])
