@@ -7,6 +7,7 @@ from PyQt6.QtWidgets import QComboBox, QFileDialog, QHBoxLayout, QInputDialog, Q
 
 from PyQt6.QtGui import QIcon
 
+from . import webikonok
 from .common import open_file_checked, liquid_icon, icon_style
 from .elemek import mac_tile_icon
 from .kezdolap_elemek import HCard
@@ -84,6 +85,9 @@ class QuickActionsCard(HCard):
         menu.addAction("Mappa…", self._add_folder)
         menu.addAction("Alkalmazás…", self._add_application)
         menu.addAction("OpenRGB-profil…", self._add_rgb)
+        if window is not None:
+            web_menu = menu.addMenu("Webkártya")
+            web_menu.aboutToShow.connect(lambda: self._fill_web(web_menu))
         add.setMenu(menu)
         self.favorites.buttons.insertWidget(0, add)
         if window is not None and hasattr(window, "desktop_content_row"):
@@ -107,6 +111,15 @@ class QuickActionsCard(HCard):
             self.on_split(pct)
         self.split.setText(f"Képernyő leosztása: {split_label(pct)}" if pct
                            else "Képernyő leosztása: automatikus")
+
+    def _fill_web(self, menu):
+        menu.clear()
+        for cid, card in self.owner.home_page.web_cards.items():
+            title = card.data["title"]
+            menu.addAction(title.replace("&", "&&"),
+                           lambda c=cid, t=title: self.favorites.add(web_action(c, t)))
+        if menu.isEmpty():
+            menu.addAction("Nincs webkártya").setEnabled(False)
 
     def _add_folder(self):
         path = QFileDialog.getExistingDirectory(self, "Mappa hozzáadása", os.path.expanduser("~"))
@@ -139,11 +152,22 @@ class QuickActionsCard(HCard):
 
     def _launch(self, item):
         self.side.clear()
+        if item["kind"] == "web" and self.owner is not None:
+            if not self.owner.open_webcard(item["target"]):
+                self.side.setText("A mentett cél nem található.")
+            return
         place = self.owner is not None and hasattr(self.owner, "desktop_content_row")
         launch_quick_action(item, self.rgb, self.owner if place else self, self.side.setText, place_window=place)
 
 
-def quick_action_icon(item):
+def web_action(cid, title):
+    """Egy webkártya a bal sávban: a kártya azonosítójára mutat, így a címe és a neve később is módosítható."""
+    return dict(kind="web", label=title, target=cid)
+
+
+def quick_action_icon(item, url=""):
+    if item["kind"] == "web":
+        return liquid_icon(webikonok.icon_for(url, item["label"]))
     if item["kind"] == "app":
         target = item["target"]
         _, icon_name = _read_desktop(os.path.basename(target), [os.path.dirname(target)])

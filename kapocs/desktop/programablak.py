@@ -278,8 +278,18 @@ function track(window) {{
     function titled() {{
         if (current === id) report("title", id + "|" + String(window.caption));
     }}
+    // Egérrel átméretezték: a másik oldal is igazodjon hozzá. (Az utolsó méret kis késéssel érkezik meg.)
+    function dragged() {{
+        after(120, function () {{
+            if (current !== id || window.move || window.resize) return;
+            lastShape = "";
+            shape();
+            if (!window.minimized) report("dragged", id);
+        }});
+    }}
     workspace.windowActivated.connect(activated);
     workspace.windowRemoved.connect(removed);
+    if (window.interactiveMoveResizeFinished) window.interactiveMoveResizeFinished.connect(dragged);
     if (window.captionChanged) window.captionChanged.connect(titled);
     if (window.frameGeometryChanged) window.frameGeometryChanged.connect(shape);
     if (window.minimizedChanged) window.minimizedChanged.connect(shape);
@@ -541,7 +551,7 @@ class HeaderTab(QToolButton):
         self.setText(self.fontMetrics().elidedText(self.label, Qt.TextElideMode.ElideRight, room))
 
     def ink(self):
-        return "#382316" if self.is_web else tab_ink(self.isChecked())
+        return tab_ink(self.isChecked())
 
     def set_activity(self, text):
         """A név alatti kisebb sor: mi történik épp a programban; üresen csak a név látszik."""
@@ -559,17 +569,7 @@ class HeaderTab(QToolButton):
         painter = QStylePainter(self)
         size = self.iconSize()
         box = QRect(QPoint(7, (self.height() - size.height()) // 2), size)
-        if self.is_web:
-            painter.setRenderHint(painter.RenderHint.Antialiasing)
-            color = "#D9B18C" if self.isChecked() else "#EAD3BC"
-            painter.setBrush(QColor("#F3DFCA" if self.underMouse() else color))
-            pen = painter.pen()
-            pen.setColor(QColor("#754321" if self.isChecked() else "#AB805E"))
-            pen.setWidth(2 if self.isChecked() else 1)
-            painter.setPen(pen)
-            painter.drawRoundedRect(self.rect().adjusted(1, 1, -2, -2), 6, 6)
-        else:
-            paint_glass_tab(painter, self.rect(), self.isChecked(), self.underMouse())
+        paint_glass_tab(painter, self.rect(), self.isChecked(), self.underMouse())     # webkártya és program egyforma
         if self.isChecked():
             painter.fillRect(8, self.height() - 4, self.width() - 16, 3, QColor("#18e6d3"))
         painter.setRenderHint(painter.RenderHint.SmoothPixmapTransform)
@@ -620,6 +620,78 @@ class HeaderTab(QToolButton):
         super().mouseReleaseEvent(event)
 
 
+class SplitBar(QWidget):
+    """Osztóvonal a Kapocs oldala és a mellette megnyitott program között: húzásra mindkettő méretezhető."""
+    STEP_MS = 90                                     # húzás közben ennyinként igazodnak az ablakok
+
+    def __init__(self, manager):
+        super().__init__(manager.window.central)
+        self.manager = manager
+        self.start_x = None
+        self.pct = self.applied = 0
+        self.setCursor(Qt.CursorShape.SplitHCursor)
+        self.setAccessibleName("Osztott nézet aránya")
+        self.setToolTip("Húzd az osztóvonalat a két oldal méretezéséhez")
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
+        self.step = QTimer(self, singleShot=True, interval=self.STEP_MS)
+        self.step.timeout.connect(self._apply)
+
+    @property
+    def dragging(self):
+        return self.start_x is not None
+
+    def paintEvent(self, event):
+        if not (self.dragging or self.underMouse()):
+            return
+        painter = QStylePainter(self)
+        painter.setRenderHint(painter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(56, 198, 211, 200))
+        painter.drawRoundedRect((GAP - 4) // 2, 0, 4, self.height(), 2, 2)
+
+    def mousePressEvent(self, event):
+        window = self.manager.window
+        if event.button() != Qt.MouseButton.LeftButton or window.ctrl.locked or self.manager.frame_pane is None:
+            return
+        self.start_x = event.globalPosition().x()
+        self.original = self.pct = self.applied = pane_pct(window, self.manager.frame_pane.x() - GAP)
+        self.update()
+        event.accept()
+
+    def mouseMoveEvent(self, event):
+        window = self.manager.window
+        if not self.dragging or window.ctrl.locked:
+            return
+        moved = self.start_x - event.globalPosition().x()
+        self.pct = clamp_panel_pct(self.original + round(100 * moved / max(1, window.central.width())))
+        if self.pct != self.applied and not self.step.isActive():
+            self.step.start()
+
+    def _apply(self):
+        if self.dragging and self.pct != self.applied:
+            self.applied = self.pct
+            window = self.manager.window
+            window.ctrl.settings.setValue(QUICK_WIDTH_KEY, self.pct)
+            pane = _quick_pane(window)
+            if pane is not None:
+                self.manager.resize_windows(pane)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() != Qt.MouseButton.LeftButton or not self.dragging:
+            return
+        self.mouseMoveEvent(event)
+        self.step.stop()
+        self.start_x = None
+        self.update()
+        if self.pct != self.original:
+            set_quick_width(self.manager.window, self.pct)      # a webkártya is ugyanilyen széles lesz
+
+    def hideEvent(self, event):
+        self.step.stop()
+        self.start_x = None
+        super().hideEvent(event)
+
+
 @pyqtClassInfo("D-Bus Interface", QUICK_WINDOWS_INTERFACE)
 class QuickWindows(QObject):
     def __init__(self, window):
@@ -646,11 +718,19 @@ class QuickWindows(QObject):
         self.panel.hide()
         self.panel.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.panel.customContextMenuRequested.connect(self.width_menu)
+        from .lapozo import Pager
+        self.pager = None
+        self.web_buttons = {}                        # "web:" + kártyaazonosító → gomb, a programok előtt
+        self.pager = Pager(self)
         self.frame = None
         self.frame_pane = None
+        self.split = None                            # húzható osztóvonal a program bal szélénél
+        self.slide_until = 0.0
+        self.shape_timer = QTimer(self, singleShot=True, interval=25)
+        self.shape_timer.timeout.connect(self.show_frame)
+        self.shape_shown = 0.0
         self.shortcut_script = None
         self.shortcut_keys = None
-        self.web_buttons = {}                        # "web:" + kártyaazonosító → gomb, a programok előtt
         self.web_signature = None
         self.quiet_until = 0.0
         self.motion_scripts = []
@@ -663,6 +743,7 @@ class QuickWindows(QObject):
         if hasattr(home, "dash"):
             home.dash.changed.connect(self.sync_web)
             home.web_title_changed.connect(self.sync_web)
+            home.web_page_changed.connect(self.show_web_pages)
             webikonok.bus().changed.connect(self.web_icons)
             self.sync_web()
         # a másolás / áthelyezés füle ugyanakkora legyen, mint a többi
@@ -694,10 +775,24 @@ class QuickWindows(QObject):
             playing = self.players.text_for(entry["app_ids"]) if self.players is not None else ""
             entry["button"].set_activity("♪ " + playing if playing
                                          else window_activity(entry.get("caption", ""), item["label"]))
+        self.show_web_pages()
+
+    def show_web_pages(self):
+        """A webkártyák fülének második sora: az éppen megnyitott lap címe, mint a programoknál az ablaké."""
+        cards = getattr(self.window.home_page, "web_cards", {})
+        for key, button in self.web_buttons.items():
+            card = cards.get(key[4:])
+            if card is not None:
+                button.set_activity(window_activity(card.page_title(), button.label))
 
     def width_menu(self, pos):
         menu = QMenu(self.panel)
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        tab = self.panel.childAt(pos)
+        cid = next((key[4:] for key, button in self.web_buttons.items() if button is tab), None)
+        if cid is not None and hasattr(self.window, "fill_web_side_menu"):
+            self.window.fill_web_side_menu(menu, cid)
+            menu.addSeparator()
         fill_width_menu(menu.addMenu("Képernyő leosztása"), self.window)
         menu.popup(self.panel.mapToGlobal(pos))
 
@@ -720,9 +815,18 @@ class QuickWindows(QObject):
             owner = owner.parentWidget()
         if owner is not None and owner.tabs.count() > 1:
             return False                         # a webkártya saját lapjai között vált
-        if self.window.ctrl.locked or self.row.count() < 2:
+        if self.window.ctrl.locked:
             return False
         modifiers = event.modifiers()
+        if (event.key() in (Qt.Key.Key_PageDown, Qt.Key.Key_PageUp)
+                and not modifiers & ~Qt.KeyboardModifier.KeypadModifier):
+            direction = 1 if event.key() == Qt.Key.Key_PageDown else -1
+            if not self.pager.key(receiver, direction, act=kind == QEvent.Type.KeyPress):
+                return False
+            event.accept()
+            return True
+        if self.row.count() < 2:
+            return False
         control = Qt.KeyboardModifier.ControlModifier
         shift = Qt.KeyboardModifier.ShiftModifier
         key = event.key()
@@ -854,6 +958,7 @@ for (const window of Array.from(workspace.windowList())) {{
         self.clear_motion()
         self.release_shortcuts()
         self.closed = True
+        self.shape_timer.stop()
         if self.players is not None:
             self.players.set_active(False)
         for token in list(self.entries):
@@ -882,9 +987,18 @@ for (const window of Array.from(workspace.windowList())) {{
             except ValueError:
                 return
             framed = len(rect) == 4 and all(abs(a - b) < 4 for a, b in zip(rect, inner.getRect()))
-            if entry.get("framed") != framed:
-                entry["framed"] = framed
-                self.show_frame()
+            shape = QRect(*rect) if len(rect) == 4 else None
+            away = value == "hidden"                          # a tálcára téve: megint a Kapocs látszik
+            if entry.get("away") != away:
+                entry["away"] = away
+                self.pager.update()
+            if entry.get("framed") != framed or entry.get("rect") != shape:
+                entry["framed"], entry["rect"] = framed, shape
+                self.follow_shape()
+            return
+        if event == "dragged":
+            if entry["id"] == window_id:
+                self.later(0, lambda: self.follow_drag(token))
             return
         if event == "switchResult":
             if window_id != self.switch_id:
@@ -918,7 +1032,7 @@ for (const window of Array.from(workspace.windowList())) {{
             button.chosen.connect(lambda: self.activate(token))
             self.row.addWidget(button)
             entry.update(id=window_id, button=button)
-            if self.active is None:
+            if self.active is None and not self.pager.active:
                 self.active = token
             self.later(0, self.bind_shortcuts)
         elif event == "open":                          # az ideiglenes ablak után megjött az igazi
@@ -971,16 +1085,77 @@ for (const window of Array.from(workspace.windowList())) {{
         self.fit_tabs()
         self.show_activity()
         self.panel.setVisible(opened > 0)
+        self.pager.update()
         self.show_frame()
+
+    def docked(self, rect) -> bool:
+        """Az ablak a kijelölt helyén van, legfeljebb a bal széle (a szélessége) más."""
+        inner = self.frame_pane.adjusted(FRAME, FRAME, -FRAME, -FRAME)
+        return (abs(rect.right() - inner.right()) < 4 and abs(rect.y() - inner.y()) < 4
+                and abs(rect.height() - inner.height()) < 4)
+
+    def frame_place(self):
+        """(az üvegkeret helye a képernyőn vagy None, a jobb oldali helyén van-e a program).
+        A keret az ablakot követi akkor is, ha egérrel átméretezik vagy arrébb viszik."""
+        if self.frame_pane is None or self.window.ctrl.locked:
+            return None, False
+        framed = any(entry.get("framed") for entry in self.entries.values())
+        current = self.entries.get(self.active) or {}
+        if current.get("framed") or framed and time.monotonic() < self.slide_until:
+            return QRect(self.frame_pane), True
+        rect = current.get("rect")
+        if rect is None and not framed:
+            rect = next((entry["rect"] for entry in self.entries.values() if entry.get("rect")), None)
+        if rect is not None:
+            docked = self.docked(rect)
+            place = rect.adjusted(-FRAME, -FRAME, FRAME, FRAME)
+            central = self.window.central
+            if docked or QRect(central.mapToGlobal(QPoint()), central.size()).intersects(place):
+                return place, docked
+        return (QRect(self.frame_pane), True) if framed else (None, False)
+
+    def show_split(self, place):
+        """Az osztóvonal a program üvegkerete és a bal oldal közötti hézagban."""
+        if self.split is not None and self.split.dragging and not self.window.ctrl.locked:
+            place = place or self.frame_pane
+        if place is None or getattr(self.window.ctrl, "settings", None) is None or self.pager.active:
+            if self.split is not None:
+                self.split.hide()
+            return
+        if self.split is None:
+            self.split = SplitBar(self)
+        at = self.window.central.mapFromGlobal(place.topLeft())
+        self.split.setGeometry(at.x() - GAP, at.y(), GAP + FRAME, place.height())
+        self.split.show()
+
+    def follow_shape(self):
+        """Húzás közben sűrűn jön az új méret: a keret és a kártyák legfeljebb 25 ms-onként igazodnak."""
+        if self.closed or self.shape_timer.isActive():
+            return
+        if time.monotonic() - self.shape_shown < 0.025:
+            self.shape_timer.start()
+            return
+        self.shape_shown = time.monotonic()
+        self.show_frame()
+
+    def follow_drag(self, token):
+        """A program bal szélét egérrel húzták el: a bal oldal és a többi ablak is ehhez igazodik."""
+        rect = self.entries.get(token, {}).get("rect")
+        if (rect is None or self.frame_pane is None or self.window.ctrl.locked or self.pager.active
+                or not self.docked(rect)):
+            return
+        inner = self.frame_pane.adjusted(FRAME, FRAME, -FRAME, -FRAME)
+        if abs(rect.x() - inner.x()) >= 4:
+            set_quick_width(self.window, pane_pct(self.window, rect.x() - FRAME - GAP))
 
     def show_frame(self):
         """Vékony üvegkeret a program ablaka mögött, ugyanakkora, mint a webkártyáé."""
-        wanted = (self.frame_pane is not None and not self.window.ctrl.locked
-                  and any(entry.get("framed") for entry in self.entries.values()))
+        place, docked = self.frame_place()
         dash = getattr(self.window.home_page, "dash", None)
         if hasattr(dash, "set_beside"):                   # a Kezdőlap kártyái elférjenek az ablak mellett
-            dash.set_beside(dash.mapFromGlobal(QPoint(self.frame_pane.left() - GAP, 0)).x() if wanted else 0)
-        if not wanted:
+            dash.set_beside(dash.mapFromGlobal(QPoint(place.left() - GAP, 0)).x() if docked else 0)
+        self.show_split(place if docked else None)
+        if place is None:
             if self.frame is not None:
                 self.frame.hide()
             return
@@ -993,12 +1168,17 @@ for (const window of Array.from(workspace.windowList())) {{
             self.frame.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         glass = self.window.ctrl.opt("glass", True)
         self.frame.setStyleSheet(home_style(glass).replace("#hcard", "#quickWindowFrame"))
-        self.frame.setGeometry(QRect(central.mapFromGlobal(self.frame_pane.topLeft()), self.frame_pane.size()))
+        self.frame.setGeometry(QRect(central.mapFromGlobal(place.topLeft()), place.size()))
         self.frame.show()
         self.frame.raise_()
+        if self.split is not None:
+            self.split.raise_()
         self.window.side.raise_()
 
     def cycle(self, direction, keep_focus=True):
+        if not keep_focus and self.pager.active:         # a közös billentyű a Kapocs lapjára is visszavisz
+            self.pager.step(direction)
+            return
         opened = list(self.web_buttons)
         opened += [token for token, entry in self.entries.items() if entry["button"] is not None]
         if len(opened) > 1:
@@ -1053,7 +1233,6 @@ if (window && window.closeable) window.closeWindow();
                                         lambda cid=cid: self.close_web(cid))
             button.is_web = True
             button.setAccessibleName(f"Webkártya: {title}")
-            button.setToolTip(f"Webkártya · {html.escape(title)}")
             button.close_button.setToolTip(f"{title} bezárása · Visszahozás: Szerkesztés → Rejtett kártyák")
             button.chosen.connect(lambda cid=cid: self.show_web(cid))
             self.row.insertWidget(index, button)
@@ -1080,6 +1259,19 @@ if (window && window.closeable) window.closeWindow();
             self.refresh()
             return
         home = self.window.home_page
+        self.put_away()
+        self.active = "web:" + cid
+        panel = getattr(self.window, "web_panel", None)
+        if panel is not None:
+            panel.selected = cid
+            panel.sync()
+        if self.window.stack.currentWidget() is home:
+            card = home.web_cards[cid]
+            home.home_scroll.ensureWidgetVisible(card, 0, 0)
+        self.refresh()
+
+    def put_away(self):
+        """A megnyitott programok a tálcára kerülnek; a fülük megmarad."""
         ids = [entry["id"] for entry in self.entries.values() if entry["id"] is not None]
         if ids:
             name = "kapocs-quick-web-" + uuid.uuid4().hex
@@ -1091,15 +1283,6 @@ for (const window of Array.from(workspace.windowList()))
                 self.later(1000, lambda: _unload(name))
         self.switch_id = None
         self.quiet_until = time.monotonic() + 0.8
-        self.active = "web:" + cid
-        panel = getattr(self.window, "web_panel", None)
-        if panel is not None:
-            panel.selected = cid
-            panel.sync()
-        if self.window.stack.currentWidget() is home:
-            card = home.web_cards[cid]
-            home.home_scroll.ensureWidgetVisible(card, 0, 0)
-        self.refresh()
 
     def queue_slide(self, token, target):
         # A fókuszváltás első Wayland-válasza visszaállíthatja a régi helyet.
@@ -1176,6 +1359,7 @@ if (win && win.moveable && !win.fullScreen && !win.minimized && typeof QTimer !=
     }}
 }}
 """
+        self.slide_until = time.monotonic() + felulet.duration(TAB_SLIDE_MS) / 1000 + 0.4
         if _run_script(name, source):
             self.keep_motion(name)
 
@@ -1252,6 +1436,7 @@ if (window) {{
             self.keep_motion(name)
             previous = self.active
             self.active = token
+            entry["away"] = False
             if token != previous and previous in self.entries:
                 self.queue_slide(token, target)
             self.refresh()
@@ -1284,6 +1469,22 @@ def quick_width(window) -> int:
     except (TypeError, ValueError):
         return 0
     return clamp_panel_pct(pct) if pct else 0
+
+
+def pane_pct(window, split_x) -> int:
+    """Az osztásvonal (képernyő-x) a jobb oldal százalékában."""
+    full = window.windowHandle().screen().geometry()
+    return clamp_panel_pct(round(100 * (full.x() + full.width() - split_x) / max(1, full.width())))
+
+
+def panel_resized(window, pct):
+    """A webkártya osztóvonalát húzták el: a megnyitott programok is ugyanilyen szélesek legyenek."""
+    if quick_width(window):
+        window.ctrl.settings.setValue(QUICK_WIDTH_KEY, int(pct))
+    manager = getattr(window, "_quick_windows", None)
+    pane = _quick_pane(window) if manager is not None else None
+    if pane is not None:
+        manager.resize_windows(pane)
 
 
 def set_quick_width(window, pct):
@@ -1335,6 +1536,11 @@ def _quick_pane(window):
     full = screen.geometry()
     header = window.home_page.header_glass
     header_bottom = header.mapToGlobal(QPoint(0, header.height())).y()
+    from .lapozo import full_pane, is_paged
+    if is_paged(window):                             # nem széles képernyő: a program egy teljes lapot kap
+        from . import SIDE_GLASS_INSET
+        pane = full_pane(window, screen.availableGeometry(), header_bottom, SIDE_GLASS_INSET)
+        return None if pane.isEmpty() else pane
     pct = quick_width(window)
     if pct:
         available = screen.availableGeometry()

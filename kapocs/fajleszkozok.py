@@ -9,6 +9,7 @@ from PyQt6.QtGui import (QColor, QIcon, QImageReader, QPixmap, QPainter, QPen, Q
                          QKeySequence, QDesktopServices, QLinearGradient)
 from PyQt6.QtWidgets import (QDialog, QLabel, QVBoxLayout, QHBoxLayout, QPushButton, QListWidget,
     QListWidgetItem, QPlainTextEdit, QColorDialog, QMessageBox, QMenu)
+from .fajlfenyek import remember_tint
 from .fajlikonok import folder_icon, document_icon, COLORS
 from .elokep import kind_of, _read_scaled
 from .elemek import confirm
@@ -41,6 +42,18 @@ def record(kind, original, current):
         return kind, original, current, version
     except (OSError, ValueError):
         return None
+
+
+def other_device(entry) -> bool:
+    """Másik meghajtóra helyezte-e át az elemet. Hibát ad, ha nem hozható vissza biztonságosan."""
+    _kind, original, current, version = entry
+    if os.stat(os.path.dirname(original)).st_dev == os.lstat(current).st_dev:
+        return False
+    if stamp(current) != version:
+        raise ValueError("Az elem időközben megváltozott.")
+    if os.path.lexists(original):
+        raise ValueError("Az eredeti helyen már van ilyen nevű elem.")
+    return True
 
 
 def undo(entry):
@@ -149,6 +162,7 @@ class FileTools(QObject):
         self.st = page.ctrl.settings
         self.stack = deque(maxlen=20)
         self.recent = set()
+        self.returning = set()                 # másik meghajtóról épp visszakerülő elemek eredeti helye
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(2)
         self.generation = 0
@@ -171,6 +185,10 @@ class FileTools(QObject):
             v.viewport().update()
         for action in getattr(self, "shortcuts", []):
             action.setEnabled(self.enabled[action.property("feature")])
+        second = getattr(self.page, "second", None)
+        if second is not None:
+            second.tools.apply()
+        self.page.fit_views()
 
     def reset(self):
         self.generation += 1
@@ -199,7 +217,10 @@ class FileTools(QObject):
         if generation != self.generation:
             return
         base = folder_icon(self.colors.get(path) if self.enabled["folder_colors"] else None)
-        self.cache[path] = composite(base, files)
+        icon = self.cache[path] = composite(base, files)
+        if files:                                            # üres mappánál az alap ikon közös, az a saját színével világít
+            own = self.colors.get(path) if self.enabled["folder_colors"] else None
+            remember_tint(icon, [name for name, _image in files], own)
         self.pending.discard(path)
         for v in (self.page.icons, self.page.results.icons, self.page.tree, self.page.results.tree):
             v.viewport().update()
@@ -225,6 +246,9 @@ class FileTools(QObject):
 
     def remember(self, batch):
         batch = [entry for entry in batch if entry]
+        if batch and all(entry[2] in self.returning for entry in batch):     # ez maga a visszavonás volt
+            self.returning.difference_update(entry[2] for entry in batch)
+            return
         if batch and self.enabled["file_undo"]:
             self.stack.append(batch)
 
@@ -241,10 +265,18 @@ class FileTools(QObject):
             return
         self.stack.pop()
         try:
+            back = {}                              # másik meghajtóról: a háttérben, a szokásos átviteli ablakkal
             while batch:
-                undo(batch[-1])
+                entry = batch[-1]
+                if entry[0] == "move" and other_device(entry):
+                    back.setdefault(os.path.dirname(entry[1]), {})[entry[2]] = os.path.basename(entry[1])
+                else:
+                    undo(entry)
                 batch.pop()
-            self.page._set_status("Visszavonva.")
+            for folder, names in back.items():
+                self.returning.update(os.path.join(folder, name) for name in names.values())
+                self.page.ops.run(list(names), folder, True, names=names)
+            self.page._set_status("Visszavonás folyamatban…" if back else "Visszavonva.")
         except (OSError, ValueError) as e:
             QMessageBox.warning(self.page, "Visszavonás", str(e))
         finally:
@@ -262,28 +294,63 @@ class FileTools(QObject):
 
     def refresh_bin(self):
         if self.enabled["trash_preview"]:
-            self.button.setIcon(bin_icon(self.contents()))
+            files = self.contents()
+            self.button.setIcon(bin_icon(files))
+            self.button.set_count(len(files))
 
     def show_bin(self):
-        dialog = QDialog(self.page)
-        dialog.setWindowTitle("Kuka • Előnézet")
-        dialog.resize(510, 420)
-        layout = QVBoxLayout(dialog)
         files = self.contents()
         self.button.setIcon(bin_icon(files))
+        self.button.set_count(len(files))
+        dialog = self.bin_dialog(files)
+        dialog.exec()
+        dialog.deleteLater()
+
+    def bin_dialog(self, files):
+        """A Kuka üvegablaka, a másoláséval egyező kinézettel."""
+        from .uvegkerdes import GlassDialog, MARGINS
+        dialog = GlassDialog(self.page)
+        dialog.setWindowTitle("Kuka • Előnézet")
+        dialog.resize(560, 460)
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(*MARGINS)
+        layout.setSpacing(12)
+        title = QLabel("Kuka")
+        title.setObjectName("glassTitle")
+        layout.addWidget(title)
         listing = QListWidget()
+        listing.setMouseTracking(True)
         listing.setIconSize(QSize(44,44))
         for path in files:
             icon = folder_icon() if os.path.isdir(path) else document_icon(path.rpartition(".")[2])
             QListWidgetItem(icon, os.path.basename(path), listing)
-        layout.addWidget(listing)
-        if not files:
-            layout.addWidget(QLabel("Nincs megjeleníthető elem."))
+        layout.addWidget(listing, 1)
+        labels = [title]
+        if not files:                                # üres lista helyett nagy üvegkuka középen
+            listing.hide()
+            picture = QLabel()
+            picture.setPixmap(bin_icon(files).pixmap(QSize(128, 128)))
+            picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            empty = QLabel("Nincs megjeleníthető elem.")
+            empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            layout.addStretch(1)
+            layout.addWidget(picture)
+            layout.addWidget(empty)
+            layout.addStretch(1)
+            labels.append(empty)
+        row = QHBoxLayout()
+        row.addStretch(1)
         btn = QPushButton("Teljes kuka megnyitása")
         btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("trash:/")))
-        layout.addWidget(btn)
-        dialog.exec()
-        dialog.deleteLater()
+        close = QPushButton("Bezárás")
+        close.setDefault(True)
+        close.clicked.connect(dialog.reject)
+        row.addWidget(btn)
+        row.addWidget(close)
+        layout.addLayout(row)
+        dialog.own_look(btn, close)
+        dialog.shade(*labels)
+        return dialog
 
     def preview(self):
         for view in (self.page.results.icons, self.page.results.tree):

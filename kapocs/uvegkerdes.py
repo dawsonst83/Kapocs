@@ -52,6 +52,19 @@ class GlassDialog(QDialog):
             QDialog#glassDialog QPushButton:focus {{border:1px solid {ink};}}
             QDialog#glassDialog QPlainTextEdit {{color:{ink}; background:{field};
                 border:1px solid rgba(255,255,255,90); border-radius:10px; padding:6px;}}
+            QDialog#glassDialog QListWidget {{color:{ink}; background:{field}; outline:0;
+                border:1px solid rgba(255,255,255,90); border-radius:12px; padding:6px;}}
+            QDialog#glassDialog QListWidget::item {{padding:5px 8px; border-radius:8px;}}
+            QDialog#glassDialog QListWidget::item:hover {{color:white;
+                background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #EEB04A,stop:1 #E07D2C);}}
+            QDialog#glassDialog QListWidget::item:selected {{color:white;
+                background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #3FC1B0,stop:1 #1E9BA8);}}
+            QDialog#glassDialog QScrollBar:vertical {{background:transparent; border:0; width:9px; margin:2px;}}
+            QDialog#glassDialog QScrollBar::handle {{background:rgba(255,255,255,110); border-radius:3px;
+                min-height:28px;}}
+            QDialog#glassDialog QScrollBar::add-line, QDialog#glassDialog QScrollBar::sub-line {{height:0;}}
+            QDialog#glassDialog QScrollBar::add-page, QDialog#glassDialog QScrollBar::sub-page
+                {{background:transparent;}}
             QDialog#glassDialog QProgressBar {{background:rgba(255,255,255,45); border:1px solid rgba(255,255,255,115);
                 border-radius:7px; min-height:14px; max-height:14px;}}
             QDialog#glassDialog QProgressBar::chunk {{background:#5FB4F0; border-radius:6px;}}

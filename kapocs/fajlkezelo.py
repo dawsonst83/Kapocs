@@ -15,6 +15,7 @@ from . import felulet
 from PyQt6.QtCore import QMimeDatabase, QSortFilterProxyModel
 from PyQt6.QtWidgets import QStyledItemDelegate, QStyle, QStyleOptionViewItem  # noqa: E402
 from PyQt6.QtGui import QTextLayout, QTextOption, QPalette  # noqa: E402
+from PyQt6.QtGui import QLinearGradient, QPainterPath, QRegion  # noqa: E402
 from .uvegtores import freed_text, list_break  # noqa: E402
 from .almappa_kereso import SubfolderResults  # noqa: E402
 from .gorgetheto_menu import ScrollMenu  # noqa: E402
@@ -28,12 +29,24 @@ from .ftp_nezet import tones  # noqa: E402
 from .utkozes import FolderDrop, lettered_path, same_item, transfer  # noqa: E402
 from .kepkicsi import can_shrink, shrink_image  # noqa: E402
 from .atnevezes import BulkRenameDialog  # noqa: E402
+from .fajlpanelek import GlassBin, PreviewPanel  # noqa: E402
+from .fajlfenyek import IconLight  # noqa: E402
+from .fajltoltes import CaptionFill  # noqa: E402
+from .fajlverziok import VersionLayers  # noqa: E402
+from .fajllegyezo import FolderFan, WheelFan  # noqa: E402
+from .fajlnagyito import GlassLens, LensWatch  # noqa: E402
+from .fajleffektek import DetailView, GlassFx, IconView  # noqa: E402
+from PyQt6.QtWidgets import QSplitter  # noqa: E402
 
 NAME_LINES = 3  # ennyi sorban fér ki a fájlnév az ikonnézetben
 
 
 class IconNameDelegate(QStyledItemDelegate):
     """Üvegnézetben kétsoros névsáv, más témákban többsoros felirat."""
+
+    under = None                                             # fények az ikon mögött (fajlfenyek.IconLight)
+    fill = None                                              # töltődő felirat (fajltoltes.CaptionFill)
+    layers = None                                            # verziórétegek (fajlverziok.VersionLayers)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -107,10 +120,14 @@ class IconNameDelegate(QStyledItemDelegate):
             px = self.parent().iconSize().width() if self.parent() else isz.width()
             box, strip, media = nevsav.layout(r, fm, opt.icon, px)
             painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            if self.under is not None:
+                self.under.paint(painter, opt, index, opt.icon, box)
             if media:
                 painter.drawPixmap(box, opt.icon.pixmap(256, 160))
             else:
                 opt.icon.paint(painter, box, Qt.AlignmentFlag.AlignCenter, mode)
+                if self.under is not None:
+                    self.under.paint_inside(painter, opt, opt.icon, box)
             if (getattr(self, "glint", False) and self.hovered == r and self.flash.state() == _QVA.State.Running
                     and opt.state & QStyle.StateFlag.State_MouseOver):
                 from PyQt6.QtGui import QLinearGradient
@@ -126,7 +143,14 @@ class IconNameDelegate(QStyledItemDelegate):
                 painter.drawPixmap(box, pix)
             selected = mode == QIcon.Mode.Selected
             light = selected or opt.palette.color(QPalette.ColorRole.Text).lightness() > 128
+            if self.layers is not None:
+                self.layers.paint(painter, index, strip)
             caption(painter, strip, light, selected)
+            if self.under is not None:
+                self.under.paint_day(painter, None if media else opt.icon, box, strip, light)
+            loading = self.fill is not None and self.fill.loads
+            if loading:
+                self.fill.paint_strip(painter, index, strip, opt.icon)
             painter.setPen(QColor("#ffffff" if light else "#102f46"))
             name = (opt.text or "").replace("\n", " ").replace("\r", " ")
             lines = nevsav.label_lines(name, fm, strip.width()-10)
@@ -135,10 +159,14 @@ class IconNameDelegate(QStyledItemDelegate):
                 area = QRect(strip.x(), y, strip.width(), fm.height())
                 painter.drawText(area, Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextSingleLine, line)
                 y += fm.height()
+            if loading:
+                self.fill.paint_percent(painter, index, strip)
             painter.restore()
             return
-        opt.icon.paint(painter, QRect(r.left() + (r.width() - isz.width()) // 2, top,
-                                      isz.width(), isz.height()), Qt.AlignmentFlag.AlignCenter, mode)
+        box = QRect(r.left() + (r.width() - isz.width()) // 2, top, isz.width(), isz.height())
+        if self.under is not None:
+            self.under.paint(painter, opt, index, opt.icon, box)
+        opt.icon.paint(painter, box, Qt.AlignmentFlag.AlignCenter, mode)
         y = top + isz.height() + 4
         role = (QPalette.ColorRole.HighlightedText if opt.state & QStyle.StateFlag.State_Selected
                 else QPalette.ColorRole.Text)
@@ -201,6 +229,7 @@ class FileOps(QObject):
     """Másolás/áthelyezés a háttérben, hogy a nagy fájloknál se fagyjon le az ablak."""
     sig_archive = pyqtSignal(tuple)
     sig_undo = pyqtSignal(list)
+    sig_arrived = pyqtSignal(list)                     # az elkészült elemek útvonala a célban
     track_undo = False
     sig_progress = pyqtSignal(str)
     sig_percent = pyqtSignal(int)      # 0–100: a folyamatjelző értéke; -1: nincs (elrejtés)
@@ -305,6 +334,7 @@ class FileOps(QObject):
             try:
                 os.makedirs(folder, exist_ok=True)
                 target = unique_path(folder, os.path.basename(src))
+                self._job.update(item=target, item_start=self._done_b, item_total=self._size(src))
                 self._copy_file(src, target, verb)
                 if self.track_undo:
                     reversible.append(fajleszkozok.record("copy", src, target))
@@ -545,14 +575,15 @@ class FileOps(QObject):
                 continue
             rename = move and self._same_fs(src_n, dest_n)
             jobs.append((src_n, rename))
-        self._total = sum(self._size(s) for s, rename in jobs if not rename) or 0
+        sizes = [0 if rename else self._size(s) for s, rename in jobs]
+        self._total = sum(sizes)
         self._done_b, self._t0, self._last = 0, time.monotonic(), 0.0
         self._paused_s, self._recent = 0.0, deque()
         self._job = dict(verb=verb, move=bool(move), n=0, count=len(jobs), dest=dest) if self._total else {}
         self._emit(self.sig_cancellable, bool(self._total))
         if self._total:
             self._emit(self.sig_percent, 0)
-        reversible = []
+        reversible, arrived = [], []
         for n, (src_n, rename) in enumerate(jobs, 1):
             if self._cancel.is_set():
                 cancelled = True
@@ -569,6 +600,8 @@ class FileOps(QObject):
                 target = lettered_path(dest, name, os.path.isdir(src_n) and not os.path.islink(src_n))
             elif not overwrite:
                 target = unique_path(dest, name)
+            if self._job:                                     # a készülő elem saját állásához (fajltoltes.py)
+                self._job.update(item=target, item_start=self._done_b, item_total=sizes[n - 1])
             try:
                 if overwrite:
                     if same_item(src_n, target):
@@ -595,6 +628,7 @@ class FileOps(QObject):
                     self._copy_file(src_n, target, verb)
                     if move:
                         os.remove(src_n)
+                arrived.append(target)
                 if self.track_undo and not overwrite:
                     reversible.append(fajleszkozok.record("move" if move else "copy", src_n, target))
             except InterruptedError:
@@ -607,6 +641,8 @@ class FileOps(QObject):
         self._pause.clear()
         if reversible:
             self._emit(self.sig_undo, reversible)
+        if arrived:
+            self._emit(self.sig_arrived, arrived)
         if cancelled:
             self._emit(self.sig_done, f"⛔ {verb} megszakítva – a félkész fájl törölve, az eredeti megmaradt.")
         else:
@@ -846,15 +882,19 @@ class FolderTreePanel(QFrame):
         self.close_timer.timeout.connect(lambda: self._slide(False))
         self._w = self.NARROW
         self.pinned = False
+        self.glass = False
+        self.behind = None                   # a panel alá kerülő fájlnézet elmosott képe
         self._style()
 
     def _style(self):
         dark = on_dark()
         bg, border, text = (("#1B2027", "rgba(255,255,255,35)", "#E6EAEE") if dark
                             else ("#F6FAFB", "rgba(0,0,0,40)", "#1D2B33"))
-        if page_pane() and self.page.ctrl.opt("glass", True):      # a tartalom fölé nyílik: tömör, de ugyanaz az üveg
-            c = glass_color(255, 255, 255, 250, dark, solid=True)
-            bg, border, text = c.name(), "rgba(255,255,255,150)", page_text(text)
+        self.glass = self.page.ctrl.opt("glass", True)
+        if self.glass:                                             # a hátterét a paintEvent rajzolja
+            text = page_text(text)
+            bg, border = "transparent", "transparent"
+        self.light_ink = QColor(text).lightness() > 128
         self.setStyleSheet(
             f"QFrame#ftree {{ background: {bg}; border: 1px solid {border};"
             " border-top-left-radius: 10px; border-bottom-left-radius: 10px; }"
@@ -874,10 +914,63 @@ class FolderTreePanel(QFrame):
             " border-radius: 4px; min-height: 28px; min-width: 28px; }"
             "QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }"
             "QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }")
+        self._clip_views()
+        self.update()
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if not self.glass:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        r = QRectF(self.rect()).adjusted(0.8, 0.8, 11, -0.8)      # a jobb oldala a fájlkezelő széléhez simul
+        path = QPainterPath()
+        path.addRoundedRect(r, 11, 11)
+        if self.behind is not None and not self.pinned:
+            p.save()
+            p.setClipPath(path)
+            p.setOpacity(0.75)
+            p.drawPixmap(QRect(self.width() - self.WIDE, 0, self.WIDE, self.height()), self.behind)
+            p.restore()
+        light = self.light_ink                                     # világos betű alá sötétebb, sötét alá világos üveg
+        p.fillPath(path, QColor(6, 22, 32, 145) if light else QColor(255, 255, 255, 150))
+        shine = QLinearGradient(r.topLeft(), QPointF(r.left() + self.WIDE, r.top() + 420))
+        for at, alpha in ((0, 62), (0.35, 20), (0.6, 6), (1, 26)):
+            shine.setColorAt(at, QColor(255, 255, 255, alpha if light else alpha * 2))
+        p.fillPath(path, shine)
+        edge = QLinearGradient(r.topLeft(), r.bottomLeft())
+        for at, alpha in ((0, 215), (0.25, 110), (0.6, 70), (1, 170)):
+            edge.setColorAt(at, QColor(255, 255, 255, alpha))
+        p.setPen(QPen(edge, 1.4))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(path)
+        p.end()
+
+    def _take_behind(self):
+        """Kinyíláskor a panel alá kerülő fájlok elmosott képe: tejüvegként sejlenek át, de a mappanevek olvashatók."""
+        views = self.page.views
+        self.behind = None
+        if not self.glass or not views.isVisible() or views.width() <= self.WIDE:
+            return
+        views.clearMask()
+        shot = views.grab(QRect(views.width() - self.WIDE, 0, self.WIDE, views.height()))
+        smooth = Qt.TransformationMode.SmoothTransformation
+        keep = Qt.AspectRatioMode.IgnoreAspectRatio
+        self.behind = shot.scaled(max(1, self.WIDE // 14), max(1, views.height() // 14), keep, smooth)
+
+    def _clip_views(self):
+        """A nyitott üveg alatt az éles fájlnevek ne látszódjanak, csak az elmosott képük."""
+        views = self.page.views
+        if self.glass and not self.pinned and self._w > self.NARROW:
+            views.setMask(QRegion(0, 0, max(1, views.width() - self._w), views.height()))
+        elif not views.mask().isEmpty():
+            views.clearMask()
 
     def place(self):
-        v = self.page.views.geometry()
+        v = QRect(self.page.views.mapTo(self.page, QPoint(0, 0)), self.page.views.size())
         self.setGeometry(v.right() + 1 - self._w, v.top(), self._w, v.height())
+        self._clip_views()
         self.raise_()
 
     def _set_width(self, w):
@@ -897,7 +990,7 @@ class FolderTreePanel(QFrame):
         if save:
             self.page.ctrl.settings.setValue("opt/files_tree_pinned", on)
         self.handle.setVisible(not on)
-        self.page.views.setContentsMargins(0, 0, (self.WIDE if on else self.NARROW) + 4, 0)
+        self.page.set_view_margins(right=(self.WIDE if on else self.NARROW) + 4)
         if on:
             self.anim.stop()
             self._style()
@@ -914,6 +1007,8 @@ class FolderTreePanel(QFrame):
             return
         if wide:
             self._style()
+            if self._w <= self.NARROW:
+                self._take_behind()
             self.sync(self.page.current())
         self.anim.stop()
         self.anim.setStartValue(self._w)
@@ -999,6 +1094,10 @@ class PathBreadcrumbBar(QFrame):
         self._edit_btn.setAutoRaise(True)
         self._edit_btn.setToolTip("Útvonal kézi szerkesztése (Ctrl+L)")
         self._edit_btn.clicked.connect(self.start_edit)
+
+        # hosszú útvonalnál a vége, a megnyitott mappa látsszon
+        steps = self._scroll.horizontalScrollBar()
+        steps.rangeChanged.connect(lambda _low, high: steps.setValue(high))
 
         lay.addWidget(self._scroll, 1)
         lay.addWidget(self._line_edit, 1)
@@ -1111,48 +1210,82 @@ class PathBreadcrumbBar(QFrame):
             self.path_clicked.emit(os.path.expanduser(self._line_edit.text().strip()))
 
 
-class FilesPage(QWidget):
-    """Egyszerű fájlkezelő: böngészés, megnyitás, küldés, másolás, átnevezés, kuka."""
+class _Toolbar(QWidget):
+    """Keskeny ablakban előbb a szabad hely, aztán a cím tűnik el; a gombok mindig elérhetők."""
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.optional = ()
 
-    def __init__(self, ctrl, parent=None):
+    def minimumSizeHint(self):
+        size = super().minimumSizeHint()
+        spare = sum(w.minimumSizeHint().width() + self.layout().spacing() for w in self.optional if not w.isHidden())
+        return QSize(max(0, size.width() - spare), size.height())
+
+    def fit(self):
+        layout = self.layout()
+        need = layout.minimumSize().width()
+        need -= sum(w.minimumSizeHint().width() + layout.spacing() for w in self.optional if not w.isHidden())
+        for w in reversed(self.optional):                    # a legfontosabb kap helyet először
+            need += w.minimumSizeHint().width() + layout.spacing()
+            w.setVisible(need <= self.width())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fit()
+
+
+class FilesPage(QWidget):
+    """Egyszerű fájlkezelő: böngészés, megnyitás, küldés, másolás, átnevezés, kuka.
+
+    Két panelnél a második egy másik FilesPage (main=az első): saját mappája, nézete és előzményei
+    vannak, az eszköztár, az állapotsor, a kuka és a fájlműveletek viszont közösek. Az eszköztár mindig
+    az aktív panelre hat (pane())."""
+    pane_changed = pyqtSignal()
+
+    def __init__(self, ctrl, parent=None, main=None):
         super().__init__(parent)
         self.ctrl = ctrl
+        self.main = main or self
+        self.second = None
+        self._active = self
+        self._margins = [0, 0]                               # a nézet melletti hely: jobbra, alul
         self.drive = None
         self.history, self.future = [], []
         self.cut_mode = False
         self._can_cancel = False
-        self.ops = FileOps(self)
-        self.archive_effects = ArchiveEffects(self, self.ops)
-        self.ops.sig_progress.connect(self._set_status)
-        self.ops.sig_done.connect(self._ops_done)
-        self.ops.sig_percent.connect(self._set_percent)
-        self.ops.sig_password.connect(self._ask_archive_password)
-        self.ops.sig_cancellable.connect(self._set_cancellable)
-        self.ops.sig_stats.connect(self._transfer_stats)
+        if main is not None:
+            self.ops = main.ops
+        else:
+            self.ops = FileOps(self)
+            self.archive_effects = ArchiveEffects(self, self.ops)
+            self.ops.sig_progress.connect(self._set_status)
+            self.ops.sig_done.connect(self._ops_done)
+            self.ops.sig_percent.connect(self._set_percent)
+            self.ops.sig_password.connect(self._ask_archive_password)
+            self.ops.sig_cancellable.connect(self._set_cancellable)
+            self.ops.sig_stats.connect(self._transfer_stats)
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(16, 14, 16, 10)
+        lay.setContentsMargins(*((0, 0, 0, 0) if main else (16, 14, 16, 10)))
         lay.setSpacing(8)
 
-        top = QHBoxLayout()
+        self.toolbar = _Toolbar(self)
+        bar = QHBoxLayout(self.toolbar)
+        bar.setContentsMargins(0, 0, 0, 0)
         self.title = QLabel()
         self.title.setTextFormat(Qt.TextFormat.RichText)
         f = self.title.font()
         f.setPointSizeF(f.pointSizeF() * 1.35)
         self.title.setFont(f)
-        top.addWidget(self.title)
-        top.addStretch(1)
+        bar.addWidget(self.title)
+        bar.addSpacing(6)
         self.free = QLabel()
         self.free.setStyleSheet("color: palette(placeholder-text);")
-        top.addWidget(self.free)
-        lay.addLayout(top)
-
-        bar = QHBoxLayout()
         st = self.style()
 
         lucide_for = {"go-previous": "arrow-left", "go-next": "arrow-right", "go-up": "arrow-up",
                       "go-home": "house", "view-list-icons": "layout-grid", "view-list-details": "list",
-                      "folder-new": "folder-plus", "system-file-manager": "folder-open"}
+                      "folder-new": "folder-plus", "preview": "image", "split": "columns-2", "rows": "rows-2"}
 
         def tbtn(sp, theme, tip, fn):
             b = QToolButton()
@@ -1166,11 +1299,11 @@ class FilesPage(QWidget):
             return b
 
         SP = QStyle.StandardPixmap
-        self.b_back = tbtn(SP.SP_ArrowBack, "go-previous", "Vissza (Alt+Bal)", self.back)
-        self.b_fwd = tbtn(SP.SP_ArrowForward, "go-next", "Előre (Alt+Jobb)", self.forward)
-        self.b_up = tbtn(SP.SP_ArrowUp, "go-up", "Fel egy szintet (Backspace)", self.up)
+        self.b_back = tbtn(SP.SP_ArrowBack, "go-previous", "Vissza (Alt+Bal)", lambda: self.pane().back())
+        self.b_fwd = tbtn(SP.SP_ArrowForward, "go-next", "Előre (Alt+Jobb)", lambda: self.pane().forward())
+        self.b_up = tbtn(SP.SP_ArrowUp, "go-up", "Fel egy szintet (Backspace)", lambda: self.pane().up())
 
-        self.b_home = tbtn(SP.SP_DirHomeIcon, "go-home", "Ugrás a meghajtó gyökerébe", self.go_drive_root)
+        self.b_home = tbtn(SP.SP_DirHomeIcon, "go-home", "Ugrás a meghajtó gyökerébe", lambda: self.pane().go_drive_root())
 
         self.path = QLineEdit()
         self.path.setToolTip("Írj be egy útvonalat, és nyomj Entert")
@@ -1178,22 +1311,22 @@ class FilesPage(QWidget):
 
         self.crumb = PathBreadcrumbBar(self.path, self)
         self.crumb.path_clicked.connect(self.go)
-        bar.addWidget(self.crumb, 1)
+        bar.addStretch(1)
 
         self.search = QLineEdit()
         self.search.setPlaceholderText("🔍 Keresés…")
         self.search.setToolTip("Keresés név szerint ebben a mappában és az almappáiban")
         self.search.setClearButtonEnabled(True)
         self.search.setMaximumWidth(240)
-        self.search.textChanged.connect(self._filter)
+        self.search.textChanged.connect(lambda text: self.pane()._filter(text))
         bar.addWidget(self.search)
         self.b_icons = tbtn(SP.SP_FileDialogContentsView, "view-list-icons",
-                            "Ikonok nézet (Ctrl + görgő: ikonméret)", lambda: self.set_mode("icons"))
+                            "Ikonok nézet (Ctrl + görgő: ikonméret)", lambda: self.pane().set_mode("icons"))
         self.b_details = tbtn(SP.SP_FileDialogDetailedView, "view-list-details",
-                              "Részletek nézet", lambda: self.set_mode("details"))
+                              "Részletek nézet", lambda: self.pane().set_mode("details"))
         for b in (self.b_icons, self.b_details):
             b.setCheckable(True)
-        tbtn(SP.SP_FileDialogNewFolder, "folder-new", "Új mappa (Ctrl+Shift+N)", self.new_folder)
+        tbtn(SP.SP_FileDialogNewFolder, "folder-new", "Új mappa (Ctrl+Shift+N)", lambda: self.pane().new_folder())
         self.b_hidden = QToolButton()
         eye = lucide_icon("eye", "#3B4350")
         if eye.isNull():
@@ -1207,10 +1340,21 @@ class FilesPage(QWidget):
         self.b_hidden.setChecked(ctrl.opt("files_hidden", False))
         self.b_hidden.toggled.connect(self._toggle_hidden)
         bar.addWidget(self.b_hidden)
-        tbtn(SP.SP_DirOpenIcon, "system-file-manager", "Megnyitás a rendszer fájlkezelőjében (Dolphin)",
-             lambda: open_file(self.current()))
-        trash_button = tbtn(SP.SP_TrashIcon, "user-trash", "Kuka előnézete", lambda: self.tools.show_bin())
-        lay.addLayout(bar)
+        self.b_rows = tbtn(SP.SP_TitleBarNormalButton, "rows", "", self._toggle_direction)
+        self.b_preview = tbtn(SP.SP_FileDialogInfoView, "preview", "Előnézet a kijelölt fájlról", lambda: None)
+        self.b_split = tbtn(SP.SP_TitleBarNormalButton, "split", "Két mappa egymás mellett (F3)", lambda: None)
+        for button, theme in ((self.b_rows, "view-split-top-bottom"), (self.b_preview, "view-preview"),
+                              (self.b_split, "view-split-left-right")):
+            if button.icon().isNull():
+                button.setIcon(QIcon.fromTheme(theme))
+        self.b_preview.setCheckable(True)
+        self.b_split.setCheckable(True)
+        bar.addSpacing(6)
+        bar.addWidget(self.free)
+        self.search.setMinimumWidth(90)
+        self.toolbar.optional = (self.free, self.title)
+        lay.addWidget(self.toolbar)
+        self.toolbar.setVisible(main is None)
 
         self.model = FileTypeFilter(self)
         self.thumb_loader = ThumbLoader(parent=self)
@@ -1219,7 +1363,7 @@ class FilesPage(QWidget):
         self.model.setNameFilterDisables(False)
         self._apply_hidden()
 
-        self.tree = QTreeView()
+        self.tree = DetailView()
         self.tree.setModel(self.model)
         self.tree.setSortingEnabled(True)
         self.tree.sortByColumn(0, Qt.SortOrder.AscendingOrder)
@@ -1233,7 +1377,7 @@ class FilesPage(QWidget):
         for c, w in ((1, 100), (2, 150), (3, 150)):
             hdr.resizeSection(c, w)
 
-        self.icons = QListView()
+        self.icons = IconView()
         self.icons.setModel(self.model)
         self.icons.setViewMode(QListView.ViewMode.IconMode)
         self.icons.setResizeMode(QListView.ResizeMode.Adjust)
@@ -1245,6 +1389,9 @@ class FilesPage(QWidget):
         self.icons.setSpacing(6)
         self.icons.viewport().installEventFilter(self)
         self.path.installEventFilter(self)
+        for v in (self.tree, self.icons):
+            v.installEventFilter(self)
+            v.viewport().installEventFilter(self)
         self._set_icon_size(int(ctrl.settings.value("files/icon_size", 64)))
 
         for v in (self.tree, self.icons):
@@ -1254,20 +1401,36 @@ class FilesPage(QWidget):
             v.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             v.customContextMenuRequested.connect(self._menu)
             v.activated.connect(self._activated)
-            v.folder_drop = FolderDrop(v, self.model, self._transfer_to)
+            v.folder_drop = FolderDrop(v, self.model, self._transfer_to, self.other_views, self.current)
             v.selectionModel().selectionChanged.connect(lambda *_: self._update_status())
         self.model.directoryLoaded.connect(lambda _p: self._update_status())
         self.views = QStackedWidget()
         self.views.addWidget(self.tree)
         self.views.addWidget(self.icons)
-        lay.addWidget(self.views, 1)
+        # egy panel: üvegkeret, benne az elérési út és a fájlok
+        self.frame = QFrame(self)
+        self.frame.setObjectName("filePane")
+        inside = QVBoxLayout(self.frame)
+        inside.setContentsMargins(5, 5, 5, 5)
+        inside.setSpacing(5)
+        self.crumb.setFixedHeight(self.crumb.fontMetrics().height() + 20)
+        inside.addWidget(self.crumb)
+        inside.addWidget(self.views, 1)
+        self.split = QSplitter(Qt.Orientation.Horizontal, self)
+        self.split.setChildrenCollapsible(False)
+        self.split.setHandleWidth(8)
+        self.split.addWidget(self.frame)
+        self.split.splitterMoved.connect(lambda *_: self._panes_moved())
+        lay.addWidget(self.split, 1)
         self.results = SubfolderResults(self, lambda: getattr(self.model, "thumbs", None))
         self.results.chosen.connect(self._show_result)
         self.results.icons.setItemDelegate(IconNameDelegate(self.results.icons))
         self.results.icons.viewport().installEventFilter(self)       # Ctrl + görgő: ikonméret
         self.results.set_icon_size(self.icons.iconSize(), self.icons.gridSize())
         self.thumb_loader.ready.connect(self.results.model.thumb_ready)
-        lay.addWidget(self.results, 1)
+        inside.addWidget(self.results, 1)
+        for v in (self.results.icons, self.results.tree):
+            v.installEventFilter(self)
 
         self.ftree = FolderTreePanel(self)
         for view in (self.tree, self.icons, self.results.tree, self.results.icons, self.ftree.tree):
@@ -1286,15 +1449,20 @@ class FilesPage(QWidget):
         self.bar.hide()
 
         # kis felugró ablak; a fő oldalon csak a háttérbe tett művelet vékony sávja látszik
-        self.transfer = TransferPanel(self, may_show=lambda: not getattr(self.ctrl, "locked", False),
-                                      use_strip=not getattr(self.ctrl, "desktop_area", None))
-        self.transfer.finished_hidden.connect(lambda text: self.ctrl.notify("Fájlkezelő", text))
-        self.transfer.bind(self.ops)
-        self.ops.sig_queue.connect(self._queue_changed)
-        self.transfer.open_dest.connect(lambda d: d and os.path.isdir(d) and self.go(d))
-        lay.addWidget(self.transfer.strip)
+        if main is not None:
+            self.transfer = main.transfer
+        else:
+            self.transfer = TransferPanel(self, may_show=lambda: not getattr(self.ctrl, "locked", False),
+                                          use_strip=not getattr(self.ctrl, "desktop_area", None))
+            self.transfer.finished_hidden.connect(lambda text: self.ctrl.notify("Fájlkezelő", text))
+            self.transfer.bind(self.ops)
+            self.ops.sig_queue.connect(self._queue_changed)
+            self.transfer.open_dest.connect(lambda d: d and os.path.isdir(d) and self.pane().go(d))
+            lay.addWidget(self.transfer.strip)
 
-        status_row = QHBoxLayout()
+        self.status_bar = QWidget(self)
+        self.status_bar.setVisible(main is None)
+        status_row = QHBoxLayout(self.status_bar)
         status_row.setContentsMargins(0, 0, 0, 0)
         status_row.addWidget(self.status, 1)
         status_row.addWidget(self.bar)
@@ -1303,17 +1471,41 @@ class FilesPage(QWidget):
         self.stop_btn.clicked.connect(self.ops.cancel)
         self.stop_btn.hide()
         status_row.addWidget(self.stop_btn)
-        lay.addLayout(status_row)
+        self.preview_info = QLabel()
+        self.preview_info.setStyleSheet("color: palette(placeholder-text);")
+        status_row.addWidget(self.preview_info)
+        lay.addWidget(self.status_bar)
+        self.bin = main.bin if main else GlassBin(self)
+        self.fx = main.fx if main else GlassFx(self)
+        for v in (self.tree, self.icons):
+            v.fx = v.folder_drop.fx = self.fx
+            self.fx.watch(v)
+        self.light = main.light if main else IconLight(self)
+        for v in (self.icons, self.results.icons):
+            self.light.watch(v)
+        self.icons.light = self.light
+        self.fill = main.fill if main else CaptionFill(self, self.light)
+        self.icons.itemDelegate().fill = self.tree.fill = self.fill
+        self.layers = self.icons.itemDelegate().layers = VersionLayers(self, self.light)
+        self.fan = main.fan if main else FolderFan(self, self.light)
+        self.wheel_fan = WheelFan(self, self.fan)
+        self.lens = main.lens if main else GlassLens(self, self.light)
+        self.lens_watch = LensWatch(self, self.lens)
+        if main is None:
+            self.ops.sig_arrived.connect(self.fx.arrived)
 
         def key(keys, fn):
             for k in keys:
                 for v in (self.tree, self.icons):
                     QShortcut(QKeySequence(k), v, activated=fn,
                               context=Qt.ShortcutContext.WidgetShortcut)
-        self.tools = fajleszkozok.FileTools(self, trash_button)
+        self.tools = fajleszkozok.FileTools(self, self.bin)
         self.model.sourceModel().folder_tools = self.tools
         self.results.model.folder_tools = self.tools
-        self.ops.sig_undo.connect(self.tools.remember)
+        if main is None:
+            self.ops.sig_undo.connect(self.tools.remember)
+        else:                                                # a visszavonás a két panelen közös
+            self.tools.stack, self.tools.recent = main.tools.stack, main.tools.recent
         self.tools.shortcuts = []
         for view in (self.icons, self.tree, self.results.icons, self.results.tree):
             for feature, seq, fn in (("quick_preview", "Space", self.tools.preview),
@@ -1335,12 +1527,206 @@ class FilesPage(QWidget):
         key(["Ctrl+X"], lambda: self.copy(True))
         key(["Ctrl+V"], self.paste)
         key(["Ctrl+Shift+N"], self.new_folder)
-        QShortcut(QKeySequence("Ctrl+H"), self, activated=self.b_hidden.toggle,
-                  context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
-        QShortcut(QKeySequence("Ctrl+L"), self, activated=self._focus_path,
-                  context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        if main is None:                                     # az első panel gyorsbillentyűi a másodikban is élnek
+            for seq, fn in (("Ctrl+H", self.b_hidden.toggle), ("Ctrl+L", lambda: self.pane()._focus_path()),
+                            ("F3", self.b_split.click)):
+                QShortcut(QKeySequence(seq), self, activated=fn,
+                          context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        for v in (self.icons, self.tree):
+            v.verticalScrollBar().rangeChanged.connect(lambda *_: self.fit_views())
+        self.preview = None
+        if main is None:
+            self.preview = PreviewPanel(self)
+            self.preview.info_changed.connect(self.preview_info.setText)
+            self.b_preview.toggled.connect(self._toggle_preview)
+            self.b_split.toggled.connect(self._toggle_split)
+            self._show_direction()
+        self._style_frame()
         self._update_nav()
         self.set_mode(str(ctrl.settings.value("files/view", "icons")))
+        if main is None:
+            self.b_preview.setChecked(ctrl.opt("files_preview", False))
+            if ctrl.opt("files_split", False):
+                self.b_split.setChecked(True)
+
+    # --- két panel
+    def pane(self):
+        """Az a panel, amelyikre az eszköztár és a bal sáv hat."""
+        return self.main._active
+
+    def panes(self) -> list:
+        """A látható panelek."""
+        main = self.main
+        return [main, main.second] if main.second is not None and main.b_split.isChecked() else [main]
+
+    def other_views(self) -> list:
+        return [view for page in self.panes() if page is not self
+                for view in (page.icons, page.tree, page.results.icons, page.results.tree)]
+
+    def activate(self):
+        main = self.main
+        if main._active is self or self not in self.panes():
+            return
+        main.search.clear()                                  # a keresés az előző panelé volt
+        main._active = self
+        main._sync_bar()
+        main.pane_changed.emit()
+
+    def _sync_bar(self):
+        """Az eszköztár, a cím és az állapotsor az aktív panelt mutatja."""
+        main, page = self.main, self.main._active
+        if page.drive is not None:
+            main.title.setText(f"<b>{html.escape(page.drive.label)}</b>")
+        main.b_icons.setChecked(page.view is page.icons)
+        main.b_details.setChecked(page.view is page.tree)
+        for shown in main.panes():
+            shown._style_frame()
+        main._update_nav()
+        main._update_free()
+        page._update_status()
+        main.toolbar.fit()
+
+    def _style_frame(self):
+        dark = on_dark()
+        two = len(self.panes()) > 1
+        line = "255,255,255" if dark else "20,50,64"
+        alpha = 165 if two and self.main._active is self else 70
+        self.frame.setStyleSheet(f"QFrame#filePane {{ background: rgba({line},{9 if dark else 5});"
+                                 f" border: 1px solid rgba({line},{alpha}); border-radius: 10px; }}")
+        self.split.setStyleSheet(f"QSplitter::handle {{ background: rgba({line},46); border-radius: 2px;"
+                                 " margin: 0 3px; }"
+                                 "QSplitter::handle:vertical { margin: 3px 0; }"
+                                 f"QSplitter::handle:hover {{ background: rgba({line},150); }}")
+
+    def restyle(self):
+        """Témaváltás után."""
+        for page in filter(None, (self, self.second)):
+            page.crumb._apply_style()
+            page.ftree._style()
+            page._style_frame()
+            for view in (page.icons, page.tree, page.results.icons, page.results.tree):
+                view.viewport().update()
+
+    def _toggle_split(self, on):
+        self.ctrl.settings.setValue("opt/files_split", on)
+        if on and self.second is None:
+            self.second = FilesPage(self.ctrl, main=self)
+            self.split.addWidget(self.second)
+            state = self.ctrl.settings.value("files/split_state")
+            if state is None or not self.split.restoreState(state):
+                self.split.setSizes([1000, 1000])
+            self._show_direction()
+        if self.second is None:
+            return
+        second = self.second
+        if not on:
+            if self._active is second:
+                self.activate()
+            second.hide()
+        else:
+            if second.drive is None and self.drive is not None:
+                second.open_beside(self)
+            second.show()
+            second._apply_hidden()
+        self.apply_tree_opt()
+        self._show_direction()
+        self._sync_bar()
+        QTimer.singleShot(0, self._panes_moved)
+        if on and self.isVisible():                          # a bal sávban választott meghajtó ide nyílik
+            second.activate()
+            second.view.setFocus()
+
+    def open_beside(self, first):
+        """A második panel első mappája: a legutóbbi, különben ugyanaz, mint az elsőé."""
+        saved = self.ctrl.settings.value("files/split_place", {}, type=dict)
+        root, path = saved.get("root", ""), saved.get("path", "")
+        if path and root and os.path.isdir(path):
+            self.open_drive(Drive(saved.get("key") or root, root, saved.get("label") or root), path)
+        else:
+            self.open_drive(first.drive, first.current())
+
+    def _vertical(self) -> bool:
+        return self.split.orientation() == Qt.Orientation.Vertical
+
+    def _toggle_direction(self):
+        self.ctrl.settings.setValue("opt/files_split_rows", not self._vertical())
+        self._show_direction()
+        self.split.setSizes([1000, 1000])
+        QTimer.singleShot(0, self._panes_moved)
+
+    def _show_direction(self):
+        rows = self.ctrl.opt("files_split_rows", False)
+        self.split.setOrientation(Qt.Orientation.Vertical if rows else Qt.Orientation.Horizontal)
+        icon = lucide_icon("columns-2" if rows else "rows-2", "#3B4350")
+        if not icon.isNull():
+            self.b_rows.setIcon(icon)
+        self.b_rows.setToolTip("A két panel egymás mellé" if rows else "A két panel egymás alá")
+        self.b_rows.setEnabled(self.b_split.isChecked())
+
+    def _panes_moved(self):
+        if self.second is not None and self.b_split.isChecked():
+            self.ctrl.settings.setValue("files/split_state", self.split.saveState())
+        self.place_overlays()
+
+    def drives_changed(self, drives):
+        """A bal sáv meghajtólistája frissült: új adatok, illetve kihúzott meghajtó a második panelben."""
+        for page in filter(None, (self, self.second)):
+            for drive in drives:
+                if page.drive is not None and page.drive.key == drive.key:
+                    page.drive = drive
+
+    def drive_removed(self, key):
+        second = self.second
+        if second is not None and second.drive is not None and second.drive.key == key:
+            second.drive = None
+            self.b_split.setChecked(False)
+
+    # --- a fájlok fölött lebegő kuka és előnézet
+    def panes_rect(self) -> QRect:
+        return self.split.geometry()
+
+    def selected_rect(self) -> QRect:
+        page = self.pane()
+        index = page.view.currentIndex()
+        if not index.isValid():
+            return QRect()
+        rect = page.view.visualRect(index)
+        return QRect(page.view.viewport().mapTo(self, rect.topLeft()), rect.size())
+
+    def place_overlays(self):
+        for page in self.panes():
+            page.ftree.place()
+            page.fit_views()
+        self.main.bin.place(self.main.panes_rect())
+        if self.main.preview is not None:
+            self.main.preview.place()
+
+    def set_view_margins(self, right=None, bottom=None):
+        new = [self._margins[0] if right is None else right, self._margins[1] if bottom is None else bottom]
+        if new != self._margins:
+            self._margins = new
+            self.views.setContentsMargins(0, 0, new[0], new[1])
+
+    def fit_views(self):
+        """Ha a lista a kuka alá érne, alul marad neki hely, így az utolsó sor sem lesz takarva."""
+        if not hasattr(self, "bin") or not hasattr(self, "view"):
+            return
+        room = self.bin.height() + 10
+        view, bar = self.view, self.view.verticalScrollBar()
+        if view is self.tree:
+            need = self.model.rowCount(view.rootIndex()) * max(1, view.sizeHintForRow(0)) + view.header().height()
+        else:
+            need = bar.maximum() + bar.pageStep()
+        above = self.main._vertical() and len(self.panes()) > 1 and self is self.main   # a felső panelt nem éri el
+        full = self.views.height()
+        wanted = room if not above and not self.bin.isHidden() and need > full - room else 0
+        if wanted != self._margins[1]:
+            self.set_view_margins(bottom=wanted)
+            self.ftree.place()
+
+    def _toggle_preview(self, on):
+        self.ctrl.settings.setValue("opt/files_preview", on)
+        self.preview.set_active(on)
 
     def _sync_cancel_ui(self):
         self.stop_btn.setVisible(self._can_cancel and not self.transfer.active)
@@ -1368,9 +1754,13 @@ class FilesPage(QWidget):
         self.b_details.setChecked(mode == "details")
         self.ctrl.settings.setValue("files/view", mode)
         new.setFocus()
+        if self.pane() is self:
+            self.main.b_icons.setChecked(mode == "icons")
+            self.main.b_details.setChecked(mode == "details")
         self._update_status()
+        self.fit_views()
 
-    def _set_icon_size(self, px):
+    def _set_icon_size(self, px, both=True):
         px = max(32, min(192, px))
         self.icons.setIconSize(QSize(px, px))
         fm = self.icons.fontMetrics()
@@ -1384,9 +1774,14 @@ class FilesPage(QWidget):
         self.ctrl.settings.setValue("files/icon_size", px)
         if hasattr(self, "results"):                     # az első beállításkor még nincs meg
             self.results.set_icon_size(self.icons.iconSize(), self.icons.gridSize())
+        other = self.main.second if self.main is self else self.main
+        if both and other is not None and hasattr(other, "results"):
+            other._set_icon_size(px, both=False)
 
     def eventFilter(self, obj, event):
         results = getattr(self, "results", None)
+        if event.type() in (event.Type.FocusIn, event.Type.MouseButtonPress) and hasattr(self, "view"):
+            self.activate()
         if (obj in (self.icons.viewport(), results and results.icons.viewport()) and event.type() == event.Type.Wheel
                 and event.modifiers() & Qt.KeyboardModifier.ControlModifier):
             step = 16 if event.angleDelta().y() > 0 else -16
@@ -1405,33 +1800,44 @@ class FilesPage(QWidget):
     def apply_thumbs_opt(self):
         """Beállítások → Meghajtók: előképek képeknél és videóknál (alapból be)."""
         self.model.set_thumbs(self.thumb_loader if self.ctrl.opt("files_thumbs", True) else None)
+        if self.second is not None:
+            self.second.apply_thumbs_opt()
 
     def apply_tree_opt(self):
-        on = self.ctrl.opt("files_tree", True)
+        # két panelnél a mappafa a másodikhoz tartozik, így mindig a fájlkezelő szélén marad
+        on = self.ctrl.opt("files_tree", True) and self.panes()[-1] is self
         self.ftree.setVisible(on)
         if on:
             self.ftree.set_pinned(self.ctrl.opt("files_tree_pinned", False))
         else:
-            self.views.setContentsMargins(0, 0, 0, 0)
+            self.set_view_margins(right=0)
+        if self.second is not None and self.b_split.isChecked():
+            self.second.apply_tree_opt()
         QTimer.singleShot(0, self.ftree.place)
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        QTimer.singleShot(0, self.ftree.place)
+        QTimer.singleShot(0, self.place_overlays)
 
     def showEvent(self, e):
         super().showEvent(e)
-        QTimer.singleShot(0, self.ftree.place)
+        QTimer.singleShot(0, self.place_overlays)
 
     def open_drive(self, drive: Drive, path: str = None):
         self.drive = drive
-        self.title.setText(f"<b>{html.escape(drive.label)}</b>")
+        if self.pane() is self:
+            self.main.title.setText(f"<b>{html.escape(drive.label)}</b>")
         target = path if path and os.path.isdir(path) and self._inside(path) else drive.path
         self.ftree.set_root(drive.path)
         self.history.clear()
         self.future.clear()
         self.go(target, remember=False)
         self._update_free()
+        second = self.second                                 # indításkor visszaállított második panel
+        if second is not None and second.drive is None and self.b_split.isChecked():
+            second.open_beside(self)
+            self.activate()
+            self.view.setFocus()
 
     def _inside(self, path):
         if self.drive is None:
@@ -1450,7 +1856,10 @@ class FilesPage(QWidget):
         if remember and self.model.rootPath() and path != self.current():
             self.history.append(self.current())
             self.future.clear()
-        self.search.clear()
+        if self.pane() is self:
+            self.main.search.clear()
+        else:
+            self._filter("")
         self.thumb_loader.clear_pending()
         self.tools.reset()
         idx = self.model.setRootPath(path)
@@ -1464,7 +1873,10 @@ class FilesPage(QWidget):
         self.view.setFocus()
         self._update_nav()
         self._update_status()
-        if self.drive is not None:
+        if self.drive is not None and self.main is not self:
+            self.ctrl.settings.setValue("files/split_place", dict(key=self.drive.key, root=self.drive.path,
+                                                                  label=self.drive.label, path=path))
+        elif self.drive is not None:
             self.ctrl.settings.setValue(f"files/last/{self.drive.key}", path)
 
     def reveal(self, path: str):
@@ -1519,11 +1931,12 @@ class FilesPage(QWidget):
         self._update_free()
 
     def _update_nav(self):
-        self.b_back.setEnabled(bool(self.history))
-        self.b_fwd.setEnabled(bool(self.future))
-        current = self.current()
-        self.b_up.setEnabled(current.rstrip(os.sep) != "")
-        self.b_home.setEnabled(self.drive is not None and current != os.path.normpath(self.drive.path))
+        main, page = self.main, self.pane()
+        main.b_back.setEnabled(bool(page.history))
+        main.b_fwd.setEnabled(bool(page.future))
+        current = page.current()
+        main.b_up.setEnabled(current.rstrip(os.sep) != "")
+        main.b_home.setEnabled(page.drive is not None and current != os.path.normpath(page.drive.path))
 
     def _focus_path(self):
         self.crumb.start_edit()
@@ -1572,9 +1985,15 @@ class FilesPage(QWidget):
 
     def _toggle_hidden(self, on):
         self.ctrl.settings.setValue("opt/files_hidden", on)
-        self._apply_hidden()
-        self.results.search(self.current(), self.search.text(), on, self.model.excluded)
-        self._update_status()
+        for page in filter(None, (self, self.second)):
+            if page is not self:
+                page.b_hidden.blockSignals(True)
+                page.b_hidden.setChecked(on)
+                page.b_hidden.blockSignals(False)
+            page._apply_hidden()
+        page = self.pane()
+        page.results.search(page.current(), self.search.text(), on, page.model.excluded)
+        page._update_status()
 
     # --- kijelölés, állapotsor
     def selected(self) -> list:
@@ -1588,12 +2007,15 @@ class FilesPage(QWidget):
         if sel:
             size = sum(os.path.getsize(p) for p in sel if os.path.isfile(p))
             txt += f"  •  kijelölve: {len(sel)}" + (f" ({human_size(size)})" if size else "")
-        self.status.setText(txt)
+        if self.pane() is self:
+            self.main.status.setText(txt)
+            if getattr(self.main, "preview", None) is not None:
+                self.main.preview.follow()
 
     def _set_status(self, text):
         if self.transfer.active:
             return
-        self.status.setText(text)
+        self.main.status.setText(text)
 
     def _queue_changed(self, count):
         if count and not self.transfer.active:
@@ -1666,15 +2088,15 @@ class FilesPage(QWidget):
         self.stop_btn.hide()
         self.status.setText(text)
         self._update_free()
-        QTimer.singleShot(5000, self._update_status)
+        QTimer.singleShot(5000, lambda: self.pane()._update_status())
 
     def _update_free(self):
         try:
-            s = os.statvfs(self.current())
-            self.free.setText(f"{human_size(s.f_bavail * s.f_frsize)} szabad "
+            s = os.statvfs(self.pane().current())
+            self.main.free.setText(f"{human_size(s.f_bavail * s.f_frsize)} szabad "
                               f"/ {human_size(s.f_blocks * s.f_frsize)}")
         except OSError:
-            self.free.setText("")
+            self.main.free.setText("")
 
     # --- műveletek
     def new_folder(self):
@@ -1927,8 +2349,9 @@ class FilesPage(QWidget):
         else:
             self.delete_forever()
 
-    def trash(self):
-        sel = self.selected()
+    def trash(self, paths=None):
+        """paths: a kukára ejtett elemek; nélküle a kijelöltek."""
+        sel = [p for p in paths if os.path.lexists(p)] if paths else self.selected()
         if not sel:
             return
         what = os.path.basename(sel[0]) if len(sel) == 1 else f"{len(sel)} elem"
@@ -2134,7 +2557,7 @@ class FilesPage(QWidget):
         if sel:
             use_trash = self.ctrl.opt("files_trash", False)
             if use_trash:
-                m.addAction((lucide_icon("trash-2") if icon_style() == "liquid" else QIcon.fromTheme("user-trash")), "Kukába\tDel", self.trash)
+                m.addAction((lucide_icon("trash-2") if icon_style() == "liquid" else QIcon.fromTheme("user-trash")), "Kukába\tDel", lambda: self.trash())
             m.addAction((lucide_icon("x") if icon_style() == "liquid" else QIcon.fromTheme("edit-delete")),
                         "Végleges törlés\tShift+Del" if use_trash else "Törlés\tDel",
                         self.delete_forever)

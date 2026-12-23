@@ -251,7 +251,9 @@ def configure_desktop_presentation(window, handle, area):
         transparent = area == "szabad" and not window.ctrl.locked and (on_home or central.enabled)
         header.setVisible(not window.ctrl.locked)
         framed = not on_home and not window.ctrl.locked
-        frame.setVisible(not window.ctrl.locked)
+        # két lapnál a webkártya a teljes lapot kapja, a bal oldal addig nem látszik
+        pager = getattr(getattr(window, "_quick_windows", None), "pager", None)
+        frame.setVisible(not window.ctrl.locked and not (has_web and pager is not None and pager.active))
         glass = window.ctrl.opt("glass", True) if framed else False
         frame_style = home_style(True).replace("#hcard", "#desktopPageFrame") if glass else ""
         if current_frame_style != frame_style:
@@ -294,6 +296,9 @@ def configure_desktop_presentation(window, handle, area):
             bar = page.home_scroll.verticalScrollBar()
             if bar.isVisible():
                 mask = mask.united(QRegion(widget_region(bar)))
+        split = getattr(getattr(window, "_quick_windows", None), "split", None)
+        if not mask.isEmpty() and split is not None and split.isVisible():      # az osztóvonal is megfogható
+            mask = mask.united(QRegion(widget_region(split)))
         sync_sidebar_overlay()
         if current_mask != mask:
             current_mask = mask

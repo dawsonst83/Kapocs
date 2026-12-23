@@ -102,6 +102,7 @@ class TransferHistoryDelegate(QStyledItemDelegate):
 
 class HomePage(QWidget):
     web_title_changed = pyqtSignal()
+    web_page_changed = pyqtSignal()              # egy webkártyán másik lap címe látszik
 
     def __init__(self, ctrl, parent=None):
         super().__init__(parent)
@@ -850,6 +851,7 @@ class HomePage(QWidget):
         card.video_requested.connect(self._download_web_video)
         card.home_width_requested.connect(self._set_home_web_width)
         card.changed.connect(self._webcard_changed)
+        card.page_changed.connect(self.web_page_changed)
         card.remove_requested.connect(self.remove_webcard)
         self.web_cards[data["id"]] = card
         self.dash.add_card(data["id"], card, data["title"], WEB_SPAN, store=store)
@@ -1110,7 +1112,7 @@ class HomePage(QWidget):
             if d.key == drive.key:
                 w.select(i)
                 return
-        w.files_page.open_drive(drive)          # nincs a sávban: akkor is megnyitja
+        w.files_page.pane().open_drive(drive)   # nincs a sávban: akkor is megnyitja
         w.stack.setCurrentIndex(w.files_index)
         for b in w.group.buttons():
             b.setChecked(False)

@@ -51,6 +51,10 @@ class SplitHandle(QWidget):
         card, self.drag_card = self.drag_card, None
         if card is panel.card and not panel.owner.ctrl.locked and self.pct != self.original:
             card._set(panel_pct=self.pct)
+            panel.align()
+            if hasattr(panel.owner, "desktop_content_row"):
+                from .desktop.programablak import panel_resized
+                panel_resized(panel.owner, self.pct)
         panel.align()
 
     def hideEvent(self, event):
@@ -172,6 +176,10 @@ class WebPanel(GlassFrame):
         stack = self.owner.stack
         ids = [] if stack.currentWidget() is home else [
             cid for cid in home.dash.visible_ids() if cid in home.web_cards]
+        manager = getattr(self.owner, "_quick_windows", None)
+        paged = manager is not None and manager.pager is not None and manager.pager.active
+        if paged and not str(manager.active).startswith("web:"):
+            ids = []                                  # két lapnál csak a 2. lapon látszik, ott teljes méretben
         stack.split = bool(ids)
         stack.updateGeometry()
         if not ids:
@@ -199,6 +207,7 @@ class WebPanel(GlassFrame):
             card.setMaximumHeight(16777215)
             self.box.addWidget(card, 1)
             card.show()
+        self.handle.setVisible(not paged)
         self.handle.raise_()
         self._apply_split_ratio(card)
         self.setVisible(not self.owner.ctrl.locked)

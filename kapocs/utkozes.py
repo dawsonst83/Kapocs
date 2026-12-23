@@ -170,9 +170,12 @@ def transfer(ops, parent, paths, dest, move, asker=None, names=None) -> bool:
 class FolderDrop(QObject):
     """A listában megfogott elemek egy mappára húzva oda kerülnek (Ctrl: másolás)."""
 
-    def __init__(self, view, model, start):
+    def __init__(self, view, model, start, peers=None, here=None):
+        """peers(): a másik panel nézetei, ahonnan húzni lehet; here(): a megnyitott mappa, az üres helyre ejtéshez."""
         super().__init__(view)
         self.view, self.model, self.start = view, model, start
+        self.peers, self.here = peers, here
+        self.fx = None                                   # a fájlkezelő üvegeffektjei (fajleffektek.GlassFx)
         self.mark = QRubberBand(QRubberBand.Shape.Rectangle, view.viewport())
         view.viewport().setAcceptDrops(True)
         view.viewport().installEventFilter(self)
@@ -190,31 +193,53 @@ class FolderDrop(QObject):
                 return "", QRect()
         return path, self.view.visualRect(index)
 
+    def open_folder(self, paths):
+        """A panel megnyitott mappája, ha oda ejteni értelmes."""
+        folder = os.path.normpath(self.here()) if self.here else ""
+        for source in map(os.path.normpath, paths):
+            if os.path.dirname(source) == folder or folder == source or folder.startswith(source + os.sep):
+                return ""
+        return folder
+
     def eventFilter(self, obj, event):
         kind = event.type()
         if kind == QEvent.Type.DragLeave:
             self.mark.hide()
+            if self.fx is not None:
+                self.fx.leave()
             return False
         if kind not in (QEvent.Type.DragEnter, QEvent.Type.DragMove, QEvent.Type.Drop):
             return False
-        if event.source() is not self.view:
+        foreign = event.source() is not self.view
+        if foreign and (self.peers is None or event.source() not in self.peers()):
             return False                                 # máshonnan jött: a nézet dönt róla
         paths = local_paths_from_mime(event.mimeData())
-        folder, rect = self.target(event.position().toPoint(), paths)
+        spot = event.position().toPoint()
+        folder, rect = self.target(spot, paths)
+        whole = foreign and not folder
+        if whole:
+            folder, rect = self.open_folder(paths), self.view.viewport().rect()
         # Másolásként fogadjuk el, hogy a nézet ne próbálja meg maga törölni a forrást.
         event.setDropAction(Qt.DropAction.CopyAction)
         if kind == QEvent.Type.DragEnter:
             event.accept()
         elif kind == QEvent.Type.DragMove:
             self.mark.setGeometry(rect)
-            self.mark.setVisible(bool(folder))
+            if self.fx is not None:
+                self.fx.dragged(self.view, spot)
+            drawn = self.fx is not None and self.fx.hover(self.view, self.model, spot, folder, rect, paths, whole)
+            self.mark.setVisible(bool(folder) and not drawn)
             event.accept() if folder else event.ignore()
         else:
             self.mark.hide()
             if not folder or not paths:
+                if self.fx is not None:
+                    self.fx.leave()
                 event.ignore()
                 return True
             event.accept()
             copy = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+            if self.fx is not None:
+                self.fx.dropped(self.view, spot, folder, rect, paths, whole)
             self.start(paths, folder, not copy)
         return True

@@ -1,4 +1,5 @@
 """Közös beállítások a tesztekhez: képernyő nélküli Qt, ideiglenes beállítás-mappák."""
+import json
 import os
 import sys
 import tempfile
@@ -6,7 +7,13 @@ import tempfile
 import pytest
 
 _TMP = tempfile.mkdtemp(prefix="kapocs-teszt-")
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# a próbák képernyője 1920×1080, a leggyakoribb kijelző (az offscreen alapja csak 800×800)
+_SCREEN = os.path.join(_TMP, "kepernyo.json")
+with open(_SCREEN, "w", encoding="utf-8") as f:
+    json.dump({"screens": [dict(name="proba", x=0, y=0, width=1920, height=1080, logicalDpi=96,
+                                logicalBaseDpi=96, dpr=1)]}, f)
+if os.environ.get("QT_QPA_PLATFORM", "offscreen") == "offscreen":
+    os.environ["QT_QPA_PLATFORM"] = f"offscreen:configfile={_SCREEN}"
 os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--no-sandbox --disable-gpu")
 os.environ["XDG_CONFIG_HOME"] = os.path.join(_TMP, "config")
 os.environ["XDG_DATA_HOME"] = os.path.join(_TMP, "data")

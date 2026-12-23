@@ -1,5 +1,28 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.4.4
+- A webkártya is felvehető a bal sávba, a programok és a mappák mellé. A kártya Beállítások menüjéből, a felső fülére jobb gombbal kattintva, vagy a Beállítások → Kezdőlap → Gyorsműveletek → Hozzáadás… → Webkártya menüből. Kattintásra előjön, az elrejtett kártya is. Az átnevezés és a törlés a bal sávban is érvényesül.
+- A webkártyák felső füle ugyanolyan üveg, mint a megnyitott programoké, és a neve alatt az éppen látható weblap címe olvasható.
+- A bal oldal és a mellette megnyitott program közötti hézag egérrel húzható: a két oldal együtt méreteződik, és a webkártya szélessége is követi. Ugyanez történik, ha a program ablakának a bal szélét húzod.
+- A megnyitott program körüli vékony üvegkeret méretezés és áthelyezés közben is az ablakkal együtt mozog, nem tűnik el.
+- A fájlkezelő kicsúszó Mappák panelje fekete sáv helyett tejüveg: a háttér és a fájlok elmosva látszanak át rajta.
+- A Kuka előnézete is üvegablak, a másolás ablakával egyező kinézettel.
+- Fájlkezelő: az ablak felezhető, így két mappa vagy két meghajtó látszik egyszerre (F3 vagy a jobb felső gomb). A két panel lehet egymás mellett vagy egymás alatt. Az eszköztár és a bal sáv arra a panelre hat, amelyikbe utoljára kattintottál. A fájlok áthúzhatók a másik panelre: a húzás áthelyez, a Ctrl billentyűvel másol.
+- Fájlkezelő: üvegkuka alul középen, a felső gomb helyett. Kattintásra megmutatja a tartalmát, a ráhúzott fájlokat kérdés után a Kukába teszi.
+- Fájlkezelő: a Dolphin-gomb helyén ki-be kapcsolható előnézet a jobb alsó sarokban: kép, videó, PDF és szöveg. A Dolphin a jobb gombos menüből nyitható meg.
+- A fájlkezelő fejléce egysoros, az elérési út a panel tetejére került.
+- Nem széles képernyőn (pl. 1920×1080) az asztali mód két lapból áll: az első a Kapocs, a második a megnyitott program vagy webkártya, mindkettő teljes méretben. A Kapocsban a Page Down és a Page Up lapoz (előbb végiggörgeti az oldalt), bármelyik programból a Ctrl+Alt+Page Up és Page Down, és a fejléc két pöttye is kattintható. Széles monitoron minden a régi. Aki a Képernyő leosztásánál saját arányt választott, annál az marad érvényben.
+- Új lap: Beállítások → Üvegeffektek. Mintaikonokon kipróbálható 62 üveghatás és a fekete üveg, mindegyik külön kapcsolóval, öt kész csomaggal. A lap alján leírás van arról, melyik mit csinál. A lap kiírja, mennyire folyamatos a választott összeállítás az adott gépen. A Mentés gomb megjegyzi a választást.
+- Tizennégy üveghatás már a fájlkezelőben is él, mindkét panelben. Az Üvegeffektek lapon „él” jelzés van mellettük, és egyenként kapcsolhatók. Energiatakarékos módban szünetelnek.
+- Húzáskor: a fájlok üvegbuborékban utaznak, gyors mozdulatnál fénylő csík marad mögöttük, a célmappa összeolvad velük, és borostyánszínben izzik, ha már van benne ugyanilyen nevű elem. A megérkezett fájlt üvegkeret jelzi.
+- Színes derengés és vízfény: a fájl a típusa, a mappa a tartalma színével világít, alatta vízen megtörő fény játszik.
+- Töltődő felirat: másoláskor, tömörítéskor, kibontáskor és letöltéskor a fájl névsávja mutatja, hány százalék van meg.
+- Verziórétegek: a legújabb fájl felirata mögött annyi üveglap látszik, ahány korábbi változata van a mappában. Rámutatva kinyílnak, kattintásra a választott változat lesz kijelölve.
+- Legyező görgővel: a mappa ikonján görgetve megmutatja, mi van benne.
+- Nagyító előnézet: egy fájl ikonján megállva felnagyítva látszik a kép, a PDF első oldala vagy a szöveg.
+- Fényszálak kötik össze a kijelölt fájlokat, mappára kattintva fénykarika fut szét, a Napszak fénye pedig az óra szerint világítja meg az ikonokat.
+- A Ctrl+Z a másik meghajtóra áthelyezett fájlokat is visszahozza.
+
 ## 3.4.2
 - Pendrive vagy külső lemez csatolásakor a Kapocs megkérdezi, elindítsa-e a víruskeresést (Igen / Nem). A kérdés és a víruskeresés ablaka a másoláséval egyező üveges kinézetű. A Beállítások → Biztonság lapon kikapcsolható.
 - A víruskeresés állása és eredménye a Kezdőlap fejlécében, a frissítés jelzése mellett is látszik. Rákattintva megnyílnak a részletek. A Kapocsból indított leválasztás előbb leállítja a meghajtón futó keresést.

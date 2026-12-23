@@ -84,7 +84,7 @@ def import_settings(st, path: str, password=None) -> int:
 
 # ================================================================ beállítások
 class SettingsDialog(QDialog):
-    TABS = ("general", "home", "messaging", "send", "drives", "glass", "security", "extras", "about")
+    TABS = ("general", "home", "messaging", "send", "drives", "glass", "effects", "security", "extras", "about")
     TAB_ALIASES = {"messenger": "messaging", "remote": "send", "nearby": "send",      # régi nevek
                    "vpn": "send"}                          # a Fájlküldés lap egyik része (show_tab odagörget)
 
@@ -1057,6 +1057,11 @@ class SettingsDialog(QDialog):
         t.addStretch(1)
 
         # ---------------------------------------------------- Névjegy
+        from .extra_uveg import GlassLab
+        t = new_tab(mac_tile_icon("sparkles", "#14B8A6"), "Üvegeffektek")
+        t.setContentsMargins(2, 2, 2, 2)
+        self.glass_lab = GlassLab(ctrl.settings)
+        t.addWidget(self.glass_lab, 1)
         security.security_tab(self, new_tab(QIcon.fromTheme("security-high", ctrl.gear_icon), "Biztonság"))
         from .extrak import settings_tab
         settings_tab(self, new_tab(ctrl.gear_icon, "Extrák"))
@@ -1122,7 +1127,10 @@ class SettingsDialog(QDialog):
         need += self.tabs.tabBar().sizeHint().height() + 110           # fülsor, gombsor, margók
         scr = (self.parent().screen() if self.parent() is not None else None) or QApplication.primaryScreen()
         avail = scr.availableGeometry().height() - 40 if scr is not None else need
-        self.resize(max(self.minimumWidth(), self.sizeHint().width()), max(360, min(need, avail)))
+        wide = max(self.minimumWidth(), self.sizeHint().width(), self.tabs.tabBar().sizeHint().width() + 40)
+        if scr is not None:                                            # minden fül látsszon, ha elfér
+            wide = max(self.minimumWidth(), min(wide, scr.availableGeometry().width() - 40))
+        self.resize(wide, max(360, min(need, avail)))
 
     def _show_cal_link(self):
         self.cal_link_state.setText("✓ összekötve" if linked() else "nincs beállítva")

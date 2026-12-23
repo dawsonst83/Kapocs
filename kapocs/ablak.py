@@ -17,7 +17,7 @@ from .kulso_meghajtok import ExternalVolumes, sidebar_drives
 from .kezdolap_web import WebCard
 from .utkozes import transfer
 from .atvitel import TransferTab
-from .kezdolap_gyors import QUICK_ACTIONS_KEY, launch_quick_action, quick_action_icon
+from .kezdolap_gyors import QUICK_ACTIONS_KEY, launch_quick_action, quick_action_icon, web_action
 from .zar import *  # noqa: F401,F403
 from .telefon import *  # noqa: F401,F403
 from .tisztitas import *  # noqa: F401,F403
@@ -35,7 +35,7 @@ from PyQt6.QtCore import QVariantAnimation, QEasingCurve, QEvent
 from PyQt6.QtGui import QImageReader, QPalette
 from weakref import WeakSet
 
-from . import csillogas
+from . import csillogas, webikonok
 
 from PyQt6 import sip
 
@@ -450,6 +450,7 @@ class MainWindow(QMainWindow):
         # meghajtók: betűs ikonok (Beállítások → Meghajtók fülön választhatók ki)
         self.files_page = FilesPage(ctrl)
         self.files_index = self.stack.addWidget(self.files_page)
+        self.files_page.pane_changed.connect(self._mark_pane_drive)
         self.sep2 = QFrame(side)
         self.sep2.setFrameShape(QFrame.Shape.HLine)
         self.sep2.setFrameShadow(QFrame.Shadow.Sunken)
@@ -575,6 +576,9 @@ class MainWindow(QMainWindow):
         row.addWidget(self.stack, 1)
         from .webpanel import WebPanel
         self.web_panel = WebPanel(self)
+        self.home_page.dash.changed.connect(self._sync_web_actions)
+        self.home_page.web_title_changed.connect(self._sync_web_actions)
+        webikonok.bus().changed.connect(self._web_action_icon)
         row.addWidget(self.web_panel, 1)
         self.setCentralWidget(central)
         side.raise_()
@@ -669,6 +673,7 @@ class MainWindow(QMainWindow):
         self._nav_restoring = False
         self._nav_current = self.stack.currentIndex()
         self.stack.currentChanged.connect(self._on_nav_changed)
+        self.stack.currentChanged.connect(self.first_page)
         app = QApplication.instance()
         if app is not None:
             app.installEventFilter(self)
@@ -721,10 +726,23 @@ class MainWindow(QMainWindow):
             self._nav_future.clear()
         self._nav_current = idx
 
+    def _mark_pane_drive(self):
+        """Két panelnél a bal sávban az aktív panel meghajtója van kijelölve."""
+        if self.stack.currentIndex() != self.files_index:
+            return
+        drive = self.files_page.pane().drive
+        self.group.setExclusive(False)
+        for i, d in self.drive_ids.items():
+            button = self.group.button(i)
+            if button is not None:
+                button.setChecked(drive is not None and d.key == drive.key)
+        self.group.setExclusive(True)
+
     def _restore_nav_index(self, target: int):
         if target == self.files_index:
             self.stack.setCurrentIndex(self.files_index)
-            cur_key = self.files_page.drive.key if getattr(self.files_page, "drive", None) else ""
+            drive = self.files_page.pane().drive
+            cur_key = drive.key if drive else ""
             for bid, d in self.drive_ids.items():
                 if d.key == cur_key:
                     btn = self.group.button(bid)
@@ -794,11 +812,11 @@ class MainWindow(QMainWindow):
         cur = self.stack.currentWidget()
         if cur is self.files_page:
             if forward:
-                if self.files_page.future:
-                    self.files_page.forward()
+                if self.files_page.pane().future:
+                    self.files_page.pane().forward()
                 else:
                     self._nav_forward()
-            elif not self.files_page.mouse_back():      # a meghajtó gyökerében: az előző oldal
+            elif not self.files_page.pane().mouse_back():      # a meghajtó gyökerében: az előző oldal
                 self._nav_back()
             return True
         if cur is getattr(self, "ftp_page", None):
@@ -850,6 +868,10 @@ class MainWindow(QMainWindow):
         self.rebuild_quick_actions()
         self.files_page.apply_tree_opt()
         self.files_page.apply_thumbs_opt()
+        self.files_page.light.refresh()                      # Üvegeffektek: derengés és vízfény
+        self.files_page.fx.recheck()
+        for page in self.files_page.panes():
+            page.layers.changed()
         idx = self.stack.currentIndex()
         if ((idx == self.remote_index and not (want_remote or want_nearby))
                 or (idx == self.downloads_index and not want_dl)):
@@ -997,8 +1019,7 @@ class MainWindow(QMainWindow):
         if getattr(self, "_quick_windows", None) is not None:
             self._quick_windows.show_frame()
         self.phone_page.apply_style(on)
-        self.files_page.crumb._apply_style()
-        self.files_page.ftree._style()
+        self.files_page.restyle()
         self.clean_page.apply_style(on)
         self.ftp_page.apply_style()
         transfer_style = home_style(on, theme=str(st.value("glass/theme", DEFAULT_THEME) or DEFAULT_THEME),
@@ -1030,8 +1051,11 @@ class MainWindow(QMainWindow):
         if sig == self.drive_sig and not force:
             return
         self.drive_sig = sig
-        cur_key = (self.files_page.drive.key if self.stack.currentIndex() == self.files_index
-                   and self.files_page.drive else None)
+        open_drive, pane_drive = self.files_page.drive, self.files_page.pane().drive
+        shown = self.stack.currentIndex() == self.files_index
+        cur_key = open_drive.key if shown and open_drive else None
+        pane_key = pane_drive.key if shown and pane_drive else None
+        gone = {d.key for d in self.drive_ids.values()} - {d.key for d in drives}
         for i in list(self.drive_ids):
             btn = self.group.button(i)
             if btn is not None:
@@ -1058,9 +1082,11 @@ class MainWindow(QMainWindow):
             self.drive_col.addWidget(btn)
             self.place_order.add(btn, d.key)
             self.drive_ids[1000 + n] = d
-            if d.key == cur_key:
+            if d.key == pane_key:
                 btn.setChecked(True)
-                self.files_page.drive = d
+        self.files_page.drives_changed(drives)
+        for key in gone:                                     # a második panelben megnyitott meghajtót kihúzták
+            self.files_page.drive_removed(key)
         self.place_order.apply([d.key for d in drives] + ["oldal:phone", "oldal:programs", "oldal:clean"])
         self.sep2.setVisible(bool(drives))
         if cur_key is not None and not any(d.key == cur_key for d in drives):
@@ -1152,7 +1178,10 @@ class MainWindow(QMainWindow):
                 discover_quick_windows(self, fresh)
         self.quick_targets = targets
         for item in entries:
-            button = SideButton(quick_action_icon(item), item["target"], label=item["label"], parent=self.side)
+            card = self.home_page.web_cards.get(item["target"]) if item["kind"] == "web" else None
+            url = card.data["url"] if card is not None else ""
+            button = SideButton(quick_action_icon(item, url), url or item["target"], label=item["label"],
+                                parent=self.side)
             button.setAccessibleName(item["label"])
             button.setCheckable(False)
             button.setFixedWidth(self.side.width() - 14)
@@ -1176,23 +1205,86 @@ class MainWindow(QMainWindow):
                        lambda: QTimer.singleShot(0, lambda: self.remove_quick_action(item)))
         menu.popup(button.mapToGlobal(pos))
 
+    # --- webkártyák a bal sávban
+    def web_in_side(self, cid):
+        """A webkártya bejegyzése a bal sávban, vagy None."""
+        return next((e for e in self.settings.value(QUICK_ACTIONS_KEY, [], type=list)
+                     if e["kind"] == "web" and e["target"] == cid), None)
+
+    def fill_web_side_menu(self, menu, cid):
+        card = self.home_page.web_cards.get(cid)
+        if card is None:
+            return
+        # a menü bezárulása után: ekkor épül újra a sáv
+        if self.web_in_side(cid) is None:
+            menu.addAction("Hozzáadás a bal sávhoz", lambda: QTimer.singleShot(0, lambda: self.add_web_action(cid)))
+        else:
+            menu.addAction("Eltávolítás a bal sávból",
+                           lambda: QTimer.singleShot(0, lambda: self.remove_quick_action(self.web_in_side(cid))))
+
+    def add_web_action(self, cid):
+        card = self.home_page.web_cards.get(cid)
+        if card is not None and self.web_in_side(cid) is None:
+            self._save_quick_actions(self.settings.value(QUICK_ACTIONS_KEY, [], type=list)
+                                     + [web_action(cid, card.data["title"])])
+
+    def open_webcard(self, cid) -> bool:
+        """Egy webkártya előhozása a bal sávból, ugyanúgy, mint egy programé; az elrejtettet is visszahozza."""
+        home = self.home_page
+        if self.ctrl.locked or cid not in home.web_cards:
+            return False
+        if cid not in home.dash.visible_ids():
+            home.dash.show_card(cid)
+        manager = getattr(self, "_quick_windows", None)
+        if manager is not None:
+            manager.sync_web()
+            manager.show_web(cid)
+            return True
+        self.web_panel.selected = cid
+        self.web_panel.sync()
+        if self.stack.currentWidget() is home:
+            home.home_scroll.ensureWidgetVisible(home.web_cards[cid], 0, 0)
+        return True
+
+    def _sync_web_actions(self, *_):
+        """Az átnevezett webkártya neve a sávban is változik, a törölté lekerül róla."""
+        cards = self.home_page.web_cards
+        old = self.settings.value(QUICK_ACTIONS_KEY, [], type=list)
+        new = [e if e["kind"] != "web" else web_action(e["target"], cards[e["target"]].data["title"])
+               for e in old if e["kind"] != "web" or e["target"] in cards]
+        if new != old:
+            self._save_quick_actions(new)
+
+    def _web_action_icon(self, name):
+        for button in self.quick_order.buttons():
+            item = button.order_key
+            card = self.home_page.web_cards.get(item["target"]) if item["kind"] == "web" else None
+            if card is not None and webikonok.host(card.data["url"]) == name:
+                button.setIcon(quick_action_icon(item, card.data["url"]))
+
     def remove_quick_action(self, item):
         """Egy felvett program, mappa vagy profil levétele a bal sávról. Maga a program vagy a mappa megmarad."""
         entries = self.settings.value(QUICK_ACTIONS_KEY, [], type=list)
         left = [e for e in entries if e != item]
         if len(left) == len(entries):
             return
-        self.settings.setValue(QUICK_ACTIONS_KEY, left)
+        self._save_quick_actions(left)
+
+    def _save_quick_actions(self, entries):
+        self.settings.setValue(QUICK_ACTIONS_KEY, entries)
         card = getattr(self.settings_form, "quick_actions", None)
         if card is not None:                             # a nyitott Beállítások listája is kövesse
-            card.favorites.entries = list(left)
+            card.favorites.entries = list(entries)
             card.favorites._refresh()
         self.rebuild_quick_actions()
 
     def _launch_quick_action(self, item):
         if self.ctrl.locked:
             return
-        if item["kind"] == "folder" and os.path.isdir(item["target"]):
+        if item["kind"] == "web":
+            if not self.open_webcard(item["target"]):
+                self.ctrl._notify("Gyorsműveletek", "A mentett cél nem található.", self.ctrl.app_icon, 6000)
+        elif item["kind"] == "folder" and os.path.isdir(item["target"]):
             self.open_folder(item["target"], item["label"])
         else:
             launch_quick_action(item, self.home_page.c_rgb, self,
@@ -1205,7 +1297,7 @@ class MainWindow(QMainWindow):
         a show_in_files() való."""
         if self.ctrl.locked:
             return
-        fp = self.files_page
+        fp = self.files_page.pane()
         fp.open_drive(Drive(key or f"mappa:{root or path}", root or path,
                             label or os.path.basename(path) or path), path)
         self.group.setExclusive(False)
@@ -1398,7 +1490,8 @@ class MainWindow(QMainWindow):
         if not drives:
             return False
         drive = max(drives, key=lambda d: len(os.path.normpath(d.path)))
-        self.files_page.open_drive(drive, folder)
+        page = self.files_page.pane()
+        page.open_drive(drive, folder)
         self.stack.setCurrentIndex(self.files_index)
         idx = next((i for i, d in self.drive_ids.items() if d.key == drive.key), None)
         if idx is not None:
@@ -1409,13 +1502,20 @@ class MainWindow(QMainWindow):
                 b.setChecked(False)
             self.group.setExclusive(True)
         if path != folder:
-            self.files_page.reveal(path)
+            page.reveal(path)
         self.ctrl.show_window()
         return True
+
+    def first_page(self, *_):
+        """Két lapnál (nem széles képernyőn) a Kapocs lapjára vált, ha épp egy program takarja."""
+        manager = getattr(self, "_quick_windows", None)
+        if manager is not None:
+            manager.pager.left()
 
     def select(self, index: int):
         if self.ctrl.locked:
             return
+        self.first_page()
         if index == self.settings_index:
             self.open_settings(self.current_tab())
             return
@@ -1432,7 +1532,7 @@ class MainWindow(QMainWindow):
                 else:
                     self.reconnect_drive(d)
                 return
-            fp = self.files_page
+            fp = self.files_page.pane()
             if self.stack.currentIndex() == self.files_index and fp.drive and fp.drive.key == d.key:
                 fp.go(d.path)                # ugyanarra az ikonra kattintva: a meghajtó gyökere
             else:
@@ -1479,7 +1579,7 @@ class MainWindow(QMainWindow):
 
     def reload(self):
         if self.stack.currentIndex() == self.files_index:
-            self.files_page.refresh()
+            self.files_page.pane().refresh()
             return
         svc = self.current_service()
         if svc is not None:

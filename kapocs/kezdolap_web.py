@@ -385,6 +385,7 @@ class WebCard(HCard):
     remove_requested = pyqtSignal(str)
     download_requested = pyqtSignal(object)
     video_requested = pyqtSignal(str)
+    page_changed = pyqtSignal()                  # másik lap vagy új lapcím látszik
 
     def __init__(self, data: dict, parent=None, *, settings=None, private_profile=None):
         super().__init__(data["title"], "globe", parent)
@@ -514,6 +515,7 @@ class WebCard(HCard):
         if not self.firefox_mode:
             self._restore_tabs()
         self.tabs.currentChanged.connect(self._tabs_changed)
+        self.tabs.currentChanged.connect(lambda _index: self.page_changed.emit())
         bar.tabMoved.connect(self._tabs_changed)
         self.start_view.page().profile().downloadRequested.connect(self._route_download)
         self.timer = QTimer(self)
@@ -840,6 +842,13 @@ class WebCard(HCard):
         if index >= 0:
             self.tabs.setTabText(index, title.replace("&", "&&") or "Új lap")
             self.tabs.setTabToolTip(index, title)
+            if view is self.view:
+                self.page_changed.emit()
+
+    def page_title(self) -> str:
+        """Az éppen látszó lap címe; üres, ha még nem töltődött be, vagy privát a kártya."""
+        view = self.view if self.loaded and not self.firefox_mode and self.private_profile is None else None
+        return view.title() if view is not None and view.url().scheme() in ("http", "https") else ""
 
     def _close_tab(self, index):
         if self.tabs.count() <= 1:
@@ -960,6 +969,9 @@ class WebCard(HCard):
             self._fill_bookmarks(m.addMenu("Könyvjelzők"))
             return
         m.addAction("Cím és név módosítása…", self.edit)
+        window = self.window()
+        if hasattr(window, "fill_web_side_menu"):
+            window.fill_web_side_menu(m, self.data["id"])
         if self.firefox_mode:
             self._fill_bookmarks(m.addMenu("Könyvjelzők"))
             m.addAction("Kezdőcím megnyitása Firefoxban", lambda: self.open_url(self.data["url"]))

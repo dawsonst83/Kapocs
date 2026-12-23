@@ -75,6 +75,7 @@ def save_options(form):
     st = form.ctrl.settings
     for key, check in form.extra_checks.items():
         st.setValue("extra/" + key, check.isChecked())
+    form.glass_lab.save()
     if enabled(st, "history"):
         data.remember(st, "history")
     form.ctrl.extras.refresh()
@@ -558,6 +559,7 @@ class Extras(QObject):
                 w.open_settings(tab)
         for label, tab in (("Általános", "general"), ("Kezdőlap", "home"), ("Üveghatás", "glass"),
                            ("Biztonság", "security"), ("Meghajtók", "drives"), ("Extrák", "extras"),
+                           ("Üvegeffektek", "effects"),
                            ("Üzenetküldés", "messaging"), ("Fájlküldés", "send")):
             rows.append(("Beállítások · " + label, lambda t=tab: settings(t)))
         for key, label in NAMES.items():
