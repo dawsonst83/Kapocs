@@ -33,6 +33,7 @@ from .fajlpanelek import GlassBin, PreviewPanel  # noqa: E402
 from .fajlfenyek import IconLight  # noqa: E402
 from .fajltoltes import CaptionFill  # noqa: E402
 from .fajlverziok import VersionLayers  # noqa: E402
+from .fajluveg import GlassDetails  # noqa: E402
 from .fajllegyezo import FolderFan, WheelFan  # noqa: E402
 from .fajlnagyito import GlassLens, LensWatch  # noqa: E402
 from .fajleffektek import DetailView, GlassFx, IconView  # noqa: E402
@@ -47,6 +48,7 @@ class IconNameDelegate(QStyledItemDelegate):
     under = None                                             # fények az ikon mögött (fajlfenyek.IconLight)
     fill = None                                              # töltődő felirat (fajltoltes.CaptionFill)
     layers = None                                            # verziórétegek (fajlverziok.VersionLayers)
+    glass = None                                             # a felirat és az ikon üvege (fajluveg.GlassDetails)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -122,6 +124,9 @@ class IconNameDelegate(QStyledItemDelegate):
             painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
             if self.under is not None:
                 self.under.paint(painter, opt, index, opt.icon, box)
+            if self.glass is not None:
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+                box = self.glass.begin(painter, opt, index, box, media)
             if media:
                 painter.drawPixmap(box, opt.icon.pixmap(256, 160))
             else:
@@ -141,11 +146,18 @@ class IconNameDelegate(QStyledItemDelegate):
                 shine.fillRect(pix.rect(), grad)
                 shine.end()
                 painter.drawPixmap(box, pix)
+            if self.glass is not None:
+                self.glass.finish(painter, opt, index, box, media)
             selected = mode == QIcon.Mode.Selected
             light = selected or opt.palette.color(QPalette.ColorRole.Text).lightness() > 128
+            if self.glass is not None and self.glass.on("fObs"):       # a fekete üvegen mindig világos a betű
+                light = True
             if self.layers is not None:
                 self.layers.paint(painter, index, strip)
-            caption(painter, strip, light, selected)
+            if self.glass is not None:
+                self.glass.caption(painter, index, strip, light, selected, r)
+            else:
+                caption(painter, strip, light, selected)
             if self.under is not None:
                 self.under.paint_day(painter, None if media else opt.icon, box, strip, light)
             loading = self.fill is not None and self.fill.loads
@@ -157,7 +169,10 @@ class IconNameDelegate(QStyledItemDelegate):
             y = strip.y() + (strip.height() - len(lines)*fm.height())//2
             for line in lines:
                 area = QRect(strip.x(), y, strip.width(), fm.height())
-                painter.drawText(area, Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextSingleLine, line)
+                if self.glass is not None:
+                    self.glass.text(painter, area, line, light)
+                else:
+                    painter.drawText(area, Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextSingleLine, line)
                 y += fm.height()
             if loading:
                 self.fill.paint_percent(painter, index, strip)
@@ -1490,6 +1505,8 @@ class FilesPage(QWidget):
         self.fill = main.fill if main else CaptionFill(self, self.light)
         self.icons.itemDelegate().fill = self.tree.fill = self.fill
         self.layers = self.icons.itemDelegate().layers = VersionLayers(self, self.light)
+        self.glass = GlassDetails(self, self.light, self.ops)
+        self.icons.glass = self.icons.itemDelegate().glass = self.glass
         self.fan = main.fan if main else FolderFan(self, self.light)
         self.wheel_fan = WheelFan(self, self.fan)
         self.lens = main.lens if main else GlassLens(self, self.light)
@@ -1865,6 +1882,7 @@ class FilesPage(QWidget):
             self._filter("")
         self.thumb_loader.clear_pending()
         self.tools.reset()
+        self.glass.entered(self.model.rootPath(), path)
         idx = self.model.setRootPath(path)
         for v in (self.tree, self.icons):
             v.clearSelection()
@@ -1949,7 +1967,9 @@ class FilesPage(QWidget):
             self._open_path(self.model.filePath(idx))
 
     def _open_path(self, path):
+        self.glass.material.opened_now(path)
         if os.path.isdir(path):
+            self.fx.dive(self, path)
             self.go(path)
             return
         if not os.path.exists(path):

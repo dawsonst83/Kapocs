@@ -115,7 +115,7 @@ def test_beallitasok_ablak(shared_ctrl):
 def test_el_jelzes_minden_mukodo_hatasnal():
     """Az „él” jelzés pontosan azoknál a hatásoknál van, amelyeket a fájlkezelő kódja használ."""
     root = extra_uveg.PAGE.parent
-    code = "".join((root / name).read_text(encoding="utf-8") for name in ("fajleffektek.py", "fajlfenyek.py", "fajltoltes.py", "fajlverziok.py", "fajllegyezo.py", "fajlnagyito.py"))
+    code = "".join((root / name).read_text(encoding="utf-8") for name in ("fajleffektek.py", "fajlfenyek.py", "fajltoltes.py", "fajlverziok.py", "fajllegyezo.py", "fajlnagyito.py", "fajluveg.py", "fajlanyag.py"))
     assert set(re.findall(r'\bon\("(f[A-Z][A-Za-z]+)"\)', code)) == set(extra_uveg.LIVE)
     html = extra_uveg.PAGE.read_text(encoding="utf-8")
     assert all(f'id="{key}"' in html for key in extra_uveg.LIVE)

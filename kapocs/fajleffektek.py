@@ -9,7 +9,7 @@ import random
 import time
 from functools import partial
 
-from PyQt6.QtCore import QMimeData, QPoint, QPointF, QRect, QRectF, Qt, QTimer
+from PyQt6.QtCore import QMimeData, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer
 from PyQt6.QtGui import (QColor, QDrag, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
                          QRadialGradient)
 from PyQt6.QtWidgets import QListView, QTreeView, QWidget
@@ -18,6 +18,7 @@ from . import extra_uveg, felulet
 from .common import on_dark
 
 AMBER = QColor("#FFA348")
+DIVE = .42                                     # a belemerülés hossza másodpercben
 TRAIL = .8                                     # a súrlódási csík ennyi másodpercig látszik a húzott fájl mögött
 
 
@@ -105,10 +106,13 @@ class _BubbleDrag:
 
 class IconView(_BubbleDrag, QListView):
     light = None                               # a napszak fénye (fajlfenyek.IconLight)
+    glass = None                               # az elmozdított fájlok szellemképe (fajluveg.GlassDetails)
 
     def paintEvent(self, event):
         if self.light is not None:
             self.light.paint_beam(self, event.region())
+        if self.glass is not None:
+            self.glass.paint_ghosts(self)
         super().paintEvent(event)
 
 
@@ -135,6 +139,7 @@ class GlassFx(QWidget):
         self.clash, self.clash_key = 0, None
         self.flights, self.flashes, self.waiting = [], [], []
         self.rings = []                        # fénykarikák
+        self.dives = []                        # belemerülés: (ikon, honnan, a panel területe, kezdet)
         self.trail, self.sparks = [], []       # súrlódási csík: (hely, idő, erő), és a szikrái
         self.pull = (QPointF(), 0.0, 0.0)      # a húzás utolsó helye, ideje és sebessége
         self.nets, self.glow = [], 0.0         # fényszálak: panelenként egy háló, és a fényük
@@ -304,6 +309,39 @@ class GlassFx(QWidget):
                 if now < until:
                     left.append((path, until))
         self.waiting = left
+
+    # --- belemerülés
+    def dive(self, page, path):
+        """Mappa megnyitásakor az ikonja ránk nő és eltűnik; alatta már az új mappa látszik."""
+        view = page.icons
+        if not self.on("fDive") or page.view is not view or not view.isVisible():
+            return
+        index = page.model.index(path)
+        rect = view.visualRect(index) if index.isValid() else QRect()
+        icon = index.data(Qt.ItemDataRole.DecorationRole)
+        if not rect.isValid() or not rect.intersects(view.viewport().rect()) or not isinstance(icon, QIcon):
+            return
+        self.setGeometry(self.page.panes_rect())
+        side = view.iconSize().width()
+        cell = self._place(view, rect)
+        box = QRectF(cell.center().x() - side / 2, cell.top() + 4, side, side)
+        self.dives = [(icon, box, self._place(view, view.viewport().rect()), time.monotonic())]
+        self.wake()
+
+    def _paint_dive(self, p, dive, now):
+        icon, box, port, start = dive
+        t = (now - start) / DIVE
+        if not 0 <= t < 1:
+            return
+        u = t * t * (3 - 2 * t)
+        side = box.width() + (max(port.width(), port.height()) * 1.5 - box.width()) * u ** 1.6
+        c = box.center() + (port.center() - box.center()) * u
+        p.save()
+        p.setClipRect(port)
+        p.setOpacity(.9 * (1 - t) ** 1.3)
+        p.drawPixmap(QRectF(c.x() - side / 2, c.y() - side / 2, side, side), icon.pixmap(QSize(256, 256)),
+                     QRectF(icon.pixmap(QSize(256, 256)).rect()))
+        p.restore()
 
     # --- fénykarika
     def clicked(self, view, index):
@@ -529,7 +567,7 @@ class GlassFx(QWidget):
             if self.timer.interval() != 16:                  # a nyugvó szálak ritkán néznek körül
                 self.timer.setInterval(16)
             return
-        if (self.goal or self.k > 0 or self.flights or self.waiting or self.flashes or self.rings or self.sparks or self.glow
+        if (self.goal or self.k > 0 or self.flights or self.waiting or self.flashes or self.rings or self.dives or self.sparks or self.glow
                 or (not self.net_due and self.page.isVisible() and self.on("fThread"))):
             self.show()
             self.raise_()
@@ -549,11 +587,12 @@ class GlassFx(QWidget):
         self.flights = [f for f in self.flights if now < f[3] + .42]
         self.flashes = [f for f in self.flashes if now < f[1] + .62]
         self.rings = [ring for ring in self.rings if now < ring[1] + 1.8]
+        self.dives = [dive for dive in self.dives if now < dive[3] + DIVE]
         self.trail = [point for point in self.trail if now < point[1] + TRAIL]
         self.sparks = [spark for spark in self.sparks if now < spark[1] + spark[2]]
         redraw = self._step_nets(now)
         busy = bool(self.goal or self.k or self.flights or self.waiting or self.flashes or self.rings
-                    or self.trail or self.sparks)
+                    or self.dives or self.trail or self.sparks)
         if not busy and not self.glow and not self.linked:
             self.timer.stop()
             self.hide()
@@ -581,6 +620,8 @@ class GlassFx(QWidget):
         for center, _start, _sparks, unit, _tint, _clip in self.rings:
             reach = 270 * unit
             area = area.united(QRectF(center - QPointF(reach, reach), center + QPointF(reach, reach)))
+        for _icon, _box, port, _start in self.dives:
+            area = area.united(port)
         if self.glow:
             for icons, _links, port, _covers in self.nets:
                 for box in icons:
@@ -599,6 +640,8 @@ class GlassFx(QWidget):
             self._paint_trail(p, now)
         for ring in self.rings:
             self._paint_ring(p, ring, now)
+        for dive in self.dives:
+            self._paint_dive(p, dive, now)
         if self.k:
             self._paint_goal(p, now)
         for icon, a, b, start, _end in self.flights:

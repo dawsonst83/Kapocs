@@ -1,5 +1,12 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.4.5
+- További 29 üveghatás él a fájlkezelő ikonnézetében, Folyékony üveg stílusnál. A Beállítások → Üvegeffektek lapon „él” jelzés van mellettük, és egyenként kapcsolhatók. Energiatakarékos módban szünetelnek.
+- Mappák: rámutatáskor kinyílnak, megnyitáskor belemerülsz, az Alt billentyűt nyomva tartva a legnagyobb fájljaik látszanak. A régiek bepárásodnak vagy hó gyűlik rajtuk, a folyadék szintje a méretüket mutatja, a képekkel és videókkal teli mappában mély víz látszik.
+- Feliratok: gravírozott, lebegő, homokfúvott, két rétegű vagy szappanhártyás üveg, prizmatörés, peremfény, vízcseppek, buborékok, karcok és kettős fókusz. Az egymás melletti kijelölt feliratok összeolvadnak, a frissen módosított fájl felső éle fénylik.
+- Ikonok: méret szerinti üvegvastagság, fekete üveg, dőlő árnyék, lélegző keret. A csak olvasható fájlt jég borítja, a jogosultságán ez nem változtat.
+- Kereséskor a találatok kiemelkednek, az elmozdított fájl helyén rövid ideig szellemkép marad.
+
 ## 3.4.4
 - A webkártya is felvehető a bal sávba, a programok és a mappák mellé. A kártya Beállítások menüjéből, a felső fülére jobb gombbal kattintva, vagy a Beállítások → Kezdőlap → Gyorsműveletek → Hozzáadás… → Webkártya menüből. Kattintásra előjön, az elrejtett kártya is. Az átnevezés és a törlés a bal sávban is érvényesül.
 - A webkártyák felső füle ugyanolyan üveg, mint a megnyitott programoké, és a neve alatt az éppen látható weblap címe olvasható.

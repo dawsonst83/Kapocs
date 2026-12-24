@@ -14,7 +14,9 @@ KEY = "extra/glass_fx"
 PAGE = Path(__file__).with_name("extra_uveg.html")
 # Ezek már a valódi fájlkezelőben is élnek; a lapon jelölés kerül melléjük
 LIVE = ("fBub", "fMelt", "fGlint", "fTense", "fThread", "fAmb", "fCau", "fLoad", "fVers", "fFan", "fHalo", "fTrail",
-        "fLens", "fDay")
+        "fLens", "fDay", "fPeek", "fEtch", "fAuto", "fDeep", "fSize", "fFind", "fGhost", "fFresh", "fJoin", "fDive",
+        "fXray", "fLock", "fGrain", "fPane", "fSoap", "fRefr", "fRim", "fSplit", "fLami", "fDens", "fDew", "fWorn",
+        "fObs", "fFog", "fSnow", "fAqua", "fVol", "fBreath", "fCast")
 NOTE = ("Itt mindent kipróbálhatsz. A Kapocs a Mentés gombbal megjegyzi a választásodat. "
         "A valódi fájlkezelőben az „él” jelű hatások működnek már, a többi a következő változatokban kerül át. A lap alján leírás van mindegyikhez.")
 # A lap „Letisztult” csomagja: ez él, amíg a felhasználó nem választott (extra_uveg.html, CLEAN)

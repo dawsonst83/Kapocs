@@ -13,7 +13,10 @@ from PyQt6.QtGui import (QColor, QLinearGradient, QPainter, QPainterPath, QPen, 
 from . import extra_uveg, felulet
 from .common import on_dark
 
-KEYS = ("fAmb", "fCau", "fLoad", "fVers", "fFan", "fLens", "fDay")
+KEYS = ("fAmb", "fCau", "fLoad", "fVers", "fFan", "fLens", "fDay", "fPeek", "fEtch", "fAuto", "fDeep", "fSize",
+        "fFind", "fGhost", "fFresh", "fJoin", "fXray", "fLock",
+        "fGrain", "fPane", "fSoap", "fRefr", "fRim", "fSplit", "fLami", "fDens", "fDew", "fWorn", "fObs", "fFog", "fSnow",
+        "fAqua", "fVol", "fBreath", "fCast")
 # A mappa fénye a tartalmáé; ha többféle fájl van benne azonos számban, az előrébb álló dönt
 CONTENT = {"sheet": "#35e08a", "image": "#ff6fb5", "film": "#9a86ff", "music": "#c48bff", "pdf": "#ff5f52",
            "slides": "#ff8a3d", "globe": "#ffa24d", "code": "#45b4ff", "word": "#4d9bff", "zip": "#3ddc97",
