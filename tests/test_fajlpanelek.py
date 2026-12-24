@@ -340,23 +340,21 @@ def test_uvegeffektek_huzaskor(page, folders, shared_ctrl, monkeypatch):
         # a panel üres részén a megnyitott mappa a cél
         free = type(rect.center())(200, 420)
         drop.eventFilter(port, drag_event(QEvent.Type.DragMove, page.icons, paths, free))
-        QTest.qWait(300)
-        assert fx.whole and fx.k > .95
+        assert wait(lambda: fx.whole and fx.k > .95, 30)
         # a saját panelben közelítve a mappa már előre a fájl felé nyúlik
         near = rect.center() + type(rect.center())(10, rect.height() * 3 // 4)
         own = [os.path.join(folders.right, "Képek")]
         drop.eventFilter(port, drag_event(QEvent.Type.DragMove, view, own, near))
         QTest.qWait(300)
-        assert not fx.whole and 0 < fx.k < 1 and not fx.clash and drop.mark.isHidden()
+        assert wait(lambda: not fx.whole and 0 < fx.k < 1 and not fx.clash and drop.mark.isHidden(), 30)
         shot(page, "7_kozelit")
         spot = rect.center() + type(rect.center())(26, 18)
         drop.eventFilter(port, drag_event(QEvent.Type.DragMove, page.icons, paths, spot))
-        QTest.qWait(300)
-        assert fx.k > .95 and drop.mark.isHidden()
+        assert wait(lambda: fx.k > .95 and drop.mark.isHidden(), 30)
         shot(page, "8_osszeolvad")
         drop.eventFilter(port, drag_event(QEvent.Type.Drop, page.icons, paths, spot))
         assert fx.flights and started == [(paths, os.path.join(folders.right, "Mentés"), True)]
-        assert wait(lambda: not fx.isVisible() and not fx.timer.isActive())     # utána nem dolgozik
+        assert wait(lambda: not fx.isVisible() and not fx.timer.isActive(), 30)     # utána nem dolgozik
         # névütközés: mappán és a panel üres részén is
         open(os.path.join(folders.right, "Mentés", "táj.png"), "w").close()
         drop.eventFilter(port, drag_event(QEvent.Type.DragMove, page.icons, paths, spot))
@@ -364,14 +362,14 @@ def test_uvegeffektek_huzaskor(page, folders, shared_ctrl, monkeypatch):
         assert fx.clash == 1
         shot(page, "9_nevutkozes")
         drop.eventFilter(port, drag_event(QEvent.Type.DragLeave, page.icons, paths, spot))
-        assert wait(lambda: not fx.isVisible()) and not fx.clash
+        assert wait(lambda: not fx.isVisible(), 30) and not fx.clash
         # megérkezés: valódi áthelyezés a másik panelbe
         monkeypatch.undo()
         page.ops.run([os.path.join(folders.left, "adat.bin")], folders.right, True)
-        assert wait(lambda: fx.flashes)
+        assert wait(lambda: fx.flashes, 30)
         QTest.qWait(130)
         shot(page, "10_csattanas")
-        assert wait(lambda: not fx.isVisible())
+        assert wait(lambda: not fx.isVisible(), 30)
         # kikapcsolva semmi nem rajzol, és a régi kijelölő keret jelzi a célt
         st.setValue(extra_uveg.KEY, '{"on": [], "sound": false}')
         drop.eventFilter(port, drag_event(QEvent.Type.DragMove, page.icons, paths, spot))

@@ -117,8 +117,13 @@ def test_name_preview(app):
         for replace in (False, True):
             page = Page()
             captured = []
+            tries = []
             def inspect():
                 dialog = page.findChild(QInputDialog)
+                tries.append(1)
+                if not replace and dialog.textValue() != "Árlista 2026.pdf" and len(tries) < 200:
+                    QTimer.singleShot(50, inspect)            # lassú gépen később jön meg a név
+                    return
                 captured.append(dialog.textValue())
                 dialog.accept()
             def type_name():

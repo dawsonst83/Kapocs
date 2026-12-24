@@ -290,7 +290,9 @@ def test_webkartya_gombjai(card, app):
     at = navigation.indexOf(card.home_btn)
     assert navigation.indexOf(card.reload_btn) == at + 1
     assert navigation.indexOf(card.drive_btn) == at + 2 and navigation.indexOf(card.new_tab_btn) == at + 3
-    assert navigation.indexOf(card.address) == at + 4
+    # a címsor előtt csak a titkosítatlan oldalak jelzése van, ami itt nem látszik
+    assert navigation.indexOf(card.insecure) == at + 4 and card.insecure.isHidden()
+    assert navigation.indexOf(card.address) == at + 5
     assert navigation.indexOf(card.video_btn) > navigation.indexOf(card.address)
     assert card.menu_btn.text() == "Beállítások" and card.menu_btn.minimumWidth() >= 120
     assert card.bookmark_bar.add("hvg.hu", "HVG")              # a kártya tetején, a cím és a Beállítások között
@@ -350,6 +352,16 @@ def test_eger_oldalgomb_a_webkartyan_nem_valt_oldalt(shared_ctrl, app):
                                 Qt.KeyboardModifier.NoModifier)
             return w.eventFilter(handle, event)
 
+        def reachable():
+            """Lassú gépen a lapváltás még tarthat: addig nem a webkártya van a mutató alatt."""
+            under = w.childAt(web.address.mapTo(w, web.address.rect().center()))
+            return under is not None and (under is web or web.isAncestorOf(under))
+
+        for _ in range(500):
+            if reachable():
+                break
+            QTest.qWait(20)
+        assert reachable()
         assert press(web.address, Qt.MouseButton.BackButton)
         assert press(web.address, Qt.MouseButton.ForwardButton)
         assert steps == ["vissza", "előre"] and w.stack.currentIndex() == w.home_index
@@ -357,6 +369,10 @@ def test_eger_oldalgomb_a_webkartyan_nem_valt_oldalt(shared_ctrl, app):
         w.select(w.downloads_index)
         app.processEvents()
         assert w.web_panel.card is web
+        for _ in range(500):
+            if reachable():
+                break
+            QTest.qWait(20)
         press(web.address, Qt.MouseButton.BackButton)
         assert steps[-1] == "vissza" and w.stack.currentIndex() == w.downloads_index
         press(w.downloads_page.stats, Qt.MouseButton.BackButton)
@@ -1040,8 +1056,8 @@ def test_webkartya_video_es_felugro(card, app):
     card.video_requested.connect(urls.append)
     card.view.setHtml('<video controls preload="none" src="data:video/mp4;base64,AAAA"></video><script>document.title=window.open("about:blank")?'
                       '"opened":"blocked"</script>', QUrl("https://example.org/test"))
-    end = time.monotonic() + 6
-    while card.video_mark.isHidden() and time.monotonic() < end:
+    end = time.monotonic() + 15                                 # a cím és a videó jelzése külön érkezik
+    while (card.video_mark.isHidden() or card.view.title() not in ("blocked", "opened")) and time.monotonic() < end:
         app.processEvents()
         time.sleep(0.02)
     assert card.view.title() == "blocked" and card.tabs.count() == 1

@@ -140,19 +140,25 @@ def test_ultrawide_pages_use_left_half(app):
     assert "desktopPageFrame" in window.stack.parentWidget().styleSheet()
     assert header.isVisible() and header.width() > window.stack.width()
     from PyQt6.QtTest import QTest
-    QTest.qWait(280)
+
+    def settled(boundary):                                   # lassú gépen az elrendezés időzítője később jut szóhoz
+        QTest.qWait(280)
+        for _ in range(200):
+            if window.central.page_boundary == boundary:
+                break
+            QTest.qWait(50)
+        app.processEvents()
+        return window.central.page_boundary == boundary
+    assert settled(1720)
     assert masks[-1].contains(header.mapTo(window, header.rect().bottomRight()))
-    assert window.central.page_boundary == 1720
     # választott háttérrel mindkét fél egyforma, a jobb fele mégis átkattintható
     window.central.configure(True, "theme")
-    QTest.qWait(280)
-    assert window.central.page_boundary is None
+    assert settled(None)
     shot = window.central.grab().toImage()
     assert shot.pixelColor(3300, 1300).alpha() == 255 and shot.pixelColor(1705, 1300).alpha() == 255
     assert not masks[-1].contains(window.rect().center() + QPoint(900, 300))
     window.central.configure(False)
-    QTest.qWait(280)
-    assert window.central.page_boundary == 1720
+    assert settled(1720)
     side.setFixedWidth(230)
     window.sync_desktop_sidebar_overlay()
     app.processEvents()

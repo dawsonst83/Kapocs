@@ -135,3 +135,27 @@ def test_onlyoffice_es_losslesscut(app, tmp, monkeypatch):
     assert not cards["onlyoffice"].isHidden() and not cards["onlyoffice"].open_btn.isHidden()
     assert cards["losslesscut"].isHidden()
     page.deleteLater()
+
+
+def test_kilepes_utan_erkezo_valasz_nem_omlaszt_ossze(app, monkeypatch):
+    """A telepített csomagok listája háttérszálból jön: ha a lap közben megszűnt, a válasz elvész, nem hibázik."""
+    import sys
+    import threading
+    from types import SimpleNamespace
+    from PyQt6 import sip
+    from kapocs.programok import ProgramsPage
+
+    errors = []
+    monkeypatch.setattr(sys, "excepthook", lambda *error: errors.append(error))
+    page = ProgramsPage(SimpleNamespace(settings=None), osr={"ID": "arch"})
+    thread = threading.Thread(target=lambda: page._checked.emit({"vlc"}, ["vlc", "gimp"]))
+    thread.start()
+    thread.join()
+    app.processEvents()
+    assert page.installed == {"vlc"}                          # élő lapnál megérkezik
+    thread = threading.Thread(target=lambda: page._checked.emit(set(), ["vlc"]))
+    thread.start()
+    thread.join()
+    sip.delete(page)
+    app.processEvents()
+    assert not errors

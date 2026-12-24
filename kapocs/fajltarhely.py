@@ -263,6 +263,12 @@ class WebDownload(Download):
             return
         self.done = max(0, int(r.receivedBytes()))
         self.total = max(0, int(r.totalBytes()))
+        if self._mark is None and self.done:
+            try:
+                st = os.stat(self._temp_file())
+                self._mark = (st.st_dev, st.st_ino)
+            except OSError:
+                pass
         now = time.monotonic()
         self._samples.append((now, self.done))
         t0, d0 = self._samples[0]
@@ -286,7 +292,17 @@ class WebDownload(Download):
         # megszakadt (hálózat, a szerver bontotta): a félkész fájlt a rendes letöltő folytatja
         why = r.interruptReasonString() or "megszakadt"
         self._adopt_temp()
+        self.done = max(0, int(r.receivedBytes()))
+        try:
+            if self.done and os.path.getsize(self.part) == 0:
+                os.remove(self.part)                    # a böngészőmotor üres helyfoglalója
+        except OSError:
+            pass
+        self._find_part()                               # a félkész fájlt átnevezték a meghajtón
         self.done = os.path.getsize(self.part) if os.path.exists(self.part) else 0
+        if self.total and self.done == self.total:      # minden megjött, csak a neve változott
+            self._complete()
+            return
         self.note = f"A böngésző letöltése megszakadt ({why}), a Kapocs folytatja."
         self.state = "queued"
         self.mgr.schedule()

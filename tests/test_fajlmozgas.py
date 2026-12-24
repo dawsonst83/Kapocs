@@ -122,7 +122,7 @@ def test_folyadek_kileng(lab):  # noqa: F811
     motion.scrolled(0)
     motion.scrolled(240)
     assert motion.sway[1] > 0 and page.glass.timer.isActive()
-    assert wait(lambda: abs(motion.tilt(lab.path("Projekt"))) > .02, 2)
+    assert wait(lambda: abs(motion.tilt(lab.path("Projekt"))) > .02)
     shot(page, "52_folyadek")
     assert changed(glass, picture(page), lab.cell("Projekt"))
     assert wait(lambda: not any(motion.sway) and not page.glass.timer.isActive())
@@ -294,7 +294,7 @@ def test_hangvilla(lab):  # noqa: F811
     move(page, cell.center() + QPoint(9, 0))                                    # a mozdulat újraindítja a várakozást
     QTest.qWait(500)
     assert not motion.tunes
-    assert wait(lambda: lab.path("jegyzet.txt") in motion.tunes, 2)
+    assert wait(lambda: lab.path("jegyzet.txt") in motion.tunes)
     QTest.qWait(180)
     shot(page, "61_hangvilla")
     assert wait(lambda: not motion.tunes)

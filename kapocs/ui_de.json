@@ -1,4 +1,14 @@
 {
+ "Csalónak jelölt webhely: {site}. A Kapocs nem nyitotta meg. Ne adj meg rajta jelszót vagy bankkártyaadatot. (Forrás: {source})": "Als Betrugsseite gemeldet: {site}. Kapocs hat sie nicht geöffnet. Gib dort keine Passwörter oder Kartendaten ein. (Quelle: {source})",
+ "Mégis megnyitom": "Trotzdem öffnen",
+ "Ismert adathalász webhelyek tiltása a webkártyán, nyilvános listák alapján": "Bekannte Phishing-Websites in Webkarten anhand öffentlicher Listen sperren",
+ "A listákat a Kapocs a háttérben tölti le, és a saját gépeden keres bennük. A megnyitott oldalakról senkinek nem küld adatot.": "Kapocs lädt die Listen im Hintergrund herunter und durchsucht sie auf deinem Computer. Über geöffnete Seiten werden keine Daten gesendet.",
+ "Nem titkosított": "Nicht verschlüsselt",
+ "Az oldal nem titkosított (http): amit beírsz, útközben mások is láthatják. Jelszót és bankkártyaadatot ne adj meg.": "Diese Seite ist nicht verschlüsselt (http): Eingaben können unterwegs mitgelesen werden. Gib keine Passwörter oder Kartendaten ein.",
+ "Ez a webhely fájlt töltene le a gépedre:": "Diese Website möchte eine Datei auf deinen Computer herunterladen:",
+ "Letöltöd?": "Herunterladen?",
+ "És még {n} fájl. A válasz mindegyikre érvényes.": "Und {n} weitere. Deine Antwort gilt für alle.",
+ "Az oldal nagyítása (Ctrl + görgő)": "Seitenzoom (Strg + Mausrad)",
  "Egyedi mappaszínek a jobb gombos menüben": "Individuelle Ordnerfarben im Kontextmenü",
  "Mappák tartalmának előnézete az ikonon": "Ordnervorschau im Symbol",
  "Gyorsnézet a szóköz billentyűvel": "Schnellansicht mit der Leertaste",
@@ -3245,5 +3255,6 @@
  "Szél hangja hozzá": "Mit Windgeräusch",
  "Rögzítés: a mappafa nyitva marad, a fájlok fölé kerülnek": "Anheften: der Ordnerbaum bleibt offen, die Dateien rücken darüber",
  "Húzd fel vagy le a magasság állításához; dupla kattintásra az alapméret": "Zum Ändern der Höhe nach oben oder unten ziehen; Doppelklick für die Standardgröße",
- "Áthelyezéskor, másoláskor és csomagoláskor a fájl porból áll össze": "Beim Verschieben, Kopieren und Packen setzt sich die Datei aus Staub zusammen"
+ "Áthelyezéskor, másoláskor és csomagoláskor a fájl porból áll össze": "Beim Verschieben, Kopieren und Packen setzt sich die Datei aus Staub zusammen",
+ "A félkész fájl letöltés közben eltűnt a meghajtóról. A Folytatás gombbal elölről kezdi.": "Die unfertige Datei ist während des Downloads vom Laufwerk verschwunden. Mit „Fortsetzen“ beginnt der Download von vorn."
 }

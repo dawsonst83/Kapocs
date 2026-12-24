@@ -182,16 +182,21 @@ def test_program_szelenek_huzasa_a_leosztast_allitja(quick, app):
 
 
 def test_osztovonal_huzasa(quick, pinned, app):
+    import time
     from PyQt6.QtCore import QPoint, Qt
     from PyQt6.QtTest import QTest
     window, card = pinned
     split, left = quick.m.split, Qt.MouseButton.LeftButton
     step = round(window.central.width() * 0.15)
     start = QPoint(4, 100)
+    count = len(quick.ran)
     QTest.mousePress(split, left, pos=start)
     QTest.mouseMove(split, start - QPoint(step, 0))
-    QTest.qWait(split.STEP_MS + 60)                              # már húzás közben igazodnak az ablakok
-    assert quick.B.quick_width(window) == 65 and '"7"' in quick.ran[-1]
+    end = time.monotonic() + 10                                  # már húzás közben igazodnak az ablakok
+    while quick.B.quick_width(window) != 65 and time.monotonic() < end:
+        QTest.qWait(20)
+    assert quick.B.quick_width(window) == 65
+    assert any('const ids = ["7"]' in source for source in quick.ran[count:])     # közben más művelet is futhat
     QTest.mouseRelease(split, left, pos=start - QPoint(step, 0))
     assert not split.dragging
     assert card.data["panel_pct"] == quick.B.quick_width(window)          # a webkártya is ugyanolyan széles
@@ -270,6 +275,20 @@ def test_webkartya_a_program_mellett_nem_porog(ctrl_home):
             dash.set_beside(limit)
             QTest.qWait(300)
             assert len(calls) < 20
+        dash.set_beside(700)
+        for _ in range(10):                                   # az átállás után teljesen megnyugszik, gyors gépen is
+            calls.clear()
+            QTest.qWait(300)
+            if not calls:
+                break
+        assert not calls
+        cid = next(c for c in dash.visible_ids() if c != card.data["id"] and dash.cards[c][0].x() < 300)
+        other = dash.cards[cid][0]
+        least = other.minimumHeight()
+        other.setMinimumHeight(other.height() + 40)           # a kártya tartalma nőtt: ezt követnie kell
+        QTest.qWait(100)
+        assert calls and other.height() >= other.minimumHeight()
+        other.setMinimumHeight(least)
     finally:
         del grid.settle
         dash.set_beside(0)

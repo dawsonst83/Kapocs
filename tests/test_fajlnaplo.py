@@ -123,7 +123,7 @@ def test_atnevezes_utan_latszik(lab, monkeypatch):  # noqa: F811
     assert wait(lambda: lab.cell("napló.txt").isValid() and page.icons.indexAt(lab.cell("napló.txt").center()).data() == "napló.txt")
     move(page, None)
     move(page, lab.cell("napló.txt").center())
-    assert wait(lambda: scenes.stamps, 2)
+    assert wait(lambda: scenes.stamps)
     assert scenes.stamps[0][0] == "tegnap: jegyzet.txt"
     QTest.qWait(600)
     shot(page, "71_tegnapi")

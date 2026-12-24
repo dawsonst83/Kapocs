@@ -120,3 +120,115 @@ def test_webkartya_lapok_megnyitasa_es_bezarasa(app):
         from PyQt6 import sip
         card.shutdown()
         sip.delete(card)
+
+
+def test_webkartya_kiirja_a_nagyitast(app):
+    """A Ctrl + görgő a lap nagyítását állítja, nem a kártya mentett értékét: a tényleges szám látsszon."""
+    import pytest
+    from PyQt6 import sip
+    from PyQt6.QtWebEngineCore import QWebEnginePage
+    from kapocs.kezdolap_web import WebCard, new_webcard
+
+    if not hasattr(QWebEnginePage, "zoomFactorChanged"):
+        pytest.skip("Qt 6.8 előtt nincs jelzés a nagyításról")
+    card = WebCard(new_webcard("http://localhost:9"))
+
+    def checked():
+        card._fill_zoom_menu()
+        return [a.text() for a in card.zoom_btn.menu().actions() if a.isChecked()]
+
+    try:
+        assert card.zoom_btn.text() == "90%" and checked() == ["90%"]
+        first = card.view
+        first.setZoomFactor(1.1)                              # ezt teszi a Ctrl + görgő is
+        assert card.zoom_btn.text() == "110%" and checked() == ["110%"]
+        assert card.data["zoom"] == 90
+        card._new_tab()                                       # a szám mindig a látható lapé
+        assert card.zoom_btn.text() == "90%"
+        card.tabs.setCurrentWidget(first)
+        assert card.zoom_btn.text() == "110%"
+        card._fill_zoom_menu()
+        next(a for a in card.zoom_btn.menu().actions() if a.text() == "125%").trigger()
+        assert card.zoom_btn.text() == "125%" and card.data["zoom"] == 125
+    finally:
+        card.shutdown()
+        sip.delete(card)
+
+
+def test_alcim_eredeti_alakban_latszik():
+    from PyQt6.QtCore import QUrl
+    from kapocs.biztonsag import display_address, display_host
+
+    fake = QUrl("https://аррӏе.com/belepes")                  # csupa cirill betű
+    assert display_host(fake) == "xn--80ak6aa92e.com"
+    assert display_address(fake) == "https://xn--80ak6aa92e.com/belepes"
+    assert display_address(QUrl("https://gıthub.com/")).startswith("https://xn--")       # pont nélküli ı
+    for real in ("https://hvg.hu/a?b=1", "https://árvíztűrő.hu/", "https://müller.de/"):
+        assert display_address(QUrl(real)) == real
+    assert display_address(QUrl()) == ""
+
+
+def test_titkositatlan_oldal_jelzese(app):
+    from PyQt6 import sip
+    from PyQt6.QtCore import QUrl
+    from kapocs.biztonsag import unencrypted
+    from kapocs.kezdolap_web import WebCard, new_webcard
+
+    assert unencrypted(QUrl("http://pelda.hu/")) and unencrypted(QUrl("http://8.8.8.8/"))
+    for fine in ("https://pelda.hu/", "http://localhost:9/", "http://192.168.1.1/", "http://127.0.0.1/",
+                 "http://[::1]/", "about:blank", ""):
+        assert not unencrypted(QUrl(fine)), fine
+    card = WebCard(new_webcard("http://localhost:9"))
+    try:
+        assert card.insecure.isHidden()
+        view = card._new_tab(make_current=False)
+        view.setProperty("pending_url", "http://pelda.invalid/")
+        card.tabs.setCurrentWidget(view)                      # a még be nem töltött lapnál is
+        assert not card.insecure.isHidden()
+        card.tabs.setCurrentWidget(card.start_view)
+        assert card.insecure.isHidden()
+    finally:
+        card.shutdown()
+        sip.delete(card)
+
+
+def test_letoltes_elott_kerdez(app):
+    """Egyszerre érkező fájlokra egy kérdés; Nem után a lap nem kérdezhet rögtön újra; más webhely nem csatlakozhat."""
+    from types import SimpleNamespace
+    from PyQt6 import sip
+    from PyQt6.QtCore import QTimer, QUrl
+    from kapocs.kezdolap_web import WebCard, new_webcard
+
+    def request(name, site="https://pelda.hu/"):
+        page = SimpleNamespace(url=lambda: QUrl(site), title=lambda: "")
+        return SimpleNamespace(page=lambda: page, url=lambda: QUrl(site + name), suggestedFileName=lambda: name,
+                               downloadFileName=lambda: name, mimeType=lambda: "")
+
+    card = WebCard(new_webcard("http://localhost:9"))
+    late, seen = [], []
+
+    def answer(button):
+        def click():
+            box = card.download_box
+            seen.append(box.text.text())
+            assert not box.yes.isDefault() and box.no.isDefault()
+            getattr(box, button).click()
+        QTimer.singleShot(120, click)
+
+    try:
+        QTimer.singleShot(20, lambda: late.append(card._may_download(request("ketto.zip"))))
+        QTimer.singleShot(40, lambda: late.append(card._may_download(request("x.zip", "https://mas.hu/"))))
+        answer("yes")
+        assert card._may_download(request("egy\u202e.sh")) is True
+        assert sorted(late) == [False, True] and card.download_box is None
+        assert "pelda.hu" in seen[0] and "egy.sh" in seen[0] and "1 fájl" in seen[0]
+
+        answer("no")
+        assert card._may_download(request("harom.zip")) is False
+        assert card._may_download(request("negy.zip")) is False and len(seen) == 2      # nem kérdez újra
+        card.downloads_refused -= 10
+        answer("yes")
+        assert card._may_download(request("ot.zip")) is True and len(seen) == 3
+    finally:
+        card.shutdown()
+        sip.delete(card)

@@ -9,9 +9,13 @@ from urllib.parse import urlencode
 
 from PyQt6.QtWidgets import QSizePolicy
 
+from . import adathalasz
+from .biztonsag import display_address, display_host, event, unencrypted
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .kezdolap_elemek import HCard
+from .letoltes import web_download_name
+from .nyelv import tr
 from .router import default_gateway
 
 WEB_KEY = "home/webcards"
@@ -21,7 +25,9 @@ from .konyvjelzok import Bookmarks, BOOKMARKS_KEY
 from .konyvjelzo_sav import BookmarkBar
 from .webszuro import WebAdBlocker
 from .webuveg import WebGlass
+from .uvegkerdes import GlassConfirm
 from .weblapok import ColorTabBar, GoogleLogin, fill_tab_width_menu
+from PyQt6.QtCore import QEventLoop
 from PyQt6.QtGui import QDrag
 
 WEB_OPTIONS = (
@@ -33,6 +39,7 @@ WEB_OPTIONS = (
 DRIVE_URL = "https://drive.google.com/drive/my-drive"
 FIREFOX_ACCOUNT_URL = "https://accounts.firefox.com/"
 NAV_BUTTON, NAV_ICON = 28, 20                 # a címsor gombjai és ikonjaik: mind egyforma
+MAX_WAITING_DOWNLOADS = 20                    # ennyi letöltés várhat egyszerre ugyanarra a válaszra
 WEB_SPAN = 6                                  # alapból fél szélesség
 HEIGHTS = (("Alacsony", 320), ("Közepes", 480), ("Magas", 680), ("Nagyon magas", 900))
 ZOOMS = (50, 67, 75, 90, 100, 110, 125)
@@ -211,6 +218,16 @@ class WebCardPage(QWebEnginePage):
             if hasattr(card, "side"):
                 card.side.setText("Gyanús cím letiltva")
             return False
+        card = getattr(self.open_tab, "__self__", None)
+        if is_main_frame and isinstance(card, WebCard):
+            source = adathalasz.listed(url, card.settings)
+            # a motor hívásából kilépve: közben ne rendezze át a kártyát
+            target = QUrl(url) if source else None
+            QTimer.singleShot(0, lambda: sip.isdeleted(card) or sip.isdeleted(self)
+                              or card.set_phishing(self, target, source))
+            if source:
+                event("Ismert adathalász webhely blokkolva")
+                return False
         return super().acceptNavigationRequest(url, nav_type, is_main_frame)
 
     def createWindow(self, window_type):
@@ -394,6 +411,9 @@ class WebCard(HCard):
         self.private_profile = private_profile
         self.start_url = ""
         self.closing = False
+        self.download_box, self.download_site = None, ""   # a nyitott letöltési kérdés, és hogy melyik webhelyé
+        self.downloads_waiting = 0
+        self.downloads_refused = 0.0                 # az utolsó Nem ideje
         self.ads_blocked = 0                         # a kártya megnyitása óta kiszűrt kérések
         self.data = dict(data)
         self.settings = settings if settings is not None else QSettings(APP_ID, APP_ID)
@@ -469,11 +489,31 @@ class WebCard(HCard):
         self.address.setPlaceholderText("Webcím vagy keresés")
         self.address.setToolTip("Egy kattintás kijelöli a teljes címet. A kártya tetejére húzva könyvjelző lesz belőle.")
         self.address.page_title = lambda: self.view.title() if self.view is not None else ""
+        self.insecure = QLabel()                     # titkosítatlan (http) oldalnál látszik
+        self.insecure.setStyleSheet("background:#A8481F; color:white; border-radius:6px; padding:2px 7px;")
+        self.insecure.setToolTip("Az oldal nem titkosított (http): amit beírsz, útközben mások is láthatják. "
+                                 "Jelszót és bankkártyaadatot ne adj meg.")
+        self.insecure.setAccessibleName("Nem titkosított")
+        self.insecure.hide()
+        navigation.addWidget(self.insecure)
         self.address.setMinimumWidth(0)
         self.address.setFixedHeight(NAV_BUTTON)
         self.address.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.address.returnPressed.connect(self._open_address)
         navigation.addWidget(self.address, 1)
+        self.zoom_btn = QToolButton()                # a látható lap nagyítása, a Ctrl + görgővel állított is
+        self.zoom_btn.setFixedHeight(NAV_BUTTON)
+        self.zoom_btn.setMinimumWidth(52)
+        self.zoom_btn.setAutoRaise(True)
+        self.zoom_btn.setToolTip("Az oldal nagyítása (Ctrl + görgő)")
+        self.zoom_btn.setAccessibleName("Nagyítás")
+        self.zoom_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.zoom_btn.setMenu(QMenu(self.zoom_btn))
+        self.zoom_btn.menu().aboutToShow.connect(self._fill_zoom_menu)
+        # Qt 6.8 előtt a Ctrl + görgőről nem jön jelzés: téves szám helyett inkább ne látsszon
+        if not hasattr(QWebEnginePage, "zoomFactorChanged"):
+            self.zoom_btn.hide()
+        navigation.addWidget(self.zoom_btn)
         self.video_mark = QLabel("▶")
         self.video_mark.setToolTip("Videó található az oldalon")
         self.video_mark.hide()
@@ -505,6 +545,8 @@ class WebCard(HCard):
         before = self.drive_btn if private_profile is None else self.reload_btn
         navigation.insertWidget(navigation.indexOf(before) + 1, self.new_tab_btn)
         self.lay.addLayout(navigation)
+        self.warning = self._phishing_bar()
+        self.lay.addWidget(self.warning)
 
         self.tabs.currentChanged.connect(self._sync_navigation)
         self.tabs.tabCloseRequested.connect(self._close_tab)
@@ -567,6 +609,7 @@ class WebCard(HCard):
         self.menu_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon if named
                                          else Qt.ToolButtonStyle.ToolButtonIconOnly)
         self.menu_btn.setMinimumWidth(132 if named else 40)
+        self.insecure.setText("⚠ " + tr("Nem titkosított") if named else "⚠")
         if self.bookmark_bar is not None:
             self.bookmark_bar.setVisible(width >= 540)
 
@@ -749,6 +792,8 @@ class WebCard(HCard):
             page.ad_blocker = WebAdBlocker(page, self._ads_enabled, self._ad_blocked)
         page.recommendedStateChanged.connect(self._background_state)
         self.glass.attach(page)
+        if hasattr(page, "zoomFactorChanged"):
+            page.zoomFactorChanged.connect(self._sync_zoom)
         view.setZoomFactor(self.data["zoom"] / 100)
         view.setProperty("tab_color", self.tabs.tabBar().next_color())
         self.tabs.addTab(view, "Új lap")
@@ -851,7 +896,51 @@ class WebCard(HCard):
     def _route_download(self, request):
         page = request.page()
         if page is not None and any(self.tabs.widget(index).page() is page for index in range(self.tabs.count())):
+            # A VPN-ablak maga kérdezi meg a mentés helyét, a teljes oldal mentését pedig a felhasználó kéri.
+            if self.private_profile is None and not request.isSavePageDownload() and not self._may_download(request):
+                if not sip.isdeleted(request):
+                    request.cancel()
+                return
             self.download_requested.emit(request)
+
+    def _may_download(self, request) -> bool:
+        """Kérdés minden letöltés előtt: a weblap kattintás nélkül is indíthat egyet. Ami ugyanarról a webhelyről a
+        kérdés közben érkezik, arra ugyanaz a válasz vonatkozik."""
+        page = request.page()
+        site = display_host(page.url()) or display_host(request.url()) or "weblap"
+        if self.download_box is not None:
+            if site != self.download_site or self.downloads_waiting >= MAX_WAITING_DOWNLOADS:
+                return False
+            box = self.download_box
+            self.downloads_waiting += 1
+            box.text.setText(box.question + "\n\n" + tr("És még {n} fájl. A válasz mindegyikre érvényes.").format(
+                n=self.downloads_waiting))
+            loop = QEventLoop()
+            box.finished.connect(loop.quit)
+            loop.exec()
+            return self._download_answer(box)
+        if time.monotonic() - self.downloads_refused < 3:    # a Nem után a lap ne kérdezhessen vég nélkül
+            return False
+        # a láthatatlan (pl. írásirányt fordító) jelek a kiterjesztést is elrejthetnék
+        name = "".join(c for c in web_download_name(request) if c.isprintable())
+        box = GlassConfirm(self.window(), APP_NAME, tr("Ez a webhely fájlt töltene le a gépedre:") +
+                           f" {site}\n\n{name}\n\n" + tr("Letöltöd?"))
+        box.question = box.text.text()
+        self.download_box, self.download_site, self.downloads_waiting = box, site, 0
+        box.exec()
+        yes = self._download_answer(box)
+        if not sip.isdeleted(self):
+            self.download_box = None
+            if not yes:
+                self.downloads_refused = time.monotonic()
+        if not sip.isdeleted(box):
+            box.deleteLater()
+        return yes
+
+    def _download_answer(self, box) -> bool:
+        """Igen, ha közben sem a kártya, sem a kérdés nem szűnt meg."""
+        return (not sip.isdeleted(self) and not self.closing and not sip.isdeleted(box)
+                and box.result() == GlassConfirm.DialogCode.Accepted)
 
     def _open_new_tab(self):
         if self.firefox_mode:
@@ -907,19 +996,104 @@ class WebCard(HCard):
         if view is self.view:
             self._reset_video()
             self.bookmarks.update()
+            self._sync_insecure()
         if view is self.view and not (self.address.hasFocus() and self.address.isModified()):
             selected = self.address.hasFocus() and self.address.all_selected()
-            self.address.setText(view.url().toDisplayString())
+            self.address.setText(display_address(view.url()))
             if selected:                              # betöltés közben kattintott bele: a kijelölés maradjon
                 self.address.selectAll()
 
+    def zoom_percent(self) -> int:
+        """A látható lap tényleges nagyítása; a Ctrl + görgő miatt eltérhet a kártya mentett értékétől."""
+        return round(self.view.zoomFactor() * 100) if self.view is not None else self.data["zoom"]
+
+    def _sync_zoom(self, *_):
+        if not self.closing:
+            self.zoom_btn.setText(f"{self.zoom_percent()}%")
+
+    def _fill_zoom_menu(self):
+        menu = self.zoom_btn.menu()
+        menu.clear()
+        self._add_choices(menu, [(f"{z}%", z) for z in ZOOMS], "zoom", self.zoom_percent())
+
+    def _add_choices(self, menu, items, key, current):
+        for label, value in items:
+            action = menu.addAction(label)
+            action.setCheckable(True)
+            action.setChecked(current == value)
+            action.triggered.connect(lambda _=False, v=value: self._set(**{key: v}))
+
+    # --- ismert adathalász webhely: nem nyílik meg, a kártya saját sávja szól (a weblap nem nyúlhat hozzá)
+    def _phishing_bar(self):
+        bar = QFrame()
+        bar.setObjectName("phishingBar")
+        bar.setStyleSheet("""
+            QFrame#phishingBar {background:#8E1F2B; border-radius:8px;}
+            QFrame#phishingBar QLabel {color:white; background:transparent;}
+            QFrame#phishingBar QPushButton {color:white; background:rgba(255,255,255,40); padding:4px 12px;
+                border:1px solid rgba(255,255,255,130); border-radius:8px;}
+            QFrame#phishingBar QPushButton:hover {background:rgba(255,255,255,80);}""")
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(12, 8, 12, 8)
+        row.setSpacing(8)
+        self.warning_text = QLabel()
+        self.warning_text.setTextFormat(Qt.TextFormat.PlainText)
+        self.warning_text.setWordWrap(True)
+        self.warning_text.setMinimumWidth(0)
+        self.warning_text.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        row.addWidget(self.warning_text, 1)
+        self.warning_close, self.warning_open = QPushButton("Bezárás"), QPushButton("Mégis megnyitom")
+        for button, action in ((self.warning_close, self._dismiss_phishing), (self.warning_open, self._open_phishing)):
+            button.setProperty("keepColor", True)
+            button.clicked.connect(action)
+            row.addWidget(button)
+        bar.hide()
+        return bar
+
+    def set_phishing(self, page, url, source=""):
+        """url: a most letiltott cím; None: a lap engedélyezett címre lép, a régi figyelmeztetés eltűnik."""
+        if self.closing:
+            return
+        for index in range(self.tabs.count()):
+            view = self.tabs.widget(index)
+            if view.page() is page:
+                view.setProperty("phishing", None if url is None else (url, source))
+                if url is not None and view is self.view:
+                    self.side.setText("")            # a sáv megmondja, miért nem nyílt meg
+                self._sync_phishing()
+
+    def _sync_phishing(self):
+        found = self.view.property("phishing") if self.view is not None else None
+        if found:
+            self.warning_text.setText(tr("Csalónak jelölt webhely: {site}. A Kapocs nem nyitotta meg. Ne adj meg rajta "
+                                         "jelszót vagy bankkártyaadatot. (Forrás: {source})").format(
+                                             site=display_host(found[0]), source=found[1]))
+        self.warning.setVisible(bool(found))
+
+    def _dismiss_phishing(self):
+        self.view.setProperty("phishing", None)
+        self._sync_navigation()
+
+    def _open_phishing(self):
+        view = self.view
+        url = view.property("phishing")[0]
+        adathalasz.open_anyway(url)
+        view.setUrl(url)
+
+    def _sync_insecure(self):
+        view = self.view
+        self.insecure.setVisible(not self.firefox_mode and view is not None and unencrypted(QUrl(self._tab_url(view))))
+
     def _sync_navigation(self):
+        self._sync_zoom()
+        self._sync_insecure()
+        self._sync_phishing()
         self.bookmarks.update()
         self._sync_history_buttons()
         view = self.view
         self._load_pending(view)
         self._reset_video()
-        self.address.setText(QUrl(self._tab_url(view)).toDisplayString() if view is not None else "")
+        self.address.setText(display_address(QUrl(self._tab_url(view))) if view is not None else "")
 
     # --- beállítások
     @property
@@ -935,6 +1109,7 @@ class WebCard(HCard):
             self.setFixedHeight(d["height"])
         for index in range(self.tabs.count()):
             self.tabs.widget(index).setZoomFactor(d["zoom"] / 100)
+        self._sync_zoom()
         if d["refresh"]:
             self.timer.start(d["refresh"] * 60 * 1000)
         else:
@@ -970,7 +1145,7 @@ class WebCard(HCard):
         if view is self.view:
             self._sync_history_buttons()
             self._reset_video()
-            self.side.setText("" if ok else "Nem sikerült betölteni")
+            self.side.setText("" if ok or view.property("phishing") else "Nem sikerült betölteni")
 
     def _reload_start_tab(self):
         if self.loaded and self.start_view.isVisible():
@@ -1002,16 +1177,11 @@ class WebCard(HCard):
             m.addAction("Kezdőcím megnyitása Firefoxban", lambda: self.open_url(self.data["url"]))
             m.addAction("Webkártya eltávolítása", self._remove)
             return
-        for title, items, key, fmt in (
-                ("Magasság", HEIGHTS, "height", None),
-                ("Nagyítás", [(f"{z}%", z) for z in ZOOMS], "zoom", None),
-                ("Automatikus frissítés", [(t, n) for n, t in REFRESHES], "refresh", None)):
-            sub = m.addMenu(title)
-            for label, val in items:
-                a = sub.addAction(label)
-                a.setCheckable(True)
-                a.setChecked(self.data[key] == val)
-                a.triggered.connect(lambda _=False, k=key, v=val: self._set(**{k: v}))
+        for title, items, key, current in (
+                ("Magasság", HEIGHTS, "height", self.data["height"]),
+                ("Nagyítás", [(f"{z}%", z) for z in ZOOMS], "zoom", self.zoom_percent()),
+                ("Automatikus frissítés", [(t, n) for n, t in REFRESHES], "refresh", self.data["refresh"])):
+            self._add_choices(m.addMenu(title), items, key, current)
         add_split_ratio_menu(m, self)
         fill_tab_width_menu(m.addMenu("Fülek szélessége"), self.settings, self)
         keep = m.addAction("Nyitott lapok megjegyzése")

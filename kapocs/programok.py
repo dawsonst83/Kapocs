@@ -412,7 +412,7 @@ class AppCard(QFrame):
 
 
 class ProgramsPage(QWidget):
-    _checked = pyqtSignal(object)                    # háttérszálból: a telepített csomagok halmaza
+    _checked = pyqtSignal(object, object)            # háttérszálból: (a telepített csomagok halmaza, amit kérdeztünk)
     _found = pyqtSignal(str, object)                 # háttérszálból: (keresett szöveg, találatok)
 
     def __init__(self, ctrl, parent=None, osr: dict = None):
@@ -423,7 +423,8 @@ class ProgramsPage(QWidget):
         self.installed = set()
         self.busy_key, self.busy_text, self.proc = None, "", None
         self.cards, self.sections = [], []
-        self._checked.connect(lambda r: self._on_checked(r[1], r[0]))
+        # nem lambda: az a lap megszűnése után is lefutna, és kilépéskor összeomlana a program
+        self._checked.connect(self._on_checked)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -676,7 +677,7 @@ class ProgramsPage(QWidget):
         def work():
             res = installed_packages(fam, pkgs)
             try:
-                self._checked.emit((pkgs, res))
+                self._checked.emit(res, pkgs)
             except RuntimeError:
                 pass
         threading.Thread(target=work, daemon=True).start()

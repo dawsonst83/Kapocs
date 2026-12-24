@@ -376,9 +376,18 @@ def test_masolas_kerdese_es_atnevezes_menet_kozben(app, tmp, page):
     assert os.path.exists(f"{left}/ketto.txt")
     pick("ketto.txt")
     answer(TransferDialog, Qt.Key.Key_Return, "foglalt")             # az új név foglalt: rákérdez, nem írja felül
-    QTimer.singleShot(400, lambda: QTest.keyClick(next(
-        w for w in QApplication.topLevelWidgets() if isinstance(w, QMessageBox) and w.isVisible()), Qt.Key.Key_Escape))
+
+    def refuse():                                                    # lassú gépen később jelenik meg a kérdés
+        for w in QApplication.topLevelWidgets():
+            if isinstance(w, QMessageBox) and w.isVisible():
+                asked.append(w)
+                QTest.keyClick(w, Qt.Key.Key_Escape)
+                return
+        QTimer.singleShot(50, refuse)
+    asked = []
+    QTimer.singleShot(150, refuse)
     page.fkeys["F5"].click()
+    assert len(asked) == 1
     assert open(f"{right}/foglalt.txt").read() == "regi" and sorted(os.listdir(right)) == [
         "elso.txt", "foglalt.txt", "ketto.txt"]
     d = TransferDialog(page, "Átmásolod", f"{left}/ketto.txt", right)

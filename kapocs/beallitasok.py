@@ -322,8 +322,8 @@ class SettingsDialog(QDialog):
         from . import felulet
         self.ui_sliders = felulet.controls(ctrl.settings, v)
         self._shade_timer = QTimer(self, singleShot=True, interval=60)
-        self._shade_timer.timeout.connect(
-            lambda: self._preview_glass(self.glass_shade.value(), self.glass_clear.value()))
+        self._shade_timer.timeout.connect(self._preview_sliders)
+        self.finished.connect(self._shade_timer.stop)
         v.addWidget(self._page_colors())
         self.glass_shade.valueChanged.connect(lambda _v: self._shade_timer.start())
         self.glass_clear.valueChanged.connect(lambda _v: self._shade_timer.start())
@@ -1629,6 +1629,10 @@ class SettingsDialog(QDialog):
         if not self.page_pane.isChecked():
             return {}
         return dict(name=self.own_tint, strength=self.tint_strength.value(), **self.ink)
+
+    def _preview_sliders(self):
+        if not getattr(self.ctrl, "closing", False):         # kilépéskor a főablak már törlődhetett
+            self._preview_glass(self.glass_shade.value(), self.glass_clear.value())
 
     def _preview_glass(self, shade, clear, page=None, icons=None, pane=None):
         set_page_pane(self._pane_look() if pane is None else pane)

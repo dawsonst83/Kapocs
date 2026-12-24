@@ -1,4 +1,5 @@
 """Helyi védelem. A naplóba csak előre rögzített eseménynevek kerülnek."""
+import ipaddress
 import os
 import re
 from pathlib import Path
@@ -129,6 +130,37 @@ def allowed_address(url, settings=None):
     return True
 
 
+def _plain_latin(host) -> bool:
+    """Csak olyan betűk, amelyeket nem lehet összetéveszteni: a-z és az ékezetes latin betűk (a pont nélküli ı nem)."""
+    return all(c.isascii() or ("\u00df" <= c <= "\u017f" and c not in "÷ıĸſ") for c in host)
+
+
+def display_host(url) -> str:
+    """A webhely neve kiíráshoz. Az idegen betűs név (pl. csupa cirill „аррӏе.com”) xn--… alakban marad, mert
+    ránézésre egy ismert webhelynek látszhat."""
+    host = url.host()
+    return host if _plain_latin(host) else url.host(QUrl.ComponentFormattingOption.FullyEncoded)
+
+
+def display_address(url) -> str:
+    host = display_host(url)
+    if host == url.host():
+        return url.toDisplayString()
+    text = url.toDisplayString(QUrl.UrlFormattingOption.RemoveUserInfo)
+    return text.replace("://" + url.host(), "://" + host, 1)
+
+
+def unencrypted(url) -> bool:
+    """Titkosítatlan (http) kapcsolat az interneten. A saját gép és az otthoni hálózat (pl. a router) nem számít."""
+    host = url.host().lower().rstrip(".")
+    if url.scheme() != "http" or not host or host == "localhost" or host.endswith(".localhost"):
+        return False
+    try:
+        return not ipaddress.ip_address(host).is_private
+    except ValueError:
+        return True
+
+
 def expire(settings, manager):
     days = settings.value("security/days", 30, type=int)
     if days <= 0:
@@ -256,6 +288,7 @@ def security_tab(dialog, layout):
         ("isolate", "Találat esetén a fájl áthelyezése karanténba", True),
         ("scan_usb", "Víruskeresés felajánlása pendrive és külső lemez csatolásakor", True),
         ("phishing", "Gyanús webcímek blokkolása a webkártyán és az üzenetküldőben", True),
+        ("phishing_lists", "Ismert adathalász webhelyek tiltása a webkártyán, nyilvános listák alapján", True),
         ("unknown", "Ismeretlen LocalSend-eszközök elutasítása kérdés nélkül", False),
         ("log", "Helyi biztonsági napló (legfeljebb 200 esemény, fájlnevek és üzenetek nélkül)", True)):
         check = QCheckBox(text)
@@ -285,6 +318,12 @@ def security_tab(dialog, layout):
                   "címeket vizsgálja, külső szolgáltatásnak nem küld adatot.")
     info.setWordWrap(True)
     v.addWidget(info)
+    from . import adathalasz
+    phishing = QLabel(adathalasz.status())
+    phishing.setProperty("muted", True)
+    phishing.setToolTip("A listákat a Kapocs a háttérben tölti le, és a saját gépeden keres bennük. "
+                        "A megnyitott oldalakról senkinek nem küld adatot.")
+    v.addWidget(phishing)
     row = QHBoxLayout()
     for title, action in (("Eszközengedélyek", lambda: dialog.show_tab("send")),
                           ("Karantén mappája", lambda: open_quarantine())):

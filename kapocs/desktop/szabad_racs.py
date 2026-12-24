@@ -159,6 +159,7 @@ class WebGridItem(QWidgetItem):
 class DesktopCardGrid(QGridLayout):
     again = False
     planned = {}                               # a programablak melletti webkártyák helye, amíg az elrendezés tart
+    settled = None                             # a kész elrendezés bemenetei programablak mellett
 
     def addWidget(self, widget, *args):
         dash = self.parentWidget()
@@ -182,11 +183,27 @@ class DesktopCardGrid(QGridLayout):
         if dash.arranging:                     # egy átméretezett kártya kért új elrendezést, miközben ez még tart
             self.again = True
             return
+        # Programablak mellett a kártyák előbb a rács szerinti, aztán a keskenyebb méretüket kapják. Ez maga is új
+        # elrendezést kér, ezért ha közben semmi nem változott, itt vége: különben folyamatosan újrarendezné magát.
+        if dash.beside and self.inputs(dash, geometry) == self.settled:
+            return
         for _ in range(2):                     # a kérését egy második kör teljesíti; több nem kell, és nem pöröghet
             self.again = False
             self.settle(geometry)
             if not self.again:
                 break
+        self.settled = self.inputs(dash, geometry) if dash.beside else None
+
+    def inputs(self, dash, geometry):
+        """Minden, amitől a kártyák helye függ."""
+        cards = []
+        for cid in dash.visible_ids():
+            card = dash.cards[cid][0]
+            cards.append((cid, card.geometry(), card.minimumSize(), card.maximumSize(), card.minimumSizeHint(),
+                          card.sizeHint(), dash.minimum_card_height(cid, card.width())))
+        return (QRect(geometry), dash.beside, dash.editing, dash.viewport_height, self.spacing(), list(dash.moved),
+                list(dash.pinned), dict(dash.positions), dict(dash.web_widths), cards,
+                [self.getItemPosition(n) for n in range(self.count())])
 
     def where(self, card) -> QRect:
         return QRect(self.planned.get(card) or card.geometry())

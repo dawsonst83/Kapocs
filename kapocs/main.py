@@ -103,6 +103,9 @@ class Controller:
         # letöltéskezelő (a Firefox-bővítménytől vagy kézzel); a félbemaradtakat folytatja
         self.downloads_icon = mac_tile_icon("download", "#6366F1")
         self.scanner = security.Scanner(self)
+        if not os.environ.get("KAPOCS_NO_PHISHING_LISTS"):   # a próbák ne töltsék le
+            from .adathalasz import ListUpdater
+            self.phishing_lists = ListUpdater(self.settings, app)
         self.downloads = DownloadManager(app)
         self.retention_timer = QTimer(app)
         self.retention_timer.timeout.connect(lambda: security.expire(self.settings, self.downloads))
@@ -170,17 +173,18 @@ class Controller:
             self.tray.messageClicked.connect(self.on_message_clicked)
             self.tray.show()
 
+        self.closing = False
         b = self.ls_bridge
-        b.sig_device.connect(lambda d: self.window.nearby_page.add_device(d))
-        b.sig_cleared.connect(lambda: self.window.nearby_page.clear_devices())
-        b.sig_status.connect(lambda t: self.window.nearby_page.set_status(t))
-        b.sig_scan_done.connect(lambda: self.window.nearby_page.scan_done())
-        b.sig_incoming.connect(self.on_ls_incoming)
-        b.sig_text.connect(self.on_ls_text)
-        b.sig_recv_started.connect(self.on_ls_recv_started)
-        b.sig_recv_progress.connect(self.on_ls_recv_progress)
-        b.sig_recv_done.connect(self.on_ls_recv_done)
-        b.sig_trust_added.connect(self.on_ls_trust_added)
+        b.sig_device.connect(self._until_exit(lambda d: self.window.nearby_page.add_device(d)))
+        b.sig_cleared.connect(self._until_exit(lambda: self.window.nearby_page.clear_devices()))
+        b.sig_status.connect(self._until_exit(lambda t: self.window.nearby_page.set_status(t)))
+        b.sig_scan_done.connect(self._until_exit(lambda: self.window.nearby_page.scan_done()))
+        b.sig_incoming.connect(self._until_exit(self.on_ls_incoming))
+        b.sig_text.connect(self._until_exit(self.on_ls_text))
+        b.sig_recv_started.connect(self._until_exit(self.on_ls_recv_started))
+        b.sig_recv_progress.connect(self._until_exit(self.on_ls_recv_progress))
+        b.sig_recv_done.connect(self._until_exit(self.on_ls_recv_done))
+        b.sig_trust_added.connect(self._until_exit(self.on_ls_trust_added))
 
         self.locked = False
         self.pending_texts = []
@@ -214,7 +218,7 @@ class Controller:
 
         # önfrissítés a GitHubról
         self.updater = Updater()
-        self.updater.sig_result.connect(self.on_update_result)
+        self.updater.sig_result.connect(self._until_exit(self.on_update_result))
         self.update_manual = False
         self.update_peek = False
         self.restart_pending = False
@@ -1306,8 +1310,13 @@ class Controller:
             self.window.settings.setValue("geometry", self.window.saveGeometry())
         self.app.quit()
 
+    def _until_exit(self, slot):
+        """Más szál jelzéséhez: ami a kilépés közben érkezik, az már ne nyúljon a törölt ablakhoz."""
+        return lambda *args: None if self.closing else slot(*args)
+
     def shutdown(self):
         """Az oldalakat a profilok előtt kell törölni, különben a QtWebEngine figyelmeztet."""
+        self.closing = True
         self.comfort.timer.stop()
         self.comfort.clear()
         QApplication.clipboard().dataChanged.disconnect(self.comfort.capture)

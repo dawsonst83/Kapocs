@@ -265,6 +265,9 @@ def _protect_history(d):
             d["error"] = ""
 
 
+IN_TRASH = re.compile(r"/(?:Trash|\.Trash-\d+|\.Trash/\d+)/files/")
+
+
 class Download(QObject):
     changed = pyqtSignal(object)
 
@@ -292,6 +295,7 @@ class Download(QObject):
         self.check_tail = bool(kw.get("check_tail"))
         self.overlap = b""
         self._had_cookies = bool(self.cookies)
+        self._mark = None                               # a félkész fájl azonosítója (eszköz, inode): átnevezve is megvan
         self.nam = None
         self.added = float(kw.get("added") or time.time())
         self.ended = float(kw.get("ended") or 0)
@@ -375,6 +379,7 @@ class Download(QObject):
             self.nam.setCookieJar(QNetworkCookieJar(self.nam))
             self.mgr.add_cookies(self.nam.cookieJar(), self.cookies)
         offset = 0
+        self._find_part()                               # szünet közben átnevezték a meghajtón
         if self.part and os.path.isfile(self.part):
             offset = os.path.getsize(self.part)
         self.resume = offset > 0
@@ -488,8 +493,61 @@ class Download(QObject):
             self.speed = (self.done - d0) / (now - t0)
         self._emit()
 
+    def _part_file(self) -> str:
+        """A félkész fájl a saját nevén, vagy ''."""
+        return self.part if self.part and os.path.exists(self.part) else ""
+
+    def _find_part(self):
+        """Ha a félkész fájlt a meghajtón átnevezték, az új néven veszi át (ugyanabban a mappában keresi)."""
+        if self._mark is None or not self.path or self._part_file():
+            return
+        try:
+            with os.scandir(os.path.dirname(self.path)) as entries:
+                for e in entries:
+                    if e.inode() == self._mark[1] and e.is_file(follow_symlinks=False):
+                        st = e.stat(follow_symlinks=False)
+                        if (st.st_dev, st.st_ino) == self._mark and st.st_size == self.done:
+                            self._adopt_part(e.path)
+                            return
+        except OSError:
+            pass
+
+    def _follow_part(self):
+        """A nyitott félkész fájl mostani helye: ha közben átnevezték vagy áttették, onnan folytatja."""
+        try:
+            st = os.fstat(self.fh.fileno())
+            self._mark = (st.st_dev, st.st_ino)
+            if self._part_file() and os.path.samestat(st, os.stat(self.part)):
+                return
+            now = os.readlink(f"/proc/self/fd/{self.fh.fileno()}")
+            if st.st_nlink and os.path.samestat(st, os.lstat(now)) and not IN_TRASH.search(now):
+                self._adopt_part(now)
+        except OSError:
+            pass                                        # törölték, vagy nem deríthető ki
+
+    def _adopt_part(self, now: str):
+        """A félkész fájl új neve lesz a letöltésé; a végéig .part a kiterjesztése."""
+        path = now.removesuffix(".part")
+        try:
+            if path == now:
+                if path in self.mgr.reserved or os.path.lexists(path + ".part"):
+                    path = self.mgr.reserve_path(*os.path.split(now))
+                os.rename(now, path + ".part")
+        except OSError:
+            return
+        self.mgr.release_path(self.path)
+        self.mgr.reserved.add(path)
+        self.path = path
+        self.folder, self.name = os.path.split(path)
+        self.mgr.save_soon()
+
     def _close_file(self):
         if self.fh is not None:
+            try:
+                self.fh.flush()
+            except OSError:
+                pass
+            self._follow_part()
             try:
                 self.fh.close()
             except OSError:
@@ -596,6 +654,12 @@ class Download(QObject):
     def _complete(self):
         if not self.path:
             self.state, self.error = "error", "A szerver nem küldött adatot."
+            self.mgr.item_done(self)
+            return
+        if self.done and not self._part_file():
+            self.state, self.done, self.ended = "error", 0, time.time()
+            self.error = ("A félkész fájl letöltés közben eltűnt a meghajtóról. "
+                          "A Folytatás gombbal elölről kezdi.")
             self.mgr.item_done(self)
             return
         final = self.path

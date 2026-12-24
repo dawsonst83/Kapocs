@@ -437,7 +437,8 @@ def test_fastfile_and_webcard_download_go_to_kapocs(app, tmp, server, monkeypatc
     controller = SimpleNamespace(downloads=manager)
     card = WebCard(new_webcard(server + "/oldal"))
     other = WebCard(new_webcard(server + "/semmi"))
-    other_requests = []
+    other_requests, asked = [], []
+    monkeypatch.setattr(WebCard, "_may_download", lambda self, request: not asked.append(self))   # Igen
     other.download_requested.connect(other_requests.append)
     card.download_requested.connect(lambda request: main.Controller.on_download(controller, request))
     try:
@@ -449,6 +450,7 @@ def test_fastfile_and_webcard_download_go_to_kapocs(app, tmp, server, monkeypatc
         assert any(row["path"] == "/fajl/film.bin" and "sess=abc123" in (row["cookie"] or "")
                    for row in _Handler.seen)
         assert not other_requests
+        assert asked == [card]                               # egyszer kérdez, és csak az a kártya, amelyik letölt
     finally:
         from PyQt6 import sip
         card.shutdown()
@@ -458,3 +460,22 @@ def test_fastfile_and_webcard_download_go_to_kapocs(app, tmp, server, monkeypatc
         sip.delete(card)
         sip.delete(other)
         manager.shutdown()
+
+
+def test_bongeszomotor_felkesz_fajljat_atnevezik_a_meghajton(app, tmp, server, monkeypatch):
+    from kapocs.letoltes import DownloadManager
+    from kapocs.fajltarhely import open_hoster_window
+    data = DATA[:200_000]
+    monkeypatch.setitem(globals(), "DATA", data)
+    mgr = DownloadManager(store=os.path.join(tmp, "dl.json"))
+    open_hoster_window(mgr, server + "/lassuoldal", folder=tmp)
+    assert _wait(app, lambda: mgr.items and mgr.items[0].done > 40000, 30)
+    item = mgr.items[0]
+    assert item.req is not None
+    os.rename(item._temp_file(), os.path.join(tmp, "masnev.bin"))
+    asked = len(_Handler.seen)
+    assert _wait(app, lambda: item.finished, 30) and item.state == "done", item.error
+    assert item.path == os.path.join(tmp, "masnev.bin") and open(item.path, "rb").read() == data
+    assert len(_Handler.seen) == asked                                   # nem töltötte le még egyszer
+    assert sorted(n for n in os.listdir(tmp) if n != "dl.json") == ["masnev.bin"]
+    mgr.shutdown()

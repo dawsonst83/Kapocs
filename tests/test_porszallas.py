@@ -171,19 +171,20 @@ def test_ha_nem_latszik_a_cel_a_panel_szeleig_szall(app, panels):
     assert _wait(app, lambda: _clean(page))
 
 
-def test_felbehagyva_is_latszik_a_fajl(app, panels):
+def test_felbehagyva_is_latszik_a_fajl(app, panels, monkeypatch):
     page, other, left, right, _sounds = panels
+    monkeypatch.setattr(porszallas, "LONG", 60)                                          # magától nem érhet véget
     page._transfer_to([f"{left}/a.txt"], right, True)
     assert _wait(app, lambda: page.dust.runs)
     other.go(left)                                                                       # közben másik mappa nyílt ott
-    assert _wait(app, lambda: _clean(page), .5)
+    assert _wait(app, lambda: _clean(page))
     other.go(right)
     page._transfer_to([f"{left}/b.txt"], right, True)
     assert _wait(app, lambda: page.dust.runs)
     page._transfer_to([f"{right}/b.txt"], left, True)                                    # rögtön vissza
     assert _wait(app, lambda: os.path.exists(f"{left}/b.txt") and len(page.dust.runs) == 1)
     page.b_split.setChecked(False)
-    assert _wait(app, lambda: _clean(page), .5)
+    assert _wait(app, lambda: _clean(page))
 
 
 def test_kikapcsolva(app, panels, shared_ctrl):

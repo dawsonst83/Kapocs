@@ -650,3 +650,64 @@ def test_replacement_checks_partial(app, tmp, server):
     d.replace_link(server + "/test.bin")
     assert _wait(app, lambda: d.state == "done"), d.error
     assert open(path, "rb").read() == DATA
+
+
+# --- a félkész fájlhoz a meghajtón (a Kapocson kívül) nyúlnak
+def _half(app, tmp, server):
+    _Handler.slow, _Handler.hold = True, threading.Event()
+    m = _mgr(tmp)
+    d = m.add(server + "/nagy.bin", folder=tmp)
+    assert _wait(app, lambda: d.done > 100_000) and d.state == "running"
+    return m, d
+
+
+def _go():
+    _Handler.slow = False
+    _Handler.hold.set()
+
+
+@pytest.mark.parametrize("new, result", [("masnev.bin", "masnev.bin"), ("masnev.bin.part", "masnev.bin"),
+                                         ("al/masnev.bin", "al/masnev.bin")])
+def test_meghajton_atnevezett_felkesz_fajlt_koveti(app, tmp, server, new, result):
+    os.mkdir(os.path.join(tmp, "al"))
+    m, d = _half(app, tmp, server)
+    old = d.path
+    os.rename(d.part, os.path.join(tmp, new))
+    _go()
+    assert _wait(app, lambda: d.finished) and d.state == "done", d.error
+    assert d.path == os.path.join(tmp, result) and d.name == "masnev.bin"
+    assert open(d.path, "rb").read() == DATA
+    assert not os.path.lexists(old) and not os.path.lexists(old + ".part")        # nincs mellette üres fájl
+    assert not os.path.lexists(d.part) and not m.reserved
+
+
+def test_szunetben_atnevezett_felkesz_fajlt_folytatja(app, tmp, server):
+    m, d = _half(app, tmp, server)
+    d.pause()
+    _go()
+    os.rename(d.part, os.path.join(tmp, "masnev.bin"))
+    d.resume_()
+    assert _wait(app, lambda: d.finished) and d.state == "done", d.error
+    assert d.path == os.path.join(tmp, "masnev.bin") and open(d.path, "rb").read() == DATA
+    assert _Handler.seen[-1]["range"]                                             # folytatta, nem elölről
+
+
+def test_letoltes_kozben_torolt_fajl_nem_lesz_kesz(app, tmp, server):
+    m, d = _half(app, tmp, server)
+    os.remove(d.part)
+    _go()
+    assert _wait(app, lambda: d.finished)
+    assert d.state == "error" and "eltűnt" in d.error and not os.path.lexists(d.path)
+    d.resume_()                                                                   # elölről újra letölthető
+    assert _wait(app, lambda: d.finished) and d.state == "done", d.error
+    assert open(d.path, "rb").read() == DATA
+
+
+def test_a_foglalt_nevet_nem_irja_felul(app, tmp, server):
+    m, d = _half(app, tmp, server)
+    other = os.path.join(tmp, "masnev.bin.part")
+    open(other, "wb").write(b"mas")
+    os.rename(d.part, os.path.join(tmp, "masnev.bin"))
+    _go()
+    assert _wait(app, lambda: d.finished) and d.state == "done", d.error
+    assert open(other, "rb").read() == b"mas" and open(d.path, "rb").read() == DATA

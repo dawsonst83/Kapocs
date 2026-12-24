@@ -21,6 +21,7 @@ os.environ["XDG_CACHE_HOME"] = os.path.join(_TMP, "cache")
 os.environ["KAPOCS_MOUNTS"] = os.path.join(_TMP, "mounts")   # a valódi meghajtók kukáit a próbák nem láthatják
 open(os.environ["KAPOCS_MOUNTS"], "w").close()
 os.environ["KAPOCS_NO_FIREFOX_HOST"] = "1"          # a valódi Firefox-bejegyzéshez ne nyúljon
+os.environ["KAPOCS_NO_PHISHING_LISTS"] = "1"        # az adathalász-listákat a próbák ne töltsék le
 os.environ["KAPOCS_NO_INTRO"] = "1"                 # a megnyitási effekt ne fusson a próbák alatt
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 

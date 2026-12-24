@@ -1,4 +1,14 @@
 {
+ "Csalónak jelölt webhely: {site}. A Kapocs nem nyitotta meg. Ne adj meg rajta jelszót vagy bankkártyaadatot. (Forrás: {source})": "Reported as a scam website: {site}. Kapocs did not open it. Do not enter passwords or card details there. (Source: {source})",
+ "Mégis megnyitom": "Open anyway",
+ "Ismert adathalász webhelyek tiltása a webkártyán, nyilvános listák alapján": "Block known phishing websites in web cards, based on public lists",
+ "A listákat a Kapocs a háttérben tölti le, és a saját gépeden keres bennük. A megnyitott oldalakról senkinek nem küld adatot.": "Kapocs downloads the lists in the background and searches them on your computer. It sends no data about the pages you open.",
+ "Nem titkosított": "Not encrypted",
+ "Az oldal nem titkosított (http): amit beírsz, útközben mások is láthatják. Jelszót és bankkártyaadatot ne adj meg.": "This page is not encrypted (http): others may see what you type on its way. Do not enter passwords or card details.",
+ "Ez a webhely fájlt töltene le a gépedre:": "This website wants to download a file to your computer:",
+ "Letöltöd?": "Download it?",
+ "És még {n} fájl. A válasz mindegyikre érvényes.": "Plus {n} more. Your answer applies to all of them.",
+ "Az oldal nagyítása (Ctrl + görgő)": "Page zoom (Ctrl + scroll wheel)",
  "Egyedi mappaszínek a jobb gombos menüben": "Individual folder colours in the context menu",
  "Mappák tartalmának előnézete az ikonon": "Preview folder contents on the icon",
  "Gyorsnézet a szóköz billentyűvel": "Quick preview with Space",
@@ -3243,5 +3253,6 @@
  "Szél hangja hozzá": "With the sound of wind",
  "Rögzítés: a mappafa nyitva marad, a fájlok fölé kerülnek": "Pin: the folder tree stays open and the files move above it",
  "Húzd fel vagy le a magasság állításához; dupla kattintásra az alapméret": "Drag up or down to change the height; double-click for the default size",
- "Áthelyezéskor, másoláskor és csomagoláskor a fájl porból áll össze": "When moving, copying and compressing, the file comes together from dust"
+ "Áthelyezéskor, másoláskor és csomagoláskor a fájl porból áll össze": "When moving, copying and compressing, the file comes together from dust",
+ "A félkész fájl letöltés közben eltűnt a meghajtóról. A Folytatás gombbal elölről kezdi.": "The unfinished file disappeared from the drive during the download. The Continue button starts it over."
 }

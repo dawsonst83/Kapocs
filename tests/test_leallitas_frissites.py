@@ -87,3 +87,25 @@ def test_megszakitas_csak_a_csere_elott(app, monkeypatch):
     u._cancelled = False
     u._work(True)
     assert installed == [False] and results == [("installed", "99.0.0", "")]      # csere közben már nem
+
+
+def test_kilepes_kozben_erkezo_jelzes_mar_nem_nyul_az_ablakhoz(shared_ctrl, app, monkeypatch):
+    """A közeli eszközök jelzései más szálról jönnek, és az ablak törlése után is sorra kerülhetnek."""
+    import threading
+    page, seen = shared_ctrl.window.nearby_page, []
+    monkeypatch.setattr(page, "set_status", seen.append)
+    monkeypatch.setattr(page, "clear_devices", lambda: seen.append("ürítés"))
+    monkeypatch.setattr(page, "scan_done", lambda: seen.append("kész"))
+
+    def tell():
+        b = shared_ctrl.ls_bridge
+        thread = threading.Thread(target=lambda: (b.status("keres"), b.devices_cleared(), b.scan_done()))
+        thread.start()
+        thread.join()
+    tell()
+    app.processEvents()
+    assert seen == ["keres", "ürítés", "kész"]
+    tell()
+    monkeypatch.setattr(shared_ctrl, "closing", True)                 # a sorban álló jelzés közben elkezdődött a kilépés
+    app.processEvents()
+    assert len(seen) == 3
