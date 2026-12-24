@@ -43,6 +43,7 @@ TAROLO=$(sed -n 's/^UPDATE_REPO *= *"\([^"]*\)".*/\1/p' kapocs/frissites.py)
 NYILVANOS="kapocs/update-public.pem"
 [[ -f "$NYILVANOS" ]] || hiba "Hiányzik a nyilvános kulcs: $NYILVANOS"
 CIMKE="v$VERZIO"
+KIADAS_CIME="$CIMKE"
 CSOMAG="Kapocs-$VERZIO.tar.gz"
 LETOLTES="${KAPOCS_LETOLTES:-https://github.com/$TAROLO/releases/download}/$CIMKE"
 API="${KAPOCS_API:-https://api.github.com}/repos/$TAROLO"
@@ -115,6 +116,7 @@ fi
 if [[ $KESZ == 0 ]]; then
     grep -q "^## $VERZIO\$" kapocs/valtozasok.txt || hiba "A kapocs/valtozasok.txt-ben nincs „## $VERZIO” rész."
     awk -v v="## $VERZIO" '$0==v{be=1;next} /^## /{be=0} be' kapocs/valtozasok.txt > "$TMP/ujdonsagok.md"
+    if [[ "$(head -n 1 "$TMP/ujdonsagok.md")" == "Javítás" ]]; then KIADAS_CIME="$CIMKE – Javítás"; fi
 
     lepes "Aláíró kulcs"
     JO=$(openssl pkey -pubin -in "$NYILVANOS" -pubout 2>/dev/null)
@@ -170,7 +172,7 @@ Add meg a helyét így: bash docs/kiadas.sh --kulcs \"/út/a/kulcsfájl\""
     lepes "Kiadás a GitHubon"
     if command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then
         gh release create "$CIMKE" "$TMP/$CSOMAG" "$TMP/$CSOMAG.sig" --repo "$TAROLO" --target "$SHA" \
-            --title "$CIMKE" --notes-file "$TMP/ujdonsagok.md" --latest \
+            --title "$KIADAS_CIME" --notes-file "$TMP/ujdonsagok.md" --latest \
             || hiba "A kiadás nem jött létre. A main ág nem változott, a többi gép nem lát semmit."
     else
         KI="$HOME/Kapocs-kiadas-$VERZIO"
