@@ -219,7 +219,7 @@ class SettingsDialog(QDialog):
         self.side_expand = QCheckBox("Kicsúszó bal sáv: egérrávitelre a nevek is látszanak")
         self.side_expand.setChecked(ctrl.opt("side_expand", True))
         v.addWidget(self.side_expand)
-        self.files_tree = QCheckBox("Kicsúszó mappafa a fájlkezelő szélén, két panelnél mindkettőnél")
+        self.files_tree = QCheckBox("Kicsúszó mappafa a fájlkezelő szélén, egymás melletti paneleknél alul")
         self.files_tree.setChecked(ctrl.opt("files_tree", True))
         v.addWidget(self.files_tree)
         self.close_to_tray = QCheckBox("A bezárás gomb a tálcára tegye (ne lépjen ki)")

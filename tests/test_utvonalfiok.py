@@ -31,7 +31,7 @@ def test_lentrol_nyilik(two, folders, monkeypatch):  # noqa: F811
     assert spot(two, first).contains(spot(two, two.crumb)) and spot(two, two.crumb).bottom() < spot(two, first.handle).top()
     assert not second.is_open() and first.behind is not None
     assert not spot(two, first).intersects(two.bin.geometry())                  # a Kuka arrébb megy előle
-    assert not spot(two, first).intersects(spot(two, two.ftree))
+    assert not two.ftree.isVisible()                                            # oldalt nincs külön mappafa
     assert two.views.mask().boundingRect().height() == two.views.height() - first.covered(two.views)
     assert two._margins == margins                                              # a fájlok nem ugrálnak
     two.crumb.path_clicked.emit(os.path.dirname(folders.left))

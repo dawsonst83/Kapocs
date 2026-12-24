@@ -1548,7 +1548,7 @@
  "Kicsi az alapmérete: a magasságot a kártya elrendezése adja (a meghajtók mellett kinyúlik).": "The base size is small: the height is given by the layout of the card (reaching out next to the drives).",
  "Kicsomagolja, ellenőrzi, és kicseréli a programot. Visszaadja az új verziót.": "Unpack, check and replace the program.",
  "Kicsúszó bal sáv: egérrávitelre a nevek is látszanak": "Sliding left bar: to move mouse, you can also see names",
- "Kicsúszó mappafa a fájlkezelő szélén, két panelnél mindkettőnél": "Sliding folder tree at the edge of the file manager, one for each of two panels",
+ "Kicsúszó mappafa a fájlkezelő szélén, egymás melletti paneleknél alul": "Sliding folder tree at the edge of the file manager, at the bottom for side-by-side panels",
  "Kiegészítés a hibához, ha a link valószínűleg egyszer használatos volt.": "Accessories to the error if the link was likely to be single-use.",
  "Kihagyás": "Emission",
  "Kihasználtság": "Utility",

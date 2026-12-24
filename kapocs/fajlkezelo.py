@@ -878,14 +878,13 @@ class _TreeHandle(QWidget):
 
 
 class FolderTreePanel(QFrame):
-    """Kicsúszó mappafa a fájlkezelő szélén: egérrávitelre a fájlok fölé csúszik. Jobb oldalt áll; két egymás
-    melletti panelnél az elsőé a bal szélen, így mindkettő kívül van. Az aktuális mappa ki van jelölve, kattintásra oda ugrik; az egér elvitelére visszacsúszik."""
+    """Kicsúszó mappafa a fájlkezelő szélén: egérrávitelre a fájlok fölé csúszik. Két egymás
+    melletti panelnél nem látszik: ott a mappafa a panel aljáról nyílik (fajlutvonal.py). Az aktuális mappa ki van jelölve, kattintásra oda ugrik; az egér elvitelére visszacsúszik."""
     NARROW, WIDE = 22, 330
 
     def __init__(self, page):
         super().__init__(page)
         self.page = page
-        self.left = False                    # a panel bal szélén áll
         self.setObjectName("ftree")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         h = QHBoxLayout(self)
@@ -950,10 +949,9 @@ class FolderTreePanel(QFrame):
             text = page_text(text)
             bg, border = "transparent", "transparent"
         self.light_ink = QColor(text).lightness() > 128
-        inner = "right" if self.left else "left"                      # a fájlok felőli oldala lekerekített
         self.setStyleSheet(
             f"QFrame#ftree {{ background: {bg}; border: 1px solid {border};"
-            f" border-top-{inner}-radius: 10px; border-bottom-{inner}-radius: 10px; }}" + self.tree_sheet())
+            " border-top-left-radius: 10px; border-bottom-left-radius: 10px; }" + self.tree_sheet())
         self._clip_views()
         self.update()
 
@@ -988,8 +986,7 @@ class FolderTreePanel(QFrame):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        r = (QRectF(self.rect()).adjusted(-11, 0.8, -0.8, -0.8) if self.left
-             else QRectF(self.rect()).adjusted(0.8, 0.8, 11, -0.8))    # a külső oldala a fájlkezelő széléhez simul
+        r = QRectF(self.rect()).adjusted(0.8, 0.8, 11, -0.8)       # a külső oldala a fájlkezelő széléhez simul
         path = QPainterPath()
         path.addRoundedRect(r, 11, 11)
         if self.behind is not None and not self.pinned:
@@ -997,7 +994,7 @@ class FolderTreePanel(QFrame):
             p.setClipPath(path)
             p.setOpacity(0.75)
             wide = self.wide()
-            p.drawPixmap(QRect(0 if self.left else self.width() - wide, 0, wide, self.height()), self.behind)
+            p.drawPixmap(QRect(self.width() - wide, 0, wide, self.height()), self.behind)
             p.restore()
         light = self.light_ink                                     # világos betű alá sötétebb, sötét alá világos üveg
         p.fillPath(path, QColor(6, 22, 32, 145) if light else QColor(255, 255, 255, 150))
@@ -1020,7 +1017,7 @@ class FolderTreePanel(QFrame):
         if not self.glass or not views.isVisible() or views.width() <= wide:
             return
         views.clearMask()
-        shot = views.grab(QRect(0 if self.left else views.width() - wide, 0, wide, views.height()))
+        shot = views.grab(QRect(views.width() - wide, 0, wide, views.height()))
         smooth = Qt.TransformationMode.SmoothTransformation
         keep = Qt.AspectRatioMode.IgnoreAspectRatio
         self.behind = shot.scaled(max(1, wide // 14), max(1, views.height() // 14), keep, smooth)
@@ -1035,7 +1032,7 @@ class FolderTreePanel(QFrame):
             self._w = self.wide()
             self._make_room()
         high = v.height() - self.page.drawer.covered(self.page.views)         # a nyitott elérési út fölött ér véget
-        self.setGeometry(v.left() if self.left else v.right() + 1 - self._w, v.top(), self._w, high)
+        self.setGeometry(v.right() + 1 - self._w, v.top(), self._w, high)
         self._clip_views()
         self.raise_()
 
@@ -1044,20 +1041,19 @@ class FolderTreePanel(QFrame):
         room = self.page.views.width()
         return max(150, min(self.WIDE, room // 2 if self.pinned else room - self.NARROW))
 
-    def set_side(self, left):
-        if left == self.left:
-            return
+    def put_away(self):
+        """Nem látszik: a fájloké az egész hely."""
+        self.hide()
         self.anim.stop()
         self.open_timer.stop()
-        self.left, self.behind = left, None
-        self.layout().setDirection(QHBoxLayout.Direction.RightToLeft if left else QHBoxLayout.Direction.LeftToRight)
-        self._style()
+        self.pinned, self.behind = False, None
         self._set_width(self.NARROW)
+        self.page.set_view_margins(right=0, left=0)
 
     def _make_room(self):
         """A fájlok a fül, rögzítve az egész mappafa mellett kezdődnek."""
         room = (self.wide() if self.pinned else self.NARROW) + 4
-        self.page.set_view_margins(left=room if self.left else 0, right=0 if self.left else room)
+        self.page.set_view_margins(left=0, right=room)
 
     def _pin_key(self) -> str:
         """Két panelnél a két mappafa külön rögzíthető."""
@@ -1764,7 +1760,7 @@ class FilesPage(QWidget):
         self.ctrl.settings.setValue("opt/files_split_rows", not self._vertical())
         self._show_direction()
         self.split.setSizes([1000, 1000])
-        self.apply_tree_opt()                                # egymás alatt mindkét mappafa jobb oldalt áll
+        self.apply_tree_opt()                                # egymás mellett alul nyílik a mappafa
         QTimer.singleShot(0, self._panes_moved)
 
     def _show_direction(self):
@@ -1829,14 +1825,13 @@ class FilesPage(QWidget):
         if tree is not None and not tree.mask().isEmpty():
             tree.clearMask()
         for area in (self.views, self.results):
-            left, wide = 0, area.width()
+            wide = area.width()
             if (area is self.views and tree is not None and tree.glass and not tree.pinned
                     and tree._w > tree.NARROW):
                 wide = max(1, wide - tree._w)
-                left = tree._w if tree.left else 0
             low = drawer.covered(area) if drawer is not None and drawer.glass else 0
             if low or wide != area.width():
-                area.setMask(QRegion(left, 0, wide, max(1, area.height() - low)))
+                area.setMask(QRegion(0, 0, wide, max(1, area.height() - low)))
             elif not area.mask().isEmpty():
                 area.clearMask()
 
@@ -1977,17 +1972,15 @@ class FilesPage(QWidget):
             self.second.apply_thumbs_opt()
 
     def apply_tree_opt(self):
-        """Mindkét panelnek saját mappafája van: egymás mellett a két külső szélen, egymás alatt jobb oldalt.
-        Egymás mellett a mappafa és az elérési út a panel aljáról is nyílik."""
+        """Mindkét panelnek saját mappafája van: egymás alatt jobb oldalt, egymás mellett a panel aljáról nyílik,
+        az elérési úttal együtt."""
         panes = self.panes()
         self.drawer.set_on(len(panes) > 1 and self in panes and not self.main._vertical())
-        on = self.ctrl.opt("files_tree", True) and self in panes
-        self.ftree.setVisible(on)
-        if on:
-            self.ftree.set_side(len(panes) > 1 and self is self.main and not self._vertical())
+        if self.ctrl.opt("files_tree", True) and self in panes and not self.drawer.on:
+            self.ftree.show()
             self.ftree.set_pinned(self.ctrl.opt(self.ftree._pin_key(), False))
         else:
-            self.set_view_margins(right=0, left=0)
+            self.ftree.put_away()
         if self.second is not None and self.b_split.isChecked():
             self.second.apply_tree_opt()
         QTimer.singleShot(0, self.ftree.place)

@@ -381,8 +381,7 @@ class PreviewPanel(QWidget):
         self.resize(size.width() + gap, size.height() + gap)
         area = self.page.float_rect()
         spot = QRect(QPoint(area.right() - self.width() - 28, area.bottom() - self.height() - 8), self.size())
-        tree = self.page.ftree                              # balra a mappafa füle mellé
-        left, right = area.left() + (34 if tree.left and tree.isVisible() else 10), spot.left()
+        left, right = area.left() + 10, spot.left()
         bin_ = self.page.bin
         bin_rect = bin_.geometry() if not bin_.isHidden() and bin_.moved_to() is not None else QRect()
         if spot.intersects(self.page.selected_rect()):      # a kijelölt fájlt ne takarja el
