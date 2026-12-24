@@ -251,15 +251,12 @@ class ScreenCard(HCard):
 
         def work():
             ok, out = run_adb(["devices", "-l"])
-            self._emit(self._devices, parse_devices(out) if ok else [], "" if ok else out[-200:])
+            found = parse_devices(out) if ok else []
+            try:
+                self._devices.emit(found, "" if ok else out[-200:])
+            except RuntimeError:
+                pass
         threading.Thread(target=work, daemon=True).start()
-
-    @staticmethod
-    def _emit(signal, *args):
-        try:
-            signal.emit(*args)
-        except RuntimeError:
-            pass
 
     def _found(self, devices, error):
         self.looking = False
@@ -287,7 +284,14 @@ class ScreenCard(HCard):
             values = dialog.values()
             self.pair_btn.setEnabled(False)
             self.pair_btn.setText("Csatlakozás…")
-            threading.Thread(target=lambda: self._emit(self._paired, pair_and_connect(*values)), daemon=True).start()
+
+            def work():
+                error = pair_and_connect(*values)            # percekig is tarthat, közben törlődhet az oldal
+                try:
+                    self._paired.emit(error)
+                except RuntimeError:
+                    pass
+            threading.Thread(target=work, daemon=True).start()
         dialog.deleteLater()
 
     def _pair_done(self, error):

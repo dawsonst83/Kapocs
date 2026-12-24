@@ -3,7 +3,6 @@ import os
 
 from PyQt6.QtCore import QEvent, QPointF, Qt
 from PyQt6.QtGui import QMouseEvent
-from PyQt6.QtTest import QTest
 
 from kapocs import nevsav
 from kapocs.common import human_size
@@ -23,6 +22,16 @@ def point(view, index):
     return tag, strip
 
 
+def rest(view, path):
+    """Rámutat, és megvárja, míg a címke a helyére csúszik. Ha közben frissül a mappa listája, a címke
+    szándékosan eltűnik: ilyenkor újra rámutat."""
+    for _ in range(20):
+        tag, strip = point(view, view.model().index(path))
+        if wait(lambda: not tag.isVisible() or tag.geometry() == tag.target) and tag.isVisible():
+            return tag, strip
+    raise AssertionError("a címke nem jelent meg tartósan")
+
+
 def test_meret_a_nev_alatt(lab):  # noqa: F811
     page, view = lab.page, lab.page.icons  # noqa: F811
     long = "nagyon hosszú fájlnév, ami nem fér ki a feliratra sehogyan sem.bin"
@@ -31,16 +40,14 @@ def test_meret_a_nev_alatt(lab):  # noqa: F811
     lab()
     assert wait(lambda: page.model.index(lab.path(long)).isValid() and view.visualRect(page.model.index(lab.path(long))).isValid())
     # rövid név: csak a méret, a nevet nem takarja
-    tag, strip = point(view, page.model.index(lab.path("adat.bin")))
+    tag, strip = rest(view, lab.path("adat.bin"))
     assert tag.isVisible() and not tag.whole and tag.size == human_size(os.path.getsize(lab.path("adat.bin")))
-    QTest.qWait(250)
     shot(page, "80_meret_rovid")
     assert tag.geometry() == tag.target and tag.target.top() > strip.center().y() + view.fontMetrics().height() // 2
     assert view.viewport().rect().contains(tag.target)
     # hosszú név: a teljes név, alatta a méret
-    tag, strip = point(view, page.model.index(lab.path(long)))
+    tag, strip = rest(view, lab.path(long))
     assert tag.isVisible() and tag.whole and tag.name == long and tag.size == "3,0 MB"
-    QTest.qWait(250)
     shot(page, "81_meret_hosszu")
     assert tag.target.height() > strip.height() and view.viewport().rect().contains(tag.target)
     # mappánál nincs méret

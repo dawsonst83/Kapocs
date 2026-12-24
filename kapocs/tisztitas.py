@@ -276,7 +276,19 @@ class Cleaner(QObject):
         if self.busy:
             return
         self.busy = True
-        threading.Thread(target=lambda: self._m.emit(measure()), daemon=True).start()
+
+        def work():
+            items = measure()
+            self._tell("_m", items)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _tell(self, name, *args):
+        """A jelzést csak a munka végén szabad elővenni: ha az ablak közben törlődött, így hibát ad, és nem
+        felszabadított memóriára mutat (attól kilépéskor összeomlott a Kapocs)."""
+        try:
+            getattr(self, name).emit(*args)
+        except RuntimeError:
+            pass
 
     def _measured(self, items):
         self.busy = False
@@ -311,7 +323,7 @@ class Cleaner(QObject):
             clean_home(keys, detail)
             err = run_system(system_script(keys, detail))
             freed = sum(max(0, now - before[place]) for place, now in free().items() if place in before)
-            self._c.emit(freed, err)
+            self._tell("_c", freed, err)
         threading.Thread(target=work, daemon=True).start()
 
     def _cleaned(self, freed, err):

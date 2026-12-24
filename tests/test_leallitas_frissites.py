@@ -1,4 +1,6 @@
 """Újraindítás / leállítás a Kezdőlapról: előtte a Kapocs frissítése, ha a beállítás kéri."""
+import os
+
 import pytest
 
 
@@ -109,3 +111,65 @@ def test_kilepes_kozben_erkezo_jelzes_mar_nem_nyul_az_ablakhoz(shared_ctrl, app,
     monkeypatch.setattr(shared_ctrl, "closing", True)                 # a sorban álló jelzés közben elkezdődött a kilépés
     app.processEvents()
     assert len(seen) == 3
+
+
+HATTERMUNKA = '''
+import sys, threading
+from types import SimpleNamespace
+from PyQt6 import sip
+from PyQt6.QtCore import QCoreApplication, QObject, pyqtSignal
+from kapocs import fajluveg, telefon_kepernyo, tisztitas
+
+app = QCoreApplication([])
+threads, start = [], threading.Thread.start
+threading.Thread.start = lambda self: (threads.append(self), start(self))[1]
+
+
+class Page(QObject):
+    ready = pyqtSignal(str, tuple)
+    _paired = pyqtSignal(str)
+    asked, inside, on = {"/x"}, {}, lambda self, key: False
+    pair_btn = SimpleNamespace(setEnabled=print, setText=print)
+    window = lambda self: None
+
+
+class Dialog:
+    exec, values, deleteLater = lambda s: telefon_kepernyo.QDialog.DialogCode.Accepted, lambda s: (), lambda s: None
+
+
+telefon_kepernyo.PairDialog = lambda parent: Dialog()
+for i in range(60):
+    started, gone = threading.Event(), threading.Event()
+
+    def slow(*args, result=()):
+        started.set()
+        gone.wait()
+        return result
+    if sys.argv[1] == "meres":
+        obj, tisztitas.measure = tisztitas.Cleaner(), lambda: slow(result=[])
+        obj.measure()
+    elif sys.argv[1] == "mappa":
+        obj, fajluveg.largest, fajluveg.survey = Page(), slow, lambda *a: ()
+        fajluveg.GlassDetails._ask(obj)
+    else:
+        obj, telefon_kepernyo.pair_and_connect = Page(), lambda *a: slow(result="")
+        telefon_kepernyo.ScreenCard.pair(obj)
+    assert started.wait(10)
+    sip.delete(obj)                                     # az ablak törlése munka közben
+    junk = [bytearray(b"fu" * n) for n in range(1, 120)]
+    gone.set()
+    threads.pop().join(10)
+    app.processEvents()
+print("rendben")
+'''
+
+
+@pytest.mark.parametrize("what", ["meres", "mappa", "parositas"])
+def test_munka_kozben_torolt_ablaktol_nem_omlik_ossze(what):
+    """A háttérszál csak a munka végén veheti elő a jelzést. Külön folyamatban fut, mert a hiba azt leállítaná."""
+    import subprocess
+    import sys
+    done = subprocess.run([sys.executable, "-c", HATTERMUNKA, what], capture_output=True, text=True, timeout=120,
+                          cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    assert done.returncode == 0 and "rendben" in done.stdout, done.stderr[-1500:]
+    assert "Traceback" not in done.stderr, done.stderr[-1500:]

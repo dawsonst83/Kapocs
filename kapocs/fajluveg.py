@@ -175,8 +175,9 @@ class GlassDetails(QObject):
 
         def read():
             for path in paths:
+                found = largest(path) + survey(path, deep)   # a jelzés csak utána: közben törlődhet az oldal
                 try:
-                    self.ready.emit(path, largest(path) + survey(path, deep))
+                    self.ready.emit(path, found)
                 except RuntimeError:                         # közben bezárult az oldal
                     return
             try:
