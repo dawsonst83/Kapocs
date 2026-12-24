@@ -12,6 +12,8 @@ from PyQt6.QtWidgets import QTreeView
 from . import felulet
 
 LINGER = .9                                    # a megtelt sáv ennyi másodpercig halványul el
+# A böngészőmotor letöltés közben a „.part” után még ezt is a névhez teszi (lásd fajltarhely.TEMP_SUFFIXES).
+ENGINE_SUFFIXES = (".download", ".crdownload")
 
 
 class _Load:
@@ -156,13 +158,27 @@ class CaptionFill(QObject):
             if not view.isVisible():
                 continue
             shown = os.path.normpath(page.current())
-            for path in paths:
-                index = page.model.index(path) if os.path.dirname(path) == shown else None
-                if index is not None and index.isValid():
+            names = [name for path in paths if os.path.dirname(path) == shown for name in self._names(path)]
+            for name in names:
+                index = page.model.index(name)
+                if index.isValid():
                     rect = view.visualRect(index)
                     if isinstance(view, QTreeView):
                         rect.setLeft(0)
                     view.viewport().update(rect)
+
+    @staticmethod
+    def _names(path):
+        """Ezeken a neveken lehet a lemezen: a félkész letöltésen a böngészőmotor végződése is rajta lehet."""
+        return (path, *(path + x for x in ENGINE_SUFFIXES)) if path.endswith(".part") else (path,)
+
+    def _load(self, path):
+        load = self.loads.get(path)
+        if load is None:
+            base, suffix = os.path.splitext(path)
+            if suffix in ENGINE_SUFFIXES and base.endswith(".part"):
+                load = self.loads.get(base)
+        return load
 
     # --- rajz
     def state(self, index):
@@ -170,7 +186,7 @@ class CaptionFill(QObject):
         model = index.model()
         if not self.loads or not hasattr(model, "filePath") or not self.light.on("fLoad"):
             return None
-        load = self.loads.get(os.path.normpath(model.filePath(index)))
+        load = self._load(os.path.normpath(model.filePath(index)))
         if load is None:
             return None
         fade = 1.0 if load.ended is None else max(0.0, 1 - (time.monotonic() - load.ended) / LINGER)

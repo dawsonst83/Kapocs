@@ -572,6 +572,43 @@ def test_toltodo_felirat(page, folders, shared_ctrl, monkeypatch):
         page.light.refresh()
 
 
+@pytest.mark.parametrize("suffix", ["", ".download", ".crdownload"])
+def test_toltodo_felirat_bongeszomotor(page, folders, shared_ctrl, monkeypatch, suffix):
+    """A böngészőmotor „.part.download” néven ír: a felirat azon is telik, és újra is rajzolódik."""
+    import json
+    from kapocs import extra_uveg
+    st, fill = shared_ctrl.settings, page.fill
+    old = st.value(extra_uveg.KEY)
+    st.setValue(extra_uveg.KEY, json.dumps({"on": ["fLoad"], "sound": False}))
+    page.light.refresh()
+    final = os.path.join(folders.left, "film.mp4")
+    shown, other = final + ".part" + suffix, os.path.join(folders.left, "mas.download")
+    for name in (shown, other):
+        open(name, "wb").close()
+    item = SimpleNamespace(state="running", total=100, done=40, path=final, part=final + ".part")
+    try:
+        assert wait(lambda: page.model.index(shown).isValid() and page.model.index(other).isValid())
+        drawn = []
+        real = page.view.visualRect
+        monkeypatch.setattr(page.view, "visualRect", lambda i: (drawn.append(page.model.filePath(i)), real(i))[1])
+        fill.downloaded(item)
+        assert wait(lambda: fill.loads[item.part].now == .4)
+        assert fill.state(page.model.index(shown)) == (.4, 1.0)
+        assert fill.state(page.model.index(other)) is None
+        drawn.clear()                                         # a rendes kirajzolás hívásai nem számítanak
+        fill._repaint([item.part])
+        assert shown in drawn and other not in drawn
+        os.rename(shown, final)
+        item.state = "done"
+        fill.downloaded(item)
+        assert item.part not in fill.loads and final in fill.loads
+        assert wait(lambda: not fill.loads)
+    finally:
+        fill.drop(item.part)
+        st.remove(extra_uveg.KEY) if old is None else st.setValue(extra_uveg.KEY, old)
+        page.light.refresh()
+
+
 def test_verziok_felismerese():
     from kapocs.fajlverziok import families, parse
     when = dict(zip(("Kapocs_V3", "Kapocs_V3.2.2"), (200, 100)))
