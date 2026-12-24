@@ -175,6 +175,8 @@ def quick_action_icon(item, url=""):
         if not icon.isNull():
             return liquid_icon(icon)
         return mac_tile_icon("layout-grid", "#3B82F6")
+    if item["kind"] == "updates":
+        return mac_tile_icon("download", "#C0571F")
     if item["kind"] == "folder":
         if icon_style() == "liquid":
             return mac_tile_icon("folder")

@@ -327,6 +327,7 @@ def test_masolas_kerdese_es_atnevezes_menet_kozben(app, tmp, page):
     from PyQt6.QtWidgets import QApplication, QMessageBox
     from kapocs.elemek import confirm
     from kapocs.utkozes import TransferDialog
+    from kapocs.uvegkerdes import GlassConfirm
     left, right = os.path.join(tmp, "bal"), os.path.join(tmp, "jobb")
     for n in ("egy.txt", "ketto.txt", "harom.txt"):
         _file(f"{left}/{n}", n.encode())
@@ -346,7 +347,7 @@ def test_masolas_kerdese_es_atnevezes_menet_kozben(app, tmp, page):
                     QTest.keyClicks(box.edit, text)               # a kijelölt rész helyére, a kiterjesztés marad
                 QTest.keyClick(box.edit, key)
             else:
-                seen.append(box.defaultButton().text())
+                seen.append(next(b for b in (box.yes, box.no) if b.isDefault()).text())
                 QTest.keyClick(box, key)
         QTimer.singleShot(100, run)
 
@@ -387,9 +388,9 @@ def test_masolas_kerdese_es_atnevezes_menet_kozben(app, tmp, page):
     d.deleteLater()
     seen.clear()
     pick("ketto.txt", "harom.txt")                     # többnél a régi lista, ott is az Igen az alap
-    answer(QMessageBox, Qt.Key.Key_Escape)
+    answer(GlassConfirm, Qt.Key.Key_Escape)
     page.fkeys["F6"].click()
-    answer(QMessageBox, Qt.Key.Key_Return)                          # máshol (törlés) marad a Nem
+    answer(GlassConfirm, Qt.Key.Key_Return)                         # máshol (törlés) marad a Nem
     assert not confirm(page, "Törlöd?") and seen == ["Igen", "Nem"]
 
 

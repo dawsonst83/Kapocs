@@ -6,6 +6,36 @@ Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mu
 - Feliratok: gravírozott, lebegő, homokfúvott, két rétegű vagy szappanhártyás üveg, prizmatörés, peremfény, vízcseppek, buborékok, karcok és kettős fókusz. Az egymás melletti kijelölt feliratok összeolvadnak, a frissen módosított fájl felső éle fénylik.
 - Ikonok: méret szerinti üvegvastagság, fekete üveg, dőlő árnyék, lélegző keret. A csak olvasható fájlt jég borítja, a jogosultságán ez nem változtat.
 - Kereséskor a találatok kiemelkednek, az elmozdított fájl helyén rövid ideig szellemkép marad.
+- Az Üvegeffektek lap mind a 63 hatása él a fájlkezelőben. Az utolsó 20 is egyenként kapcsolható, alapból ki van kapcsolva.
+- Kattintáskor: gyűrűk futnak szét az üvegen, a szomszédos ikonok megkoccannak, szivárványos hajszál villan a feliraton. Dupla vagy hosszan nyomott kattintástól az üveg megreped, majd összeforr.
+- Húzáskor és törléskor: a fájl és a társa között szál feszül, majd elpattan, a húzott fájl színe átdereng a feliratokon, a mappák folyadéka kileng, a törölt fájl feliratát fénylő vágás szeli ketté. A mappa bezárásakor a feliratok elpárolognak, a mappa helyén utókép marad.
+- Rámutatáskor és kijelöléskor: az ikon az egér felé húz, a sor többi eleme félrehúzódik, egy másodperc után fénylő húr rezeg, két kijelölt elem között fényhíd feszül. Az ikonok lebeghetnek, és percenként széllökés futhat végig rajtuk.
+- Hőtérkép: a Kapocsból gyakran megnyitott elemek izzanak, a rég nem használtak kihűlnek. Tegnapi utókép: az átnevezett fájl tegnapi neve rámutatáskor előbukkan. Mindkettő csak bekapcsolva gyűjt adatot, csak ezen a gépen, és kikapcsoláskor törli.
+- Folyékony üveg ikonnézetben a fájl nevére vagy ikonjára mutatva a név alatt a fájl mérete is megjelenik.
+- Az Üvegeffektek lapon új a Hasznos csomag: a Letisztult hatásai, és mellettük a Szinkronpulzus, a Hőtérkép és a Tegnapi utókép.
+- A Kuka minden csatlakoztatott meghajtó kukáját mutatja, és az elemeknél látszik, melyik meghajtón vannak. Eddig a többi meghajtó kukája kimaradt, ezért üresnek látszhatott, miközben a helyet foglalta.
+- A Kuka a fájlkezelőben egérrel bárhová áthúzható, a helyét megjegyzi. A megjelenítése a Beállítások → Meghajtók lapon kapcsolható ki és be.
+- Rendszerfrissítések: a dátum melletti feliratra vagy a kártyára kattintva a lista jobb oldalt, a megnyitott programok helyén nyílik meg, saját füllel; a frissítés terminálja is ide kerül.
+- Megnyitott programok: egy program bezárása után a következőnek indított is mindig megkapja a helyét és a fülét.
+- Az Igen / Nem kérdések üvegpanelt kaptak, és a szövegük minden betűszínnél olvasható.
+- Kuka: kereső, minden elemnél a mérete (mappáknál a teljes tartalomé), fent az összes hely, és rendezés dátum, méret vagy név szerint.
+- Kuka: „Összes kijelölése” gomb a „Teljes kuka megnyitása” helyett.
+- Az egér vissza gombja a meghajtó gyökeréből nem a Kezdőlapra dob, hanem oda visz vissza, ahol előtte jártál a fájlkezelőben; ha nincs ilyen, a meghajtók listáját hozza fel. Az előre gomb ugyanezen az úton megy visszafelé.
+- A Kukában lévő kép, film, zene, PDF és szöveg visszaállítás nélkül is megnézhető vagy lejátszható: dupla kattintás, szóköz vagy a Megnézés gomb. A gyorsnézet lejátszójában van szünet és tekerés, és kiírja, ha valami nem játszható le.
+- A Kuka ablakából egy vagy több elem visszaállítható az eredeti helyére, véglegesen törölhető, és a Kuka ki is üríthető. Minden elemnél látszik, honnan és mikor került oda. Visszaállításkor meglévő fájlt nem ír felül, a végleges törlés előtt mindig rákérdez.
+- A Kuka ablaka körül nincs külön rendszerkeret, csak a saját üvege; az üres részénél fogva húzható. A fájlnevek minden betűszín-beállításnál olvashatók, és a görgetősáv is üveg.
+- Tisztítás: a Kuka ürítése is minden csatlakoztatott meghajtóra vonatkozik, és a kérdés előtt felsorolja őket a méretükkel. A felszabadult hely Btrfs-rendszeren nem számít kétszer.
+- Két egymás melletti panelnél a mappafa és alatta az elérési út a panel alján lévő fülből nyílik felfelé, így több hely marad a fájloknak. Nyitva a panel negyede, a felső szélét húzva állítható; a gombostűvel nyitva marad. A fülön az aktuális mappa neve olvasható; a Ctrl+L is kinyitja.
+- Két panelnél mindkét félnek saját kicsúszó mappafája van: egymás mellett a két külső szélen, egymás alatt mindkettő jobb oldalt. Külön rögzíthetők. A fülön a Mappák felirat már nem levágott, és jobban olvasható.
+- Végleges törléskor az üvegtörés helyett a fájl ikonja a helyén, balról jobbra porrá válik, és a szél színes fátylak közt elfújja. A többi fájl csak ezután csúszik a helyére. A Kukába helyezéshez nem tartozik hatás. Kikapcsolható a Beállítások → Üveghatás alatt, a hangja külön is.
+- Áthelyezés a fájlkezelő két panelje közt: a fájl ikonja a helyén porrá válik, a szél átviszi, és a másik panelben a porból összeáll. Másoláskor az eredeti a helyén marad, csomagoláskor az archívum a semmiből áll össze. A fájl közben már az új helyén van. A régebbi látványok ilyenkor nem futnak mellette. Kikapcsolható a Beállítások → Üveghatás alatt.
+- Wi-Fi: az érkezett fájl „Mappa megnyitása” gombja a Kapocs fájlkezelőjét nyitja meg, a fájl kijelölve. Ugyanígy a Kezdőlap átviteli előzményeinél.
+- Webkártya: üveg háttér a weblapok fehér háttere helyett. A Beállítások melletti csepp gombbal kártyánként ki-be kapcsolható; a szöveg a háttérhez igazodik, a lap nem töltődik újra.
+- Előnézet: a szöveges fájl (txt, md, ini és hasonlók) a kis előnézetben kijelölhető, másolható és szerkeszthető. A fájlba csak a Mentés gomb vagy a Ctrl+S ír, az Elvetés visszaállítja. A hosszú sorok tördelve látszanak.
+- A meghajtók lapja ugyanolyan áttetsző, mint a fájlok nézete: a fájlok nem sejlenek át alatta, a betű színe a háttérhez igazodik.
+- A fájlkezelő home gombja felhozza az összes meghajtót: a saját mappát, a belső lemezeket és a bedugott pendrive-okat is, a szabad hellyel. A még nem csatolt pendrive kattintásra csatlakozik és megnyílik.
+- Szinkronpulzus: a felirat jelzi, hogy a fájl másolásra vagy letöltésre vár, éppen átvitel alatt van, vagy elkészült.
+- Ha a hatások rajzolása lassú az adott gépen, a mozgás ritkábban frissül, hogy ne terhelje.
 
 ## 3.4.4
 - A webkártya is felvehető a bal sávba, a programok és a mappák mellé. A kártya Beállítások menüjéből, a felső fülére jobb gombbal kattintva, vagy a Beállítások → Kezdőlap → Gyorsműveletek → Hozzáadás… → Webkártya menüből. Kattintásra előjön, az elrejtett kártya is. Az átnevezés és a törlés a bal sávban is érvényesül.

@@ -1,10 +1,108 @@
-"""Üvegtörés törléskor: a szilánkok lefedik a képet, csak a tényleg törölt fájl törik, és a végén rendeződik a lista."""
+"""Végleges törlés: az ikon a helyén, balról jobbra porrá válik; csak a tényleg törölt fájl, és a végén rendeződik a lista."""
 import os
 import random
 import time
-import wave
 
 import pytest
+from PyQt6.QtCore import QRect, Qt
+from PyQt6.QtGui import QPainter, QPixmap
+from PyQt6.QtWidgets import QWidget
+
+from kapocs import szelfujas
+from kapocs.fajlikonok import document_icon
+from kapocs.szelfujas import Kep
+
+
+def _shot(effect, u):
+    for g in effect.glasses:
+        g.t = u * szelfujas.WHOLE
+    pix = QPixmap(effect.size())
+    pix.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pix)
+    for g in effect.glasses:
+        g.paint(p)
+    p.end()
+    return pix.toImage()
+
+
+def _ink(image, rect):
+    return sum(image.pixelColor(x, y).alpha() for x in range(rect.left(), rect.right(), 3)
+               for y in range(rect.top(), rect.bottom(), 3))
+
+
+def test_balrol_jobbra_porlad(app):
+    window = QWidget()
+    window.resize(900, 400)
+    kep = Kep.from_icon(document_icon("part"), QRect(140, 150, 96, 96), 1.0)
+    effect = szelfujas.Szelfujas(window, [kep], seed=3)
+    icon = kep.rect.translated(-effect.pos())
+    right = QRect(icon.right() + 40, icon.top() - 40, 200, icon.height() + 80)
+    start, middle, end = (_shot(effect, u) for u in (0.0, .5, .999))
+    assert _ink(start, icon) > 1000 and _ink(start, right) == 0                   # először az ép ikon van ott
+    left, rest = QRect(icon.left(), icon.top(), 30, 96), QRect(icon.right() - 38, icon.top(), 30, 96)
+    early = _shot(effect, .3)
+    assert _ink(early, left) < .5 * _ink(start, left) and _ink(early, rest) > .85 * _ink(start, rest)     # balról fogy
+    same = QRect(icon.right() - 30, icon.top() + 4, 12, 20)                       # ami még ép, az képpontra a helyén van
+    calm = szelfujas.Szelfujas(window, [kep], seed=3)
+    glass, still = calm.glasses[0], QPixmap(calm.size())
+    glass.t = .3 * szelfujas.WHOLE
+    still.fill(Qt.GlobalColor.transparent)
+    p = QPainter(still)
+    glass._paint_body(p, .3)
+    p.end()
+    assert still.toImage().copy(same) == start.copy(same)
+    assert _ink(middle, right) > 20 * 255                                         # a homok jobbra száll
+    assert _ink(_shot(effect, 0.0), icon) == _ink(start, icon)                    # visszatekerve újra ép
+    fronts = [effect.glasses[0].front(u / 20) for u in range(21)]
+    assert fronts == sorted(fronts) and fronts[0] < 0 and fronts[-1] > 1
+    assert _ink(end, end.rect()) < .02 * _ink(middle, middle.rect())              # a végén nem marad semmi
+
+
+def test_hang():
+    samples = szelfujas.wind_samples(.5, rnd=random.Random(1))
+    n = len(samples)
+    power = [sum(abs(v) for v in part) for part in (samples[:n // 8], samples[n * 3 // 8:n // 2], samples[-n // 8:])]
+    assert max(map(abs, samples)) <= .33 and power[1] > 3 * power[0] and power[1] > 3 * power[2]
+
+
+def test_a_hely_uresen_marad_amig_porlik(shared_ctrl, app, tmp, quiet, monkeypatch):
+    from PyQt6.QtCore import QEvent, QPointF
+    from PyQt6.QtGui import QMouseEvent
+    monkeypatch.setattr(szelfujas, "LONG", 2.4)
+    window, page = shared_ctrl.window, shared_ctrl.window.files_page
+    folder = os.path.join(tmp, "hely")
+    _fill(folder, [f"{c}.txt" for c in "abcde"])
+    window.stack.setCurrentWidget(page)
+    listed = page.icons.isHidden()
+    page.set_view("icons") if hasattr(page, "set_view") else (page.tree.hide(), page.icons.show())
+    page.go(folder)
+    view, spot = page.icons, lambda c: page.icons.visualRect(page.model.index(f"{folder}/{c}.txt"))
+    assert _wait(app, lambda: spot("e").height() > 0 and page.model.rowCount(page.model.index(folder)) == 5)
+    _wait(app, lambda: False, .2)
+    old = {c: spot(c) for c in "abcde"}
+    try:
+        page._delete_paths([f"{folder}/b.txt"])
+        effect, = _effect(window)
+        assert _wait(app, lambda: page.model.rowCount(page.model.index(folder)) == 4)
+        _wait(app, lambda: False, .3)
+        assert not effect.free and all(spot(c) == old[c] for c in "acde")          # senki nem csúszik a helyére
+        assert not view.indexAt(old["b"].center()).isValid()                       # és arra kattint, amit lát
+        assert page.model.filePath(view.indexAt(old["d"].center())) == f"{folder}/d.txt"
+        view.viewport().grab()
+        assert _wait(app, lambda: view.held is None) and spot("c") == old["b"] and spot("e") == old["d"]
+        assert _wait(app, lambda: not _effect(window))
+        page._delete_paths([f"{folder}/c.txt"])                                    # üres helyre kattintva azonnal rendeződik
+        assert _wait(app, lambda: page.model.rowCount(page.model.index(folder)) == 3) and view.held
+        at = QPointF(old["b"].center())
+        press = QMouseEvent(QEvent.Type.MouseButtonPress, at, view.viewport().mapToGlobal(at),
+                            Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+        view.mousePressEvent(press)
+        assert view.held is None and spot("d") == old["b"]
+    finally:
+        window.select(window.home_index)
+        if listed:
+            page.icons.hide()
+            page.tree.show()
 
 
 def _wait(app, cond, secs=8):
@@ -15,39 +113,15 @@ def _wait(app, cond, secs=8):
     return cond()
 
 
-def test_szilankok_lefedik_a_kepet():
-    from kapocs.uvegtores import area, shatter
-    for seed in range(15):
-        for spokes in (9, 15):
-            _hit, cracks, shards = shatter(236, 290, random.Random(seed), spokes)
-            assert cracks and 40 < len(shards) < 260
-            assert abs(sum(area(s) for s in shards) - 236 * 290) < 0.02 * 236 * 290          # se lyuk, se átfedés
-            assert all(-1e-6 <= x <= 236 + 1e-6 and -1e-6 <= y <= 290 + 1e-6 for s in shards for x, y in s)
-
-
-def test_hang(tmp):
-    from kapocs.intro import SR, write_wav
-    from kapocs.uvegtores import BREAK, FAST, glass_samples
-    s = glass_samples(FAST, rnd=random.Random(2))
-    assert len(s) >= SR * FAST and 0.49 < max(map(abs, s)) <= 0.5001
-    k = FAST / 3
-    loud = lambda a, b: max(map(abs, s[int(a * k * SR):int(b * k * SR)]))      # noqa: E731
-    assert loud(0, 0.14) == 0 and loud(BREAK, BREAK + 0.2) > loud(2.6, 2.95)    # csend, csattanás, elhalkulás
-    write_wav(f"{tmp}/u.wav", s)
-    with wave.open(f"{tmp}/u.wav") as w:
-        assert w.getnframes() == len(s)
-
-
 @pytest.fixture
 def card(shared_ctrl, app, monkeypatch):
-    from kapocs import duplikatum, uvegtores
+    from kapocs import duplikatum, szelfujas
     w = shared_ctrl.window
     size, card = w.size(), w.clean_page.dup
     monkeypatch.setattr(duplikatum, "load_thumb", lambda p: None)
     monkeypatch.setattr(duplikatum, "confirm", lambda *a: True)
     sounds = []
-    monkeypatch.setattr(uvegtores, "play_sound", sounds.append)
-    monkeypatch.setattr(uvegtores, "prepare_sound", lambda: None)
+    monkeypatch.setattr(szelfujas, "play_sound", sounds.append)
     card.sounds = sounds
     w.resize(1500, 1200)
     w.stack.setCurrentWidget(w.clean_page)
@@ -93,8 +167,8 @@ def _groups(card, app, tmp, n):
 
 
 def test_csak_a_torolt_torik_es_a_vegen_rendezodik(card, app, tmp, monkeypatch):
-    from kapocs import uvegtores
-    monkeypatch.setattr(uvegtores, "DURATION", 0.5)
+    from kapocs import szelfujas
+    monkeypatch.setattr(szelfujas, "LONG", 0.5)
     (keep, gone), = _groups(card, app, tmp, 1)
     kept = card.tile_by_path[keep]
     place = kept.mapTo(card.window(), kept.rect().topLeft())
@@ -106,16 +180,14 @@ def test_csak_a_torolt_torik_es_a_vegen_rendezodik(card, app, tmp, monkeypatch):
     assert effect.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
     app.processEvents()
     assert kept.mapTo(card.window(), kept.rect().topLeft()) == place             # a másik kép közben a helyén marad
-    assert _wait(app, lambda: effect.glasses[0].t > uvegtores.BREAK + 0.9)
-    glass = effect.glasses[0]
-    assert any(s.y > glass.y + glass.h for s in glass.shards) or glass.dust
+    assert _wait(app, lambda: effect.glasses[0].erased > 0)                      # már porlad
     assert _wait(app, lambda: card.breaking is None)
     assert not card.tiles and card.tree.topLevelItemCount() == 0                  # egy példány maradt: nincs csoport
     assert "1 fájl véglegesen törölve" in card.status.text()
 
 
 def test_sikertelen_torles_kikapcsolas_es_oldalvaltas(card, app, tmp, shared_ctrl, monkeypatch):
-    from kapocs import duplikatum, uvegtores
+    from kapocs import duplikatum, szelfujas
     _groups(card, app, tmp, 1)
     with monkeypatch.context() as m:
         m.setattr(duplikatum.os, "remove", lambda p: (_ for _ in ()).throw(OSError("védett")))
@@ -135,22 +207,28 @@ def test_sikertelen_torles_kikapcsolas_es_oldalvaltas(card, app, tmp, shared_ctr
 
 
 def test_kiprobalas_a_beallitasokbol(shared_ctrl, app, monkeypatch):
-    from kapocs import uvegtores
-    monkeypatch.setattr(uvegtores, "DURATION", 0.3)
+    from kapocs import szelfujas
+    monkeypatch.setattr(szelfujas, "LONG", 0.3)
     sounds = []
-    monkeypatch.setattr(uvegtores, "play_sound", sounds.append)
+    monkeypatch.setattr(szelfujas, "play_sound", sounds.append)
     shared_ctrl.show_settings("glass")
     form = shared_ctrl.window.settings_form
     app.processEvents()
     form.break_try.click()
-    effect = shared_ctrl.window.findChild(uvegtores.Uvegtores)
+    effect = shared_ctrl.window.findChild(szelfujas.Szelfujas)
     assert effect is not None and not form.break_try.isEnabled() and sounds == [0.3]
     assert _wait(app, lambda: form.break_try.isEnabled())
     form.glass_break.setChecked(False)
+    assert form.glass_break_sound.isEnabled()                                     # az áthelyezésnek is van hangja
+    assert not form.archive_checks["pack_glass"].isEnabled() and form.archive_checks["unpack_glass"].isEnabled()
+    form.move_dust.setChecked(False)
+    assert form.archive_checks["pack_glass"].isEnabled()
     assert not form.glass_break_sound.isEnabled()
     form.accept()
     assert shared_ctrl.opt("glass_break", True) is False
     shared_ctrl.settings.remove("opt/glass_break")
+    assert shared_ctrl.opt("move_dust", True) is False
+    shared_ctrl.settings.remove("opt/move_dust")
     shared_ctrl.settings.remove("opt/glass_break_sound")
 
 
@@ -183,15 +261,6 @@ def test_masolas_kiprobalasa(shared_ctrl, app, monkeypatch):
     assert not panel.isVisible() and uveglap.text_ink() == saved[0]
 
 
-def test_lapos_uveg_is_hezagmentes():
-    from kapocs.uvegtores import area, shatter_strip
-    for seed in range(15):
-        for w, h in ((800, 24), (1400, 30), (500, 120)):
-            _hit, cracks, shards = shatter_strip(w, h, random.Random(seed))
-            assert cracks and 60 < len(shards) < 400
-            assert abs(sum(area(s) for s in shards) - w * h) < 0.01 * w * h
-
-
 def _fill(folder, names):
     for n in names:
         path = os.path.join(folder, n)
@@ -201,17 +270,17 @@ def _fill(folder, names):
 
 
 def _effect(window):
-    from kapocs.uvegtores import Uvegtores
-    return [e for e in window.findChildren(Uvegtores) if not e._over]
+    from kapocs.szelfujas import Szelfujas
+    return [e for e in window.findChildren(Szelfujas) if not e._over]
 
 
 @pytest.fixture
 def quiet(monkeypatch):
-    from kapocs import uvegtores
+    from kapocs import szelfujas
     sounds = []
-    monkeypatch.setattr(uvegtores, "play_sound", sounds.append)
-    monkeypatch.setattr(uvegtores, "DURATION", 0.5)
-    monkeypatch.setattr(uvegtores, "FAST", 0.4)
+    monkeypatch.setattr(szelfujas, "play_sound", sounds.append)
+    monkeypatch.setattr(szelfujas, "LONG", 0.5)
+    monkeypatch.setattr(szelfujas, "SHORT", 0.4)
     return sounds
 
 
@@ -239,9 +308,10 @@ def test_fajlkezelo_torlese(shared_ctrl, app, tmp, quiet, monkeypatch):
     monkeypatch.setattr(page, "selected", lambda: [f"{folder}/c.txt"])
     _wait(app, lambda: False, 0.2)
     page.trash()
-    effect, = _effect(w)
-    assert (effect.glasses[0].kep.text, effect.glasses[0].kep.note) == ("2,0 KB", "a Kukában")
+    assert not _effect(w) and len(quiet) == 1                                       # a Kukába kerülő fájl nem válik porrá
     assert "Kuka ürítésekor" in page.status.text()
+    page._delete_paths([f"{folder}/f.txt"])
+    assert _effect(w)
     w.select(w.home_index)                                                          # másik oldal: abbamarad
     assert not _effect(w)
     # ami nem törlődött, az nem törik; kikapcsolva semmi
@@ -282,7 +352,7 @@ def test_nas_oldal_torlese(shared_ctrl, app, tmp, quiet, monkeypatch, mode):
         image = glass.kep.pix.toImage()
         assert image.pixelColor(0, 0).alpha() == 0
         assert image.pixelColor(image.width()//2, image.height()//2).alpha() > 0
-        assert glass.shards
+        assert glass.cells and glass.grains
     assert panel.freed == 4096 and not os.path.exists(f"{folder}/a.txt")
     assert _wait(app, lambda: not _effect(w))
     panel.set_view(before)

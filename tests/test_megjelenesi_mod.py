@@ -1,4 +1,5 @@
 """Háttérként vagy ablakban futó Kapocs: a választás a Beállításokban, és a visszatérés a monitor elalvása után."""
+import os
 from types import SimpleNamespace
 
 
@@ -102,3 +103,10 @@ def test_kijelzo_felismerese(monkeypatch):
                               ([screen("", 10), screen("DP-1", 3440)], True)):
         monkeypatch.setattr(ebredes, "QGuiApplication", SimpleNamespace(screens=lambda s=screens: s))
         assert ebredes.screen_ready() == expected
+
+
+def test_a_probak_nem_irjak_a_valodi_automatikus_inditast():
+    """A beállítások OK gombja a bejelentkezéskori indítást is menti: a próbákból ez nem érhet a felhasználóéhoz."""
+    from kapocs.common import AUTOSTART_FILE
+    assert AUTOSTART_FILE.startswith(os.environ["XDG_CONFIG_HOME"] + os.sep)
+    assert not AUTOSTART_FILE.startswith(os.path.expanduser("~/.config"))

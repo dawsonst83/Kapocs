@@ -10,11 +10,14 @@ import time
 from collections import namedtuple
 
 from PyQt6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
+from PyQt6.QtGui import QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QPixmap, QRadialGradient
 
-from . import felulet
+from . import felulet, nevsav
 from .common import human_size, icon_style
 from .fajlanyag import GlassMaterial, survey
+from .fajlmozgas import GlassMotion
+from .fajlnaplo import paint_cold, paint_heat
+from .porszallas import alone
 
 DAY = 86400
 GHOST = 9.0                                    # az üveg-emlékezet ennyi másodperc alatt halványul el
@@ -99,7 +102,8 @@ class GlassDetails(QObject):
         self.shapes = {}
         self.sky, self.sky_key, self.star = None, None, None
         self.material = GlassMaterial(self)
-        self.last = 0.0
+        self.motion = GlassMotion(self)
+        self.last, self.cost = 0.0, 0.0
         self.timer = QTimer(self, interval=33)
         self.timer.timeout.connect(self.step)
         self.ready.connect(self._read)
@@ -110,6 +114,7 @@ class GlassDetails(QObject):
         ops.sig_arrived.connect(self.arrived)
         self.view.clicked.connect(self.clicked)
         self.view.selectionModel().selectionChanged.connect(self._selected)
+        self.view.verticalScrollBar().valueChanged.connect(self.motion.scrolled)
         self.view.installEventFilter(self)
         self.view.viewport().installEventFilter(self)
 
@@ -146,6 +151,7 @@ class GlassDetails(QObject):
         self.asked.clear()
         self.visited = None
         self.material.reset()
+        self.motion.reset()
         if old and old != new and os.path.dirname(old) == new and self.on("fGhost"):
             self.visited = (old, time.monotonic())
             self.wake()
@@ -206,6 +212,12 @@ class GlassDetails(QObject):
             self.point(None)
             if kind != QEvent.Type.MouseButtonPress:
                 self.material.pointer(None)
+            elif event.button() == Qt.MouseButton.LeftButton:
+                self.motion.pressed(event.position().toPoint())
+        elif kind == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
+            self.motion.released(event.position().toPoint())
+        elif kind == QEvent.Type.MouseButtonDblClick and event.button() == Qt.MouseButton.LeftButton:
+            self.motion.crack(event.position().toPoint())
         elif kind == QEvent.Type.Resize:
             self.ghosts.clear()                              # az elrendezés megváltozott, a régi hely már nem igaz
         return False
@@ -217,6 +229,7 @@ class GlassDetails(QObject):
             self.view.viewport().update()
 
     def point(self, pos):
+        self.motion.pointer(pos)
         over = ""
         if pos is not None and self.on("fPeek") and icon_style() == "liquid":
             index = self.view.indexAt(pos)
@@ -232,10 +245,11 @@ class GlassDetails(QObject):
     def clicked(self, index):
         info = self.info(index)
         self.material.clicked(info)
+        cell = self.view.visualRect(index)
+        spot = self.view.viewport().mapFromGlobal(self.view.cursor().pos())
+        spot = spot if cell.contains(spot) else cell.center()
+        self.motion.clicked(index, info, spot - cell.topLeft())
         if self.frozen(info) and info.path not in self.thaws:
-            cell = self.view.visualRect(index)
-            spot = self.view.viewport().mapFromGlobal(self.view.cursor().pos())
-            spot = spot if cell.contains(spot) else cell.center()
             self.thaws[info.path] = (QPointF(spot - cell.topLeft()), time.monotonic())
             self.wake()
 
@@ -260,7 +274,7 @@ class GlassDetails(QObject):
 
     def arrived(self, paths):
         now = time.monotonic()
-        if self.on("fGhost"):
+        if self.on("fGhost") and not alone(self.page.ctrl):
             self.moved.update((os.path.basename(path), now) for path in paths[:200]
                               if os.path.dirname(path) != self.folder)
             self._match(now)
@@ -343,11 +357,23 @@ class GlassDetails(QObject):
             self.ghosts = [ghost for ghost in self.ghosts if now - ghost[2] < GHOST]
             self.view.viewport().update()
         fast, drift = self.material.step(now, gone)
-        moving, slow = moving or fast, bool(self.visited or self.ghosts or drift)
+        drift = self.motion.step_float(now, gone) or drift
+        moving, slow = self.motion.step(now, gone) or moving or fast, bool(self.visited or self.ghosts or drift)
         if not moving and not slow:
             self.timer.stop()
-        elif self.timer.interval() != (33 if moving else 90):
-            self.timer.setInterval(33 if moving else 90)
+        else:
+            pace = self.pace(moving)
+            if self.timer.interval() != pace:
+                self.timer.setInterval(pace)
+
+    def painted(self, ms):
+        """Egy kirajzolás ideje; lassan követi, hogy egy-egy kiugró érték ne számítson."""
+        self.cost += (ms - self.cost) * .2
+
+    def pace(self, moving) -> int:
+        """Két képkocka között ennyi ezredmásodperc. Ha a rajz sokáig tart, ritkul: gyors mozgásnál az idő
+        legfeljebb kétharmada, lassúnál az ötöde megy el vele."""
+        return round(min(120, max(33, self.cost * 1.5)) if moving else min(400, max(90, self.cost * 5)))
 
     # --- keresés
     def query(self) -> str:
@@ -379,6 +405,7 @@ class GlassDetails(QObject):
             p.setOpacity(max(0.0, 1 - (time.monotonic() - self.visited[1]) / GHOST))
             self._ring(p, cell.adjusted(2, 2, -2, -2), 1.0)
             p.restore()
+        self.motion.lift(p, info, box)
         k = self.peeks.get(info.path, 0.0) if info.folder and self.on("fPeek") else 0.0
         if k:
             box = self._open_folder(p, info, box, k)
@@ -442,13 +469,34 @@ class GlassDetails(QObject):
     def finish(self, p, option, index, box, media):
         """Az ikon után, a felirat előtt."""
         info = self.info(index)
+        if self.on("fHeat"):
+            self._paint_use(p, option.icon, info, box, media)
         self.material.over(p, option, info, box, media)
+        self.motion.over(p, option, info, box, media)
         if self.xray:
             p.setOpacity(1)
             if info.folder:
                 self._paint_xray(p, info, box)
         if self.frozen(info):
             self._paint_ice(p, info, option, box)
+        self.motion.drop(p)
+
+    def _paint_use(self, p, icon, info, box, media):
+        """Hőtérkép: a sokat használt elem izzik, a rég nem használt kihűl."""
+        heat = round(self.page.traces.heat(info.path) * 10) / 10
+        if heat:
+            key = ("heat", heat)
+
+            def draw(q, w, h):
+                paint_heat(q, w, h, heat)
+        elif self.page.traces.cold(info):
+            key, draw = "cold", paint_cold
+        else:
+            return
+        if media:
+            self.motion._inside(p, icon, box, True, draw)
+        else:
+            self.material._put(p, self.material.layer(key, icon, box, p.device().devicePixelRatioF(), draw), box)
 
     def _paint_xray(self, p, info, box):
         found = self.contents(info.path)
@@ -585,6 +633,7 @@ class GlassDetails(QObject):
             p.fillRect(rect, foot)
             p.setPen(QPen(QColor(255, 255, 255, 205), 1.2))
             p.drawLine(QPointF(rect.left() + radius * .7, rect.top() + 1.2), QPointF(rect.right() - radius * .7, rect.top() + 1.2))
+        self.motion.caption(p, self.info(index), rect, radius)
         fresh = freshness(self.info(index).changed, time.time()) if self.on("fFresh") else 0.0
         if fresh:
             for high, alpha in ((7, 90), (2.6, 255)):
@@ -593,6 +642,39 @@ class GlassDetails(QObject):
                     line.setColorAt(at, QColor(150, 246, 255, round(alpha * k * (.25 + .75 * fresh))))
                 p.fillRect(QRectF(rect.left(), rect.top(), rect.width(), high), line)
         p.restore()
+        if self.page.sync.states:
+            self.page.sync.paint(p, self.info(index).path, rect, radius)
+
+    def _layout(self, index) -> tuple:
+        view, icon = self.view, index.data(Qt.ItemDataRole.DecorationRole)
+        return nevsav.layout(view.visualRect(index), view.fontMetrics(), icon if isinstance(icon, QIcon) else QIcon(),
+                             view.iconSize().width())
+
+    def icon_box(self, index) -> QRect:
+        """Az ikon helye a nézetben."""
+        return self._layout(index)[0]
+
+    def caption_pixmap(self, index) -> tuple:
+        """(az elem névsávja szöveggel együtt képként, a helye a nézetben)"""
+        view, fm = self.view, self.view.fontMetrics()
+        strip, ratio = self._layout(index)[1], view.devicePixelRatioF()
+        pix = QPixmap(round(strip.width() * ratio), round(strip.height() * ratio))
+        pix.setDevicePixelRatio(ratio)
+        pix.fill(Qt.GlobalColor.transparent)
+        selected = view.selectionModel().isSelected(index)
+        light = selected or self.on("fObs") or view.palette().color(QPalette.ColorRole.Text).lightness() > 128
+        p = QPainter(pix)
+        p.translate(-strip.x(), -strip.y())
+        p.setFont(view.font())
+        self.caption(p, index, strip, light, selected, view.visualRect(index))
+        p.setPen(QColor("#ffffff" if light else "#102f46"))
+        lines = nevsav.label_lines((index.data() or "").replace("\n", " ").replace("\r", " "), fm, strip.width() - 10)
+        y = strip.y() + (strip.height() - len(lines) * fm.height()) // 2
+        for line in lines:
+            self.text(p, QRect(strip.x(), y, strip.width(), fm.height()), line, light)
+            y += fm.height()
+        p.end()
+        return pix, strip
 
     def _paint_band(self, p, rect, radius, left, right, cell):
         """A kijelölt felirat a szomszédja felé nyúlik; a két fél a cellák között középen ér össze."""

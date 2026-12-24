@@ -822,9 +822,11 @@ def power_action(action: str) -> bool:
     return _detached(["systemctl", "reboot" if action == "reboot" else "poweroff"])
 
 
-def open_terminal(command: str) -> bool:
-    """Terminál nyitása a megadott paranccsal (Konsole, GNOME Terminal, … ami van)."""
+def open_terminal(command: str, mark: str = "") -> bool:
+    """Terminál nyitása a megadott paranccsal (Konsole, GNOME Terminal, … ami van).
+    mark: a parancssorba kerülő jel, amelyről a Kapocs felismeri, melyik ablak az övé."""
     script = f"{command}; echo; read -rp 'Kész. Enter a bezáráshoz… '"
+    tail = [mark] if mark else []                            # a bash -c után ez csak a $0 értéke
     for term, args in (("konsole", ["-e", "bash", "-c", script]),
                        ("kgx", ["--", "bash", "-c", script]),
                        ("gnome-terminal", ["--", "bash", "-c", script]),
@@ -833,7 +835,7 @@ def open_terminal(command: str) -> bool:
                        ("kitty", ["bash", "-c", script]),
                        ("xterm", ["-e", "bash", "-c", script])):
         if shutil.which(term):
-            r = QProcess.startDetached(term, args)
+            r = QProcess.startDetached(term, args + tail)
             return bool(r[0] if isinstance(r, tuple) else r)
     return False
 

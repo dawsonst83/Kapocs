@@ -362,7 +362,10 @@ def test_eger_vissza_gombja_feljebb_lep(shared_ctrl, app, tmp, monkeypatch):
         page.go(deep)                                  # az előző mappa a „masik”, mégis a szülő jön
         assert press(back) and page.current() == os.path.join(root, "projekt")
         assert press(back) and page.current() == root and not left
-        assert press(back) and page.current() == root and left == [1]      # feljebb nem megy: az előző oldal
+        page.trail.clear()
+        assert press(back) and page.current() == root and not left         # feljebb nem megy: a meghajtók listája
+        assert page.drive_picker.isVisible()
+        assert press(back) and left == [1] and not page.drive_picker.isVisible()       # onnan az előző oldal
         assert press(fwd) and page.current() == os.path.join(root, "projekt")
         assert press(fwd) and page.current() == deep
 

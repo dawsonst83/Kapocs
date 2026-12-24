@@ -107,8 +107,9 @@ def _words(base) -> list:
     return [word for word in (base / "cmdline").read_bytes().decode("utf-8", "replace").split("\0") if word]
 
 
-def terminal_runs(pid, app_ids, proc="/proc") -> bool:
-    """A terminál (pid) épp a keresett programot futtatja-e: a parancsában vagy a gyerekfolyamatai közt."""
+def terminal_runs(pid, app_ids, proc="/proc", depth=2) -> bool:
+    """A terminál (pid) épp a keresett programot futtatja-e: a parancsában vagy a gyerekfolyamatai közt.
+    depth: a gyerekek parancsának ennyi szava számít; a Kapocs saját jelénél (None) mind."""
     wanted = {_plain(name) for name in app_ids if len(_plain(name)) > 1}
 
     def named(base, limit=None):
@@ -132,7 +133,7 @@ def terminal_runs(pid, app_ids, proc="/proc") -> bool:
     level = [str(pid)]
     for _ in range(4):
         found = [base for parent in level for base in children.get(parent, [])]
-        if any(named(base, 2) for base in found):
+        if any(named(base, depth) for base in found):
             return True
         level = [base.name for base in found]
     return False
@@ -405,8 +406,35 @@ def shortcut_script(keys, service, path):
         for key, (_setting, _default, action, label, event) in zip(keys, QUICK_SHORTCUTS) if key)
 
 
+_numbers = {}                        # a betöltött szkriptjeink: név → a KWintől kapott szám
+
+
 def _unload(name):
+    _numbers.pop(name, None)
     _kwin_call("/Scripting", "org.kde.kwin.Scripting", "unloadScript", name)
+
+
+def _load(name, script, method):
+    """A betöltött szkript száma, hibánál None. A KWin a számot a betöltött szkriptek darabszámából képezi, ezért
+    egy korábbi szkript törlése után egy még futóét is kioszthatja; azon a számon a régi szkript indulna újra,
+    az új soha. Ilyenkor egy el nem indított töltelék foglalja el a számot, és az új a következőt kapja."""
+    fillers = []
+    try:
+        for n in range(40):
+            reply = _kwin_call("/Scripting", "org.kde.kwin.Scripting", method, str(script), name)
+            args = reply.arguments()
+            if reply.type() != QDBusMessage.MessageType.ReplyMessage or not args or args[0] < 0:
+                return None
+            if args[0] not in _numbers.values():
+                _numbers[name] = args[0]
+                return args[0]
+            _unload(name)
+            fillers.append(f"{name}-hely-{n}")
+            _kwin_call("/Scripting", "org.kde.kwin.Scripting", method, str(script), fillers[-1])
+        return None
+    finally:
+        for filler in fillers:
+            _unload(filler)
 
 
 def _run_script(name, source, *, qml=False):
@@ -414,12 +442,10 @@ def _run_script(name, source, *, qml=False):
         with tempfile.TemporaryDirectory(prefix="kapocs-kwin-") as directory:
             script = Path(directory) / ("main.qml" if qml else "main.js")
             script.write_text(source, encoding="utf-8")
-            method = "loadDeclarativeScript" if qml else "loadScript"
-            reply = _kwin_call("/Scripting", "org.kde.kwin.Scripting", method, str(script), name)
-            args = reply.arguments()
-            if reply.type() != QDBusMessage.MessageType.ReplyMessage or not args or args[0] < 0:
+            number = _load(name, script, "loadDeclarativeScript" if qml else "loadScript")
+            if number is None:
                 return False
-            result = _kwin_call(f"/Scripting/Script{args[0]}", "org.kde.kwin.Script", "run")
+            result = _kwin_call(f"/Scripting/Script{number}", "org.kde.kwin.Script", "run")
             if result.type() == QDBusMessage.MessageType.ReplyMessage:
                 return True
             _unload(name)
@@ -872,7 +898,7 @@ class QuickWindows(QObject):
         self.entries[token] = {"item": item, "id": None, "button": None}
         service = self.bus.baseService() if self.registered else ""
         source = placement_script(_app_ids(item["target"]), pane, service, self.path, token, discover=discover,
-                                  title=_app_title(item["target"]), window_id=window_id, sweep=sweep)
+                                  title=item.get("title") or _app_title(item["target"]), window_id=window_id, sweep=sweep)
         if not _run_script(token, source):
             self.entries.pop(token)
             return
@@ -1063,7 +1089,10 @@ for (const window of Array.from(workspace.windowList())) {{
             return
         item = entry["item"]
         ids = _app_ids(item["target"])
-        mine = (terminal_runs if runs_in_terminal(item["target"]) else process_belongs)(pid, ids)
+        if item.get("terminal"):                      # a Kapocs indította, a saját jelével
+            mine = terminal_runs(pid, ids, depth=None)
+        else:
+            mine = (terminal_runs if runs_in_terminal(item["target"]) else process_belongs)(pid, ids)
         if not mine:
             if waits:                                 # a terminál a programot csak az ablaka után indítja el
                 self.later(waits[0], lambda: self.consider(token, window_id, pid, waits[1:]))
@@ -1588,6 +1617,24 @@ def arm_quick_launch(window, item):
             manager.activate(token)
             return True
     manager.arm(item, pane)
-    if not runs_in_terminal(item["target"]):         # a terminál neve nem árulja el, melyik ablak az
+    if not item.get("terminal") and not runs_in_terminal(item["target"]):         # a terminál neve nem árulja el, melyik ablak az
         manager.later(3500, lambda: manager.rescue(item))
     return False
+
+
+def dock_own_window(window, widget, item) -> bool:
+    """A Kapocs egyik saját ablakának hely és fül a megnyitott programok között; a megjelenítése előtt hívandó.
+    Hamis, ha nincs ilyen hely (ablakos mód) vagy a KWin nem érhető el: ekkor sima ablakként nyílik."""
+    pane = _quick_pane(window) if hasattr(window, "desktop_content_row") else None
+    if pane is None:
+        return False
+    manager = _manager(window)
+    for token, entry in list(manager.entries.items()):
+        if entry["item"]["target"] == item["target"]:
+            if widget.isVisible():                   # már nyitva van: előhozza
+                manager.activate(token)
+                return True
+            manager.remove(token)                    # az előző, bezárt ablaké volt
+    item = dict(item, title=widget.windowTitle())
+    manager.arm(item, pane)
+    return any(entry["item"] is item for entry in manager.entries.values())

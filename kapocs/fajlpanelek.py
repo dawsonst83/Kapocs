@@ -4,16 +4,18 @@ import shutil
 import subprocess
 
 from PyQt6.QtCore import (QFileSystemWatcher, QObject, QPoint, QPointF, QRect, QRectF, QRunnable, QSize,
-                          QStandardPaths, Qt, QThreadPool, QTimer, pyqtSignal)
-from PyQt6.QtGui import (QColor, QFont, QImage, QImageReader, QLinearGradient, QPainter, QPainterPath, QPen,
+                          Qt, QThreadPool, QTimer, pyqtSignal)
+from PyQt6.QtGui import (QColor, QImage, QImageReader, QLinearGradient, QPainter, QPainterPath, QPen,
                          QPixmap)
-from PyQt6.QtWidgets import QWidget
+from PyQt6.QtWidgets import QApplication, QMenu, QWidget
 
+from . import kuka
 from .common import human_size, local_paths_from_mime
 from .elokep import MAX_IMAGE_BYTES, kind_of, make_thumb
 from .fajlikonok import document_icon
+from .fajljegyzet import TextFile, TextPad, read_text
 
-TEXT_BYTES = 6000
+PLAIN = (".txt", ".md", ".log", ".ini", ".conf", ".csv", ".json")           # üresen is szövegként nyílnak
 
 
 def glass_plate(p, rect, radius=14, hot=False):
@@ -36,6 +38,7 @@ def glass_plate(p, rect, radius=14, hot=False):
 class GlassBin(QWidget):
     """Üvegkuka alul középen: ráejtve a Kukába tesz, kattintásra megmutatja a tartalmát."""
     SIZE = QSize(150, 68)
+    PLACE_KEY = "files/bin_place"
 
     def __init__(self, page):
         super().__init__(page)
@@ -45,18 +48,25 @@ class GlassBin(QWidget):
         self.setAcceptDrops(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        self.setToolTip("Kattintás – a Kuka tartalma\nHúzz ide fájlt, és a Kukába kerül")
+        self.setToolTip("Kattintás – a Kuka tartalma\nHúzz ide fájlt, és a Kukába kerül\n"
+                        "Egérrel elhúzva máshová tehető, jobb gombbal elrejthető")
+        self.grab, self.dragging = None, False               # az áthelyezés közben fogott pont
         self.watcher = QFileSystemWatcher(self)
         self.delay = QTimer(self, singleShot=True, interval=250)
         self.delay.timeout.connect(lambda: page.tools.refresh_bin())
         self.watcher.directoryChanged.connect(lambda _p: self.delay.start())
         self.watch()
 
-    def watch(self):
-        folder = os.path.join(QStandardPaths.writableLocation(
-            QStandardPaths.StandardLocation.GenericDataLocation), "Trash", "files")
-        if os.path.isdir(folder) and folder not in self.watcher.directories():
-            self.watcher.addPath(folder)
+    def watch(self, others=None):
+        """others: a többi meghajtó kukái; nélküle azok figyelése nem változik."""
+        known, home = self.watcher.directories(), os.path.join(kuka.home_trash(), "files")
+        if others is not None:
+            gone = [folder for folder in known if folder != home and folder not in others]
+            if gone:
+                self.watcher.removePaths(gone)
+        for folder in [home, *(others or ())]:
+            if folder not in known and os.path.isdir(folder):
+                self.watcher.addPath(folder)
 
     def setIcon(self, icon):
         self.icon = icon
@@ -69,11 +79,81 @@ class GlassBin(QWidget):
         self.update()
 
     def text(self):
-        return "Kuka: üres" if not self.count else f"Kuka: {'100+' if self.count >= 100 else self.count} elem"
+        return "Kuka: üres" if not self.count else f"Kuka: {'1000+' if self.count >= 1000 else self.count} elem"
+
+    # --- a helye: alapból alul középen, egérrel máshová húzható
+    def moved_to(self):
+        """A választott hely a fájlterület arányában (0–1, 0–1), vagy None az alaphelyen. Arány, hogy az ablak
+        átméretezése után is ugyanott legyen."""
+        try:
+            x, y = (float(part) for part in str(self.page.ctrl.settings.value(self.PLACE_KEY, "") or "").split(";"))
+        except ValueError:
+            return None
+        return (min(1.0, max(0.0, x)), min(1.0, max(0.0, y))) if x == x and y == y else None
+
+    def spot(self, area) -> QRect:
+        at = self.moved_to()
+        if at is None:
+            return QRect(QPoint(area.center().x() - self.width() // 2, area.bottom() - self.height() - 8), self.size())
+        room = self._room(area)
+        return QRect(QPoint(room.x() + round(at[0] * room.width()), room.y() + round(at[1] * room.height())), self.size())
+
+    def _room(self, area) -> QRect:
+        """Ahol a bal felső sarka állhat."""
+        return QRect(area.x() + 6, area.y() + 6, max(1, area.width() - self.width() - 12),
+                     max(1, area.height() - self.height() - 14))
 
     def place(self, area):
-        self.move(area.center().x() - self.width() // 2, area.bottom() - self.height() - 8)
+        if not self.dragging:
+            self.move(self.spot(area).topLeft())
         self.raise_()
+
+    def reset_place(self):
+        self.page.ctrl.settings.remove(self.PLACE_KEY)
+        self.page.place_overlays()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.grab = event.position().toPoint()
+
+    def mouseMoveEvent(self, event):
+        if self.grab is None or not event.buttons() & Qt.MouseButton.LeftButton:
+            return
+        pos = event.position().toPoint()
+        if not self.dragging:
+            if (pos - self.grab).manhattanLength() < QApplication.startDragDistance():
+                return
+            self.dragging = True
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+        at, room = self.mapToParent(pos - self.grab), self._room(self.page.float_rect())
+        self.move(max(room.x(), min(room.x() + room.width(), at.x())),
+                  max(room.y(), min(room.y() + room.height(), at.y())))
+
+    def _drop_place(self):
+        room = self._room(self.page.float_rect())
+        self.page.ctrl.settings.setValue(self.PLACE_KEY, f"{(self.x() - room.x()) / room.width():.4f};"
+                                                         f"{(self.y() - room.y()) / room.height():.4f}")
+
+    def contextMenuEvent(self, event):
+        menu = QMenu(self)
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        self.fill_menu(menu)
+        menu.popup(event.globalPos())
+
+    def fill_menu(self, menu):
+        menu.addAction("Kuka megnyitása", self.page.tools.show_bin)
+        menu.addAction("Vissza az alaphelyére", self.reset_place).setEnabled(self.moved_to() is not None)
+        menu.addSeparator()
+        menu.addAction("Kuka elrejtése", self.hide_for_good)
+
+    def hide_for_good(self):
+        """A jobb gombos menüből: ugyanaz a kapcsoló, mint a Beállítások Meghajtók lapján."""
+        self.page.ctrl.settings.setValue("opt/trash_preview", False)
+        box = getattr(getattr(self.page.ctrl.window, "settings_form", None), "files_bin", None)
+        if box is not None:                                  # a nyitott beállítások mentése ne hozza vissza
+            box.setChecked(False)
+        self.page.tools.apply()
+        self.page._set_status("A Kuka elrejtve. Visszakapcsolás: Beállítások → Meghajtók.")
 
     def paintEvent(self, _event):
         from .nyelv import tr
@@ -92,7 +172,15 @@ class GlassBin(QWidget):
         p.end()
 
     def mouseReleaseEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        self.grab = None
+        if self.dragging:
+            self.dragging = False
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+            self._drop_place()
+            self.page.place_overlays()
+        elif self.rect().contains(event.position().toPoint()):
             self.page.tools.show_bin()
 
     def keyPressEvent(self, event):
@@ -133,7 +221,7 @@ class _Signals(QObject):
 
 
 def load_preview(path, limit):
-    """(kép vagy szöveg vagy None, felirat). Háttérszálon fut, ezért csak QImage-et használ."""
+    """(kép, TextFile vagy None, felirat). Háttérszálon fut, ezért csak QImage-et használ."""
     name = os.path.basename(path)
     size = human_size(os.path.getsize(path))
     kind, ext = kind_of(path), os.path.splitext(path)[1].lower()
@@ -162,15 +250,9 @@ def load_preview(path, limit):
         if result is not None and photo.loadFromData(result.stdout):
             return photo, f"{name} ({size})"
     elif ext != ".pdf":
-        with open(path, "rb") as stream:
-            raw = stream.read(TEXT_BYTES)
-        if raw and b"\0" not in raw:
-            try:
-                text = raw.decode("utf-8")
-            except UnicodeDecodeError as e:                 # a beolvasott rész egy betű közepén is érhet véget
-                text = raw[:e.start].decode("utf-8") if e.start > len(raw) - 4 else None
-            if text:
-                return "\n".join(line[:200].expandtabs(4) for line in text.splitlines()[:40]), f"{name} ({size})"
+        text = read_text(path)
+        if text is not None and (text.text or ext in PLAIN):
+            return text, f"{name} ({size})"
     return None, f"{name} ({size})"
 
 
@@ -192,7 +274,8 @@ class _Task(QRunnable):
 
 
 class PreviewPanel(QWidget):
-    """A kijelölt fájl képe a jobb alsó sarokban. Kattintásra a nagy gyorsnézet nyílik meg."""
+    """A kijelölt fájl képe a jobb alsó sarokban. Kattintásra a nagy gyorsnézet nyílik meg. A szöveg helyben
+    szerkeszthető; amíg mentetlen módosítás van benne, más fájl kijelölésekor is ez marad kint."""
     info_changed = pyqtSignal(str)
     EDGE = 8
 
@@ -201,7 +284,10 @@ class PreviewPanel(QWidget):
         self.page = page
         self.path, self.content, self.active, self.token = "", None, False, 0
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip("Kattintás – nagy előnézet")
+        self.pad = TextPad(self)
+        self.pad.changed.connect(lambda dirty: dirty or self.follow())       # mentés után a most kijelölt fájl jön
+        self.pad.big_wanted.connect(self.show_big)
+        self.pad.left.connect(lambda: self.page.pane().view.setFocus())
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(1)
         self.signals = _Signals(self)
@@ -210,9 +296,20 @@ class PreviewPanel(QWidget):
         self.delay.timeout.connect(self.load)
         self.hide()
 
+    def unsaved(self) -> str:
+        """A mentetlenül módosított fájl neve, vagy üres."""
+        return os.path.basename(self.pad.file.path) if self.pad.dirty() else ""
+
+    def may_leave(self) -> bool:
+        """Kikapcsolás, kilépés előtt: a mentetlen szöveg csak kérdés után veszhet el."""
+        from .elemek import confirm
+        return not self.unsaved() or confirm(
+            self.page.window(), f"Mentetlen módosítás van az előnézetben: {self.unsaved()}\n\nElveted?")
+
     def set_active(self, on):
         self.active = on
         self.path = ""
+        self.pad.shut()
         if on:
             self.follow()
         else:
@@ -226,6 +323,7 @@ class PreviewPanel(QWidget):
     def clear(self):
         self.token += 1
         self.path, self.content = "", None
+        self.pad.shut()
         self.pool.clear()
         self.hide()
         self.info_changed.emit("")
@@ -235,6 +333,8 @@ class PreviewPanel(QWidget):
         return QSize(max(200, min(560, round(area.width() * .38))), max(130, min(400, round(area.height() * .36))))
 
     def load(self):
+        if self.pad.dirty():
+            return
         chosen = self.page.pane().selected()
         if not self.active or len(chosen) != 1 or not os.path.isfile(chosen[0]):
             self.clear()
@@ -247,14 +347,20 @@ class PreviewPanel(QWidget):
         self.pool.start(_Task(self.token, self.path, self.limits() * 2, self.signals))
 
     def show_result(self, token, path, result, info):
-        if token != self.token or not self.active:
+        if token != self.token or not self.active or self.pad.dirty():
             return
+        text = isinstance(result, TextFile)
+        if not text:
+            self.pad.shut()
+        self.setToolTip("" if text else "Kattintás – nagy előnézet")
         if isinstance(result, QImage):
             self.content = QPixmap.fromImage(result)
         elif result is None:
             self.content = document_icon(path.rpartition(".")[2])
         else:
-            self.content = result
+            self.content = result.text
+            self.pad.open(result)
+            self.pad.show()
         self.info_changed.emit(info)
         self.place()
         self.show()
@@ -273,11 +379,26 @@ class PreviewPanel(QWidget):
         else:
             size = limit if isinstance(self.content, str) else QSize(170, 150)
         self.resize(size.width() + gap, size.height() + gap)
-        area = self.page.panes_rect()
+        area = self.page.float_rect()
         spot = QRect(QPoint(area.right() - self.width() - 28, area.bottom() - self.height() - 8), self.size())
+        tree = self.page.ftree                              # balra a mappafa füle mellé
+        left, right = area.left() + (34 if tree.left and tree.isVisible() else 10), spot.left()
+        bin_ = self.page.bin
+        bin_rect = bin_.geometry() if not bin_.isHidden() and bin_.moved_to() is not None else QRect()
         if spot.intersects(self.page.selected_rect()):      # a kijelölt fájlt ne takarja el
-            spot.moveLeft(area.left() + 10)
+            spot.moveLeft(left)
+        if spot.intersects(bin_rect):                       # az áthelyezett Kukát se
+            for corner in (QPoint(right, spot.top()), QPoint(left, spot.top()),
+                           QPoint(right, area.top() + 8), QPoint(left, area.top() + 8)):
+                other = QRect(corner, spot.size())
+                if not other.intersects(bin_rect) and not other.intersects(self.page.selected_rect()):
+                    spot = other
+                    break
         self.move(spot.topLeft())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.pad.setGeometry(self.rect().adjusted(self.EDGE, self.EDGE, -self.EDGE, -self.EDGE))
 
     def paintEvent(self, _event):
         p = QPainter(self)
@@ -295,22 +416,17 @@ class PreviewPanel(QWidget):
             spot = QRectF(QPointF(0, 0), size.toSizeF())
             spot.moveCenter(area.center())
             p.drawPixmap(spot, self.content, QRectF(self.content.rect()))
-        elif isinstance(self.content, str):
-            p.fillPath(clip, QColor(6, 24, 34, 190))
-            font = QFont("monospace")
-            font.setStyleHint(QFont.StyleHint.Monospace)
-            font.setPointSizeF(max(7.0, self.font().pointSizeF() * .82))
-            p.setFont(font)
-            p.setPen(QColor("#E8F6FB"))
-            p.drawText(area.adjusted(9, 7, -9, -7), Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft,
-                       self.content)
-        elif self.content is not None:
+        elif self.content is not None and not isinstance(self.content, str):       # a szöveget a TextPad mutatja
             side = 110
             self.content.paint(p, QRect(round(area.center().x() - side / 2), round(area.center().y() - side / 2),
                                         side, side))
         p.end()
 
     def mouseReleaseEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton and self.path:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.show_big()
+
+    def show_big(self):
+        if self.path:
             from .fajleszkozok import quicklook
             quicklook(self.page, self.path)

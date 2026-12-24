@@ -39,7 +39,8 @@ TEMPLATE = """/* {name} – saját stílus a Kapocsban. Mentés után azonnal l�
 */
 """
 
-# dark/light: a legkisebb fedés sötét, illetve világos oldalon
+# dark/light: a legkisebb fedés sötét, illetve világos oldalon; tone: kész, már színezett képnél a lap színe (a
+# webkártyáé, webuveg.py); thin: a keskeny, teljes magas oldalsáv is átlátszó legyen
 JS = r"""
 (function (o) {
   const W = window, D = document, MARK = "data-kapocs-uveg";
@@ -52,9 +53,9 @@ JS = r"""
   let timer = 0, last = 0, seen = null, best = 0, watch = null, wall = null, bitmap = null, skin = null;
   const parse = c => { const m = (c || "").match(/[\d.]+/g); return m && m.length >= 3 ? m.map(Number) : null; };
   function cover() {
-    const c = seen || [255, 255, 255];
+    const c = o.tone || seen || [255, 255, 255];
     const dark = (c[0] * 299 + c[1] * 587 + c[2] * 114) / 1000 < 128;
-    const a = Math.max(dark ? o.dark : o.light, o.fill);
+    const a = o.tone ? 0 : Math.max(dark ? o.dark : o.light, o.fill);
     const tone = "rgba(" + c.slice(0, 3).join(",") + "," + a + ")";
     glass.replaceSync("html{background:rgb(" + c.slice(0, 3).join(",") + ") !important}" +
       "canvas[data-kapocs-hatter]{position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:-1;" +
@@ -80,7 +81,8 @@ JS = r"""
       if (/^(IMG|VIDEO|CANVAS|IFRAME|SVG|SCRIPT|STYLE)$/i.test(tag)) continue;
       const r = el.getBoundingClientRect();
       const empty = r.width < 1 || r.height < 1;
-      if (el !== D.body && !empty && (r.width < Math.min(220, vw * .5) || r.height < vh * .45)) continue;
+      const side = o.thin && r.width >= 40 && r.height >= vh * .9;
+      if (el !== D.body && !empty && !side && (r.width < Math.min(220, vw * .5) || r.height < vh * .45)) continue;
       if (el.getAttribute("role") === "dialog" || el.getAttribute("aria-modal") === "true") continue;
       if (!empty && !el.hasAttribute(MARK)) {
         const s = getComputedStyle(el), c = parse(s.backgroundColor);
@@ -172,30 +174,40 @@ def build_script(css: str, image: str = "") -> str:
 _scaled = {}                                                  # az utolsó, képernyőre méretezett háttérkép
 
 
-def backdrop(path: str, screen, area: QRect, ratio: float) -> str:
+def wall_piece(path: str, screen, area: QRect, ratio: float):
     """A háttérképnek a képernyő area részére eső darabja. A kép kitölti a képernyőt, a széle középről
-    vágva – a Plasma alapbeállítása („Méretezett és vágott”) szerint. Üres, ha nem olvasható."""
+    vágva – a Plasma alapbeállítása („Méretezett és vágott”) szerint. None, ha nem olvasható."""
     try:
         key = (path, os.stat(path).st_mtime_ns, screen.width(), screen.height(), ratio)
     except OSError:
-        return ""
+        return None
     if key not in _scaled:
         reader = QImageReader(path)
         reader.setAutoTransform(True)
         image = reader.read()
         if image.isNull():
-            return ""
+            return None
         w, h = round(screen.width() * ratio), round(screen.height() * ratio)
         big = image.scaled(w, h, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
                            Qt.TransformationMode.SmoothTransformation)
         _scaled.clear()
         _scaled[key] = big.copy((big.width() - w) // 2, (big.height() - h) // 2, w, h)
-    piece = _scaled[key].copy(round(area.x() * ratio), round(area.y() * ratio),
-                              max(1, round(area.width() * ratio)), max(1, round(area.height() * ratio)))
+    return _scaled[key].copy(round(area.x() * ratio), round(area.y() * ratio),
+                             max(1, round(area.width() * ratio)), max(1, round(area.height() * ratio)))
+
+
+def backdrop(path: str, screen, area: QRect, ratio: float) -> str:
+    """Ugyanez a lapba tehető formában; üres, ha nem olvasható."""
+    piece = wall_piece(path, screen, area, ratio)
+    return encode(piece) if piece is not None else ""
+
+
+def encode(piece: QImage, quality=88) -> str:
+    """JPEG, base64."""
     data = QByteArray()
     buffer = QBuffer(data)
     buffer.open(QIODevice.OpenModeFlag.WriteOnly)
-    piece.convertToFormat(QImage.Format.Format_RGB32).save(buffer, "JPEG", 88)
+    piece.convertToFormat(QImage.Format.Format_RGB32).save(buffer, "JPEG", quality)
     return base64.b64encode(bytes(data)).decode("ascii")
 
 

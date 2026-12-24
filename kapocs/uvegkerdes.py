@@ -1,7 +1,7 @@
 """Üvegkeretes párbeszédablakok, a másolás ablakával (atvitel.py) megegyező kinézettel."""
 from PyQt6.QtCore import QRectF, Qt
-from PyQt6.QtGui import QColor, QPainter
-from PyQt6.QtWidgets import QDialog, QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
+from PyQt6.QtGui import QColor, QPainter, QPainterPath
+from PyQt6.QtWidgets import QDialog, QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QPushButton, QScrollBar, QVBoxLayout
 
 from .common import lucide_pixmap
 from .uveglap import icon_ink, ink_bus, paint_backdrop, paint_frame, paint_glass, text_ink
@@ -11,10 +11,14 @@ MARGINS = (GAP + 18, GAP + 14, GAP + 18, GAP + 16)
 
 
 class GlassDialog(QDialog):
-    """Üvegkeretes ablak; követi a Beállításokban választott szöveg- és ikonszínt."""
+    """Üvegkeretes ablak; követi a Beállításokban választott szöveg- és ikonszínt.
+    bare: a rendszer címsora nélkül, csak a saját üvegkerettel. Ilyenkor az üres részénél fogva húzható."""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, bare=False):
         super().__init__(parent)
+        self.bare = bare
+        if bare:
+            self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
         self.setObjectName("glassDialog")
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self._shades = []
@@ -50,11 +54,14 @@ class GlassDialog(QDialog):
             QDialog#glassDialog QPushButton:hover {{background:rgba(255,255,255,80);}}
             QDialog#glassDialog QPushButton:pressed {{background:rgba(255,255,255,30);}}
             QDialog#glassDialog QPushButton:focus {{border:1px solid {ink};}}
+            QDialog#glassDialog QLineEdit {{color:{ink}; background:{field};
+                border:1px solid rgba(255,255,255,90); border-radius:12px; padding:4px 10px; min-height:18px;}}
+            QDialog#glassDialog QLineEdit:focus {{border:1px solid {ink};}}
             QDialog#glassDialog QPlainTextEdit {{color:{ink}; background:{field};
                 border:1px solid rgba(255,255,255,90); border-radius:10px; padding:6px;}}
             QDialog#glassDialog QListWidget {{color:{ink}; background:{field}; outline:0;
                 border:1px solid rgba(255,255,255,90); border-radius:12px; padding:6px;}}
-            QDialog#glassDialog QListWidget::item {{padding:5px 8px; border-radius:8px;}}
+            QDialog#glassDialog QListWidget::item {{color:{ink}; padding:5px 8px; border-radius:8px;}}
             QDialog#glassDialog QListWidget::item:hover {{color:white;
                 background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #EEB04A,stop:1 #E07D2C);}}
             QDialog#glassDialog QListWidget::item:selected {{color:white;
@@ -75,9 +82,26 @@ class GlassDialog(QDialog):
     def paintEvent(self, _event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        frame = QRectF(self.rect()).adjusted(GAP, GAP - 2, -GAP, -GAP)
+        if self.bare:                                        # a kereten kívül semmi ne látsszon
+            shape = QPainterPath()
+            shape.addRoundedRect(frame, 18, 18)
+            p.setClipPath(shape)
         paint_backdrop(p, self.rect())
-        paint_frame(p, QRectF(self.rect()).adjusted(GAP, GAP - 2, -GAP, -GAP))
+        p.setClipping(False)
+        paint_frame(p, frame)
         p.end()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        for bar in self.findChildren(QScrollBar):            # átlátszó: a Qt különben üresen hagyja mögötte a hátteret
+            bar.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, False)
+
+    def mousePressEvent(self, event):
+        window = self.windowHandle()
+        if self.bare and event.button() == Qt.MouseButton.LeftButton and window is not None:
+            window.startSystemMove()
+        super().mousePressEvent(event)
 
 
 class _Tile(QLabel):
@@ -140,3 +164,47 @@ class GlassQuestion(GlassDialog):
             row.addWidget(button)
         lay.addLayout(row)
         self.shade(self.name, self.question)
+
+
+class GlassConfirm(GlassDialog):
+    """A program közös Igen / Nem kérdése (elemek.confirm). Az Esc: nem."""
+    WIDEST = 470
+
+    def __init__(self, parent, title, text, default_yes=False):
+        super().__init__(parent, bare=True)
+        self.setWindowTitle(title)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(*MARGINS)
+        lay.setSpacing(16)
+        lay.setSizeConstraint(QVBoxLayout.SizeConstraint.SetFixedSize)
+        head = QHBoxLayout()
+        head.setSpacing(16)
+        head.addWidget(_Tile("circle-question-mark"), 0, Qt.AlignmentFlag.AlignTop)
+        self.text = QLabel()
+        self.text.setTextFormat(Qt.TextFormat.PlainText)     # a fájlnevek ne érvényesüljenek formázásként
+        self.text.setWordWrap(True)
+        self.text.setText(text)
+        shown = self.text.text()                             # a felület nyelvén
+        if any(len(word) > 40 for word in shown.split()):    # a szóköz nélküli hosszú név is törhető legyen
+            self.text.setText("\n".join(" ".join("\u200b".join(word[n:n + 20] for n in range(0, len(word), 20))
+                                                 if len(word) > 40 else word for word in line.split(" "))
+                                        for line in shown.split("\n")))
+        wide = max(self.text.fontMetrics().horizontalAdvance(line) for line in shown.split("\n")) + 8
+        self.text.setFixedWidth(max(230, min(self.WIDEST, wide)))
+        head.addWidget(self.text, 1, Qt.AlignmentFlag.AlignVCenter)
+        lay.addLayout(head)
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        row.addStretch(1)
+        self.yes, self.no = QPushButton("Igen"), QPushButton("Nem")
+        self.own_look(self.yes, self.no)
+        self.yes.clicked.connect(self.accept)
+        self.no.clicked.connect(self.reject)
+        for button in (self.yes, self.no):
+            button.setMinimumWidth(92)
+            row.addWidget(button)
+        lay.addLayout(row)
+        first = self.yes if default_yes else self.no
+        first.setDefault(True)
+        first.setFocus()
+        self.shade(self.text)

@@ -812,11 +812,9 @@ class MainWindow(QMainWindow):
         cur = self.stack.currentWidget()
         if cur is self.files_page:
             if forward:
-                if self.files_page.pane().future:
-                    self.files_page.pane().forward()
-                else:
+                if not self.files_page.pane().mouse_forward():
                     self._nav_forward()
-            elif not self.files_page.pane().mouse_back():      # a meghajtó gyökerében: az előző oldal
+            elif not self.files_page.pane().mouse_back():      # a meghajtók listájáról: az előző oldal
                 self._nav_back()
             return True
         if cur is getattr(self, "ftp_page", None):
@@ -870,6 +868,8 @@ class MainWindow(QMainWindow):
         self.files_page.apply_thumbs_opt()
         self.files_page.light.refresh()                      # Üvegeffektek: derengés és vízfény
         self.files_page.fx.recheck()
+        self.files_page.traces.tidy(self.files_page.ctrl.settings)
+        self.files_page.sync.refresh()
         for page in self.files_page.panes():
             page.layers.changed()
         idx = self.stack.currentIndex()
@@ -942,6 +942,8 @@ class MainWindow(QMainWindow):
 
     def _keep_theme_colors(self, window):
         """Egy most megnyíló párbeszédablak, menü vagy lenyíló lista a téma eredeti színeivel."""
+        if hasattr(window, "apply_ink"):                    # az üvegablakok (uvegkerdes.GlassDialog) maguk színeznek
+            return
         self._theme_windows.add(window)
         for w in (window, *window.findChildren(QWidget)):
             w.setPalette(self._theme_palette)
@@ -1033,20 +1035,45 @@ class MainWindow(QMainWindow):
             if getattr(svc, "glass", None) is not None:
                 svc.glass.apply(free)
         self.side_line.setVisible(not on)
+        for card in self.home_page.web_cards.values():       # a lapok mögötti kép a téma után
+            card.glass.settle.start()
 
-    def rebuild_drives(self, force=False):
-        """A kiválasztott és éppen csatolt meghajtók gombjai a sávban."""
-        if self._side_moving() and not force:
-            return                                         # húzás közben ne cserélje ki a gombokat
-        wanted = self.ctrl.selected_drive_keys()
-        volumes = self.external_volumes.volumes
-        drives = sidebar_drives(mounted_drives(), wanted, volumes) if wanted or volumes else []
+    def drive_list(self, everything=False) -> list:
+        """A bal sávba választott meghajtók és minden külső; everything: a nem kiválasztott belsők is."""
+        wanted, volumes = self.ctrl.selected_drive_keys(), self.external_volumes.volumes
+        mounted = mounted_drives() if everything or wanted or volumes else []
+        if everything:
+            wanted = {d.key for d in mounted}
+        drives = sidebar_drives(mounted, wanted, volumes)
         keys = {d.key for d in drives}
         drives += [c for c in cloud_drives() if c.key not in keys]   # Google Drive, ha be van kapcsolva
         try:
             drives += ftp_drives()                                     # a csatlakoztatott FTP / SFTP szerverek
         except Exception:                                              # noqa: BLE001
             pass
+        return drives
+
+    def open_any_drive(self, drive):
+        """A fájlkezelő meghajtóválasztójából: olyan meghajtó is lehet, amelyik nincs a bal sávban."""
+        if self.ctrl.locked:
+            return
+        index = next((i for i, d in self.drive_ids.items() if d.key == drive.key), None)
+        if index is not None:                                # csatol, újracsatol vagy megnyit
+            self.select(index)
+        elif drive.external and not drive.usable:
+            self.external_volumes.operate(drive)
+        elif not drive.usable:
+            self.reconnect_drive(drive)
+        else:
+            self.files_page.pane().open_drive(drive)
+            self.stack.setCurrentIndex(self.files_index)
+            self._mark_pane_drive()
+
+    def rebuild_drives(self, force=False):
+        """A kiválasztott és éppen csatolt meghajtók gombjai a sávban."""
+        if self._side_moving() and not force:
+            return                                         # húzás közben ne cserélje ki a gombokat
+        drives = self.drive_list()
         sig = [(d.key, d.label, d.usable, d.device, d.external) for d in drives]
         if sig == self.drive_sig and not force:
             return

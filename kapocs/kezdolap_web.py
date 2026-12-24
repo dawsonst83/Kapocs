@@ -20,6 +20,7 @@ from . import webikonok
 from .konyvjelzok import Bookmarks, BOOKMARKS_KEY
 from .konyvjelzo_sav import BookmarkBar
 from .webszuro import WebAdBlocker
+from .webuveg import WebGlass
 from .weblapok import ColorTabBar, GoogleLogin, fill_tab_width_menu
 from PyQt6.QtGui import QDrag
 
@@ -112,7 +113,7 @@ def _clean(d) -> dict:
                 height=max(200, min(8192, height)), zoom=max(25, min(300, zoom)),
                 refresh=refresh if refresh in dict(REFRESHES) else 0,
                 panel_pct=clamp_panel_pct(d.get("panel_pct", PANEL_PCT_DEFAULT)),
-                adblock=d.get("adblock", True) is not False)
+                adblock=d.get("adblock", True) is not False, glass=d.get("glass") is True)
 
 
 def load_webcards(settings) -> list:
@@ -437,7 +438,19 @@ class WebCard(HCard):
         self.menu_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.menu_btn.setMenu(QMenu(self.menu_btn))
         self.menu_btn.menu().aboutToShow.connect(self._fill_menu)
+        self.glass_btn = QToolButton()
+        self._line_icons.append((self.glass_btn, "droplet"))
+        self.glass_btn.setIcon(lucide_icon("droplet", _icon_color(), 40))
+        self.glass_btn.setIconSize(QSize(16, 16))
+        self.glass_btn.setFixedSize(34, 26)
+        self.glass_btn.setCheckable(True)
+        self.glass_btn.setAccessibleName("Üveg háttér")
+        self.glass_btn.setChecked(self.data.get("glass", False))
+        self.glass_btn.toggled.connect(self.set_glass)
+        head.addWidget(self.glass_btn)
         head.addWidget(self.menu_btn)
+        self.glass = WebGlass(self)
+        self._name_glass()
         navigation = QHBoxLayout()
         navigation.setSpacing(4)
         self.back_btn = self._navigation_button("arrow-left", "Vissza", lambda: self.view.back())
@@ -526,6 +539,7 @@ class WebCard(HCard):
             self.tabs.hide()
             bar.hide()
             self.plus_btn.hide()
+            self.glass_btn.hide()
             for i in range(navigation.count()):
                 widget = navigation.itemAt(i).widget()
                 if widget is not None and widget not in (self.address, self.drive_btn, vpn):
@@ -549,12 +563,12 @@ class WebCard(HCard):
         """Keskeny kártyán a füleké a hely: előbb a Beállítások felirata, aztán a könyvjelzősáv tűnik el."""
         super().resizeEvent(event)
         width = event.size().width()
-        named = width >= 640
+        named = width >= 680
         self.menu_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon if named
                                          else Qt.ToolButtonStyle.ToolButtonIconOnly)
         self.menu_btn.setMinimumWidth(132 if named else 40)
         if self.bookmark_bar is not None:
-            self.bookmark_bar.setVisible(width >= 500)
+            self.bookmark_bar.setVisible(width >= 540)
 
     # --- a nyitott lapok megjegyzése (a VPN-ablaké soha)
     def _tab_url(self, view) -> str:
@@ -734,6 +748,7 @@ class WebCard(HCard):
             self._apply_popups(page)
             page.ad_blocker = WebAdBlocker(page, self._ads_enabled, self._ad_blocked)
         page.recommendedStateChanged.connect(self._background_state)
+        self.glass.attach(page)
         view.setZoomFactor(self.data["zoom"] / 100)
         view.setProperty("tab_color", self.tabs.tabBar().next_color())
         self.tabs.addTab(view, "Új lap")
@@ -814,6 +829,16 @@ class WebCard(HCard):
         for index in range(self.tabs.count()):
             self.tabs.widget(index).page().ad_blocker.sync()
         self.reload()
+
+    def set_glass(self, on):
+        """A weblap fehér háttere helyett üveg; kártyánként kapcsolható, a lap nem töltődik újra."""
+        self._set(glass=bool(on))
+        self._name_glass()
+        self.glass.refresh()
+
+    def _name_glass(self):
+        self.glass_btn.setToolTip("Üveg háttér: bekapcsolva. Kattintásra az oldal eredeti színei jönnek vissza."
+                                  if self.data.get("glass") else "Üveg háttér a weblap mögé (most kikapcsolva)")
 
     def _background_state(self, state):
         page = self.sender()

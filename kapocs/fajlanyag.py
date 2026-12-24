@@ -21,6 +21,7 @@ SNOWY = 30 * DAY
 NEW = 600                                      # eddig számít újnak vagy frissen megnyitottnak
 REACH = 230                                    # az egér fénye eddig ér el
 FALL = .9                                      # a cseppek és a hó távozása másodpercben
+SHALLOW = .16                                  # a lötyögő folyadék szintje, ha a Telítettség hatás nem mér
 CALM = 12                                      # ennyi mozdulatlan másodperc után a lassú mozgások is megállnak
 MEDIA = ("image", "film")
 PALE, DEEP = QColor(226, 250, 255), QColor(18, 82, 112)      # a rajzolat színe sötét és világos üvegen
@@ -212,11 +213,12 @@ class GlassMaterial:
 
     # --- az ikon mögött
     def behind(self, p, icon, box, media, cell):
-        if not self.on("fCast"):
+        sway = self.glass.motion.shadow_sway(cell)
+        if not self.on("fCast") and not sway:
             return
-        way = self.shade_way(QPointF(box.center()))
+        way = self.shade_way(QPointF(box.center())) + QPointF(.9 * sway, 0)
         p.save()
-        p.setOpacity(p.opacity() * .1)                        # több halvány réteg: lágy szélű árnyék
+        p.setOpacity(p.opacity() * (.1 if self.on("fCast") else min(.1, abs(sway) * .3)))                        # több halvány réteg: lágy szélű árnyék
         reach = box.width() * .13
         if media:
             p.setPen(Qt.PenStyle.NoPen)
@@ -277,14 +279,15 @@ class GlassMaterial:
         q.fillRect(QRectF(0, 0, w, h), dark)
 
     def _folder(self, p, info, icon, box, ratio):
-        aqua, volume = self.on("fAqua"), self.on("fVol")
+        aqua, volume, sway = self.on("fAqua"), self.on("fVol"), self.glass.motion.on("fSlosh")
         found = self.glass.contents(info.path) if aqua or volume else None
-        if not found:
-            return
-        if aqua and found[2]:
+        if aqua and found and found[2]:
             self._put(p, self.layer("aqua", icon, box, ratio, self._water), box)
-        if volume and found[3]:
-            high = round(level(found[3]) * 24) / 24
+        high = round(level(found[3]) * 24) / 24 if volume and found and found[3] else SHALLOW if sway and not volume else 0
+        tilt = self.glass.motion.tilt(info.path) if sway and high else 0.0
+        if tilt:                                             # mozgás közben minden képkockán más
+            self.glass.motion._inside(p, icon, box, False, lambda q, w, h: self._liquid(q, w, h, high, tilt))
+        elif high:
             self._put(p, self.layer(("vol", high), icon, box, ratio, lambda q, w, h: self._liquid(q, w, h, high)), box)
 
     @staticmethod
@@ -308,11 +311,15 @@ class GlassMaterial:
             q.drawEllipse(QPointF(w * x, h * y), w * r, w * r)
 
     @staticmethod
-    def _liquid(q, w, h, high):
+    def _liquid(q, w, h, high, tilt=0.0):
+        """tilt: a felszín dőlése, a bal széle ennyivel van följebb (az ikon magasságának arányában)."""
         top = h * (.86 - .5 * high)
-        wave = QPainterPath(QPointF(0, top))
-        wave.cubicTo(w * .25, top - h * .035, w * .3, top + h * .035, w * .5, top)
-        wave.cubicTo(w * .7, top - h * .035, w * .75, top + h * .035, w, top)
+
+        def at(x, wave):
+            return QPointF(w * x, top + h * (wave * (1 + 3 * abs(tilt)) - tilt * (.5 - x) * 2))
+        wave = QPainterPath(at(0, 0))
+        wave.cubicTo(at(.25, -.035), at(.3, .035), at(.5, 0))
+        wave.cubicTo(at(.7, -.035), at(.75, .035), at(1, 0))
         body = QPainterPath(wave)
         body.lineTo(w, h)
         body.lineTo(0, h)

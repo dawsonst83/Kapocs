@@ -219,7 +219,7 @@ class SettingsDialog(QDialog):
         self.side_expand = QCheckBox("Kicsúszó bal sáv: egérrávitelre a nevek is látszanak")
         self.side_expand.setChecked(ctrl.opt("side_expand", True))
         v.addWidget(self.side_expand)
-        self.files_tree = QCheckBox("Kicsúszó mappafa jobbra a fájlkezelőben")
+        self.files_tree = QCheckBox("Kicsúszó mappafa a fájlkezelő szélén, két panelnél mindkettőnél")
         self.files_tree.setChecked(ctrl.opt("files_tree", True))
         v.addWidget(self.files_tree)
         self.close_to_tray = QCheckBox("A bezárás gomb a tálcára tegye (ne lépjen ki)")
@@ -978,6 +978,21 @@ class SettingsDialog(QDialog):
         ghint.setStyleSheet("color: palette(placeholder-text);")
         v.addWidget(ghint)
         t.addWidget(box)
+        box = QGroupBox("Kuka a fájlkezelőben")
+        v = QVBoxLayout(box)
+        self.files_bin = QCheckBox("A Kuka megjelenítése a fájlok fölött")
+        self.files_bin.setChecked(ctrl.opt("trash_preview", True))
+        v.addWidget(self.files_bin)
+        row = QHBoxLayout()
+        bin_hint = QLabel("Ha zavar, ahol van, a fájlkezelőben egérrel máshová húzhatod. A helyét megjegyzi.")
+        bin_hint.setWordWrap(True)
+        bin_hint.setStyleSheet("color: palette(placeholder-text);")
+        row.addWidget(bin_hint, 1)
+        self.bin_home = QPushButton("Vissza az alaphelyére")
+        self.bin_home.clicked.connect(lambda: ctrl.window.files_page.bin.reset_place())
+        row.addWidget(self.bin_home)
+        v.addLayout(row)
+        t.addWidget(box)
         box = QGroupBox("Törlés a fájlkezelőben")
         v = QVBoxLayout(box)
         self.files_trash = QCheckBox("A Del gomb a kukába tegye (kikapcsolva: végleges törlés, rákérdezéssel)")
@@ -1030,7 +1045,7 @@ class SettingsDialog(QDialog):
         self.page_pane.toggled.connect(lambda _on: (self._show_page(), self._shade_timer.start()))
         self._show_page()
         row = QHBoxLayout()
-        self.glass_break = QCheckBox("Üvegtörés, amikor fájlt vagy mappát törölsz")
+        self.glass_break = QCheckBox("Végleges törléskor a fájl porrá válik, és elfújja a szél")
         self.glass_break.setChecked(ctrl.opt("glass_break", True))
         row.addWidget(self.glass_break)
         row.addStretch(1)
@@ -1047,10 +1062,18 @@ class SettingsDialog(QDialog):
         self._demo_saved, self._demo_panel, self._demo_effect = None, None, None
         self.rejected.connect(self._end_demo)
         v.addLayout(row)
-        self.glass_break_sound = QCheckBox("   Üvegcsörömpölés hozzá")
+        self.move_dust = QCheckBox("Áthelyezéskor, másoláskor és csomagoláskor a fájl porból áll össze")
+        self.move_dust.setChecked(ctrl.opt("move_dust", True))
+        v.addWidget(self.move_dust)
+        self.glass_break_sound = QCheckBox("   Szél hangja hozzá")
         self.glass_break_sound.setChecked(ctrl.opt("glass_break_sound", True))
-        self.glass_break_sound.setEnabled(self.glass_break.isChecked())
-        self.glass_break.toggled.connect(self.glass_break_sound.setEnabled)
+
+        def sound_on(_on=False):
+            self.glass_break_sound.setEnabled(self.glass_break.isChecked() or self.move_dust.isChecked())
+        for check in (self.glass_break, self.move_dust):
+            check.toggled.connect(sound_on)
+        sound_on()
+        self.move_dust.toggled.connect(self._sync_pack)
         v.addWidget(self.glass_break_sound)
         self._archive_controls(v)
         t.addWidget(box)
@@ -1471,6 +1494,13 @@ class SettingsDialog(QDialog):
         set_pane_clear(saved[4])
         for b in (self.copy_try, self.move_try, self.break_try, *self.archive_tries):
             b.setEnabled(True)
+        self._sync_pack()
+
+    def _sync_pack(self, _on=False):
+        """A porhatás mellett a becsomagolásnak nincs külön animációja."""
+        dust = getattr(self, "move_dust", None)
+        for widget in (self.archive_checks["pack_glass"], self.archive_tries[0]):
+            widget.setEnabled(dust is None or not dust.isChecked())
 
     def _archive_controls(self, v):
         self.archive_checks = {}
@@ -1488,6 +1518,7 @@ class SettingsDialog(QDialog):
             self.archive_tries.append(button)
             row.addWidget(button)
             v.addLayout(row)
+        self._sync_pack()
 
     def _save_archive_controls(self):
         for key, check in self.archive_checks.items():
@@ -1506,10 +1537,10 @@ class SettingsDialog(QDialog):
         self._demo_panel.closed.connect(self._end_demo)
 
     def _try_glass_break(self):
-        from .uvegtores import Kep, Uvegtores
+        from .szelfujas import Kep, Szelfujas
         window = self.window()
         self._start_demo()
-        self._demo_effect = Uvegtores.play(window, [Kep.sample(window, self.mapTo(window, self.rect().center()))],
+        self._demo_effect = Szelfujas.play(window, [Kep.sample(window, self.mapTo(window, self.rect().center()))],
                                            self.glass_break_sound.isChecked())
         if self._demo_effect is None:
             self._end_demo()
@@ -1732,10 +1763,12 @@ class SettingsDialog(QDialog):
         st.setValue("glass/classic_intro", self.classic_intro.isChecked())
         st.setValue("opt/intro", self.intro.isChecked())
         st.setValue("opt/intro_sound", self.intro_sound.isChecked())
+        st.setValue("opt/trash_preview", self.files_bin.isChecked())
         from . import kenyelem
         kenyelem.save_options(self, st)
         self._save_archive_controls()
         st.setValue("opt/glass_break", self.glass_break.isChecked())
+        st.setValue("opt/move_dust", self.move_dust.isChecked())
         st.setValue("opt/glass_break_sound", self.glass_break_sound.isChecked())
         st.setValue(TEXT_KEY, self.ink["text"])
         st.setValue(ICON_KEY, self.ink["icon"])

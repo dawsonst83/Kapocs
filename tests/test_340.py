@@ -10,7 +10,7 @@ def test_switches(app, tmp_path):
     ctrl = SimpleNamespace(settings=st, opt=lambda k,d: st.value("opt/"+k,d,type=bool))
     form = SimpleNamespace(ctrl=ctrl, saved_glass={})
     first = controls(form)
-    assert len(form.comfort) == 10 and all(c.isChecked() for c in form.comfort.values())
+    assert len(form.comfort) == 9 and all(c.isChecked() for c in form.comfort.values())
     for check in form.comfort.values():
         check.setChecked(False)
     save_options(form, st)
@@ -79,7 +79,7 @@ def test_folder_tools(shared_ctrl, app, tmp_path):
     from kapocs.beallitasok import SettingsDialog
     ctrl = shared_ctrl
     form = SettingsDialog(ctrl)
-    assert len(form.comfort) == 10
+    assert len(form.comfort) == 9
     form.reject()
     page = ctrl.window.files_page
     path = tmp_path/"Folder"

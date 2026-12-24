@@ -10,7 +10,7 @@ import html
 
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
-from .uvegtores import freed_text, list_break
+from .szelfujas import freed_text, list_break
 from .fajlkezelo import FileOps, HuFileModel, filter_names, IconNameDelegate, ask_name, move_to_trash  # noqa: F401
 from .utkozes import FolderDrop, ask_transfer, transfer
 from .atvitel import TransferPanel

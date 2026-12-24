@@ -1,18 +1,20 @@
 """Fájlkezelési segédeszközök, kizárólag munkamenetben tárolt visszavonással."""
 import os
 import stat
+import threading
 from itertools import islice
 from collections import deque
-from PyQt6.QtCore import (Qt, QObject, QUrl, QSize, QFile, QTimer, QStandardPaths, QThreadPool,
+from PyQt6.QtCore import (Qt, QObject, QUrl, QFile, QTimer, QThreadPool,
                           pyqtSignal, QMimeData, QRect)
 from PyQt6.QtGui import (QColor, QIcon, QImageReader, QPixmap, QPainter, QPen, QShortcut,
-                         QKeySequence, QDesktopServices, QLinearGradient)
-from PyQt6.QtWidgets import (QDialog, QLabel, QVBoxLayout, QHBoxLayout, QPushButton, QListWidget,
-    QListWidgetItem, QPlainTextEdit, QColorDialog, QMessageBox, QMenu)
+                         QKeySequence, QLinearGradient)
+from PyQt6.QtWidgets import (QDialog, QLabel, QVBoxLayout, QHBoxLayout, QListWidget, QPushButton, QSlider,
+    QWidget, QPlainTextEdit, QColorDialog, QMessageBox, QMenu)
+from . import kuka
 from .fajlfenyek import remember_tint
 from .fajlikonok import folder_icon, document_icon, COLORS
 from .elokep import kind_of, _read_scaled
-from .elemek import confirm
+from .elemek import center_over, confirm
 
 
 def stamp(path):
@@ -155,10 +157,14 @@ def bin_icon(names):
 
 class FileTools(QObject):
     finished = pyqtSignal(int, str, object)
+    bins_read = pyqtSignal(object)
 
     def __init__(self, page, button):
         super().__init__(page)
         self.page, self.button = page, button
+        self.bins = []                         # a többi meghajtó kukája: [(meghajtó, mappa, elemek)]
+        self.reading = self.again = False
+        self.bins_read.connect(self._bins_ready)
         self.st = page.ctrl.settings
         self.stack = deque(maxlen=20)
         self.recent = set()
@@ -272,6 +278,8 @@ class FileTools(QObject):
                     back.setdefault(os.path.dirname(entry[1]), {})[entry[2]] = os.path.basename(entry[1])
                 else:
                     undo(entry)
+                    if entry[0] == "rename" and hasattr(self.page, "traces"):
+                        self.page.traces.renamed([(entry[2], entry[1])])
                 batch.pop()
             for folder, names in back.items():
                 self.returning.update(os.path.join(folder, name) for name in names.values())
@@ -283,74 +291,75 @@ class FileTools(QObject):
             self.refresh_bin()
 
     def contents(self):
-        base = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.GenericDataLocation)
+        """Minden meghajtó kukájának elemei; a saját mappáé mindig friss, a többié az utolsó olvasás szerinti."""
         names = {p for p in self.recent if os.path.lexists(p)}
-        try:
-            with os.scandir(os.path.join(base,"Trash","files")) as it:
-                names.update(e.path for e in islice(it, 100))
-        except OSError:
-            pass
-        return sorted(names)
+        names.update(kuka.contents(kuka.home_trash()))
+        for _drive, _folder, files in self.bins:
+            names.update(p for p in files if os.path.lexists(p))
+        return sorted(names, key=lambda p: (os.path.basename(p).lower(), p))
+
+    def drive_of(self, path) -> str:
+        """Melyik meghajtó kukájában van az elem."""
+        for drive, folder in [(kuka.HOME, kuka.home_trash())] + [row[:2] for row in self.bins]:
+            if path.startswith(os.path.join(folder, "files") + os.sep):
+                return drive
+        return ""
 
     def refresh_bin(self):
         if self.enabled["trash_preview"]:
-            files = self.contents()
-            self.button.setIcon(bin_icon(files))
-            self.button.set_count(len(files))
+            self._show_count()
+            self._read_bins()
 
-    def show_bin(self):
+    def _show_count(self):
         files = self.contents()
         self.button.setIcon(bin_icon(files))
         self.button.set_count(len(files))
-        dialog = self.bin_dialog(files)
+
+    def _read_bins(self):
+        """A többi meghajtó kukája háttérszálon: egy alvó lemez felpörgése ne állítsa meg az ablakot."""
+        if self.reading:
+            self.again = True
+            return
+        self.reading, self.again = True, False
+
+        def work():
+            rows = []
+            try:
+                rows = [(drive, folder, kuka.contents(folder)) for drive, folder in kuka.trashes()[1:]]
+            finally:
+                try:
+                    self.bins_read.emit(rows)
+                except RuntimeError:                         # közben bezárták a programot
+                    pass
+        threading.Thread(target=work, daemon=True).start()
+
+    def _bins_ready(self, rows):
+        self.reading, self.bins = False, rows
+        self.button.watch([os.path.join(folder, "files") for _drive, folder, _files in rows])
+        if self.enabled["trash_preview"]:
+            self._show_count()
+        if self.again:
+            self._read_bins()
+
+    def show_bin(self):
+        self._show_count()
+        dialog = self.bin_dialog(self.contents())
+        center_over(dialog, self.page)
         dialog.exec()
         dialog.deleteLater()
 
     def bin_dialog(self, files):
-        """A Kuka üvegablaka, a másoláséval egyező kinézettel."""
-        from .uvegkerdes import GlassDialog, MARGINS
-        dialog = GlassDialog(self.page)
-        dialog.setWindowTitle("Kuka • Előnézet")
-        dialog.resize(560, 460)
-        layout = QVBoxLayout(dialog)
-        layout.setContentsMargins(*MARGINS)
-        layout.setSpacing(12)
-        title = QLabel("Kuka")
-        title.setObjectName("glassTitle")
-        layout.addWidget(title)
-        listing = QListWidget()
-        listing.setMouseTracking(True)
-        listing.setIconSize(QSize(44,44))
-        for path in files:
-            icon = folder_icon() if os.path.isdir(path) else document_icon(path.rpartition(".")[2])
-            QListWidgetItem(icon, os.path.basename(path), listing)
-        layout.addWidget(listing, 1)
-        labels = [title]
-        if not files:                                # üres lista helyett nagy üvegkuka középen
-            listing.hide()
-            picture = QLabel()
-            picture.setPixmap(bin_icon(files).pixmap(QSize(128, 128)))
-            picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            empty = QLabel("Nincs megjeleníthető elem.")
-            empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            layout.addStretch(1)
-            layout.addWidget(picture)
-            layout.addWidget(empty)
-            layout.addStretch(1)
-            labels.append(empty)
-        row = QHBoxLayout()
-        row.addStretch(1)
-        btn = QPushButton("Teljes kuka megnyitása")
-        btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("trash:/")))
-        close = QPushButton("Bezárás")
-        close.setDefault(True)
-        close.clicked.connect(dialog.reject)
-        row.addWidget(btn)
-        row.addWidget(close)
-        layout.addLayout(row)
-        dialog.own_look(btn, close)
-        dialog.shade(*labels)
-        return dialog
+        from .kukaablak import BinDialog
+        return BinDialog(self, files)
+
+    def bin_changed(self):
+        """A Kuka ablakában visszaállított vagy törölt elemeket a Ctrl+Z már ne kínálja fel."""
+        for batch in list(self.stack):
+            batch[:] = [entry for entry in batch if entry[0] != "trash" or os.path.lexists(entry[2])]
+            if not batch:
+                self.stack.remove(batch)
+        self.recent.difference_update([path for path in self.recent if not os.path.lexists(path)])
+        self.refresh_bin()
 
     def preview(self):
         for view in (self.page.results.icons, self.page.results.tree):
@@ -369,10 +378,76 @@ def pdf_available():
         return False
 
 
-def quicklook(parent, path):
+def _clock(ms) -> str:
+    s = max(0, ms) // 1000
+    return f"{s // 3600}:{s // 60 % 60:02}:{s % 60:02}" if s >= 3600 else f"{s // 60}:{s % 60:02}"
+
+
+class PlayerBar(QWidget):
+    """A gyorsnézet lejátszójának kezelősora: lejátszás / szünet, tekerés, idő, és ha nem megy, az oka."""
+
+    def __init__(self, player, parent=None):
+        super().__init__(parent)
+        self.player = player
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.button = QPushButton("Szünet")
+        self.button.setAutoDefault(False)
+        self.button.setProperty("keepColor", True)          # az üveg ikonstílus betűje a sötét háttéren nem látszana
+        self.button.clicked.connect(self.toggle)
+        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider.setPageStep(10000)
+        self.slider.setSingleStep(5000)
+        self.slider.valueChanged.connect(self._seek)
+        self.time = QLabel()
+        row.addWidget(self.button)
+        row.addWidget(self.slider, 1)
+        row.addWidget(self.time)
+        player.durationChanged.connect(lambda _ms: self._show())
+        player.positionChanged.connect(lambda _ms: self._show())
+        player.playbackStateChanged.connect(lambda _state: self._show())
+        player.errorOccurred.connect(self._failed)
+        self._show()
+
+    def playing(self) -> bool:
+        return self.player.playbackState() == self.player.PlaybackState.PlayingState
+
+    def toggle(self):
+        self.player.pause() if self.playing() else self.player.play()
+
+    def _seek(self, value):
+        self.player.setPosition(value)
+
+    def _show(self):
+        self.button.setText("Szünet" if self.playing() else "Lejátszás")
+        self.time.setText(f"{_clock(self.player.position())} / {_clock(self.player.duration())}")
+        if not self.slider.isSliderDown():
+            self.slider.blockSignals(True)                   # a saját mozgása ne tekerjen
+            self.slider.setRange(0, max(0, self.player.duration()))
+            self.slider.setValue(self.player.position())
+            self.slider.blockSignals(False)
+
+    def _failed(self, _error, text):
+        self.time.setText(f"⚠ Nem játszható le: {text}")
+
+
+def quicklook(parent, path, title=""):
+    d = quicklook_dialog(parent, path, title)
+    d.exec()
+    if d.player:
+        d.player.stop()
+    d.deleteLater()
+
+
+def quicklook_dialog(parent, path, title=""):
+    """title: a kukában lévő fájl eredeti neve."""
     import subprocess
     d = QDialog(parent)
-    d.setWindowTitle(os.path.basename(path))
+    d.setWindowTitle(title or os.path.basename(path))
+    d.setObjectName("quicklook")                             # saját sötét háttér: az oldal betűszíne ide is öröklődne
+    d.setStyleSheet("QDialog#quicklook { background: #14191F; } QDialog#quicklook QLabel { color: #F2F6FA; }"
+                    "QDialog#quicklook QPushButton { color: #F2F6FA; background: #2B3642; border: 1px solid #62788C;"
+                    " border-radius: 12px; padding: 5px 16px; } QDialog#quicklook QPushButton:hover { background: #3B4A5A; }")
     d.resize(820, 560)
     layout = QVBoxLayout(d)
     for key in ("Space", "Esc"):
@@ -429,6 +504,7 @@ def quicklook(parent, path):
             player.setVideoOutput(widget)
             player.setAudioOutput(QAudioOutput(player))
             player.setSource(QUrl.fromLocalFile(path))
+            d.bar = PlayerBar(player)
             player.play()
         else:
             with open(path, "rb") as stream:
@@ -441,8 +517,8 @@ def quicklook(parent, path):
     except (ImportError, ValueError, OSError, subprocess.SubprocessError) as exc:
         widget = QLabel(str(exc))
         widget.setTextFormat(Qt.TextFormat.PlainText)
-    layout.addWidget(widget)
-    d.exec()
+    layout.addWidget(widget, 1)
     if player:
-        player.stop()
-    d.deleteLater()
+        layout.addWidget(d.bar)
+    d.player = player
+    return d

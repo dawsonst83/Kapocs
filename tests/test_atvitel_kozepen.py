@@ -38,13 +38,14 @@ def test_a_kerdesek_is_az_oldal_kozepen(shared_ctrl, app, tmp_path):
     from PyQt6.QtWidgets import QApplication, QMessageBox
     from kapocs.elemek import confirm
     from kapocs.utkozes import transfer
+    from kapocs.uvegkerdes import GlassConfirm
     w = shared_ctrl.window
     w.select(w.ftp_index)
     app.processEvents()
     page, off = w.ftp_page, []                                    # a look() mindig a mostani oldalt nézi
 
     def look():
-        box = next(x for x in QApplication.topLevelWidgets() if isinstance(x, QMessageBox) and x.isVisible())
+        box = next(x for x in QApplication.topLevelWidgets() if isinstance(x, (QMessageBox, GlassConfirm)) and x.isVisible())
         area = QRect(page.mapToGlobal(QPoint(0, 0)), page.size())
         off.append((box.geometry().center() - area.center()).manhattanLength())
         QTest.keyClick(box, Qt.Key.Key_Escape)

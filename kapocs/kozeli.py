@@ -47,6 +47,18 @@ class PinRequest:
         self.retry, self.value, self.event = retry, None, threading.Event()
 
 
+def show_inside(window, path):
+    """A fájl (vagy mappa) helye a Kapocsban. A rendszer fájlkezelője csak akkor nyílik meg, ha ez nem lehetséges."""
+    if window is not None and hasattr(window, "show_in_files"):
+        if window.show_in_files(path):
+            return
+        folder = path if os.path.isdir(path) else os.path.dirname(path)
+        if os.path.isdir(folder) and not window.ctrl.locked:       # nem meghajtón van: saját gyökérrel nyílik meg
+            window.open_folder(folder, reveal=path if path != folder else "")
+            return
+    open_file(path if os.path.isdir(path) else os.path.dirname(path))
+
+
 class LocalCard(QFrame):
     """Egy közeli küldés vagy fogadás kártyája. Küldésnél ez az LSSendJob eseménykezelője is."""
     sig_progress = pyqtSignal(object, object)
@@ -73,8 +85,8 @@ class LocalCard(QFrame):
         title.setTextFormat(Qt.TextFormat.RichText)
         head.addWidget(title, 1)
         self.open_btn = QPushButton("Mappa megnyitása")
-        self.open_btn.clicked.connect(
-            lambda: open_file(self.dest))
+        self.open_btn.setToolTip("A Kapocs fájlkezelőjében, az érkezett fájl kijelölve")
+        self.open_btn.clicked.connect(self.open_folder)
         self.open_btn.hide()
         self.close_btn = QPushButton("Mégse")
         self.close_btn.clicked.connect(self.remove)
@@ -172,6 +184,11 @@ class LocalCard(QFrame):
             if msg != "Megszakítva.":                # amit a felhasználó állított le, arról nem szól
                 self.ctrl.notify("A fájlküldés nem sikerült" if self.mode == "send"
                                  else "A fájl fogadása nem sikerült", msg)
+
+    def open_folder(self):
+        """Az érkezett fájl a Kapocs fájlkezelőjében, kijelölve; ha már nincs meg, a mappája."""
+        first = next((p for p in self.results if os.path.exists(p)), self.dest)
+        show_inside(getattr(self.ctrl, "window", None), first)
 
     def running(self) -> bool:
         return not self.ended

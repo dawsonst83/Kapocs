@@ -790,6 +790,9 @@ class ArchiveEffects(QObject):
         ctrl = page.ctrl
         if not job or not hasattr(ctrl, "opt"):
             return
+        from .porszallas import alone
+        if not job[0] and hasattr(page, "dust") and alone(ctrl):
+            return                                           # az archívum porból áll össze (porszallas.py)
         key = "unpack_glass" if job[0] else "pack_glass"
         if ctrl.opt(key, True):
             self.panel = ArchivePanel(page, *job[:3], source_info=job[3] if len(job)>3 else ("", True, 0), may_show=lambda: not getattr(ctrl, "locked", False))

@@ -13,7 +13,6 @@ OPTIONS = {
     "clip_history": "Vágólap-előzmények (Ctrl+Shift+V, csak memóriában)",
     "file_undo": "Fájlműveletek visszavonása (Ctrl+Z)",
     "tray_progress": "Letöltési folyamat a tálcaikonon",
-    "trash_preview": "Üvegkuka a fájlkezelőben, tartalom-előnézettel",
     "glass_profiles": "Saját üvegtémák mentése és betöltése",
     "restore_session": "Újraindításkor a mappák és lapok visszaállítása",
 }

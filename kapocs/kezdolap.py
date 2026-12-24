@@ -32,6 +32,7 @@ from .kezdolap_halozat import NetworkCard
 from .kezdolap_gpu import GpuDetails, HardwareDetails
 from .rendszer import fmt_uptime, system_uptime
 from .kezdolap_mentes import BackupStatusCard
+from . import frissitesablak
 from .folyamatok import ProcessSampler, LoadWatcher  # noqa: F401
 from PyQt6.QtWidgets import QBoxLayout  # noqa: E402
 
@@ -537,7 +538,10 @@ class HomePage(QWidget):
         self.c_devs.lay.addStretch(1)
 
         # rendszerfrissítések kártya (a csomagok listájával)
-        self.c_upd = HCard("Rendszerfrissítések", "download")
+        self.updates_window = None                   # a jobb oldalon megnyíló ablak (show_updates)
+        self.c_upd = ClickCard("Rendszerfrissítések", "download")
+        self.c_upd.setToolTip("Kattints: megnyitás jobb oldalt, külön füllel")
+        self.c_upd.clicked.connect(self.show_updates)
         self.upd_status = self._muted("Ellenőrzés…")
         self.upd_status.setWordWrap(True)
         self.c_upd.lay.addWidget(self.upd_status)
@@ -548,6 +552,7 @@ class HomePage(QWidget):
         self.upd_list.setIconSize(QSize(16, 16))
         self.upd_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
         self.upd_list.hide()
+        self.upd_list.itemClicked.connect(lambda _item: self.show_updates())
         self.c_upd.lay.addWidget(self.upd_list, 1)
         brow = QHBoxLayout()
         self.upd_go = QPushButton("Frissítés terminálban")
@@ -559,6 +564,7 @@ class HomePage(QWidget):
         brow.addWidget(again)
         brow.addStretch(1)
         self.c_upd.lay.addLayout(brow)
+        self.c_upd.upd_status, self.c_upd.upd_list, self.c_upd.upd_go = self.upd_status, self.upd_list, self.upd_go
 
         # tisztítás kártya (a mérést a főablak Cleaner-e adja: attach_cleaner)
         self.cleaner = None
@@ -1311,10 +1317,12 @@ class HomePage(QWidget):
         if data[0] == "active":
             m.addAction("Megnyitás a saját oldalán", lambda: self._open_data(data))
         else:
+            from .kozeli import show_inside
             path, t = data[1], data[2]
             m.addAction("Megnyitás", lambda: self._open_data(data))
             m.addAction("Mappa megnyitása",
-                        lambda: open_file(os.path.dirname(path) or save_dir()))
+                        lambda: show_inside(self.window(), path if os.path.exists(path)
+                                            else os.path.dirname(path) or save_dir()))
             m.addSeparator()
             m.addAction("Eltávolítás a listából", lambda: remove_history(t))
             m.addAction("Lista törlése…", self._clear_hist)
@@ -1686,37 +1694,29 @@ class HomePage(QWidget):
         self.upd_busy = True
         threading.Thread(target=lambda: self.upd_bridge.emit(*check_updates()), daemon=True).start()
 
-    def _fill_update_card(self, pkgs, err):
-        self.upd_list.clear()
-        if err and not pkgs:
-            self.c_upd.side.setText("")
-            self.upd_status.setText(f"⚠ {err}")
-        elif pkgs:
-            self.c_upd.side.setText(f"{len(pkgs)} db")
-            self.upd_status.setText("Ezekhez van újabb verzió:")
-            for line in pkgs:
-                if line.startswith("flatpak: "):
-                    text, icon = line[9:] + "   (Flatpak)", "layout-grid"
-                else:
-                    parts = line.split()
-                    text = (f"{parts[0]}   {parts[1]} → {parts[-1]}"
-                            if len(parts) >= 4 and parts[2] == "->" else line)
-                    icon = "download"
-                self.upd_list.addItem(QListWidgetItem(lucide_icon(icon, "#C0571F", 32), text))
-        else:
-            self.c_upd.side.setText("")
-            self.upd_status.setText("✓ A rendszer naprakész.")
-        self.upd_list.setVisible(bool(pkgs))
-        self.upd_go.setVisible(bool(pkgs))
+    def _update_views(self) -> list:
+        """A Kezdőlap kártyája és a jobb oldali ablak: ugyanazt mutatják."""
+        return [self.c_upd] + ([self.updates_window] if self.updates_window is not None else [])
+
+    def _update_state(self, text):
+        for view in self._update_views():
+            view.upd_status.setText(text)
 
     def _recheck(self):
-        self.upd_status.setText("Ellenőrzés…")
+        self._update_state("Ellenőrzés…")
         self.upd.setText("· frissítések ellenőrzése…")
         self.check_updates()
 
     def run_update(self):
-        if open_terminal(update_command()):
-            self.upd_status.setText("A frissítés a terminálban fut. Utána a lista magától frissül.")
+        if self.ctrl.locked:
+            return
+        window, mark = self.window(), frissitesablak.TERMINAL["target"]
+        if hasattr(window, "desktop_content_row"):               # jobb oldalt, saját füllel
+            from .desktop.programablak import arm_quick_launch
+            if arm_quick_launch(window, frissitesablak.TERMINAL):
+                return                                           # már fut: a meglévőt hozta elő
+        if open_terminal(update_command(), mark):
+            self._update_state("A frissítés a terminálban fut. Utána a lista magától frissül.")
             QTimer.singleShot(5 * 60 * 1000, self.check_updates)
         else:
             QMessageBox.warning(self.window(), APP_NAME,
@@ -1725,7 +1725,8 @@ class HomePage(QWidget):
     def _updates_done(self, pkgs, err):
         self.upd_busy = False
         self.updates, self.upd_err = pkgs, err
-        self._fill_update_card(pkgs, err)
+        for view in self._update_views():
+            frissitesablak.fill_updates(view, pkgs, err)
         if err and not pkgs:
             self._set_upd_warn(False)
             self.upd.setText("· frissítések: nem sikerült ellenőrizni")
@@ -1820,13 +1821,35 @@ class HomePage(QWidget):
                 self.app_upd.setText("· új Kapocs telepítése…")
 
     def show_updates(self):
-        """A dátum melletti feliratra kattintva: a Frissítések kártyára ugrik."""
+        """A dátum melletti feliratra vagy a Rendszerfrissítések kártyára kattintva: a lista jobb oldalt,
+        a megnyitott programok helyén nyílik meg, saját füllel."""
+        window = self.window()
+        if self.ctrl.locked:
+            return
+        view = self.updates_window
+        if view is None or not view.isVisible():
+            if view is not None:                 # az újra megmutatott ablakot a KWin már nem ismerné fel a címéről
+                view.deleteLater()
+            view = self.updates_window = frissitesablak.UpdatesWindow(self)
         if self.updates is None:
             self._recheck()
-        self.c_upd.setFocus()
-        sa = self.findChild(QScrollArea)
-        if sa is not None:
-            sa.ensureWidgetVisible(self.c_upd)
+        else:
+            frissitesablak.fill_updates(view, self.updates, self.upd_err)
+            if self.upd_busy:                        # az eddigi lista az új eredményig is látszik
+                view.upd_status.setText("Ellenőrzés…")
+        from .desktop.programablak import dock_own_window
+        docked = dock_own_window(window, view, frissitesablak.WINDOW)
+        if view.isVisible():
+            if not docked:
+                view.showNormal()
+                view.raise_()
+                view.activateWindow()
+            return
+        view.set_docked(docked)
+        if not docked:
+            center_over(view, self)
+            view.resize(view.sizeHint())             # a középre igazítás a tartalomhoz zsugorítja
+        view.show()
 
     # --- lemezek egészsége (NVMe SMART, UDisks2-n át)
     def check_health(self):

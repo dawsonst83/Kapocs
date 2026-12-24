@@ -917,8 +917,13 @@ class Controller:
         return bool(self.downloads.active() or self._other_work_active())
 
     def _other_work_active(self) -> bool:
-        return bool(self._busy_cards() or self._file_ops_busy()
+        return bool(self._busy_cards() or self._file_ops_busy() or self._unsaved_text()
                     or getattr(self.window, "vpn_process", None))
+
+    def _unsaved_text(self) -> str:
+        """A fájlkezelő előnézetében módosított, még nem mentett fájl neve."""
+        preview = getattr(self.window.files_page, "preview", None)
+        return preview.unsaved() if preview is not None else ""
 
     def _file_ops_busy(self) -> bool:
         """Fut vagy sorban áll-e másolás a fájlkezelőben vagy az FTP / NAS oldalon."""
@@ -1171,6 +1176,11 @@ class Controller:
         warning = ("Aktív vagy várakozó letöltések vannak. Biztosan újraindítod a Kapocsot?\n"
                    "A Kapocs menti a letöltések állapotát. A folytatható letöltések újraindítás után "
                    "folytatódnak, másokat esetleg újra kell indítanod.")
+        if self._unsaved_text():
+            self._notify("A Kapocs most nem indítható újra",
+                         f"Előbb mentsd vagy vesd el az előnézetben módosított szöveget: {self._unsaved_text()}",
+                         self.app_icon, 6000)
+            return
         note = "A beállításaid megmaradnak. A megnyitott weboldalakon a nem mentett adatok elveszhetnek."
         question = warning if warned else "Újraindítod a Kapocs alkalmazást?"
         if not confirm(self._dialog_parent(), question + "\n" + note):
@@ -1232,6 +1242,8 @@ class Controller:
         if (self._busy_cards() or self._file_ops_busy()) and not confirm(
                 self._dialog_parent(),
                 "Fájlátvitel vagy másolás van folyamatban. Kilépéskor megszakad.\nBiztosan kilépsz?"):
+            return
+        if self._unsaved_text() and not self.window.files_page.preview.may_leave():
             return
         if (self.opt("update_on_exit", False) and self.window.home_page.app_version
                 and not self.updater.busy and not self.restart_pending and not self._busy()
@@ -1315,7 +1327,8 @@ class Controller:
         if self.ls_core is not None:
             self.ls_core.stop()
             self.ls_core = None
-        for obj in list(self.popups) + [self.window] + list(self.pending) + list(self.pages):
+        updates = [self.window.home_page.updates_window] if self.window.home_page.updates_window else []
+        for obj in updates + list(self.popups) + [self.window] + list(self.pending) + list(self.pages):
             if not sip.isdeleted(obj):
                 sip.delete(obj)
         self.app.processEvents()

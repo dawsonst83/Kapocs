@@ -427,16 +427,13 @@ def center_over(dialog, page):
 def confirm(parent, text: str, default_yes: bool = False, center=None) -> bool:
     """Igen/Nem kérdés magyar gombokkal; alapból a Nem van kiválasztva (törlésnél maradjon is így).
     default_yes: az Igen az alap, az Enter rögtön indítja. center: ennek az oldalnak a közepén nyílik meg."""
-    box = QMessageBox(QMessageBox.Icon.Question, APP_NAME, text,
-                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, parent)
-    box.setTextFormat(Qt.TextFormat.PlainText)
-    box.button(QMessageBox.StandardButton.Yes).setText("Igen")
-    box.button(QMessageBox.StandardButton.No).setText("Nem")
-    box.setDefaultButton(QMessageBox.StandardButton.Yes if default_yes else QMessageBox.StandardButton.No)
-    box.setEscapeButton(QMessageBox.StandardButton.No)
+    from .uvegkerdes import GlassConfirm
+    box = GlassConfirm(parent, APP_NAME, text, default_yes)
     if center is not None:
         center_over(box, center)
-    return box.exec() == QMessageBox.StandardButton.Yes
+    yes = box.exec() == GlassConfirm.DialogCode.Accepted
+    box.deleteLater()
+    return yes
 
 
 # ---------------------------------------------------------------- saját hátterek

@@ -162,6 +162,22 @@ class HCard(QFrame):
             self._update_icon()
 
 
+class ClickCard(HCard):
+    """Kártya, amelynek az üres részére és a felirataira is lehet kattintani."""
+    clicked = pyqtSignal()
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def mousePressEvent(self, event):
+        event.accept()
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+            self.clicked.emit()
+
+
 class GlassFrame(QFrame):
     """Üveglap keret (stíluslapos háttérrel), amelyen világos témában a csillogó perem is látszik."""
     def paintEvent(self, e):

@@ -1,5 +1,6 @@
 """Az Extrák „Üvegeffektek” lapja: a választás ellenőrzése, mentése és a valódi lap betöltése."""
 import json
+import os
 import re
 
 from PyQt6.QtCore import QSettings
@@ -63,6 +64,20 @@ def test_valodi_lap(app, tmp_path):
     timer.stop()
     assert lab.state == {"on": ["fPeek", "fObs"], "sound": False}
     view = lab.view
+    view.page().runJavaScript("document.querySelector('[data-p=use]').click()")
+    QTimer.singleShot(1500, loop.quit)
+    loop.exec()
+    assert set(lab.state["on"]) == extra_uveg.DEFAULT | {"fSync", "fHeat", "fStamp"}      # Hasznos
+    pressed = []
+    view.page().runJavaScript("[...document.querySelectorAll('#packs [aria-pressed=true]')].map(b=>b.textContent).join()",
+                              lambda text: (pressed.append(text), loop.quit()))
+    loop.exec()
+    assert pressed == ["Hasznos"]
+    if os.environ.get("KAPOCS_KEP_CSOMAG"):
+        view.page().runJavaScript("document.getElementById('packs').scrollIntoView({block:'center'})")
+        QTimer.singleShot(1500, loop.quit)
+        loop.exec()
+        host.grab().save(os.environ["KAPOCS_KEP_CSOMAG"])
     view.page().runJavaScript("document.querySelector('[data-p=all]').click()")
     QTimer.singleShot(1500, loop.quit)
     loop.exec()
@@ -73,7 +88,6 @@ def test_valodi_lap(app, tmp_path):
 
 
 def test_beallitasok_ablak(shared_ctrl):
-    import os
     from PyQt6.QtCore import QEventLoop, QTimer
     from kapocs.beallitasok import SettingsDialog
     st = shared_ctrl.settings
@@ -115,7 +129,9 @@ def test_beallitasok_ablak(shared_ctrl):
 def test_el_jelzes_minden_mukodo_hatasnal():
     """Az „él” jelzés pontosan azoknál a hatásoknál van, amelyeket a fájlkezelő kódja használ."""
     root = extra_uveg.PAGE.parent
-    code = "".join((root / name).read_text(encoding="utf-8") for name in ("fajleffektek.py", "fajlfenyek.py", "fajltoltes.py", "fajlverziok.py", "fajllegyezo.py", "fajlnagyito.py", "fajluveg.py", "fajlanyag.py"))
+    code = "".join((root / name).read_text(encoding="utf-8") for name in ("fajleffektek.py", "fajlfenyek.py", "fajltoltes.py", "fajlverziok.py", "fajllegyezo.py", "fajlnagyito.py", "fajluveg.py", "fajlanyag.py",
+                                                                          "fajlmozgas.py", "fajljelenetek.py",
+                                                                          "fajlnaplo.py"))
     assert set(re.findall(r'\bon\("(f[A-Z][A-Za-z]+)"\)', code)) == set(extra_uveg.LIVE)
     html = extra_uveg.PAGE.read_text(encoding="utf-8")
     assert all(f'id="{key}"' in html for key in extra_uveg.LIVE)

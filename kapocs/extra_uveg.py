@@ -16,9 +16,12 @@ PAGE = Path(__file__).with_name("extra_uveg.html")
 LIVE = ("fBub", "fMelt", "fGlint", "fTense", "fThread", "fAmb", "fCau", "fLoad", "fVers", "fFan", "fHalo", "fTrail",
         "fLens", "fDay", "fPeek", "fEtch", "fAuto", "fDeep", "fSize", "fFind", "fGhost", "fFresh", "fJoin", "fDive",
         "fXray", "fLock", "fGrain", "fPane", "fSoap", "fRefr", "fRim", "fSplit", "fLami", "fDens", "fDew", "fWorn",
-        "fObs", "fFog", "fSnow", "fAqua", "fVol", "fBreath", "fCast")
+        "fObs", "fFog", "fSnow", "fAqua", "fVol", "fBreath", "fCast",
+        "fWave", "fNeigh", "fIris", "fHeal", "fSlosh", "fSnap", "fTint", "fCut", "fEvap", "fAfter",
+        "fFloat", "fMag", "fDrift", "fTune", "fBrz", "fWsh", "fBridge", "fHeat", "fSync",
+        "fStamp")
 NOTE = ("Itt mindent kipróbálhatsz. A Kapocs a Mentés gombbal megjegyzi a választásodat. "
-        "A valódi fájlkezelőben az „él” jelű hatások működnek már, a többi a következő változatokban kerül át. A lap alján leírás van mindegyikhez.")
+        "Mindegyik működik a valódi fájlkezelő ikonnézetében is, a Folyékony üveg stílusnál. A lap alján leírás van mindegyikhez.")
 # A lap „Letisztult” csomagja: ez él, amíg a felhasználó nem választott (extra_uveg.html, CLEAN)
 DEFAULT = frozenset("fMelt fPeek fAmb fEtch fAuto fDeep fSize fVers fLoad fFind fGlint fGhost fTense fFresh fJoin fFan "
                     "fDive fXray fLock fBub".split())

@@ -5,7 +5,7 @@ minden példány ki van jelölve, arra külön figyelmeztet."""
 import html
 from .kezdolap import *  # noqa: F401,F403
 from .fajlkezelo import *  # noqa: F401,F403
-from . import uvegtores, vagott_videok
+from . import szelfujas, vagott_videok
 import hashlib as _hashlib
 from PyQt6.QtWidgets import QTreeWidget, QTreeWidgetItem, QHeaderView, QComboBox, QGridLayout, QAbstractItemView, QListView, QTreeView
 
@@ -333,7 +333,7 @@ class DupCard(HCard):
         self.bridge.done.connect(self._done)
         self.bridge.thumb.connect(self._thumb_ready)
         self.tiles, self.preview_gen = [], 0
-        self.breaking = None                          # a most futó üvegtörés
+        self.breaking = None                          # a most futó törlési hatás
         hint = QLabel("Add meg, hol keressen: egy vagy több mappát, akár egész meghajtókat. A Tallózásnál Ctrl-lal vagy "
                       "Shifttel egyszerre több mappát is kijelölhetsz. "
                       "A fájlokat tartalom szerint hasonlítja össze, így az átnevezett másolatokat is megtalálja.")
@@ -662,8 +662,6 @@ class DupCard(HCard):
         self.tree.show()
         self.actions.show()
         self.build_gallery()
-        if self.ctrl.opt("glass_break", True) and self.ctrl.opt("glass_break_sound", True):
-            uvegtores.prepare_sound()
         same, text = len(groups) - cut_groups, []
         if same:
             text.append(f"{same} csoport egyforma fájl – {human_size(waste)} foglalnak a fölösleges példányok. "
@@ -735,7 +733,7 @@ class DupCard(HCard):
 
     def _fit_heights(self):
         """A lista és az előnézet akkora, hogy az első három csoport, illetve képsor görgetés nélkül kiférjen.
-        Kevesebb találatnál kisebb. Üvegtörés közben nem hívódik: ott a képeknek a helyükön kell maradniuk."""
+        Kevesebb találatnál kisebb. Törlési hatás közben nem hívódik: ott a képeknek a helyükön kell maradniuk."""
         n = self.tree.topLevelItemCount()
         if not n:
             return
@@ -912,7 +910,7 @@ class DupCard(HCard):
         if not confirm(self.window(), q):
             return
         self._stop_breaking()
-        shots = self._shots(paths)                       # a törlés előtt, amíg a képek a helyükön vannak
+        shots = self._shots(paths) if permanent else {}                 # a törlés előtt, amíg a képek a helyükön vannak
         ok, freed, errs = trash_or_delete(paths, permanent)
         # a törölt sorok eltűnnek; az egy példányra fogyott csoportok is
         for i in reversed(range(self.tree.topLevelItemCount())):
@@ -941,7 +939,7 @@ class DupCard(HCard):
             self.keep_row.hide()
             self.actions.hide()
 
-    # --- üvegtörés a törölt képek helyén
+    # --- a véglegesen törölt képek porrá válnak
     def _shots(self, paths):
         """{útvonal: pillanatkép} a legalább félig látszó törlendő képekről."""
         if not self.ctrl.opt("glass_break", True) or not self.isVisible():
@@ -949,19 +947,19 @@ class DupCard(HCard):
         out = {}
         for p in paths:
             t = self.tile_by_path.get(p)
-            if t is None or not t.isVisible() or len(out) >= uvegtores.MAX_TILES:
+            if t is None or not t.isVisible() or len(out) >= szelfujas.MAX_TILES:
                 continue
             seen = t.visibleRegion().boundingRect()
             if seen.width() * seen.height() * 2 >= t.width() * t.height():
-                out[p] = uvegtores.Kep(t, "+" + human_size(int(t.item.data(0, SIZE_ROLE) or 0)))
+                out[p] = szelfujas.Kep(t, "+" + human_size(int(t.item.data(0, SIZE_ROLE) or 0)))
         return out
 
     def _break_glass(self, shots) -> bool:
-        """Csak a ténylegesen törölteket töri. A többi kép addig a helyén marad, a végén rendeződik át a lista."""
+        """Csak a ténylegesen törölteket fújja el. A többi kép addig a helyén marad, a végén rendeződik át a lista."""
         gone = {p: shot for p, shot in shots.items() if not os.path.lexists(p)}
         if not gone:
             return False
-        effect = uvegtores.Uvegtores.play(self.window(), list(gone.values()), self.ctrl.opt("glass_break_sound", True))
+        effect = szelfujas.Szelfujas.play(self.window(), list(gone.values()), self.ctrl.opt("glass_break_sound", True))
         if effect is None:
             return False
         for p in gone:

@@ -317,6 +317,7 @@ def test_uvegeffektek_huzaskor(page, folders, shared_ctrl, monkeypatch):
     st = shared_ctrl.settings
     old = st.value(extra_uveg.KEY)
     st.remove(extra_uveg.KEY)
+    st.setValue("opt/move_dust", False)                                         # porhatás mellett ezek nem futnak
     try:
         page.b_split.click()
         second, fx = page.second, page.fx
@@ -380,6 +381,7 @@ def test_uvegeffektek_huzaskor(page, folders, shared_ctrl, monkeypatch):
         st.setValue("extra/eco", True)
         assert not fx.on("fBub")
     finally:
+        st.remove("opt/move_dust")
         st.remove("extra/eco")
         st.remove(extra_uveg.KEY)
         if old is not None:

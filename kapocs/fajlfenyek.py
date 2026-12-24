@@ -16,7 +16,9 @@ from .common import on_dark
 KEYS = ("fAmb", "fCau", "fLoad", "fVers", "fFan", "fLens", "fDay", "fPeek", "fEtch", "fAuto", "fDeep", "fSize",
         "fFind", "fGhost", "fFresh", "fJoin", "fXray", "fLock",
         "fGrain", "fPane", "fSoap", "fRefr", "fRim", "fSplit", "fLami", "fDens", "fDew", "fWorn", "fObs", "fFog", "fSnow",
-        "fAqua", "fVol", "fBreath", "fCast")
+        "fAqua", "fVol", "fBreath", "fCast", "fWave", "fNeigh", "fIris", "fHeal",
+        "fSlosh", "fSnap", "fTint", "fCut", "fEvap", "fAfter",
+        "fFloat", "fMag", "fDrift", "fTune", "fBrz", "fWsh", "fBridge", "fHeat", "fSync", "fStamp")
 # A mappa fénye a tartalmáé; ha többféle fájl van benne azonos számban, az előrébb álló dönt
 CONTENT = {"sheet": "#35e08a", "image": "#ff6fb5", "film": "#9a86ff", "music": "#c48bff", "pdf": "#ff5f52",
            "slides": "#ff8a3d", "globe": "#ffa24d", "code": "#45b4ff", "word": "#4d9bff", "zip": "#3ddc97",
@@ -260,7 +262,7 @@ class IconLight(QObject):
         self.days[key] = layer
         return layer
 
-    def paint_day(self, p, icon, box, strip, light_text):
+    def paint_day(self, p, icon, box, strip, light_text, shift=QPointF()):
         """Az ikon üvegére és a feliratra eső fény, a névsáv megrajzolása után, a szöveg előtt."""
         if not self.on("fDay"):
             return
@@ -269,8 +271,8 @@ class IconLight(QObject):
         if icon is not None:
             layer = self._day_layer(icon, box, p.device().devicePixelRatioF())
             size = layer.deviceIndependentSize()
-            p.drawPixmap(QPointF(box.x() + (box.width() - size.width()) / 2,
-                                 box.y() + (box.height() - size.height()) / 2), layer)
+            p.drawPixmap(shift + QPointF(box.x() + (box.width() - size.width()) / 2,
+                                         box.y() + (box.height() - size.height()) / 2), layer)
         area = QRectF(strip).adjusted(1, 1, 0, 0)
         shape = QPainterPath()
         shape.addRoundedRect(area, min(14, area.height() / 2), min(14, area.height() / 2))

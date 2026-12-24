@@ -5,6 +5,8 @@ szabadulna fel; a rendszer-tisztítás egyetlen jelszókéréssel (pkexec) fut. 
 from .kezdolap import *  # noqa: F401,F403
 from .rendszer import *  # noqa: F401,F403
 from .duplikatum import *  # noqa: F401,F403
+from . import kuka
+from .nyelv import tr
 
 DOWNLOADS_DAYS = 90          # ennél régebbi letöltések (alapból nincs bejelölve)
 JOURNAL_KEEP = "2weeks"      # a rendszernaplóból ennyi marad
@@ -86,7 +88,7 @@ def cache_dir():
 
 
 def trash_dir():
-    return os.path.join(os.environ.get("XDG_DATA_HOME") or _home(".local", "share"), "Trash")
+    return kuka.home_trash()
 
 
 def thumb_dirs() -> list:
@@ -133,9 +135,15 @@ def measure() -> list:
     items.append(dict(key="thumbs", group="home", name="Bélyegképek",
                       desc="A fájlkezelők (a Kapocsé is) előnézeti képei – kell esetén újra elkészülnek",
                       size=sum(dir_usage(d) for d in thumb_dirs()), default=True))
+    bins = [(drive, folder, dir_usage(folder)) for drive, folder in kuka.trashes()
+            if folder == trash_dir() or os.access(folder, os.W_OK)]          # csak olvasható meghajtón nincs mit üríteni
+    full = [(drive, size) for drive, folder, size in bins if kuka.contents(folder, 1)]
     items.append(dict(key="trash", group="home", name="Kuka ürítése",
-                      desc="A kukába tett fájlok végleges törlése",
-                      size=dir_usage(trash_dir()), default=True))
+                      desc=(tr("A kukába tett fájlok végleges törlése") + ": "
+                            + ", ".join(f"{tr(drive)} ({human_size(size)})" for drive, size in full)) if full
+                      else "A kukába tett fájlok végleges törlése",
+                      size=sum(size for _drive, _folder, size in bins), default=True,
+                      detail=[folder for _drive, folder, _size in bins]))
     old = old_downloads()
     items.append(dict(key="downloads", group="home", name=f"{DOWNLOADS_DAYS} napnál régebbi letöltések",
                       desc=f"{len(old)} elem a Letöltések mappában – végleges törlés, nézd át előtte!",
@@ -194,12 +202,18 @@ def clean_home(keys, detail):
         for d in thumb_dirs():
             _empty_dir(d)
     if "trash" in keys:
-        for sub in ("files", "info", "expunged"):
-            _empty_dir(os.path.join(trash_dir(), sub))
-        try:                                     # a mappák méretének gyorsítótára (Dolphin)
-            os.remove(os.path.join(trash_dir(), "directorysizes"))
-        except OSError:
-            pass
+        # csak az a kuka ürül, amelyik a mérésben szerepelt, és most is ugyanott van
+        known = {folder for _drive, folder in kuka.trashes()}
+        for folder in detail.get("trash") or [trash_dir()]:
+            if folder not in known:
+                continue
+            for sub in ("files", "info", "expunged"):
+                if not os.path.islink(os.path.join(folder, sub)):
+                    _empty_dir(os.path.join(folder, sub))
+            try:                                 # a mappák méretének gyorsítótára (Dolphin)
+                os.remove(os.path.join(folder, "directorysizes"))
+            except OSError:
+                pass
     if "downloads" in keys:
         for p in detail.get("downloads") or []:
             try:
@@ -278,15 +292,25 @@ class Cleaner(QObject):
             return
         self.busy = True
         detail = {i["key"]: i.get("detail") for i in self.items}
-        free_before = shutil.disk_usage(os.path.expanduser("~")).free
-        root_before = shutil.disk_usage("/").free
+        places = {}                              # eszközönként egy hely, hogy semmi ne számítson kétszer
+        for place in [os.path.expanduser("~"), "/"] + (list(detail.get("trash") or ()) if "trash" in keys else []):
+            if os.path.isdir(place):
+                places.setdefault(kuka.device(place), place)
+
+        def free():
+            out = {}
+            for place in places.values():
+                try:
+                    out[place] = shutil.disk_usage(place).free
+                except OSError:                  # közben leválasztották
+                    pass
+            return out
+        before = free()
 
         def work():
             clean_home(keys, detail)
             err = run_system(system_script(keys, detail))
-            freed = max(0, shutil.disk_usage(os.path.expanduser("~")).free - free_before)
-            if os.stat("/").st_dev != os.stat(os.path.expanduser("~")).st_dev:
-                freed += max(0, shutil.disk_usage("/").free - root_before)
+            freed = sum(max(0, now - before[place]) for place, now in free().items() if place in before)
             self._c.emit(freed, err)
         threading.Thread(target=work, daemon=True).start()
 
@@ -304,6 +328,7 @@ def confirm_clean(parent, items, keys) -> bool:
     sys_part = any(i["group"] == "system" for i in chosen)
     text = ("Ezeket törlöm:\n" + "\n".join(lines)
             + ("\n\nA rendszer-tisztításhoz a gép jelszót kér." if sys_part else "")
+            + "".join(f"\n\n⚠ {i['desc']}" for i in chosen if i["key"] == "trash" and i["size"])
             + ("\n\n⚠ A régi letöltések véglegesen törlődnek!" if "downloads" in keys else ""))
     return confirm(parent, text)
 

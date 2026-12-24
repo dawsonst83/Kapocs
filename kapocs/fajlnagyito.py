@@ -88,7 +88,7 @@ class GlassLens(QWidget):
             self.span = covering(self.content.size(), SIZE, 1.8 if pdf else 1.7)
             self.top = self.spot.y() if pdf else None
         else:
-            self.content = result
+            result = self.content = result.head()
             self.top = self.spot.y()
             tall = QFontMetrics(self._font()).boundingRect(QRect(0, 0, SIZE.width() - 40, 100000), WRAP, result)
             self.span = QSize(SIZE.width(), max(SIZE.height(), tall.height() + 44))

@@ -225,8 +225,9 @@ def test_keresesi_fokusz(lab):
     assert lab("fFind") == lab()
 
 
-def test_uveg_emlekezet_athelyezeskor(lab, folders):  # noqa: F811
+def test_uveg_emlekezet_athelyezeskor(lab, folders, monkeypatch):  # noqa: F811
     page, glass = lab.page, lab.page.glass
+    monkeypatch.setattr(fajluveg, "alone", lambda _ctrl: False)                 # kikapcsolt porhatásnál
     lab("fGhost")
     assert page.ops.run([lab.path("jegyzet.txt")], folders.right, True)
     assert wait(lambda: glass.ghosts)

@@ -9,14 +9,17 @@ import random
 import time
 from functools import partial
 
-from PyQt6.QtCore import QMimeData, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer
-from PyQt6.QtGui import (QColor, QDrag, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
+from PyQt6.QtCore import QMimeData, QModelIndex, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer
+from PyQt6.QtGui import (QColor, QDrag, QIcon, QLinearGradient, QPainter, QPainterPath, QPaintEvent, QPen, QPixmap,
                          QRadialGradient)
 from PyQt6.QtWidgets import QListView, QTreeView, QWidget
 
 from . import extra_uveg, felulet
 from .common import on_dark
+from .fajljelenetek import Scenes
+from .porszallas import alone
 
+GLIDE = .45                                    # törlés után a többi fájl ennyi idő alatt csúszik a helyére
 AMBER = QColor("#FFA348")
 DIVE = .42                                     # a belemerülés hossza másodpercben
 TRAIL = .8                                     # a súrlódási csík ennyi másodpercig látszik a húzott fájl mögött
@@ -107,19 +110,112 @@ class _BubbleDrag:
 class IconView(_BubbleDrag, QListView):
     light = None                               # a napszak fénye (fajlfenyek.IconLight)
     glass = None                               # az elmozdított fájlok szellemképe (fajluveg.GlassDetails)
+    held = None                                # {útvonal: hely}: törlés után a többi fájl egy ideig itt marad
+    since = None                               # ekkor indultak el a végleges helyükre
+    glide = None
+    unborn = frozenset()                       # ezek még csak most állnak össze a porból (porszallas.py)
+    growing = frozenset()                      # ezek még másolódnak: halványak, a végén állnak össze
+
+    # --- törléskor üresen marad a hely, amíg az ikon porrá válik (szelfujas.py)
+    def places(self) -> dict:
+        """{útvonal: hely} a látható fájlokról és a következő sorokról."""
+        model, root, out = self.model(), self.rootIndex(), {}
+        port = self.viewport().rect()
+        for row in range(model.rowCount(root)):
+            index = model.index(row, 0, root)
+            rect = super().visualRect(index)
+            if rect.top() > port.bottom() + 2 * max(1, rect.height()):
+                break
+            if rect.bottom() >= port.top():
+                out[model.filePath(index)] = rect
+        return out
+
+    def hold(self, places):
+        if self.glide is None:
+            self.glide = QTimer(self, interval=16)
+            self.glide.timeout.connect(self._glide_on)
+        self.glide.stop()
+        self.held, self.since = places, None
+        self.viewport().update()
+
+    def release(self, smooth=True):
+        """A többi fájl a helyére csúszik, vagy rögtön ott van."""
+        if self.held is None:
+            return
+        if smooth and self.isVisible() and not felulet.quiet_motion():
+            if self.since is None:
+                self.since = time.monotonic()
+                self.glide.start()
+            return
+        self.glide.stop()
+        self.held = self.since = None
+        self.viewport().update()
+
+    def _glide_on(self):
+        if self.since is None or time.monotonic() - self.since >= GLIDE:
+            self.release(False)
+        else:
+            self.viewport().update()
+
+    def visualRect(self, index):
+        rect = super().visualRect(index)
+        if self.held is None or not index.isValid():
+            return rect
+        old = self.held.get(self.model().filePath(index))
+        if old is None or self.since is None:
+            return rect if old is None else QRect(old)
+        t = min(1.0, (time.monotonic() - self.since) / GLIDE)
+        left = 1 - t * t * (3 - 2 * t)                       # ennyi van még hátra az útból
+        return rect.translated(round((old.x() - rect.x()) * left), round((old.y() - rect.y()) * left))
+
+    def indexAt(self, pos):
+        if self.held is None:
+            return super().indexAt(pos)
+        for path, old in self.held.items():                  # az az elem, amelyik ott látszik
+            if self.since is not None or old.contains(pos):
+                index = self.model().index(path)
+                if index.isValid() and index.parent() == self.rootIndex() and self.visualRect(index).contains(pos):
+                    return index
+        return QModelIndex()
+
+    def mousePressEvent(self, event):
+        if self.held is not None and not self.indexAt(event.position().toPoint()).isValid():
+            self.release(False)                              # a kijelölőkeret a végleges helyekkel számol
+        super().mousePressEvent(event)
+
+    def scrollContentsBy(self, dx, dy):
+        self.release(False)
+        super().scrollContentsBy(dx, dy)
+
+    def resizeEvent(self, event):
+        self.release(False)
+        super().resizeEvent(event)
+
+    def setRootIndex(self, index):
+        self.release(False)
+        super().setRootIndex(index)
 
     def paintEvent(self, event):
+        if self.held is not None:                            # a Qt a végleges helyek szerint válogatná ki, mit rajzoljon
+            event = QPaintEvent(self.viewport().rect())
+        start = time.perf_counter()
         if self.light is not None:
             self.light.paint_beam(self, event.region())
         if self.glass is not None:
+            self.glass.motion.paint_wind(self)
             self.glass.paint_ghosts(self)
         super().paintEvent(event)
+        if self.glass is not None:
+            self.glass.painted((time.perf_counter() - start) * 1000)
 
 
 class DetailView(_BubbleDrag, QTreeView):
     fill = None                                # töltődő felirat (fajltoltes.CaptionFill)
+    unborn = growing = frozenset()             # mint az ikonnézetben
 
     def drawRow(self, painter, option, index):
+        if self.unborn and self.model().filePath(index) in self.unborn:
+            return
         super().drawRow(painter, option, index)
         if self.fill is not None and self.fill.loads:
             self.fill.paint_row(painter, self, option, index)
@@ -146,6 +242,7 @@ class GlassFx(QWidget):
         self.net_due = self.net_since = self.seen = 0.0
         self.phase, self.linked = 0.0, False
         self.dirty = QRect()
+        self.scenes = Scenes(self)
         self.timer = QTimer(self, interval=16)
         self.timer.timeout.connect(self.step)
         self.hide()
@@ -154,7 +251,7 @@ class GlassFx(QWidget):
     def on(self, key) -> bool:
         # csökkentett mozgásnál csak az állóképek maradnak: a buborék és a figyelmeztetés
         return (extra_uveg.active(self.page.ctrl.settings, key)
-                and (key in ("fBub", "fTense", "fThread") or not felulet.quiet_motion()))
+                and (key in ("fBub", "fTense", "fThread", "fBridge", "fStamp") or not felulet.quiet_motion()))
 
     # --- húzás közben
     def _place(self, view, rect) -> QRectF:
@@ -234,10 +331,12 @@ class GlassFx(QWidget):
         """Húzás a nézet fölött. whole: a panel üres részén, vagyis a megnyitott mappába kerülne.
         Igaz, ha a célt ez a réteg jelöli, és nem kell a kijelölő keret."""
         melt, tense = self.on("fMelt"), self.on("fTense")
-        if not melt and not tense:
-            return False
         self.setGeometry(self.page.panes_rect())             # a helyek ehhez képest értendők
         self.cursor = QPointF(view.viewport().mapTo(self.page, pos) - self.pos())
+        self.scenes.pull(paths)
+        self._tell_glass(view, pos, folder if not whole else "", paths)
+        if not melt and not tense:
+            return False
         goal = None
         if folder:
             icon = None
@@ -266,13 +365,25 @@ class GlassFx(QWidget):
                                    for p in paths[:200])
         return self.clash_count
 
+    def _tell_glass(self, view, pos, folder, paths):
+        """A húzott elem színe átdereng a feliratokon, és a célmappában megmozdul a folyadék."""
+        for page in self.page.panes():
+            page.glass.motion.dragged_over(pos if view is page.icons else None, folder, paths)
+
     def leave(self):
         self.goal, self.clash, self.clash_key = None, 0, None
+        self.scenes.dragged_out()
+        for page in self.page.panes():
+            page.glass.motion.dragged_over(None, "", ())
         self.wake()
 
     def dropped(self, view, pos, folder, rect, paths, whole):
         """Elengedés: a fájlok ívben a mappába hullanak."""
-        if self.on("fMelt") and not whole and not self.clash:
+        dust = alone(self.page.ctrl)                         # akkor csak a porhatás fut (porszallas.py)
+        for page in self.page.panes():
+            if view is page.icons and not whole and not dust:
+                page.glass.motion.kick(folder, 1.6)
+        if self.on("fMelt") and not whole and not self.clash and not dust:
             from .fajlikonok import document_icon, folder_icon
             start = QPointF(view.viewport().mapTo(self.page, pos) - self.pos())
             end = self._place(view, rect)
@@ -286,7 +397,7 @@ class GlassFx(QWidget):
     # --- megérkezés
     def arrived(self, paths):
         """Az elkészült másolás vagy áthelyezés elemei: amelyik látszik, arra üvegkeret villan."""
-        if paths and self.on("fGlint"):
+        if paths and self.on("fGlint") and not alone(self.page.ctrl):
             self.setGeometry(self.page.panes_rect())
             self.waiting = [(path, time.monotonic() + 2.5) for path in paths[:24]]
             self.wake()
@@ -431,13 +542,14 @@ class GlassFx(QWidget):
 
     def _find_nets(self) -> list:
         """Panelenként a látható kijelölt ikonok helye, a legrövidebb összekötő szálak és a rajz határa."""
-        nets = []
-        if not self.on("fThread"):
+        nets, threads, bridge = [], self.on("fThread"), self.on("fBridge")
+        if not threads and not bridge:
             return nets
         for page in self.page.panes():
             view = page.view
             picked = view.selectionModel().selection()       # tartományok: sok ezer fájlnál is gyors
-            if not view.isVisible() or sum(picked[n].height() for n in range(min(2, len(picked)))) < 2:
+            count = sum(picked[n].height() for n in range(min(3, len(picked))))
+            if not view.isVisible() or count < 2 or not threads and count > 2:
                 continue
             chosen, size = view.selectionModel(), view.iconSize()
             icons = []
@@ -454,12 +566,16 @@ class GlassFx(QWidget):
                         break
             if len(icons) > 1:
                 port = self._place(view, view.viewport().rect())
-                nets.append((icons, self._links([box.center() for box in icons]), port, self._covers(page)))
+                tints = None                                 # két kijelölt elem között híd: a két végének a színe
+                if bridge and count == 2:
+                    ends = [i for i in self._visible_rows(view) if chosen.isSelected(i)]
+                    tints = [self.page.light._color(i.data(Qt.ItemDataRole.DecorationRole)).name() for i in ends]
+                nets.append((icons, self._links([box.center() for box in icons]), port, self._covers(page), tints))
         return nets
 
     def _covers(self, page) -> list:
         """Ami a fájlok fölött van: a szál ezek alatt fut."""
-        tops = [page.ftree, self.page.preview]
+        tops = [page.ftree, page.drawer, self.page.preview, self.page.drive_picker]
         return [QRectF(QRect(top.mapTo(self.page, QPoint(0, 0)) - self.pos(), top.size()))
                 for top in tops if top is not None and top.isVisible()]
 
@@ -505,7 +621,10 @@ class GlassFx(QWidget):
         return moving or was != self.glow or self.net_since == now
 
     def _paint_net(self, p, net):
-        icons, links, port, covers = net
+        icons, links, port, covers, tints = net
+        if tints:
+            self._paint_bridge(p, net)
+            return
         k, t = self.glow, self.phase
         clip = QPainterPath()
         clip.addRect(port)
@@ -561,14 +680,69 @@ class GlassFx(QWidget):
                 p.fillRect(QRectF(spot - QPointF(r, r), spot + QPointF(r, r)), light)
         p.restore()
 
+    @staticmethod
+    def _bridge_line(a, b, unit) -> tuple:
+        """(a híd ívének teteje, a közepének fél vastagsága): minél messzebb a két elem, annál vékonyabb."""
+        far = max(1.0, math.hypot(b.x() - a.x(), b.y() - a.y()))
+        side = QPointF(-(b.y() - a.y()) / far, (b.x() - a.x()) / far)
+        if side.y() > 0 or side.y() == 0 and side.x() < 0:
+            side = -side                                     # mindig fölfelé ível
+        return (a + b) / 2 + side * (34 * unit + far * .1) * 1.5, max(1.0, 12 * math.exp(-far / (230 * unit))) * unit
+
+    def _paint_bridge(self, p, net):
+        icons, _links, port, covers, tints = net
+        unit, k = max(.35, min(1.4, icons[0].width() / 78)), self.glow
+        a, b = (box.center() - QPointF(0, box.height() * .22) for box in icons)
+        top, thin = self._bridge_line(a, b, unit)
+        one, other = [], []
+        for n in range(41):
+            u = n / 40
+            v = 1 - u
+            way = (top - a) * (2 * v) + (b - top) * (2 * u)
+            long = math.hypot(way.x(), way.y()) or 1
+            half = thin + (9 * unit - thin) * abs(2 * u - 1) ** 3.2
+            side, spot = QPointF(-way.y() / long, way.x() / long) * half, a * v * v + top * (2 * v * u) + b * u * u
+            one.append(spot + side)
+            other.append(spot - side)
+        path = QPainterPath(one[0])
+        for spot in one[1:] + other[::-1]:
+            path.lineTo(spot)
+        path.closeSubpath()
+        clip, holes = QPainterPath(), QPainterPath()
+        clip.addRect(port)
+        for box in covers:
+            holes.addRect(box)
+        p.save()
+        p.setClipPath(clip.subtracted(holes))
+        p.setPen(Qt.PenStyle.NoPen)
+        for n in range(3):                                   # lágy árnyék
+            p.setBrush(QColor(0, 18, 30, round(26 * k)))
+            p.drawPath(path.translated(3 * unit, (5 + 3 * n) * unit))
+        glass = QLinearGradient(a, b)
+        for at, color in ((0, QColor(tints[0])), (.5, QColor("#d8f8ff")), (1, QColor(tints[-1]))):
+            color.setAlphaF(.62 * k)
+            glass.setColorAt(at, color)
+        p.setBrush(glass)
+        p.setPen(QPen(QColor(239, 252, 255, round(240 * k)) if on_dark() else QColor(0, 122, 168, round(200 * k)), 1.3))
+        p.drawPath(path)
+        if not felulet.quiet_motion():                       # ide-oda sikló fény
+            u = (math.sin(self.phase * 1.1) + 1) / 2
+            v, r = 1 - u, 14 * unit
+            spot = a * v * v + top * (2 * v * u) + b * u * u
+            light = QRadialGradient(spot, r)
+            light.setColorAt(0, QColor(255, 255, 255, round(255 * k)))
+            light.setColorAt(1, QColor(200, 246, 255, 0))
+            p.fillRect(QRectF(spot - QPointF(r, r), spot + QPointF(r, r)), light)
+        p.restore()
+
     # --- működés
     def wake(self):
         if self.timer.isActive():
             if self.timer.interval() != 16:                  # a nyugvó szálak ritkán néznek körül
                 self.timer.setInterval(16)
             return
-        if (self.goal or self.k > 0 or self.flights or self.waiting or self.flashes or self.rings or self.dives or self.sparks or self.glow
-                or (not self.net_due and self.page.isVisible() and self.on("fThread"))):
+        if (self.goal or self.k > 0 or self.flights or self.waiting or self.flashes or self.rings or self.dives or self.sparks or self.glow or self.scenes.active()
+                or (not self.net_due and self.page.isVisible() and (self.on("fThread") or self.on("fBridge")))):
             self.show()
             self.raise_()
             self.page.bin.raise_()
@@ -590,8 +764,9 @@ class GlassFx(QWidget):
         self.dives = [dive for dive in self.dives if now < dive[3] + DIVE]
         self.trail = [point for point in self.trail if now < point[1] + TRAIL]
         self.sparks = [spark for spark in self.sparks if now < spark[1] + spark[2]]
+        self.scenes.step(now)
         redraw = self._step_nets(now)
-        busy = bool(self.goal or self.k or self.flights or self.waiting or self.flashes or self.rings
+        busy = bool(self.scenes.active() or self.goal or self.k or self.flights or self.waiting or self.flashes or self.rings
                     or self.dives or self.trail or self.sparks)
         if not busy and not self.glow and not self.linked:
             self.timer.stop()
@@ -608,7 +783,7 @@ class GlassFx(QWidget):
 
     def _area(self) -> QRect:
         """Csak a változó részt kell újrarajzolni."""
-        area = QRectF()
+        area = self.scenes.area()
         if self.k:
             area = area.united(self.last[0]).united(QRectF(self.cursor - QPointF(90, 90), self.cursor + QPointF(90, 90)))
         for _icon, a, b, _t, end in self.flights:
@@ -623,9 +798,13 @@ class GlassFx(QWidget):
         for _icon, _box, port, _start in self.dives:
             area = area.united(port)
         if self.glow:
-            for icons, _links, port, _covers in self.nets:
+            for icons, _links, port, _covers, tints in self.nets:
                 for box in icons:
                     area = area.united(box)
+                if tints:                                    # a híd az ikonok fölé ível
+                    unit = max(.35, min(1.4, icons[0].width() / 78))
+                    top, _thin = self._bridge_line(icons[0].center(), icons[1].center(), unit)
+                    area = area.united(QRectF(top - QPointF(20, 40), top + QPointF(20, 40)))
         return area.adjusted(-60, -90, 60, 60).toAlignedRect().intersected(self.rect())
 
     def paintEvent(self, _event):
@@ -638,6 +817,7 @@ class GlassFx(QWidget):
                 self._paint_net(p, net)
         if self.trail or self.sparks:
             self._paint_trail(p, now)
+        self.scenes.paint(p, now)
         for ring in self.rings:
             self._paint_ring(p, ring, now)
         for dive in self.dives:
