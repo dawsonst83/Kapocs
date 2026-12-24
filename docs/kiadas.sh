@@ -65,7 +65,7 @@ letolt_ellenoriz() {
 
 probak() {                                       # megvárja a GitHub automatikus próbáit; 0: mind sikeres
     local all i
-    for ((i = 0; i < ${KAPOCS_KOROK:-30}; i++)); do
+    for ((i = 0; i < ${KAPOCS_KOROK:-55}; i++)); do
         all=$(curl -fsSL "$API/commits/$1/check-runs" 2>/dev/null | python3 -c '
 import json, sys
 try: r = json.load(sys.stdin).get("check_runs") or []

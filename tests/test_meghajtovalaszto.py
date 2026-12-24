@@ -25,7 +25,10 @@ def places(folders, shared_ctrl, monkeypatch):  # noqa: F811
             Drive("bal", folders.left, "Samsung", True, 915 * GB, 813 * GB),
             Drive("/mnt/Kingston", folders.right, "Kingston", True, 468 * GB, 60 * GB), stick, fresh]
     monkeypatch.setattr(shared_ctrl.window, "drive_list", lambda everything=False: list(rows))
-    return rows
+    monkeypatch.setattr(shared_ctrl.window, "drive_ids", {})
+    shared_ctrl.window.drive_timer.stop()                                       # közben ne vegye fel ezeket a bal sávba
+    yield rows
+    shared_ctrl.window.drive_timer.start()
 
 
 def test_minden_meghajto_latszik(page, places, monkeypatch):  # noqa: F811
@@ -57,19 +60,27 @@ def test_teljesen_attetszo(page, places, monkeypatch):  # noqa: F811
         image.fill(QColor("#205a6e"))
         page.render(image, QPoint(), QRegion(), QWidget.RenderFlag.DrawChildren)
         return image
-    files, inks = render(), meghajtovalaszto.inks
-    chosen = page.view.selectionModel().currentIndex()
+    inks, chosen = meghajtovalaszto.inks, os.path.join(page.current(), "jegyzet.txt")
+    page.view.setCurrentIndex(page.model.index(chosen))
+    page.view.setFocus()
+
+    def settled():
+        """Lassú gépen a rendezés, az előkép és a kijelölés rajza is később készül el."""
+        before = render()
+        QTest.qWait(120)
+        return before == render()
+    assert wait(settled)
+    files = render()
     page.b_home.click()
     QTest.qWait(60)
     picker, glass = page.drive_picker, render()
-    assert page.views.isVisible() and page.view.selectionModel().currentIndex() == chosen
+    assert page.views.isVisible() and page.model.filePath(page.view.currentIndex()) == chosen
     low = picker.mapTo(page, picker.scroll.geometry().topLeft()).y() + picker.body.layout().cellRect(1, 0).bottom() + 30
     row = [glass.pixelColor(x, y).name() for y in range(low, page.bin.y() - 10, 7)
            for x in range(picker.x() + 12, picker.geometry().right() - 12, 5)]
     assert len(row) > 500 and len(set(row)) == 1
     picker.close_picker()
-    QTest.qWait(40)
-    assert page.views.mask().isEmpty() and page.ftree.mask().isEmpty() and render() == files     # minden visszajön
+    assert wait(lambda: page.views.mask().isEmpty() and page.ftree.mask().isEmpty() and render() == files)  # minden visszajön
     for text, light in (("#ffffff", True), ("#102030", False)):
         monkeypatch.setattr(meghajtovalaszto, "page_text", lambda _d, text=text: text)
         assert all((ink.lightness() > 128) == light for ink in inks()[:2])      # sötét és világos háttéren is olvasható

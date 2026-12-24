@@ -11,7 +11,11 @@ def test_ures_reszre_nem_gorget(shared_ctrl, app):
 
     def settle():
         home._reflow()
-        QTest.qWait(150)
+        for _ in range(20):                                     # lassú gépen több lépésben áll be a végleges elrendezés
+            before = dash.height(), bottom(), bar.maximum()
+            QTest.qWait(150)
+            if before == (dash.height(), bottom(), bar.maximum()):
+                break
 
     def cards():
         return [c for c in dash.visible_ids() if c != dash.panel_id]

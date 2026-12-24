@@ -207,6 +207,7 @@ def test_megnezes_a_kukabol(window, page, bins, monkeypatch):  # noqa: F811
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="nincs ffmpeg")
 def test_film_lejatszasa(page, tmp_path):  # noqa: F811
+    pytest.importorskip("PyQt6.QtMultimedia", exc_type=ImportError)
     from kapocs.fajleszkozok import _clock, quicklook_dialog
     film = str(tmp_path / "film.2.mkv")
     subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=10:duration=20",
@@ -239,6 +240,7 @@ def test_film_lejatszasa(page, tmp_path):  # noqa: F811
 
 
 def test_hibas_film_kiirja_az_okat(page, tmp_path):  # noqa: F811
+    pytest.importorskip("PyQt6.QtMultimedia", exc_type=ImportError)             # a GitHub gépén nincs hangkönyvtár
     from kapocs.fajleszkozok import quicklook_dialog
     bad = tmp_path / "rossz.mp4"
     bad.write_bytes(b"ez nem film" * 50)
