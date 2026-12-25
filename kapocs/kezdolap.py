@@ -295,6 +295,10 @@ class HomePage(QWidget):
 
             width_menu.aboutToShow.connect(fill_widths)
             eb.addWidget(self.quick_width_btn)
+        self.unpin_btn = QPushButton("Minden kártya feloldása")
+        self.unpin_btn.setToolTip("Minden rögzített kártya újra húzható és méretezhető lesz")
+        self.unpin_btn.clicked.connect(lambda: self.dash.unpin_all())
+        eb.addWidget(self.unpin_btn)
         reset = QPushButton("Alaphelyzet")
         reset.setToolTip("Az eredeti elrendezés visszaállítása")
         reset.clicked.connect(self._dash_reset)
@@ -773,7 +777,8 @@ class HomePage(QWidget):
         vertical = QBoxLayout.Direction.TopToBottom
         self.header_layout.setDirection(horizontal if width >= 720 else vertical)
         self.date_layout.setDirection(horizontal if width >= 620 else vertical)
-        self.edit_layout.setDirection(horizontal if width >= 670 else vertical)
+        self.edit_layout.setDirection(horizontal if width >= 900 else vertical)
+        self.unpin_btn.setEnabled(bool(self.dash.pinned))
         calendar_span = effective_span(self.dash.layout_data["span"]["calendar"], width)
         self.calendar_layout.setDirection(horizontal if width * calendar_span >= 500 * COLS else vertical)
         self._layout_peripherals(width)

@@ -20,6 +20,8 @@
  "Másoláskor, áthelyezéskor, be- és kicsomagoláskor a fájl porból áll össze": "When copying, moving, packing and unpacking, the file comes together from dust",
  "Homokfúvás": "Sandblast",
  "Homokfúvás, ha nem nyúlok a géphez": "Sandblast when I'm away from the computer",
+ "Minden homokszem beépül, egy sem száll át a képen": "Every grain settles into the picture, none blows across",
+ "Kikapcsolva minden második szem átszáll az egész képernyőn, és a jobb szélén kimegy": "When off, every other grain blows across the whole screen and leaves on the right",
  "Homokszínű fátylak úsznak a homokkal; a képernyővédőnél is ez érvényes": "Sand-coloured veils drift with the sand; also used by the screensaver",
  "Hossz:": "Length:",
  "Indítási hang (az üvegkártyáknál 1× sebességen, a homokfúvásnál széllel)": "Startup sound (glass cards at 1× speed, sandblast with wind)",
@@ -3297,5 +3299,9 @@
  "Rejtett:": "Hidden:",
  "Csak a rejtett fájlokkal együtt látszik  (Ctrl+H)": "Only shown together with hidden files  (Ctrl+H)",
  "A ponttal kezdődő neve miatt rejtett": "Hidden because its name starts with a dot",
- "A porhatás egy mintaképen, fájlhoz nem nyúl": "The dust effect on a sample picture, no file is touched"
+ "A porhatás egy mintaképen, fájlhoz nem nyúl": "The dust effect on a sample picture, no file is touched",
+ "Minden kártya feloldása": "Unlock all cards",
+ "Minden rögzített kártya újra húzható és méretezhető lesz": "Every pinned card can be moved and resized again",
+ "Rögzítve van. Feloldás: a bekeretezett gombbal.": "This card is pinned. Unlock it with the framed button.",
+ "Rögzített kártya van az útban, ezért ide kerül.": "A pinned card is in the way, so it goes here."
 }

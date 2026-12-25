@@ -124,10 +124,10 @@ def test_ahol_nincs_ilyen_protokoll(app, socket_dir, monkeypatch):
 def test_beallitott_ertekek(app, tmp):
     st = QSettings("kapocs-teszt", "vedo")
     st.clear()
-    assert options(st) == {"on": False, "after": 3, "length": 5}
+    assert options(st) == {"on": False, "settle": False, "after": 3, "length": 5}
     st.setValue("saver/after", 999)
     st.setValue("saver/length", "x")
-    assert options(st) == {"on": False, "after": 120, "length": 5}
+    assert options(st) == {"on": False, "settle": False, "after": 120, "length": 5}
     path = os.path.join(tmp, "zar")
     assert kde_lock_minutes(path) == 5                           # a KDE alapértéke
     for text, minutes in (("[Daemon]\nTimeout=12\n", 12), ("[Daemon]\nAutolock=false\n", 0), ("[x\n", 5)):
@@ -156,7 +156,8 @@ def test_mikor_indul(shared_ctrl, calm, monkeypatch):
 
 def test_fut_es_azonnal_leall(shared_ctrl, app, calm, monkeypatch):
     monkeypatch.setattr(kepernyovedo.homokfuvas, "make",
-                        lambda parts, size, dpr, grain, wind: homokfuvas.RajzoltHomok(parts, size, dpr))
+                        lambda parts, size, dpr, grain, wind, settle:
+                        homokfuvas.RajzoltHomok(parts, size, dpr, settle=settle))
     window, saver = shared_ctrl.window, shared_ctrl.saver
     window.show()
     window.select(window.home_index)
@@ -174,7 +175,7 @@ def test_fut_es_azonnal_leall(shared_ctrl, app, calm, monkeypatch):
                                          Qt.KeyboardModifier.NoModifier))
     try:
         saver.start()
-        assert calm == ["ébren"] and saver.timer.isActive() and saver.length == 300
+        assert calm == ["ébren"] and saver.timer.isActive() and saver.length == 300 and not saver.sand.settle
         shade = saver.windows[0]
         assert shade.size() == window.screen().size() and shade.cursor().shape() == Qt.CursorShape.BlankCursor
         assert now(0) == 1 and now(150) == pytest.approx(.5)     # 5 perc alatt szétesik
@@ -192,8 +193,8 @@ def test_fut_es_azonnal_leall(shared_ctrl, app, calm, monkeypatch):
         for wake in (lambda w: QTest.keyClick(w, Qt.Key.Key_Shift), lambda w: QTest.keyClick(w, Qt.Key.Key_A),
                      lambda w: QTest.mouseClick(w, Qt.MouseButton.LeftButton, pos=QPoint(50, 50)),
                      lambda w: saver._locked(True)):
-            saver.start(seconds=12)
-            assert saver.windows and saver.length == 12
+            saver.start(seconds=12, settle=True)
+            assert saver.windows and saver.length == 12 and saver.sand.settle
             wake(saver.windows[0])
             assert not saver.windows
         assert calm.count("ébren") == calm.count(7) == 5
@@ -205,7 +206,8 @@ def test_fut_es_azonnal_leall(shared_ctrl, app, calm, monkeypatch):
 def test_nem_ragad_be(shared_ctrl, app, calm, monkeypatch):
     """Nyitott kérdésnél a Qt elveszi a bevitelt a képernyővédőtől: ekkor az ablakkezelő jelzése állítja le."""
     monkeypatch.setattr(kepernyovedo.homokfuvas, "make",
-                        lambda parts, size, dpr, grain, wind: homokfuvas.RajzoltHomok(parts, size, dpr))
+                        lambda parts, size, dpr, grain, wind, settle:
+                        homokfuvas.RajzoltHomok(parts, size, dpr, settle=settle))
     window, saver = shared_ctrl.window, shared_ctrl.saver
     window.show()
     app.processEvents()
@@ -290,18 +292,20 @@ def test_beallitas_az_altalanos_lapon(shared_ctrl, monkeypatch):
         assert not dialog.saver_on.isChecked() and not dialog.saver_spins["after"].isEnabled()
         dialog.saver_on.setChecked(True)
         assert dialog.saver_spins["after"].isEnabled() and dialog.saver_late.isHidden()
+        assert dialog.saver_settle.isEnabled() and not dialog.saver_settle.isChecked()      # alapból a megszokott homok
+        dialog.saver_settle.setChecked(True)
         dialog.saver_spins["after"].setValue(10)                 # a KDE 5 perc után zárol: figyelmeztet
         assert not dialog.saver_late.isHidden()
         dialog.saver_spins["after"].setValue(4)
         dialog.saver_spins["length"].setValue(10)
         assert dialog.saver_late.isHidden()
         dialog.saver_try.click()
-        assert started == [{"seconds": 12}]
+        assert started == [{"seconds": 12, "settle": True}]      # mentés előtt is azt mutatja
         monkeypatch.setattr(shared_ctrl.saver, "apply", lambda: applied.append(options(st)))
         kepernyovedo.save(dialog, st)
-        assert applied == [{"on": True, "after": 4, "length": 10}]
+        assert applied == [{"on": True, "settle": True, "after": 4, "length": 10}]
     finally:
-        for key in ("on", "after", "length"):
+        for key in ("on", "settle", "after", "length"):
             st.remove("saver/" + key)
         dialog.reject()
         dialog.deleteLater()

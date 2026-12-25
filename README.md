@@ -1,4 +1,4 @@
-# Kapocs 3.4.9
+# Kapocs 3.4.10
 
 [Magyar](README.md) · [English](docs/README-en.md) · [Deutsch](docs/README-de.md)
 
@@ -94,6 +94,8 @@ A csomaglista kiterjed a vírusvédelemre, a KDE asztali módra, a telefonkapcso
 
 Ha elhalasztod a pótlást, vagy nem érhető el egy csomag, nyisd meg a Beállítások → Biztonság → Összetevők ellenőrzése és pótlása menüpontot. A művelet után indítsd újra a Kapocsot, és itt ellenőrizd az eredményt.
 
+Ha a gép csomaglistája régi vagy üres, a telepítő rákérdez, frissítheti-e az egész rendszert (`sudo pacman -Syu`), és utána újrapróbálja. Ha a vírusadatbázis letöltése nem sikerül, a Kapocs akkor is települ, csak figyelmeztet. A víruskeresés az adatbázis pótlása után működik.
+
 ## Víruskeresés és nagy videók
 
 A fájlkezelőben kattints jobb gombbal egy fájlra vagy mappára. A Víruskeresés a Kapocsban fut. Az Ellenőrzés ClamUI-val a külön telepített ClamUI-nak adja át a kijelölést. Mindkét felület a ClamAV motorját használja.
@@ -150,7 +152,7 @@ Eltávolítás: `bash install.sh --uninstall`
 
 ## Felépítés
 
-A program a `kapocs/` mappában van, részenként külön fájlban (`messenger.py`, `tavoli.py`, `kozeli.py` + `localsend.py`, `fajlkezelo.py`, `kezdolap.py`, `beallitasok.py`, `ablak.py`, `main.py` …). Csak Pythont és PyQt6-ot használ, más függőség nincs.
+A program a `kapocs/` mappában van, részenként külön fájlban (`messenger.py`, `tavoli.py`, `kozeli.py` + `localsend.py`, `fajlkezelo.py`, `kezdolap.py`, `beallitasok.py`, `ablak.py`, `main.py` …). Python és PyQt6 az alapja. Az egyes funkciókhoz külső programok is kellenek (például ffmpeg, rclone, ClamAV), a teljes lista a `kapocs/fuggosegek.py` fájlban van. CachyOS-en és Archon a telepítő mindet felteszi.
 
 ## Fejlesztés
 

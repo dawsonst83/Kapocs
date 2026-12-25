@@ -96,6 +96,110 @@ def test_rogzitett_kartya_a_helyen_marad(app, tmp_path):
     dash.hide()
 
 
+def _mouse(overlay, kind, x, y):
+    from PyQt6.QtCore import QEvent, QPointF, Qt
+    from PyQt6.QtGui import QMouseEvent
+    from PyQt6.QtWidgets import QApplication
+    point = QPointF(x, y)
+    QApplication.sendEvent(overlay, QMouseEvent(getattr(QEvent.Type, kind), point, overlay.mapToGlobal(point),
+                                                Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton,
+                                                Qt.KeyboardModifier.NoModifier))
+
+
+def test_rogzitett_kartya_jelzi_miert_nem_mozdul(app, tmp_path):
+    from PyQt6.QtTest import QTest
+    dash, widgets = _dash(tmp_path, {"cpu": (400, 200), "mem": (400, 110)}, {"cpu": (0, 0), "mem": (500, 0)})
+    dash.show()
+    _layout(dash)
+    dash.set_pinned("mem")
+    dash.set_editing(True)
+    QTest.qWait(50)                                                # a gombok végleges helye és stílusa
+    overlay = dash.overlays["mem"]
+    calm = overlay.grab().toImage()
+    _mouse(overlay, "MouseButtonPress", 60, 60)
+    _mouse(overlay, "MouseMove", 63, 62)
+    _mouse(overlay, "MouseButtonRelease", 63, 62)
+    assert not overlay.notice.isActive()                           # egy sima kattintásra nem szól
+    for x, y in ((60, 60), (overlay.width() - 3, overlay.height() - 3)):          # húzás, majd méretezés
+        overlay.notice.setInterval(100)
+        _mouse(overlay, "MouseButtonPress", x, y)
+        _mouse(overlay, "MouseMove", x - 30, y)
+        assert overlay.notice.isActive() and overlay.blink.isActive() and overlay.grab().toImage() != calm
+        _mouse(overlay, "MouseButtonRelease", x - 30, y)
+        assert (widgets["mem"].x(), widgets["mem"].y()) == (500, 0) and overlay.resize_origin is None
+        QTest.qWait(250)
+        assert not overlay.blink.isActive() and overlay.grab().toImage() == calm          # magától eltűnik
+    dash.hide()
+
+
+def test_huzas_kozben_latszik_a_leendo_hely(app, tmp_path):
+    from PyQt6.QtCore import QMimeData, QPoint, Qt
+    from PyQt6.QtGui import QDragLeaveEvent, QDragMoveEvent
+    from kapocs.kezdolap_racs import MIME
+    dash, widgets = _dash(tmp_path, {"cpu": (640, 440), "gpu": (640, 440), "mem": (640, 440), "net": (640, 440)},
+                          {"cpu": (0, 0), "gpu": (660, 0), "mem": (0, 460), "net": (660, 460)})
+    dash.show()
+    _layout(dash)
+    dash.set_editing(True)
+    mime = QMimeData()
+    mime.setData(MIME, b"cpu")
+
+    def drag(x, y):
+        dash.dragMoveEvent(QDragMoveEvent(QPoint(x + 320, y + 20), Qt.DropAction.MoveAction, mime,
+                                          Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ShiftModifier))
+    drag(600, 400)                                                 # szabad kártyák: azok térnek ki
+    assert dash.mark.isVisible() and not dash.mark.blocked and dash.mark.pos() == QPoint(600, 400)
+    dash.dragLeaveEvent(QDragLeaveEvent())
+    assert not dash.mark.isVisible()
+    for cid in ("gpu", "mem", "net"):
+        dash.set_pinned(cid)
+    _layout(dash)
+    dash.set_editing(True)
+    drag(600, 400)                                                 # minden szomszéd rögzített: csak a régi helye szabad
+    assert dash.mark.isVisible() and dash.mark.blocked
+    promised = dash.mark.geometry()
+    _drop(dash, "cpu", 600, 400)
+    assert not dash.mark.isVisible() and widgets["cpu"].geometry() == promised
+    assert {c for c, o in dash.overlays.items() if o.notice.isActive()} == {"gpu", "mem", "net"}
+    dash.hide()
+
+
+def test_minden_kartya_feloldasa(app, tmp_path):
+    dash, widgets = _dash(tmp_path, {"cpu": (400, 200), "mem": (400, 200), "net": (400, 200)},
+                          {"cpu": (0, 0), "mem": (403, 0), "net": (0, 400)})         # a mem szorosan a cpu mellett
+    dash.show()
+    _layout(dash)
+    for cid in widgets:
+        dash.set_pinned(cid)
+    _layout(dash)
+    before = {c: w.geometry() for c, w in widgets.items()}
+    dash.unpin_all()
+    _layout(dash)
+    assert dash.pinned == [] and {c: w.geometry() for c, w in widgets.items()} == before
+    dash.load_positions()                                          # újraindítás után sem rögzített
+    assert dash.pinned == []
+    dash.set_editing(True)
+    assert all(o.pin_btn.text() == "Rögzítés" for o in dash.overlays.values())
+    _drop(dash, "net", 800, 600)
+    assert (widgets["net"].x(), widgets["net"].y()) == (800, 600)
+    dash.hide()
+
+
+def test_feloldo_gomb_a_savban(ctrl_home):
+    home, app = ctrl_home
+    home.edit_btn.setChecked(True)
+    app.processEvents()
+    try:
+        assert not home.unpin_btn.isEnabled()                      # nincs mit feloldani
+        home.dash.set_pinned("cpu")
+        assert home.unpin_btn.isEnabled()
+        home.unpin_btn.click()
+        assert home.dash.pinned == [] and not home.unpin_btn.isEnabled()
+    finally:
+        home.edit_btn.setChecked(False)
+        home.dash.reset()
+
+
 def test_rendezes_utan_a_tobbi_kartya_nem_vandorol(app, tmp_path):
     dash, widgets = _dash(tmp_path, {"cpu": (400, 200), "mem": (400, 200), "net": (400, 200)}, {})
     dash.show()

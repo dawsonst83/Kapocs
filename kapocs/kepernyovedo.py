@@ -22,12 +22,12 @@ FRAMES = 30                                    # lassú mozgáshoz ennyi kocka m
 FADE = 2.0                                     # ennyi mp alatt tűnik elő az ablakok fölött
 MOVE = 5                                       # ennyi képpontnál kisebb rezdülés (meglökött asztal) nem állítja le
 DEAF = 300                                     # ennyi ms-on belül az ablaknak is éreznie kell, hogy hozzányúltak a géphez
-DEFAULTS = {"on": False, "after": 3, "length": 5}                      # percben
+DEFAULTS = {"on": False, "settle": False, "after": 3, "length": 5}     # after, length: percben
 RANGES = {"after": (1, 120), "length": (1, 30)}
 
 
 def options(st):
-    out = {"on": st.value("saver/on", DEFAULTS["on"], type=bool)}
+    out = {key: st.value("saver/" + key, DEFAULTS[key], type=bool) for key in ("on", "settle")}
     for key, (low, high) in RANGES.items():
         try:
             out[key] = max(low, min(high, int(st.value("saver/" + key, DEFAULTS[key]))))
@@ -446,8 +446,9 @@ class Kepernyovedo(QObject):
         except Exception:                                    # noqa: BLE001 – nincs fordító vagy layer-shell: teljes képernyős ablak
             return None
 
-    def start(self, seconds=None):
-        """seconds: kipróbáláskor ennyi mp egy irány; különben a beállított percek."""
+    def start(self, seconds=None, settle=None):
+        """seconds: kipróbáláskor ennyi mp egy irány; különben a beállított percek. settle: minden szem beépül-e;
+        kipróbáláskor a még el nem mentett kapcsoló szerint."""
         if self.windows:
             return
         now = options(self.ctrl.settings)
@@ -457,7 +458,8 @@ class Kepernyovedo(QObject):
         size, dpr = screen.geometry().size(), screen.devicePixelRatio()
         self.was_locked = self.ctrl.locked
         self.sand = homokfuvas.make(picture(self.ctrl, size), size, dpr, "little",
-                                    homokfuvas.windy(self.ctrl.settings))
+                                    homokfuvas.windy(self.ctrl.settings),
+                                    now["settle"] if settle is None else settle)
         self.k, self.turn = 1.0, 0
         cover = self._cover()
         for one in [screen] + [s for s in QGuiApplication.screens() if s is not screen]:
@@ -540,9 +542,16 @@ def controls(dialog):
     row.addWidget(dialog.saver_on, 1)
     dialog.saver_try = QPushButton("Kipróbálás")
     dialog.saver_try.setToolTip("Gyorsítva mutatja meg; egérmozgásra vagy billentyűre eltűnik")
-    dialog.saver_try.clicked.connect(lambda: dialog.ctrl.saver.start(seconds=12))
+    dialog.saver_try.clicked.connect(
+        lambda: dialog.ctrl.saver.start(seconds=12, settle=dialog.saver_settle.isChecked()))
     row.addWidget(dialog.saver_try)
     v.addLayout(row)
+    dialog.saver_settle = QCheckBox("Minden homokszem beépül, egy sem száll át a képen")
+    dialog.saver_settle.setToolTip("Kikapcsolva minden második szem átszáll az egész képernyőn, és a jobb szélén kimegy")
+    dialog.saver_settle.setChecked(now["settle"])
+    dialog.saver_settle.setEnabled(now["on"])
+    dialog.saver_on.toggled.connect(dialog.saver_settle.setEnabled)
+    v.addWidget(dialog.saver_settle)
     dialog.saver_spins = {}
     for key, title in (("after", "   Ennyi perc tétlenség után induljon:"),
                        ("length", "   Ennyi perc alatt essen szét, majd ugyanennyi alatt álljon össze:")):
@@ -583,6 +592,7 @@ def controls(dialog):
 
 def save(dialog, st):
     st.setValue("saver/on", dialog.saver_on.isChecked())
+    st.setValue("saver/settle", dialog.saver_settle.isChecked())
     for key, spin in dialog.saver_spins.items():
         st.setValue("saver/" + key, spin.value())
     dialog.ctrl.saver.apply()

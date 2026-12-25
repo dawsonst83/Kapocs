@@ -5,7 +5,9 @@ sebességgel. Minden első a saját képpontjára érkezik, minden második áts
 képernyő magasságában fújnak, az elején sűrűsödnek, a végére elfogynak. A bal oldal épül fel először, a jobb szélső
 utoljára. Egy teljes képernyőhöz több százezer szem kell, ezért a videokártya számolja ki a helyüket (Homok), ablak
 nélkül, egy képbe rajzolva. Ha nincs használható videokártya, a RajzoltHomok kevés, nagy szemmel ugyanezt a QPainterrel
-mutatja. Kérésre homokszínű szélfátylak is úsznak a homokkal együtt. Minden helyzet az eltelt időből számolódik."""
+mutatja. A képernyővédőnél kérhető (settle), hogy egy szem se szálljon át: mind a
+helyére érkezik. Kérésre homokszínű szélfátylak is úsznak a homokkal együtt. Minden helyzet az eltelt időből
+számolódik."""
 import array
 import math
 import os
@@ -127,7 +129,7 @@ void main() {
 GRAIN = (COMMON + """
 attribute float a;
 uniform sampler2D image;
-uniform float cols, step, leave, takes;
+uniform float cols, step, leave, takes, settle;       // settle: 1, ha minden szem beépül
 uniform vec3 sand;
 varying vec4 color;
 void main() {
@@ -141,7 +143,8 @@ void main() {
     vec4 own = texture2DLod(image, local / size, 0.);
     if (own.a < .06) return;
     float tint = hash(cell, 16.);
-    if (mod(cell.x + cell.y, 2.) > .5) {                      // átszálló szem: mind a maga idejében indul
+    bool second = mod(cell.x + cell.y, 2.) > .5;
+    if (second && settle < .5) {                              // átszálló szem: mind a maga idejében indul
         float base = hash(cell, 21.);
         float pick = .8 * hash(cell, 23.) + .2 * hash(cell, 25.); // mire félig ér, teljes; a végén fordítva
         pick += 4. * pick * (1. - pick) * (.022 * sin(pick * 21. + base * 10.7) + .008 * sin(pick * 43. - base * 25.8));
@@ -158,7 +161,8 @@ void main() {
     if (left <= 0. || x < 0. || x > (now - FIRST) * SPEED * screen.x) return;
     gl_Position = place(vec2(x, home.y));
     // messziről csak kevés látszik: különben a fejléc homokja sűrű csíkban jönne
-    float seen = .015 + .85 * pow(hash(cell, 27.), 10.);
+    // ha mind beépül, minden második már messziről látszik, hogy átszállók nélkül se legyen üres a kép
+    float seen = second ? .05 + .95 * hash(cell, 27.) : .015 + .85 * pow(hash(cell, 27.), 10.);
     float light = .94 * (1. - smoothstep(seen, seen * 1.5, (home.x - x) / screen.x)) * leave;
     color = vec4(mix(own.rgb, sand, .35 + .5 * tint) * light, light);
 }
@@ -232,7 +236,8 @@ def _breeze():
 class Homok:
     """A videokártyával rajzolt homok. image(k): a kész kép (0 ≤ k < 1), átlátszó háttérrel."""
 
-    def __init__(self, parts, size, dpr=1.0, grain="little", wind=False):
+    def __init__(self, parts, size, dpr=1.0, grain="little", wind=False, settle=False):
+        self.settle = settle
         self.context = self.surface = None
         self.frame = self.soft = None
         self.wind = _breeze() if wind else None              # átrendeződés után is ugyanazok a fátylak
@@ -436,6 +441,7 @@ class Homok:
                     self._set(program, "cols", float(cols))
                     self._set(program, "step", float(self.step))
                     self._set(program, "leave", leave)
+                    self._set(program, "settle", float(self.settle))
                     self._set(program, "takes", part.length)
                     self._set(program, "sand", _vec(SAND))
                     self._draw(program, "grains", cols * rows)
@@ -468,7 +474,8 @@ class Homok:
 class RajzoltHomok:
     """Ugyanez videokártya nélkül: kevés, nagy szem, hogy lassú gépen se akadjon."""
 
-    def __init__(self, parts, size, dpr=1.0, grain="big"):
+    def __init__(self, parts, size, dpr=1.0, grain="big", settle=False):
+        self.settle = settle
         self.size = pixels(size, dpr)
         self.dpr = dpr
         rnd = random.Random()
@@ -481,7 +488,7 @@ class RajzoltHomok:
         self.count = sum(len(part.grains) for part in self.parts)
 
     def move(self, parts):
-        self.__init__(parts, self.size / self.dpr, self.dpr)
+        self.__init__(parts, self.size / self.dpr, self.dpr, settle=self.settle)
 
     def _sand(self, part, rnd, most):
         part.plain = QPixmap(part.pix)
@@ -503,11 +510,12 @@ class RajzoltHomok:
             mix = rnd.uniform(.35, .85)
             tone = tuple(min(255, round((a * (1 - mix) + b * mix) / 40) * 40) for a, b in
                          zip((color.red(), color.green(), color.blue()), (SAND.red(), SAND.green(), SAND.blue())))
-            if len(part.grains) % 2:                         # átszálló szem: (mikor indul, milyen magasan)
+            second = len(part.grains) % 2
+            if second and not self.settle:                   # átszálló szem: (mikor indul, milyen magasan)
                 pick = .8 * rnd.random() + .2 * rnd.random()  # mire félig ér, teljes erejű; a végén fordítva
                 part.grains.append((FIRST + pick * (WHOLE - FIRST - .01 - CROSS), None, rnd.random(), 0, tone))
             else:
-                seen = .03 + .85 * rnd.random() ** 10        # messziről csak kevés látszik
+                seen = .05 + .95 * rnd.random() if second else .03 + .85 * rnd.random() ** 10    # messziről kevés látszik
                 part.grains.append((when, part.x + x, part.y + y, seen, tone))
         part.born, part.landed = None, 0
 
@@ -586,12 +594,12 @@ def paint(p, sand, k):
     return sand
 
 
-def make(parts, size, dpr=1.0, grain="little", wind=False):
-    """A videokártyás homok, vagy ha az nem megy, a rajzolt."""
+def make(parts, size, dpr=1.0, grain="little", wind=False, settle=False):
+    """A videokártyás homok, vagy ha az nem megy, a rajzolt. settle: minden szem beépül, egy sem száll át a képen."""
     try:
-        return Homok(parts, size, dpr, grain, wind)
+        return Homok(parts, size, dpr, grain, wind, settle)
     except Exception:                                        # noqa: BLE001 – régi kártya, hiányzó QtOpenGL csomag
-        return RajzoltHomok(parts, size, dpr)
+        return RajzoltHomok(parts, size, dpr, settle=settle)
 
 
 def again(sand, parts=None):
@@ -600,7 +608,7 @@ def again(sand, parts=None):
         dpr = sand.dpr
         parts = [(QRectF(one.x / dpr, one.y / dpr, one.w / dpr, one.h / dpr), one.pix) for one in sand.parts]
     sand.close()
-    return RajzoltHomok(parts, sand.size / sand.dpr, sand.dpr)
+    return RajzoltHomok(parts, sand.size / sand.dpr, sand.dpr, settle=sand.settle)
 
 
 class Szel:

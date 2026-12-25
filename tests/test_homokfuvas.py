@@ -127,6 +127,29 @@ def test_a_szemek_vizszintesen_szallnak(app):
     assert len(paces) > 10 and max(paces) - min(paces) <= 1      # és mind egyforma gyorsan halad
 
 
+@pytest.mark.parametrize("drawn", [False, True])
+def test_minden_szem_beepulhet(app, drawn):
+    """Kérésre egy szem sem száll át: a kártyákon kívüli sáv végig üres, a kész kép ugyanaz."""
+    def make(settle):
+        if drawn:
+            return homokfuvas.RajzoltHomok(_parts(), QSize(600, 400), settle=settle)
+        try:
+            return homokfuvas.Homok(_parts(), QSize(600, 400), 1.0, "little", False, settle)
+        except Exception as error:  # noqa: BLE001
+            pytest.skip(f"nincs videokártya: {error}")
+    usual, settled = make(False), make(True)
+    steps = [n / 20 for n in range(1, 20)]
+    assert sum(_strip(usual.image(k), 386, 400) for k in steps) > 0
+    assert sum(_strip(settled.image(k), 386, 400) for k in steps) == 0
+    assert _seen(settled.image(0), 2) == 0 and _seen(settled.image(.4)) > 0
+    assert settled.image(1) == usual.image(1)
+    settled.move(_parts())                                       # átrendeződés és a kártya elvesztése után is így marad
+    left = homokfuvas.again(settled)
+    assert left.settle and sum(_strip(left.image(k), 386, 400) for k in steps) == 0
+    usual.close()
+    left.close()
+
+
 def test_a_szelfatylak_valaszthatok(app):
     def make(wind):
         try:

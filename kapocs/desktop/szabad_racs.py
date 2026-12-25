@@ -5,11 +5,12 @@ import json
 from PyQt6 import sip
 from PyQt6.QtCore import QPoint, QRect, QRectF, Qt, QTimer
 from PyQt6.QtGui import QColor, QPainter, QPen
-from PyQt6.QtWidgets import QGridLayout, QToolButton, QWidgetItem
+from PyQt6.QtWidgets import QGridLayout, QToolButton, QWidget, QWidgetItem
 
 from kapocs import kezdolap_racs
 from kapocs.common import GAP, lucide_icon
 from kapocs.kezdolap_racs import MIME, DashWidget, EditOverlay
+from kapocs.nyelv import tr
 
 
 POSITIONS_KEY = "home/desktop_card_positions"
@@ -336,10 +337,17 @@ class DesktopCardGrid(QGridLayout):
 
 class DesktopEditOverlay(EditOverlay):
     """Szerkesztőréteg rögzítés gombbal: a rögzített kártya nem mozdul, amíg fel nem oldják."""
+    NOTICE_MS, BLINK_MS = 3000, 250
 
     def __init__(self, card, cid, title, dash):
         super().__init__(card, cid, title, dash)
         self.pin_btn = None
+        self.held = None                                    # itt fogták meg a rögzített kártyát
+        self.notice = QTimer(self, interval=self.NOTICE_MS, singleShot=True)
+        self.blink = QTimer(self, interval=self.BLINK_MS)
+        self.lit = False
+        self.notice.timeout.connect(self._notice_over)
+        self.blink.timeout.connect(self._blink)
         if not hasattr(dash, "set_pinned"):
             return
         on = self.pinned
@@ -376,12 +384,55 @@ class DesktopEditOverlay(EditOverlay):
     def mousePressEvent(self, event):
         if not self.pinned:
             super().mousePressEvent(event)
+        elif event.button() == Qt.MouseButton.LeftButton:
+            self.held = event.position().toPoint()
+
+    def mouseMoveEvent(self, event):
+        if self.held is None:
+            super().mouseMoveEvent(event)
+        elif (event.position().toPoint() - self.held).manhattanLength() >= 8:      # ennyitől indulna a húzás is
+            self.held = None
+            self.show_pinned()
+
+    def mouseReleaseEvent(self, event):
+        self.held = None
+        super().mouseReleaseEvent(event)
+
+    def show_pinned(self):
+        """Húzni vagy méretezni próbálták a rögzített kártyát: felirat, és a „Rögzítve” gomb körül villogó keret."""
+        self.lit = True
+        self.notice.start()
+        self.blink.start()
+        self.update()
+
+    def _blink(self):
+        self.lit = not self.lit
+        self.update()
+
+    def _notice_over(self):
+        self.blink.stop()
+        self.lit = False
+        self.update()
+
+    def _paint_notice(self):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        button = QRectF(self.pin_btn.geometry())
+        if self.lit:
+            painter.setPen(QPen(QColor("#fbbf24"), 3))
+            painter.drawRoundedRect(button.adjusted(-4, -4, 4, 4), 11, 11)
+        paint_note(painter, self, tr("Rögzítve van. Feloldás: a bekeretezett gombbal."), button.bottom() + 8)
 
     def _hover_cursor(self, pos):
         if not self.pinned:
             super()._hover_cursor(pos)
 
     def paintEvent(self, event):
+        self._paint_frame(event)
+        if self.notice.isActive():
+            self._paint_notice()
+
+    def _paint_frame(self, event):
         if self.cid != "clean":
             super().paintEvent(event)
             return
@@ -456,6 +507,55 @@ class DesktopEditOverlay(EditOverlay):
             action.triggered.connect(lambda checked=False, size=height: self.dash.set_card_height(self.cid, size))
 
 
+class LandingMark(QWidget):
+    """Húzás közben a kártya leendő helye: kék, vagy sárga, ha egy rögzített kártya miatt máshová kerül."""
+
+    def __init__(self, dash):
+        super().__init__(dash)
+        self.blocked = False
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.hide()
+
+    def show_at(self, rect, blocked):
+        if self.isVisible() and rect == self.geometry() and blocked == self.blocked:
+            return
+        self.blocked = blocked
+        self.setGeometry(rect)
+        self.show()
+        self.raise_()
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        color = QColor("#fbbf24" if self.blocked else "#60a5fa")
+        fill = QColor(color)
+        fill.setAlpha(70)
+        painter.setPen(QPen(color, 3))
+        painter.setBrush(fill)
+        painter.drawRoundedRect(QRectF(self.rect()).adjusted(2, 2, -2, -2), 14, 14)
+        if self.blocked:
+            paint_note(painter, self, tr("Rögzített kártya van az útban, ezért ide kerül."))
+
+
+def paint_note(painter, widget, text, top=0):
+    """Sárga keretes felirat a widget közepén, de legalább a top alatt."""
+    font = widget.font()
+    font.setBold(True)
+    painter.setFont(font)
+    flags = int(Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap)
+    room = QRect(0, 0, max(60, min(widget.width() - 48, 420)), 400)
+    size = painter.fontMetrics().boundingRect(room, flags, text).size()
+    box = QRectF(0, 0, size.width() + 28, size.height() + 16)
+    box.moveCenter(QRectF(widget.rect()).center())
+    box.moveTop(max(top, min(box.top(), widget.height() - box.height() - 6)))
+    painter.setPen(QPen(QColor("#fbbf24"), 2))
+    painter.setBrush(QColor(17, 24, 39, 240))
+    painter.drawRoundedRect(box, 10, 10)
+    painter.setPen(QColor("white"))
+    painter.drawText(box, flags, text)
+
+
 class DesktopDashboard(DashWidget):
     positions_key = POSITIONS_KEY
     keep_all = True                  # rendezés után minden kártya helyét megjegyzi, nem csak a húzottét
@@ -479,6 +579,8 @@ class DesktopDashboard(DashWidget):
         self.grid.setSpacing(GAP)
         for column in range(kezdolap_racs.COLS):
             self.grid.setColumnStretch(column, 1)
+        self.mark = LandingMark(self)
+        self.dragging = None                 # amit most húznak: (kártya, hely, igazítás nélkül)
         self.scroll = None
         self.scroll_timer = QTimer(self, interval=35)
         self.scroll_timer.timeout.connect(self._scroll_step)
@@ -514,10 +616,15 @@ class DesktopDashboard(DashWidget):
 
     def _scroll_step(self):
         bar = self.scroll.verticalScrollBar()
-        bar.setValue(bar.value() + self.scroll_delta)
+        before = bar.value()
+        bar.setValue(before + self.scroll_delta)
+        if self.mark.isVisible() and self.dragging is not None:        # álló egérnél is kövesse a görgetést
+            cid, target, free = self.dragging
+            self._show_landing((cid, target + QPoint(0, bar.value() - before), free))
 
     def dragMoveEvent(self, event):
         super().dragMoveEvent(event)
+        self._show_landing(self._dragged(event))
         if not event.isAccepted() or self.scroll is None:
             self.scroll_timer.stop()
             return
@@ -531,10 +638,12 @@ class DesktopDashboard(DashWidget):
 
     def dragLeaveEvent(self, event):
         self.scroll_timer.stop()
+        self.mark.hide()
         super().dragLeaveEvent(event)
 
     def set_editing(self, on):
         self.scroll_timer.stop()
+        self.mark.hide()
         self.editing = on
         for overlay in self.overlays.values():
             overlay.hide()
@@ -612,6 +721,18 @@ class DesktopDashboard(DashWidget):
                 self.layout_data.setdefault("height", {})[cid] = card.height()
         else:
             self.pinned.remove(cid)
+        self.save_positions()
+        self._store()
+
+    def unpin_all(self):
+        """Minden rögzítés feloldása; a kártyák ott maradnak, ahol vannak."""
+        if not self.pinned:
+            return
+        for cid in self.visible_ids():
+            if cid in self.pinned:
+                card = self.cards[cid][0]
+                self.positions[cid] = (card.x(), card.y())
+        self.pinned.clear()
         self.save_positions()
         self._store()
 
@@ -711,27 +832,64 @@ class DesktopDashboard(DashWidget):
             min(max(0, position.y()), max(0, max(self.height(), self.room_height) - card.height())),
         )
 
-    def dropEvent(self, event):
-        self.scroll_timer.stop()
+    def _dragged(self, event):
+        """(kártya, az egér szerinti helye, igazítás nélkül kérik-e); None, ha nem mozgatható kártyát húznak."""
         if not (self.editing and event.mimeData().hasFormat(MIME)):
-            return
+            return None
         try:
             cid = bytes(event.mimeData().data(MIME)).decode()
         except UnicodeDecodeError:
-            return
+            return None
         if cid not in self.visible_ids() or cid == self.panel_id or cid in self.pinned:
-            return
+            return None
 
         card, _ = self.cards[cid]
         source = event.source()
         offset = getattr(source, "drag_offset", QPoint(card.width() // 2, 20))
-        target = event.position().toPoint() - offset
+        return cid, event.position().toPoint() - offset, bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+
+    def _wanted(self, cid, target, free):
+        """A húzott kártya kért helye: a lapon belül, a szomszédaihoz igazítva."""
+        card = self.cards[cid][0]
         position = self.limit_position(card, target)
-        if not event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+        if not free:
             neighbors = [self.cards[other][0].geometry() for other in self.visible_ids() if other != cid]
             position = self.limit_position(
                 card, snap_position(QRect(position, card.size()), neighbors, self.grid.spacing())
             )
+        return position
+
+    def landing(self, cid, position):
+        """(ahová a kártya a rögzítettek miatt kerül, az útban lévő rögzített kártyák). A többi kártya kitér előle."""
+        gap, wanted = self.grid.spacing(), QRect(position, self.cards[cid][0].size())
+        visible = self.visible_ids()
+        fixed = {c: self.cards[c][0].geometry() for c in self.pinned if c in visible and c in self.positions}
+        height = max([self.viewport_height, min(self.room_height, self.grid.sizeHint().height()), wanted.bottom() + 1]
+                     + [rect.bottom() + 1 for rect in fixed.values()])
+        place = free_card_position(wanted, list(fixed.values()), QRect(0, 0, self.width(), height), gap)
+        if (place - position).manhattanLength() <= 40:         # ennyi csak a hézag igazítása
+            return QRect(place, wanted.size()), []
+        return QRect(place, wanted.size()), [c for c, rect in fixed.items()
+                                             if wanted.intersects(rect.adjusted(-gap, -gap, gap, gap))]
+
+    def _show_landing(self, dragged):
+        self.dragging = dragged
+        if dragged is None:
+            self.mark.hide()
+            return
+        rect, blockers = self.landing(dragged[0], self._wanted(*dragged))
+        self.mark.show_at(rect, bool(blockers))
+
+    def dropEvent(self, event):
+        self.scroll_timer.stop()
+        self.mark.hide()
+        dragged = self._dragged(event)
+        if dragged is None:
+            return
+        cid, position = dragged[0], self._wanted(*dragged)
+        for blocker in self.landing(cid, position)[1]:         # ezek nem engedték oda: rajtuk van a feloldó gomb
+            if blocker in self.overlays:
+                self.overlays[blocker].show_pinned()
         if cid in self.moved:
             self.moved.remove(cid)
         self.moved.append(cid)

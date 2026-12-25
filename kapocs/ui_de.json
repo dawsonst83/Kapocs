@@ -20,6 +20,8 @@
  "Másoláskor, áthelyezéskor, be- és kicsomagoláskor a fájl porból áll össze": "Beim Kopieren, Verschieben, Packen und Entpacken setzt sich die Datei aus Staub zusammen",
  "Homokfúvás": "Sandstrahl",
  "Homokfúvás, ha nem nyúlok a géphez": "Sandstrahl, wenn ich nicht am Rechner bin",
+ "Minden homokszem beépül, egy sem száll át a képen": "Jedes Sandkorn setzt sich ins Bild, keines fliegt hindurch",
+ "Kikapcsolva minden második szem átszáll az egész képernyőn, és a jobb szélén kimegy": "Ausgeschaltet fliegt jedes zweite Korn über den ganzen Bildschirm und verschwindet rechts",
  "Homokszínű fátylak úsznak a homokkal; a képernyővédőnél is ez érvényes": "Sandfarbene Schleier ziehen mit dem Sand; gilt auch für den Bildschirmschoner",
  "Hossz:": "Dauer:",
  "Indítási hang (az üvegkártyáknál 1× sebességen, a homokfúvásnál széllel)": "Startgeräusch (Glaskarten bei 1×, Sandstrahl mit Wind)",
@@ -3298,5 +3300,9 @@
  "Rejtett:": "Ausgeblendet:",
  "Csak a rejtett fájlokkal együtt látszik  (Ctrl+H)": "Nur zusammen mit versteckten Dateien sichtbar  (Ctrl+H)",
  "A ponttal kezdődő neve miatt rejtett": "Ausgeblendet, weil der Name mit einem Punkt beginnt",
- "A porhatás egy mintaképen, fájlhoz nem nyúl": "Der Staubeffekt an einem Beispielbild, keine Datei wird verändert"
+ "A porhatás egy mintaképen, fájlhoz nem nyúl": "Der Staubeffekt an einem Beispielbild, keine Datei wird verändert",
+ "Minden kártya feloldása": "Alle Karten lösen",
+ "Minden rögzített kártya újra húzható és méretezhető lesz": "Alle angehefteten Karten lassen sich wieder verschieben und skalieren",
+ "Rögzítve van. Feloldás: a bekeretezett gombbal.": "Diese Karte ist angeheftet. Mit der umrahmten Schaltfläche lösen.",
+ "Rögzített kártya van az útban, ezért ide kerül.": "Eine angeheftete Karte ist im Weg, daher kommt sie hierhin."
 }
