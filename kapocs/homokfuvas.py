@@ -145,7 +145,7 @@ void main() {
     float base = hash(cell, 21.) * 1.16 - .08, tint = hash(cell, 16.);
     if (mod(cell.x + cell.y, 2.) > .5) {                      // átszálló szem: mind a maga idejében indul
         float lasts = .24 + .2 * hash(cell, 22.);
-        float pick = .6 * hash(cell, 23.) + .4 * hash(cell, 25.);        // az elején sűrűsödik, a végén elfogy
+        float pick = .8 * hash(cell, 23.) + .2 * hash(cell, 25.); // mire félig ér, teljes; a végén fordítva
         pick += 4. * pick * (1. - pick) * (.022 * sin(pick * 21. + base * 10.7) + .008 * sin(pick * 43. - base * 25.8));
         float s = (now - FIRST - pick * (WHOLE - FIRST - .01 - lasts)) / lasts;
         if (s <= 0. || s >= 1.) return;
@@ -400,7 +400,7 @@ class RajzoltHomok:
             base = rnd.uniform(-.08, 1.08)
             if len(part.grains) % 2:                         # átszálló szem: (indulás, meddig ér át)
                 lasts = rnd.uniform(.24, .44)
-                pick = .6 * rnd.random() + .4 * rnd.random()  # az elején sűrűsödik, a végén elfogy
+                pick = .8 * rnd.random() + .2 * rnd.random()  # mire félig ér, teljes erejű; a végén fordítva
                 part.grains.append((FIRST + pick * (WHOLE - FIRST - .01 - lasts), lasts, None, base, 0, tone))
             else:
                 part.grains.append((when, part.x + x, part.y + y, base, rnd.random(), tone))
