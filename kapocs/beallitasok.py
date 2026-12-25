@@ -926,8 +926,11 @@ class SettingsDialog(QDialog):
 
         # ---------------------------------------------------- Meghajtók
         t = new_tab(mac_tile_icon("hard-drive", "#2563EB", fallback=lambda: draw_drive_icon("S", "#2563EB")), "Meghajtók")
-        box = QGroupBox("Melyik meghajtó kapjon ikont a bal oldali sávban?")
+        box = QGroupBox("Meghajtók a bal sávban")
         v = QVBoxLayout(box)
+        self.drive_icons = QCheckBox("A meghajtók külön ikonja is látszik a bal sávban")
+        self.drive_icons.setChecked(ctrl.opt("drive_icons", False))
+        v.addWidget(self.drive_icons)
         self.drive_list = QListWidget()
         self.drive_list.setIconSize(QSize(28, 28))
         chosen = ctrl.selected_drive_keys()
@@ -941,6 +944,8 @@ class SettingsDialog(QDialog):
             it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             it.setCheckState(Qt.CheckState.Checked if d.key in chosen else Qt.CheckState.Unchecked)
             self.drive_list.addItem(it)
+        self.drive_list.itemChanged.connect(                 # akit most kipipálnak, annak az ikonját látni is szeretnék
+            lambda item: self.drive_icons.setChecked(True) if item.checkState() == Qt.CheckState.Checked else None)
         v.addWidget(self.drive_list)
         self.letters = dict(drive_letters())
         lrow = QHBoxLayout()
@@ -956,16 +961,16 @@ class SettingsDialog(QDialog):
         v.addLayout(lrow)
         self.drive_list.currentItemChanged.connect(self._letter_item)
         self.letter_edit.textEdited.connect(self._letter_set)
-        hint = QLabel("A pipált meghajtó ikonja csak akkor látszik, ha csatolva van – egy pendrive "
-                      "kihúzás után eltűnik, visszadugva magától visszajön. Az ikonra kattintva "
-                      "megnyílik a fájlkezelő; az ikonra húzott fájlokat oda másolja.")
+        hint = QLabel("A bal sáv Meghajtók gombja minden meghajtót egy helyen mutat. Bekapcsolva alatta a pipált "
+                      "és a külső meghajtók saját ikont is kapnak, amíg csatlakoztatva vannak. Az ikonra vagy a "
+                      "kártyára húzott fájlokat a Kapocs oda másolja.")
         hint.setWordWrap(True)
         hint.setStyleSheet("color: palette(placeholder-text);")
         v.addWidget(hint)
         t.addWidget(box, 1)
         box = QGroupBox("Google Drive")
         v = QVBoxLayout(box)
-        self.gdrive = QCheckBox("Google Drive megjelenítése a bal sávban")
+        self.gdrive = QCheckBox("Google Drive megjelenítése a Meghajtók között")
         self.gdrive.setChecked(ctrl.opt("gdrive", False))
         v.addWidget(self.gdrive)
         ghint = QLabel("A Rendszerbeállítások → Online fiókok alatt hozzáadott Google-fiók Drive-ja "
@@ -1728,6 +1733,7 @@ class SettingsDialog(QDialog):
                 for i in range(self.drive_list.count())
                 if self.drive_list.item(i).checkState() == Qt.CheckState.Checked]
         st.setValue("files/drives", json.dumps(keys, ensure_ascii=False))
+        st.setValue("opt/drive_icons", self.drive_icons.isChecked())
         st.setValue("opt/files_trash", self.files_trash.isChecked())
         st.setValue("opt/files_thumbs", self.files_thumbs.isChecked())
         st.setValue("opt/gdrive", self.gdrive.isChecked())

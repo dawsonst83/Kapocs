@@ -1120,8 +1120,7 @@ class HomePage(QWidget):
                 return
         w.files_page.pane().open_drive(drive)   # nincs a sávban: akkor is megnyitja
         w.stack.setCurrentIndex(w.files_index)
-        for b in w.group.buttons():
-            b.setChecked(False)
+        w._mark_pane_drive()
 
     def refresh_phone(self):
         """Csatlakozott telefon (KDE Connect) – 10 mp-enként; a saját kártyája csak ilyenkor látszik."""

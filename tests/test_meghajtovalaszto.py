@@ -2,8 +2,8 @@
 import os
 
 import pytest
-from PyQt6.QtCore import QPoint, QRect, Qt
-from PyQt6.QtGui import QColor, QImage, QRegion
+from PyQt6.QtCore import QMimeData, QPoint, QPointF, QRect, Qt, QUrl
+from PyQt6.QtGui import QColor, QDragEnterEvent, QDropEvent, QImage, QRegion
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QListWidget, QPushButton, QWidget
 
@@ -24,10 +24,13 @@ def places(folders, shared_ctrl, monkeypatch):  # noqa: F811
     rows = [Drive("~", os.path.expanduser("~"), "Saját mappa", True, 900 * GB, 850 * GB),
             Drive("bal", folders.left, "Samsung", True, 915 * GB, 813 * GB),
             Drive("/mnt/Kingston", folders.right, "Kingston", True, 468 * GB, 60 * GB), stick, fresh]
+    monkeypatch.setattr(shared_ctrl.window, "drive_list", lambda everything=False: [])
+    shared_ctrl.window.rebuild_drives(force=True)                               # a valódi meghajtók gombjai se maradjanak
     monkeypatch.setattr(shared_ctrl.window, "drive_list", lambda everything=False: list(rows))
-    monkeypatch.setattr(shared_ctrl.window, "drive_ids", {})
     shared_ctrl.window.drive_timer.stop()                                       # közben ne vegye fel ezeket a bal sávba
     yield rows
+    monkeypatch.undo()
+    shared_ctrl.window.rebuild_drives(force=True)
     shared_ctrl.window.drive_timer.start()
 
 
@@ -60,6 +63,8 @@ def test_teljesen_attetszo(page, places, monkeypatch):  # noqa: F811
         image.fill(QColor("#205a6e"))
         page.render(image, QPoint(), QRegion(), QWidget.RenderFlag.DrawChildren)
         return image
+    room = os.statvfs(page.current())                                           # közben más is írhat a lemezre
+    monkeypatch.setattr("os.statvfs", lambda _path: room)
     inks, chosen = meghajtovalaszto.inks, os.path.join(page.current(), "jegyzet.txt")
     page.view.setCurrentIndex(page.model.index(chosen))
     page.view.setFocus()
@@ -242,3 +247,139 @@ def test_a_perjel_listaja_alatt_nyitva_marad_a_mappafa(page, places, monkeypatch
     assert drawer._h == drawer.full() and page.crumb.menu.isVisible()
     page.crumb.menu.close()
     assert wait(lambda: not drawer.is_open())
+
+
+def test_a_meghajtok_lap_fejlece(page, places):  # noqa: F811
+    """A lapon a cím Meghajtók, az útvonal nem látszik, jobbra az összes hely; bezárva minden visszaáll."""
+    page.open_drive(places[1])
+    QTest.qWait(60)
+    title, free, status = page.title.text(), page.free.text(), page.status.text()
+    assert "Samsung" in title and page.b_up.isEnabled()
+    page.b_home.click()
+    picker, total = page.drive_picker, sum(d.total for d in places)
+    assert page.title.text() == "<b>Meghajtók</b>" and page.status.text() == "5 meghajtó"
+    assert picker.space == (sum(d.free for d in places), total)
+    assert page.free.text() == f"{meghajtovalaszto.human_size(picker.space[0])} szabad / {meghajtovalaszto.human_size(total)}"
+    assert not page.crumb.mask().isEmpty() and picker.y() <= page.crumb.mapTo(page, QPoint(0, 0)).y() + 5
+    assert not page.b_up.isEnabled()
+    places[2].free -= 10 * GB                                                   # közben fogy a hely: a kártyák maradnak
+    old = list(picker.cards)
+    picker.refresh()
+    assert picker.cards == old and meghajtovalaszto.human_size(picker.space[0]) in page.free.text()
+    picker.close_picker()
+    assert (page.title.text(), page.status.text()) == (title, status) and page.free.text().split("/")[1] == free.split("/")[1]
+    assert page.crumb.mask().isEmpty() and page.b_up.isEnabled()
+    page.b_home.click()
+    page._focus_path()                                                          # Ctrl+L: a szerkesztő látsszon
+    assert not picker.isVisible() and page.path.isVisible()
+    page.crumb.end_edit()
+    page.b_home.click()
+    page.search.setText("jegy")                                                 # keresni a mappában lehet
+    assert not picker.isVisible()
+    page.search.clear()
+
+
+def test_egy_kotet_csak_egyszer_szamit(monkeypatch):
+    from kapocs import rendszer
+    monkeypatch.setattr(rendszer, "drive_device", lambda path: "/dev/nvme0n1p2")
+    home, root = Drive("~", "/home/x", "Saját mappa", True, 900, 800), Drive("/", "/", "Rendszer", True, 900, 800)
+    root.device = "/dev/nvme0n1p2"
+    cloud, off = Drive("gd", "/x/GD", "Google Drive", True, 2000, 1900, cloud=True), Drive("n", "/n", "NAS", False, 50, 50)
+    assert meghajtovalaszto.total_space([home, root, cloud, off]) == (2700, 2900)
+
+
+def test_meghajtok_gomb_a_bal_savban(shared_ctrl, folders, places, monkeypatch):  # noqa: F811
+    window, st = shared_ctrl.window, shared_ctrl.settings
+    files, button = window.files_page, window.drives_btn
+    try:
+        st.remove("opt/drive_icons")
+        window.rebuild_drives(force=True)
+        icons = [window.group.button(i) for i in window.drive_ids]
+        assert len(icons) == 5 and all(b.isHidden() for b in icons) and not button.isHidden()     # alapból csak a Meghajtók
+        window.select(window.home_index)
+        button.click()
+        assert window.stack.currentIndex() == window.files_index and files.drive_picker.is_open()
+        assert button.isChecked() and files.title.text() == "<b>Meghajtók</b>"
+        files.drive_picker.choose(places[1])
+        assert files.pane().current() == folders.left and not files.drive_picker.is_open() and button.isChecked()
+        st.setValue("opt/drive_icons", True)
+        window.rebuild_drives(force=True)
+        shown = {d.key: window.group.button(i) for i, d in window.drive_ids.items()}
+        assert not any(b.isHidden() for b in shown.values()) and shown["bal"].isChecked() and not button.isChecked()
+        button.click()                                                          # a listán állva a Meghajtók világít
+        assert button.isChecked() and not shown["bal"].isChecked()
+        files.drive_picker.close_picker()
+        assert shown["bal"].isChecked()
+    finally:
+        files.drive_picker.dismiss()
+        st.remove("opt/drive_icons")
+        monkeypatch.undo()
+        window.rebuild_drives(force=True)
+        window.select(window.home_index)
+
+
+def test_levalasztas_es_rahuzas_a_kartyan(page, places, folders, monkeypatch):  # noqa: F811
+    window, picker, done, dropped = page.ctrl.window, page.drive_picker, [], []
+    stick = places[3]
+    stick.device = "/dev/sdy1"
+    monkeypatch.setattr("kapocs.ablak.drive_device", lambda path: "/dev/sdy1")
+    monkeypatch.setattr("kapocs.virusvizsgalat.stop_on", lambda ctrl, path: done.append(path))
+    monkeypatch.setattr(window.external_volumes, "operate", lambda d: done.append(d.label))
+    monkeypatch.setattr(window, "_drop_on_drive", lambda drive, paths: dropped.append((drive.label, paths)))
+    page.b_home.click()
+    assert [card.eject is not None for card in picker.cards] == [False, False, False, True, False]
+    picker.cards[3].eject.click()
+    assert done == [stick.path, "PENDRIVE"] and picker.isVisible()              # a kártya közben nem nyílik meg
+    picker.cards[4].click()
+    assert done[-1] == "KINGSTON 64" and picker.isVisible()                     # csatolás alatt a lista marad
+    mime, path = QMimeData(), os.path.join(folders.left, "jegyzet.txt")
+    mime.setUrls([QUrl.fromLocalFile(path)])
+    act, keys = Qt.DropAction.CopyAction, Qt.KeyboardModifier.NoModifier
+    card = picker.cards[2]
+    card.dragEnterEvent(QDragEnterEvent(QPoint(5, 5), act, mime, Qt.MouseButton.LeftButton, keys))
+    assert card._drag
+    card.dropEvent(QDropEvent(QPointF(5, 5), act, mime, Qt.MouseButton.LeftButton, keys))
+    assert dropped == [("Kingston", [path])] and not card._drag and not picker.cards[4].acceptDrops()
+    picker.close_picker()
+    opened = []
+    button = meghajtovalaszto.DrivesButton(window.drives_btn.icon(), "Meghajtók", lambda: opened.append(1))
+    button.dragEnterEvent(QDragEnterEvent(QPoint(5, 5), act, mime, Qt.MouseButton.LeftButton, keys))
+    assert not opened and wait(lambda: opened)                                  # a gomb fölött tartva kinyílik a lista
+    button.deleteLater()
+
+
+def test_a_listarol_levalasztott_meghajto_utan_a_lista_marad(shared_ctrl, places, monkeypatch):  # noqa: F811
+    window, files = shared_ctrl.window, shared_ctrl.window.files_page
+    try:
+        window.open_any_drive(places[3])
+        window.rebuild_drives(force=True)
+        assert files.drive.key == places[3].key
+        window.show_drives()
+        places.pop(3)
+        window.rebuild_drives(force=True)
+        assert window.stack.currentIndex() == window.files_index and files.drive_picker.is_open()
+        assert files.drive.key == "~"
+        window.open_any_drive(places[2])                                        # nem pipált belső lemez: nem dob ki belőle
+        monkeypatch.setattr(window, "drive_list", lambda everything=False: list(places) if everything else [])
+        window.rebuild_drives(force=True)
+        assert window.stack.currentIndex() == window.files_index and files.drive.key == places[2].key
+    finally:
+        files.drive_picker.dismiss()
+        monkeypatch.undo()
+        window.rebuild_drives(force=True)
+        window.select(window.home_index)
+
+
+def test_kulon_ikonok_kapcsoloja(shared_ctrl):
+    from kapocs.beallitasok import SettingsDialog
+    dialog = SettingsDialog(shared_ctrl)
+    try:
+        assert not dialog.drive_icons.isChecked()
+        item = dialog.drive_list.item(0)
+        item.setCheckState(Qt.CheckState.Unchecked)
+        assert not dialog.drive_icons.isChecked()
+        item.setCheckState(Qt.CheckState.Checked)                               # akit kipipálnak, annak az ikonja látsszon
+        assert dialog.drive_icons.isChecked()
+    finally:
+        dialog.reject()
+        dialog.deleteLater()

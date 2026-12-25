@@ -26,7 +26,7 @@ Web cards have light brown tabs. The active web card has a caramel background an
 
 - **Home** shows a seven-day forecast, calendar, reminders, storage, CPU, GPU, memory and network activity. Drag cards in edit mode. Hold Shift to suspend snapping. Desktop and window layouts are saved separately.
 - **Messaging** brings Messenger, WhatsApp, Telegram, Google Messages, Discord and Gmail together. Check notifications with the bell icon or turn on Do Not Disturb.
-- **Files** provides drive shortcuts, Dolphin integration, a dual-pane FTP/NAS view and optional Google Drive access. External drives use `lsblk` and `udisksctl`. Shift+Delete permanently removes files after confirmation.
+- **Files** provides a Drives page with every drive in one place, Dolphin integration, a dual-pane FTP/NAS view and optional Google Drive access. External drives use `lsblk` and `udisksctl`. Shift+Delete permanently removes files after confirmation.
 - **Transfers** supports LocalSend on Wi-Fi and Magic Wormhole over the Internet. Connect phones through KDE Connect or the local web interface to share files and clipboard content.
 - **Downloads** accepts links from Firefox, file hosts, video sites, magnet links and torrent files. Choose 1–10 concurrent downloads. Up to 30 completed torrents can seed at once. Check transfer rates, filter statistics or extract archives.
 - **Personalization** includes light and dark themes, transparent panels, quick actions and Turbo mode. Open **Settings → Extras** to enable the [12 optional features](Kapocs-3.3.6-en.html#extrak). Power saving mode suspends hover effects.

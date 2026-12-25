@@ -14,6 +14,7 @@ from .kezdolap_elemek import home_style
 from .csevego_uveg import ChatGlass
 from .atvitel_stilus import _GLASS, restyle, send_style, themed, translate
 from .kulso_meghajtok import ExternalVolumes, sidebar_drives
+from .meghajtovalaszto import DrivesButton
 from .kezdolap_web import WebCard
 from .utkozes import transfer
 from .atvitel import TransferTab
@@ -447,7 +448,7 @@ class MainWindow(QMainWindow):
                                   "vagy két meghajtó", parent=side)
         col.addWidget(self.ftp_btn)
 
-        # meghajtók: betűs ikonok (Beállítások → Meghajtók fülön választhatók ki)
+        # Meghajtók: egy gomb az összesnek; a külön, betűs ikonok a Beállítások → Meghajtók fülön kapcsolhatók be
         self.files_page = FilesPage(ctrl)
         self.files_index = self.stack.addWidget(self.files_page)
         self.files_page.pane_changed.connect(self._mark_pane_drive)
@@ -460,7 +461,11 @@ class MainWindow(QMainWindow):
         self.drive_col.setContentsMargins(0, 0, 0, 0)
         self.drive_col.setSpacing(8)
         col.addWidget(self.drive_box)
-        self.drive_ids = {}             # gombazonosító -> Drive
+        self.drives_btn = DrivesButton(mac_tile_icon("hard-drive", "#2563EB"),
+                                       "Meghajtók – minden csatlakoztatott meghajtó és pendrive", self.show_drives, side)
+        self.group.addButton(self.drives_btn, self.files_index)
+        self.drive_col.addWidget(self.drives_btn)
+        self.drive_ids = {}             # gombazonosító -> Drive; kikapcsolt ikonoknál is él, csak a gomb rejtett
         self.drive_sig = None
         self.external_volumes = ExternalVolumes(self)
         self.external_volumes.changed.connect(self.rebuild_drives)
@@ -468,7 +473,7 @@ class MainWindow(QMainWindow):
         self.external_volumes.stopped.connect(self._disk_stopped)
         self.external_volumes.ready.connect(self._offer_scan)
         self.external_volumes.appeared.connect(lambda names: self.ctrl.notify(
-            "Meghajtó csatlakozott", f"{', '.join(names)}: a bal sávban az ikonjára kattintva nyithatod meg."))
+            "Meghajtó csatlakozott", f"{', '.join(names)}: a Meghajtók között nyithatod meg."))
         self.external_volumes.stopping.connect(lambda label: self.ctrl.notify(
             "Leállítás folyamatban", f"{label}: a hátralévő adatok kiírása még tart. Még ne húzd ki."))
 
@@ -515,7 +520,7 @@ class MainWindow(QMainWindow):
         for key, button in (("send", self.send_btn), ("downloads", self.downloads_btn), ("ftp", self.ftp_btn)):
             self.tool_order.add(button, key)
         self.place_order = self._side_order(self.drive_col, "places")
-        for key, button in (("phone", self.phone_btn), ("programs", self.programs_btn), ("clean", self.clean_btn)):
+        for key, button in (("drives", self.drives_btn), ("phone", self.phone_btn), ("programs", self.programs_btn), ("clean", self.clean_btn)):
             self.place_order.add(button, "oldal:" + key)
         self.quick_order = SideOrder(self.quick_actions_col, on_saved=self._quick_order_saved)
         for order in (self.chat_order, self.tool_order):
@@ -607,7 +612,10 @@ class MainWindow(QMainWindow):
             last = self.home_index                 # indításkor a Kezdőlap
         if last == self.files_index:
             key = self.settings.value("files/last_drive", "")
-            last = next((i for i, d in self.drive_ids.items() if d.key == key), self.home_index)
+            last = next((i for i, d in self.drive_ids.items() if d.key == key), None)
+            if last is None:                       # nincs saját ikonja: a listából nyílik, ha az ablak már kész
+                last = self.home_index
+                QTimer.singleShot(0, lambda: self._reopen_drive(key))
         self.select(last)
         self.drive_timer = QTimer(self)
         self.drive_timer.timeout.connect(self.rebuild_drives)
@@ -727,28 +735,18 @@ class MainWindow(QMainWindow):
         self._nav_current = idx
 
     def _mark_pane_drive(self):
-        """Két panelnél a bal sávban az aktív panel meghajtója van kijelölve."""
+        """A bal sávban az aktív panel meghajtójának ikonja van kijelölve; ha nincs neki, a Meghajtók gomb."""
         if self.stack.currentIndex() != self.files_index:
             return
-        drive = self.files_page.pane().drive
-        self.group.setExclusive(False)
-        for i, d in self.drive_ids.items():
-            button = self.group.button(i)
-            if button is not None:
-                button.setChecked(drive is not None and d.key == drive.key)
-        self.group.setExclusive(True)
+        drive, button = self.files_page.pane().drive, None
+        if drive is not None and self.drive_icons() and not self.files_page.drive_picker.is_open():
+            button = next((self.group.button(i) for i, d in self.drive_ids.items() if d.key == drive.key), None)
+        (button or self.drives_btn).setChecked(True)
 
     def _restore_nav_index(self, target: int):
         if target == self.files_index:
             self.stack.setCurrentIndex(self.files_index)
-            drive = self.files_page.pane().drive
-            cur_key = drive.key if drive else ""
-            for bid, d in self.drive_ids.items():
-                if d.key == cur_key:
-                    btn = self.group.button(bid)
-                    if btn is not None:
-                        btn.setChecked(True)
-                    break
+            self._mark_pane_drive()
             self.settings.setValue("last", self.files_index)
         else:
             self.select(self.first_send_index() if target == self.remote_index else target)
@@ -1053,6 +1051,46 @@ class MainWindow(QMainWindow):
             pass
         return drives
 
+    def drive_icons(self) -> bool:
+        """A meghajtók külön ikonja is látszik-e a bal sávban (Beállítások → Meghajtók)."""
+        return self.ctrl.opt("drive_icons", False)
+
+    def show_drives(self):
+        """A Meghajtók lap: minden meghajtó egy helyen."""
+        if self.ctrl.locked:
+            return
+        files = self.files_page
+        if files.pane().drive is None:                      # a lista bezárása után is legyen mögötte mappa
+            self._open_any(files.pane())
+        self.stack.setCurrentIndex(self.files_index)
+        files.drive_picker.open()
+        self._mark_pane_drive()
+        self.settings.setValue("last", self.files_index)
+
+    def _open_any(self, page):
+        drive = next((d for d in self.drive_list(everything=True) if d.usable), None)
+        if drive is not None:
+            page.open_drive(drive)
+
+    def _reopen_drive(self, key):
+        """Indításkor: a legutóbb megnyitott meghajtó, ha megvan még; különben a Meghajtók lap."""
+        drive = next((d for d in self.drive_list(everything=True) if d.key == key and d.usable), None)
+        if drive is not None:
+            self.open_any_drive(drive)
+        else:
+            self.show_drives()
+
+    def _open_in_pane(self, d):
+        fp = self.files_page.pane()
+        if self.stack.currentIndex() == self.files_index and fp.drive and fp.drive.key == d.key:
+            fp.go(d.path)                    # ugyanarra kattintva: a meghajtó gyökere
+        else:
+            fp.open_drive(d, self.settings.value(f"files/last/{d.key}", "") if self.ctrl.opt("restore_session", True) else "")
+        self.stack.setCurrentIndex(self.files_index)
+        self._mark_pane_drive()
+        self.settings.setValue("last", self.files_index)
+        self.settings.setValue("files/last_drive", d.key)
+
     def open_any_drive(self, drive):
         """A fájlkezelő meghajtóválasztójából: olyan meghajtó is lehet, amelyik nincs a bal sávban."""
         if self.ctrl.locked:
@@ -1065,9 +1103,7 @@ class MainWindow(QMainWindow):
         elif not drive.usable:
             self.reconnect_drive(drive)
         else:
-            self.files_page.pane().open_drive(drive)
-            self.stack.setCurrentIndex(self.files_index)
-            self._mark_pane_drive()
+            self._open_in_pane(drive)
 
     def rebuild_drives(self, force=False):
         """A kiválasztott és éppen csatolt meghajtók gombjai a sávban."""
@@ -1078,10 +1114,9 @@ class MainWindow(QMainWindow):
         if sig == self.drive_sig and not force:
             return
         self.drive_sig = sig
-        open_drive, pane_drive = self.files_page.drive, self.files_page.pane().drive
+        open_drive, icons = self.files_page.drive, self.drive_icons()
         shown = self.stack.currentIndex() == self.files_index
         cur_key = open_drive.key if shown and open_drive else None
-        pane_key = pane_drive.key if shown and pane_drive else None
         gone = {d.key for d in self.drive_ids.values()} - {d.key for d in drives}
         for i in list(self.drive_ids):
             btn = self.group.button(i)
@@ -1109,15 +1144,20 @@ class MainWindow(QMainWindow):
             self.drive_col.addWidget(btn)
             self.place_order.add(btn, d.key)
             self.drive_ids[1000 + n] = d
-            if d.key == pane_key:
-                btn.setChecked(True)
+            btn.setVisible(icons)
         self.files_page.drives_changed(drives)
         for key in gone:                                     # a második panelben megnyitott meghajtót kihúzták
             self.files_page.drive_removed(key)
-        self.place_order.apply([d.key for d in drives] + ["oldal:phone", "oldal:programs", "oldal:clean"])
-        self.sep2.setVisible(bool(drives))
-        if cur_key is not None and not any(d.key == cur_key for d in drives):
-            self.select(self.home_index)     # a megnyitott meghajtót kihúzták
+        self.place_order.apply(["oldal:drives"] + [d.key for d in drives]
+                               + ["oldal:phone", "oldal:programs", "oldal:clean"])
+        self._mark_pane_drive()
+        if (cur_key is not None and not any(d.key == cur_key for d in drives)
+                and not any(d.key == cur_key for d in self.drive_list(everything=True))):
+            if self.files_page.drive_picker.is_open():       # a listáról választották le: a lista marad
+                self._open_any(self.files_page)
+                self.files_page.drive_picker.open()
+            else:
+                self.select(self.home_index)                 # a megnyitott meghajtót kihúzták
 
     def _volume_menu(self, button, drive, pos):
         if self.ctrl.locked:
@@ -1134,21 +1174,33 @@ class MainWindow(QMainWindow):
         scan = menu.addAction(liquid_icon(QIcon.fromTheme("security-high")), "Meghajtó vírusvizsgálata") if drive.usable else None
         chosen = menu.exec(button.mapToGlobal(pos))
         menu.deleteLater()
-        if chosen is None or chosen not in (action, stop, scan) or self.ctrl.locked or drive not in self.drive_ids.values():
+        if chosen is None or chosen not in (action, stop, scan) or self.ctrl.locked or not self._still_there(drive):
             return
-        if drive.external and drive.mounted:                        # közben nem cserélték-e ki alatta
-            current = drive_device(drive.path)
-            if not current or os.path.realpath(current) != drive.device:
-                return
         if chosen is scan:
             start(self.ctrl, [drive.path])
         elif chosen is stop:
             stop_on(self.ctrl, drive.path)                          # a futó keresés foglalná a meghajtót
             self.external_volumes.stop(drive.device, drive.label)
         else:
-            if drive.mounted:
-                stop_on(self.ctrl, drive.path)
-            self.external_volumes.operate(drive)
+            self.eject_drive(drive)
+
+    def _still_there(self, drive) -> bool:
+        """Megvan-e még ez a meghajtó, és közben nem cserélték-e ki alatta."""
+        if not any(d.key == drive.key for d in self.drive_list(everything=True)):
+            return False
+        if drive.external and drive.mounted:
+            current = drive_device(drive.path)
+            return bool(current) and os.path.realpath(current) == drive.device
+        return True
+
+    def eject_drive(self, drive):
+        """Leválasztás, a még nem csatoltnál csatolás."""
+        if self.ctrl.locked or drive.device in self.external_volumes.jobs or not self._still_there(drive):
+            return
+        if drive.mounted:
+            from .virusvizsgalat import stop_on
+            stop_on(self.ctrl, drive.path)                          # a futó keresés foglalná a meghajtót
+        self.external_volumes.operate(drive)
 
     def _offer_scan(self, path):
         """Most bedugott és csatolt meghajtó: megkérdezi, induljon-e víruskeresés (Beállítások → Biztonság)."""
@@ -1559,15 +1611,10 @@ class MainWindow(QMainWindow):
                 else:
                     self.reconnect_drive(d)
                 return
-            fp = self.files_page.pane()
-            if self.stack.currentIndex() == self.files_index and fp.drive and fp.drive.key == d.key:
-                fp.go(d.path)                # ugyanarra az ikonra kattintva: a meghajtó gyökere
-            else:
-                fp.open_drive(d, self.settings.value(f"files/last/{d.key}", "") if self.ctrl.opt("restore_session", True) else "")
-            self.stack.setCurrentIndex(self.files_index)
-            self.group.button(index).setChecked(True)
-            self.settings.setValue("last", self.files_index)
-            self.settings.setValue("files/last_drive", d.key)
+            self._open_in_pane(d)
+            return
+        if index == self.files_index:
+            self.show_drives()
             return
         valid = list(range(len(self.ctrl.services))) + [self.home_index, self.phone_index, self.clean_index,
                                                          self.programs_index, self.ftp_index, self.router_index,

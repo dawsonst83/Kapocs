@@ -1707,8 +1707,7 @@ class FilesPage(QWidget):
     def _sync_bar(self):
         """Az eszköztár, a cím és az állapotsor az aktív panelt mutatja."""
         main, page = self.main, self.main._active
-        if page.drive is not None:
-            main.title.setText(f"<b>{html.escape(page.drive.label)}</b>")
+        main._sync_title()
         main.b_icons.setChecked(page.view is page.icons)
         main.b_details.setChecked(page.view is page.tree)
         for shown in main.panes():
@@ -1717,6 +1716,29 @@ class FilesPage(QWidget):
         main._update_free()
         page._update_status()
         main.toolbar.fit()
+
+    def _drives_open(self) -> bool:
+        picker = getattr(self.main, "drive_picker", None)
+        return picker is not None and picker.is_open()
+
+    def _sync_title(self):
+        """A megnyitott meghajtó neve, a Meghajtók lapon pedig a lapé."""
+        main = self.main
+        if self._drives_open():
+            main.title.setText(f"<b>{html.escape(tr('Meghajtók'))}</b>")
+        elif main._active.drive is not None:
+            main.title.setText(f"<b>{html.escape(main._active.drive.label)}</b>")
+
+    def drives_toggled(self):
+        """Kinyílt vagy becsukódott a Meghajtók lap."""
+        self._sync_title()
+        self._update_free()
+        self._update_nav()
+        self.pane()._update_status()
+        for page in self.panes():
+            page.drawer.handle.update()
+        self.toolbar.fit()
+        self.pane_changed.emit()
 
     def _style_frame(self):
         dark = on_dark()
@@ -1844,9 +1866,11 @@ class FilesPage(QWidget):
         picker = getattr(self.main, "drive_picker", None)
         if picker is not None and picker.isVisible() and self.main.pane() is self:
             # az áttetsző meghajtóválasztó alatt a fájlok nem látszanak; a hide() a kijelölést és a fókuszt is elvinné
-            for area in (self.views, self.results, tree):
+            for area in (self.views, self.results, tree, *(() if drawer.on else (self.crumb,))):
                 area.setMask(QRegion(-2, -2, 1, 1))
             return
+        if not self.crumb.mask().isEmpty():
+            self.crumb.clearMask()
         if tree is not None and not tree.mask().isEmpty():
             tree.clearMask()
         for area in (self.views, self.results):
@@ -2025,8 +2049,7 @@ class FilesPage(QWidget):
             self.trail = self.trail[-29:] + [(self.drive, self.current())]
             self.ahead = []
         self.drive = drive
-        if self.pane() is self:
-            self.main.title.setText(f"<b>{html.escape(drive.label)}</b>")
+        self.main._sync_title()
         target = path if path and os.path.isdir(path) and self._inside(path) else drive.path
         self.ftree.set_root(drive.path)
         self.history.clear()
@@ -2170,9 +2193,10 @@ class FilesPage(QWidget):
         main.b_back.setEnabled(bool(page.history))
         main.b_fwd.setEnabled(bool(page.future))
         current = page.current()
-        main.b_up.setEnabled(current.rstrip(os.sep) != "")
+        main.b_up.setEnabled(current.rstrip(os.sep) != "" and not self._drives_open())
 
     def _focus_path(self):
+        self.main.drive_picker.dismiss()
         self.drawer.open_now()
         self.crumb.start_edit()
 
@@ -2203,6 +2227,8 @@ class FilesPage(QWidget):
     # --- szűrés, rejtett fájlok
     def _filter(self, text):
         text = text.strip()
+        if text and self._drives_open():                     # a keresés a mappában talál, az látszódjon
+            self.main.drive_picker.dismiss()
         filter_names(self.model, (self.tree, self.icons), [f"*{text}*"] if text else [])
         self.results.search(self.current(), text, self.b_hidden.isChecked(), self.model.excluded)
 
@@ -2240,6 +2266,9 @@ class FilesPage(QWidget):
         return list(dict.fromkeys(self.model.filePath(i) for i in rows))
 
     def _update_status(self):
+        if self._drives_open() and self.pane() is self:
+            self.main.status.setText(f"{len(self.main.drive_picker.cards)} {tr('meghajtó')}")
+            return
         n = self.model.rowCount(self.view.rootIndex())
         sel = self.selected()
         txt = f"{n} elem"
@@ -2334,6 +2363,10 @@ class FilesPage(QWidget):
         self.pane()._update_status()
 
     def _update_free(self):
+        if self._drives_open():                              # az összes meghajtó együtt
+            free, total = self.main.drive_picker.space
+            self.main.free.setText(f"{human_size(free)} {tr('szabad')} / {human_size(total)}" if total else "")
+            return
         try:
             s = os.statvfs(self.pane().current())
             self.main.free.setText(f"{human_size(s.f_bavail * s.f_frsize)} szabad "

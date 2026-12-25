@@ -26,7 +26,7 @@ Webkarten haben hellbraune Tabs. Der aktive Tab ist karamellbraun und dunkel umr
 
 - **Startseite** mit Wettervorhersage für sieben Tage, Kalender, Erinnerungen, Speicherplatz, CPU, GPU, Arbeitsspeicher und Netzwerk. Verschiebe Karten im Bearbeitungsmodus. Mit der Umschalttaste setzt du das Einrasten aus. Desktop und Fenster haben getrennte Layouts.
 - **Nachrichten** bündelt Messenger, WhatsApp, Telegram, Google Messages, Discord und Gmail. Über die Glocke liest du Benachrichtigungen oder aktivierst „Nicht stören“.
-- **Dateien** bietet Laufwerksymbole, Dolphin-Integration, zwei Ansichten für FTP/NAS und optional Google Drive. Externe Laufwerke benötigen `lsblk` und `udisksctl`. Umschalt+Entf löscht Dateien nach Bestätigung endgültig.
+- **Dateien** bietet eine Seite mit allen Laufwerken, Dolphin-Integration, zwei Ansichten für FTP/NAS und optional Google Drive. Externe Laufwerke benötigen `lsblk` und `udisksctl`. Umschalt+Entf löscht Dateien nach Bestätigung endgültig.
 - **Übertragungen** nutzt LocalSend im WLAN und Magic Wormhole über das Internet. Über KDE Connect oder die lokale Weboberfläche kannst du Dateien und die Zwischenablage mit dem Smartphone teilen.
 - **Downloads** übernimmt Links aus Firefox, von Dateihostern und Videoportalen sowie Magnetlinks und Torrent-Dateien. Du kannst 1–10 Downloads parallel ausführen und bis zu 30 fertige Torrents gleichzeitig verteilen. Überprüfe die Geschwindigkeit, filtere Statistiken oder entpacke Archive.
 - **Anpassung** umfasst helle und dunkle Designs, transparente Flächen, Schnellaktionen und den Turbo-Modus. Unter **Einstellungen → Extras** stehen [zwölf Zusatzfunktionen](Kapocs-3.3.6-de.html#extrak) zur Auswahl. Der Energiesparmodus pausiert die Mauseffekte.

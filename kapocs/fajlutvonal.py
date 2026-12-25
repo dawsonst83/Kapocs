@@ -8,6 +8,7 @@ from PyQt6.QtWidgets import QAbstractItemView, QFrame, QHBoxLayout, QLabel, QToo
 
 from . import felulet
 from .common import lucide_pixmap, on_dark, page_icon, page_text
+from .nyelv import tr
 
 
 class _PathHandle(QWidget):
@@ -19,6 +20,9 @@ class _PathHandle(QWidget):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
     def text(self) -> str:
+        page = self.drawer.page
+        if page._drives_open() and page.pane() is page:      # a Meghajtók lapon még nincs mappa
+            return tr("Mappák")
         path = self.drawer.crumb._current_path
         return os.path.basename(path) or path
 

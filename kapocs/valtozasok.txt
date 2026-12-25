@@ -1,7 +1,7 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
 ## 3.4.7
-Biztonságosabb webkártya, javított letöltésjelzés
+Meghajtók egy helyen, biztonságosabb webkártya, javított letöltésjelzés
 
 ### Webkártya
 
@@ -13,6 +13,9 @@ Biztonságosabb webkártya, javított letöltésjelzés
 
 ### Fájlkezelő
 
+- A bal sávban egyetlen Meghajtók gomb van a meghajtók külön ikonjai helyett. Rákattintva minden meghajtó egy helyen látszik, a külsők és a pendrive-ok is, a jobb felső sarokban pedig az összes szabad hely. Ami ugyanazon a lemezen van, csak egyszer számít bele.
+- A meghajtók külön ikonja a Beállítások → Meghajtók lapon kapcsolható vissza. A korábban kiválasztott meghajtók megmaradtak.
+- A Meghajtók lapon a külső meghajtó a kártyája gombjával leválasztható, jobb kattintással le is állítható. A kártyára húzott fájlt a Kapocs oda másolja; a fájlt a bal sáv Meghajtók gombja fölött tartva a lista kinyílik.
 - Az elérési út elején a / jelre kattintva helyben kinyílik az összes meghajtó listája, a külsőkkel és a pendrive-okkal együtt, a szabad hellyel. A még nem csatolt meghajtó kattintásra csatlakozik. A rendszer gyökérmappája a lista végén található.
 - A fájltárhelyekről indított letöltéseken is látszik a töltődő felirat és a százalék. Eddig csak a Kapocs saját letöltőjével töltött fájlokon jelent meg.
 - Csomagolás bekapcsolt porhatásnál: ha az új archívum a fájlok közt nem látszana, a csomagolási animáció fut helyette, és a lista a helyén marad. Sok fájl mellett eddig ilyenkor semmi nem látszott. A csomagolási animáció ezért a porhatás mellett is ki-be kapcsolható.
