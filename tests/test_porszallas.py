@@ -131,6 +131,44 @@ def test_csomagolas_a_semmibol(app, panels):
     assert _wait(app, lambda: run.items[0].landed > 0) and _wait(app, lambda: _clean(page))
 
 
+@pytest.mark.parametrize("name, mode, column, down, dust", [
+    ("aaa.zip", "icons", 0, False, True),                    # előbb a lista végére kerül, csak utána rendeződik előre
+    ("aaa.zip", "details", 0, False, True),
+    ("zzz.zip", "icons", 0, False, False),
+    ("zzz.zip", "details", 0, False, False),
+    ("zzz.zip", "details", 0, True, True),                   # fordított névsorban elöl van
+    ("zzz.zip", "details", 3, True, True),                   # a legfrissebb elöl
+    ("aaa.zip", "details", 1, False, False),                 # méret szerint nem tudható előre
+])
+def test_csomagolas_sok_fajl_mellett(app, panels, name, mode, column, down, dust):
+    """Ha az archívum nem látszana, a lista a helyén marad, és a régi csomagolási animáció fut."""
+    page, _other, left, _right, sounds = panels
+    page.b_split.setChecked(False)
+    _fill(left, [f"m{n:03}.txt" for n in range(200)])
+    page.set_mode(mode)
+    page.tree.sortByColumn(column, Qt.SortOrder.DescendingOrder if down else Qt.SortOrder.AscendingOrder)
+    try:
+        assert _wait(app, lambda: page.model.rowCount(page.view.rootIndex()) == 203)
+        _wait(app, lambda: False, .4)
+        bar, effects = page.view.verticalScrollBar(), page.archive_effects
+        assert bar.maximum() > 0 and bar.value() == 0
+        page.ops.compress([f"{left}/a.txt"], f"{left}/{name}", "zip")
+        if dust:
+            assert _wait(app, lambda: page.dust.runs)
+            run, = page.dust.runs
+            assert _wait(app, lambda: run.items[0].landed > 0) and run.items[0].land and len(sounds) == 1
+            assert effects.panel is None
+        else:
+            assert _wait(app, lambda: effects.panel is not None and effects.panel.isVisible())
+            assert _wait(app, lambda: not page.ops.busy and not effects.running())
+            _wait(app, lambda: False, .6)
+            assert not page.dust.runs and not sounds and effects.panel.glass.target == 100
+        assert _wait(app, lambda: _clean(page)) and bar.value() == 0 and os.path.exists(f"{left}/{name}")
+    finally:
+        page.archive_effects.start(())
+        page.tree.sortByColumn(0, Qt.SortOrder.AscendingOrder)
+
+
 def test_hosszu_masolas_halvany_amig_keszul(app, panels, monkeypatch):
     page, other, left, right, _sounds = panels
     monkeypatch.setattr(type(page.ops), "CHUNK", 1024)

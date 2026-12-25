@@ -15,7 +15,6 @@ class Controls(QWidget):
     _try_archive = SettingsDialog._try_archive
     _start_demo = SettingsDialog._start_demo
     _end_demo = SettingsDialog._end_demo
-    _sync_pack = SettingsDialog._sync_pack
 
     def __init__(self, ctrl):
         super().__init__()

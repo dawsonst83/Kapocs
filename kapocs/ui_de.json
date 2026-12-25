@@ -3,6 +3,7 @@
  "Mégis megnyitom": "Trotzdem öffnen",
  "Ismert adathalász webhelyek tiltása a webkártyán, nyilvános listák alapján": "Bekannte Phishing-Websites in Webkarten anhand öffentlicher Listen sperren",
  "A listákat a Kapocs a háttérben tölti le, és a saját gépeden keres bennük. A megnyitott oldalakról senkinek nem küld adatot.": "Kapocs lädt die Listen im Hintergrund herunter und durchsucht sie auf deinem Computer. Über geöffnete Seiten werden keine Daten gesendet.",
+ "A porhatás mellett akkor fut, ha az új archívum nem látszana a listában.": "Bei eingeschaltetem Staubeffekt läuft sie, wenn das neue Archiv in der Liste nicht sichtbar wäre.",
  "Nem titkosított": "Nicht verschlüsselt",
  "Az oldal nem titkosított (http): amit beírsz, útközben mások is láthatják. Jelszót és bankkártyaadatot ne adj meg.": "Diese Seite ist nicht verschlüsselt (http): Eingaben können unterwegs mitgelesen werden. Gib keine Passwörter oder Kartendaten ein.",
  "Ez a webhely fájlt töltene le a gépedre:": "Diese Website möchte eine Datei auf deinen Computer herunterladen:",

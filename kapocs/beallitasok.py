@@ -1073,7 +1073,6 @@ class SettingsDialog(QDialog):
         for check in (self.glass_break, self.move_dust):
             check.toggled.connect(sound_on)
         sound_on()
-        self.move_dust.toggled.connect(self._sync_pack)
         v.addWidget(self.glass_break_sound)
         self._archive_controls(v)
         t.addWidget(box)
@@ -1494,13 +1493,6 @@ class SettingsDialog(QDialog):
         set_pane_clear(saved[4])
         for b in (self.copy_try, self.move_try, self.break_try, *self.archive_tries):
             b.setEnabled(True)
-        self._sync_pack()
-
-    def _sync_pack(self, _on=False):
-        """A porhatás mellett a becsomagolásnak nincs külön animációja."""
-        dust = getattr(self, "move_dust", None)
-        for widget in (self.archive_checks["pack_glass"], self.archive_tries[0]):
-            widget.setEnabled(dust is None or not dust.isChecked())
 
     def _archive_controls(self, v):
         self.archive_checks = {}
@@ -1510,6 +1502,8 @@ class SettingsDialog(QDialog):
             row = QHBoxLayout()
             check = QCheckBox(label)
             check.setChecked(self.ctrl.opt(key, True))
+            if key == "pack_glass":
+                check.setToolTip("A porhatás mellett akkor fut, ha az új archívum nem látszana a listában.")
             self.archive_checks[key] = check
             row.addWidget(check)
             row.addStretch(1)
@@ -1518,7 +1512,6 @@ class SettingsDialog(QDialog):
             self.archive_tries.append(button)
             row.addWidget(button)
             v.addLayout(row)
-        self._sync_pack()
 
     def _save_archive_controls(self):
         for key, check in self.archive_checks.items():

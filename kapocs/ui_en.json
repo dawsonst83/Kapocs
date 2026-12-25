@@ -3,6 +3,7 @@
  "Mégis megnyitom": "Open anyway",
  "Ismert adathalász webhelyek tiltása a webkártyán, nyilvános listák alapján": "Block known phishing websites in web cards, based on public lists",
  "A listákat a Kapocs a háttérben tölti le, és a saját gépeden keres bennük. A megnyitott oldalakról senkinek nem küld adatot.": "Kapocs downloads the lists in the background and searches them on your computer. It sends no data about the pages you open.",
+ "A porhatás mellett akkor fut, ha az új archívum nem látszana a listában.": "With the dust effect on, this plays when the new archive would not be visible in the list.",
  "Nem titkosított": "Not encrypted",
  "Az oldal nem titkosított (http): amit beírsz, útközben mások is láthatják. Jelszót és bankkártyaadatot ne adj meg.": "This page is not encrypted (http): others may see what you type on its way. Do not enter passwords or card details.",
  "Ez a webhely fájlt töltene le a gépedre:": "This website wants to download a file to your computer:",

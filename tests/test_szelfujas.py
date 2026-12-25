@@ -220,9 +220,8 @@ def test_kiprobalas_a_beallitasokbol(shared_ctrl, app, monkeypatch):
     assert _wait(app, lambda: form.break_try.isEnabled())
     form.glass_break.setChecked(False)
     assert form.glass_break_sound.isEnabled()                                     # az áthelyezésnek is van hangja
-    assert not form.archive_checks["pack_glass"].isEnabled() and form.archive_checks["unpack_glass"].isEnabled()
+    assert form.archive_checks["pack_glass"].isEnabled()                          # porhatás mellett is futhat (test_porszallas.py)
     form.move_dust.setChecked(False)
-    assert form.archive_checks["pack_glass"].isEnabled()
     assert not form.glass_break_sound.isEnabled()
     form.accept()
     assert shared_ctrl.opt("glass_break", True) is False

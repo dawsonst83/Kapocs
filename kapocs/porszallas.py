@@ -7,7 +7,7 @@ import math
 import os
 import random
 
-from PyQt6.QtCore import QElapsedTimer, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer
+from PyQt6.QtCore import QCollator, QDir, QElapsedTimer, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer
 from PyQt6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPen, QPixmap, QPolygonF
 from PyQt6.QtWidgets import QTreeView, QWidget
 
@@ -22,6 +22,7 @@ LEAVE = (.03, .42)                             # a porladás kezdete és vége (
 LAND = (.47, .93)                              # az összeállásé
 FAINT = .3                                     # ennyire látszik a készülő másolat
 FIND = 1.5                                     # ennyi ideig várja, hogy az új fájl megjelenjen a másik panelben
+SETTLE = .4                                    # az új fájl előbb a lista végére kerül, ennyi idő alatt rendeződik a helyére
 
 
 class Szallo:
@@ -312,6 +313,61 @@ def alone(ctrl) -> bool:
     return hasattr(ctrl, "opt") and ctrl.opt("move_dust", True)
 
 
+def _icon_box(view, rect, icon) -> QRect:
+    """Az ikon helye a fájl celláján vagy során belül."""
+    if isinstance(view, QTreeView):
+        size = max(36, min(70, 2 * rect.height()))
+        return QRect(6, rect.center().y() - size // 2, size, size)
+    return layout(rect, view.fontMetrics(), icon, max(32, view.iconSize().width()))[0]
+
+
+def _future_row(page, name):
+    """Hányadik sorba kerül majd ez az új fájl; None, ha előre nem tudható (méret vagy típus szerinti rendezés)."""
+    model, root, header = page.model, page.view.rootIndex(), page.tree.header()
+    column, down = header.sortIndicatorSection(), header.sortIndicatorOrder() == Qt.SortOrder.DescendingOrder
+    count = model.rowCount(root)
+    if column not in (0, 3):
+        return None
+    order = QCollator()                                      # a QFileSystemModel is így rendez, a mappák vannak elöl
+    order.setNumericMode(True)
+    order.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+
+    def before(n):
+        index = model.index(count - 1 - n if down else n, 0, root)
+        return (model.sourceModel().isDir(model.mapToSource(index)) or column == 3       # a most készülő a legfrissebb
+                or order.compare(model.fileName(index), name) < 0)
+    low, high = 0, count
+    while low < high:
+        middle = (low + high) // 2
+        low, high = (middle + 1, high) if before(middle) else (low, middle)
+    return count - low if down else low
+
+
+def will_show(page, path) -> bool:
+    """Látszik-e majd ez a még nem létező fájl a panelben, ha senki nem görget."""
+    view, model, root, name = page.view, page.model, page.view.rootIndex(), os.path.basename(path)
+    count, filters = model.rowCount(root), model.sourceModel().nameFilters()
+    if os.path.splitext(name)[1].casefold() in model.excluded or filters and not QDir.match(filters, name):
+        return False
+    if not count:
+        return True
+    row, bar, port = _future_row(page, name), view.verticalScrollBar(), view.viewport().rect()
+    if row is None:
+        if bar.maximum() > bar.minimum():
+            return False
+        row = count                                          # minden elfér: elég, ha a végén is van még hely
+    if row < count:
+        rect = view.visualRect(model.index(row, 0, root))
+    else:
+        rect = view.visualRect(model.index(count - 1, 0, root))
+        if isinstance(view, QTreeView) or rect.right() + rect.width() > port.right():
+            first = view.visualRect(model.index(0, 0, root))
+            rect = QRect(first.x(), rect.y() + rect.height(), rect.width(), rect.height())
+        else:
+            rect.translate(rect.width(), 0)
+    return port.contains(_icon_box(view, rect, document_icon(os.path.splitext(name)[1][1:])).center())
+
+
 def _hold(view, places):
     if places and hasattr(view, "hold"):                     # a listanézetben a sorok rögtön a helyükre kerülnek
         view.hold(places)
@@ -342,6 +398,11 @@ class Porhid(QObject):
             if page is not but and page.view.isVisible() and os.path.normpath(page.current()) == folder:
                 return page
         return None
+
+    def packs(self, path) -> bool:
+        """Csomagolás indul: az archívum porból áll-e majd össze. Ha nem látszana, a régi csomagolási animáció fut."""
+        there = self._pane(os.path.dirname(os.path.normpath(path)))
+        return there is not None and will_show(there, path)
 
     def launched(self, paths, dest, move):
         """A művelet indulásakor, amíg a fájlok még a helyükön vannak."""
@@ -382,7 +443,7 @@ class Porhid(QObject):
         shot, grown = self.shot, self.grown
         self.finished()
         if shot is None:                                     # csomagolás: nincs előzménye
-            if not self.on() or any(a for a, _b in pairs):
+            if not self.on() or any(a for a, _b in pairs) or self.page.archive_effects.running():
                 return
             there = self._pane(os.path.dirname(pairs[0][1]))
             if there is None:
@@ -457,11 +518,7 @@ class Atkoltozes:
         rect = view.visualRect(index) if index.isValid() else QRect()
         if rect.isEmpty():
             return None
-        if isinstance(view, QTreeView):
-            size = max(36, min(70, 2 * rect.height()))
-            box = QRect(6, rect.center().y() - size // 2, size, size)
-        else:
-            box, _strip, _media = layout(rect, view.fontMetrics(), icon, max(32, view.iconSize().width()))
+        box = _icon_box(view, rect, icon)
         port = view.viewport().rect()
         seen = port.contains(box.center())
         if not seen:                                         # a látszó részen kívül van: a panel széléig száll
@@ -498,7 +555,8 @@ class Atkoltozes:
                 item.src = start.translated(0, down)
         if not waiting and not self.layer.ready:
             if not any(item.land for item in self.items):
-                self.stop()                                  # a semmiből, a látszó részen kívül: nincs mit mutatni
+                if self.since.elapsed() > 1000 * SETTLE:     # a semmiből, a látszó részen kívül: nincs mit mutatni
+                    self.stop()
                 return
             self._go()
         if self.opening and (not waiting or late):
