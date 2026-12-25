@@ -228,3 +228,41 @@ def test_free_card_drop_and_reopen(app, tmp_path):
             assert card.geometry() == QRect(37, 31, 200, 150)
             assert not a.geometry().adjusted(-8, -8, 8, 8).intersects(b.geometry())
         dash.deleteLater()
+
+
+def test_az_ora_addig_jar_amig_a_fejlec_latszik(ctrl_home, monkeypatch):
+    """Asztali módban a fejléc minden oldalon látszik: a Kezdőlapról elváltva az óra nem állhat meg."""
+    from datetime import datetime
+    from kapocs import kezdolap
+    home, app = ctrl_home
+    window = home.window()
+    other = next(i for i in range(window.stack.count()) if i != home.ctrl.window.home_index)
+    assert home.clock_timer.isActive()
+    window.select(other)
+    app.processEvents()
+    assert not home.clock_timer.isActive() and not home.timer.isActive()        # ablakban vele együtt eltűnik
+    window.select(window.home_index)
+    try:
+        home.date.setParent(window)                                             # mint az asztali mód közös fejlécében
+        home.date.show()
+        window.select(other)
+        app.processEvents()
+        assert home.date.isVisible() and not home.isVisible()
+        assert home.clock_timer.isActive() and not home.timer.isActive()        # a gépadatokat közben nem méri
+
+        class Later(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2026, 12, 25, 4, 3)
+        monkeypatch.setattr(kezdolap, "datetime", Later)
+        home.clock_timer.timeout.emit()
+        assert home.date.text().endswith("04:03")
+        home.date.hide()                                                        # pl. zárolt képernyő
+        assert not home.clock_timer.isActive()
+    finally:
+        monkeypatch.undo()
+        home.date_layout.insertWidget(0, home.date)
+        home.date.show()
+        window.select(window.home_index)
+        app.processEvents()
+    assert home.clock_timer.isActive()

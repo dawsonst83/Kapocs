@@ -654,8 +654,10 @@ class HomePage(QWidget):
         # időzítők: gépadatok 2 mp-enként, de csak amíg a Kezdőlap látszik
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
-        self.clock_timer = QTimer(self, interval=2000)   # az óra akkor is jár, ha a háttér szünetel
+        # az óra addig jár, amíg látszik: asztali módban a fejléc minden oldalon ott van, és a háttér szünetelhet
+        self.clock_timer = QTimer(self, interval=2000)
         self.clock_timer.timeout.connect(self.show_time)
+        self.date.installEventFilter(self)
         self.alert_timer = QTimer(self)               # figyelmeztetések a háttérben is (1 perc)
         self.alert_timer.timeout.connect(self.check_alerts)
         self.alert_timer.start(60000)
@@ -838,7 +840,13 @@ class HomePage(QWidget):
         self.mem_legend.setVisible(chart and not fancy)
 
     def eventFilter(self, watched, event):
-        if watched is self.home_scroll.viewport() and event.type() == event.Type.Resize:
+        if watched is self.date:
+            if event.type() == event.Type.Show:
+                self.show_time()
+                self.clock_timer.start()
+            elif event.type() == event.Type.Hide:
+                self.clock_timer.stop()
+        elif watched is self.home_scroll.viewport() and event.type() == event.Type.Resize:
             if event.size().width() != event.oldSize().width() or hasattr(self.dash, "viewport_height"):
                 self.reflow_timer.start(40)
         return super().eventFilter(watched, event)
@@ -968,14 +976,12 @@ class HomePage(QWidget):
         super().showEvent(e)
         self.tick()
         self.timer.start(10000 if self.ctrl.settings.value("extra/eco", False, type=bool) else 2000)
-        self.clock_timer.start()
         if not self.fetcher.cached() or time.time() - (self.fetcher.cached() or {}).get("fetched", 0) > 1800:
             self.refresh_weather()
 
     def hideEvent(self, e):
         super().hideEvent(e)
         self.timer.stop()
-        self.clock_timer.stop()
 
     # --- frissítés
     def _nvme_latest(self):

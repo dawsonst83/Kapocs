@@ -9,6 +9,7 @@ Kis mérők minden ablak fölött, kártyánként kikapcsolható grafikonok, elr
 - Kis mérők: a processzor, a videókártya, a hálózat és a meghajtók 2,5 × 2,5 cm-es külön kis ablakban is kitehetők. Szerkesztés, majd a kártyán a Kicsi gomb. Egérrel bárhová húzhatók, a képernyő széléhez és egymáshoz igazodnak, a Shift ezt kikapcsolja. A helyüket a Kapocs megjegyzi.
 - A kis mérő alapból minden fölött látszik, a teljes képernyős programok fölött is. Jobb kattintással állítható, hogy csak az ablakok fölött vagy az asztalon legyen, és 3,5 vagy 5 cm-es is lehet. KDE Plasma Wayland munkamenetben ehhez ugyanaz a csomag kell, mint az asztali módhoz (LayerShellQt).
 - Méret menü: széles képernyőn a Kicsinél keskenyebb szélesség is választható. Ami egy rögzített kártya miatt nem fér el, az szürke, és oda van írva az oka. Eddig a kattintás ilyenkor szó nélkül nem csinált semmit.
+- Javítva: asztali módban a fejléc órája más oldalon is pontosan jár. Eddig megállt, amíg nem a Kezdőlap volt nyitva.
 
 ### Fájlkezelő
 
