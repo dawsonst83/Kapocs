@@ -1,4 +1,4 @@
-# Kapocs 3.4.7
+# Kapocs 3.4.8
 
 [Magyar](README.md) · [English](docs/README-en.md) · [Deutsch](docs/README-de.md)
 
@@ -16,9 +16,9 @@ A Kezdőlap rácsikonjára kattintva bármelyik kártyát áthúzhatod, a webká
 
 A Kapocs egy kis asztali program KDE Plasma 6-ra: egy helyen van benne az Üzenetküldés, a fájlküldés neten és wifin, egy egyszerű fájlkezelő, és egy Kezdőlap a gép állapotával.
 
-![A Kapocs 3.0.0 asztali Kezdőlapja üvegfejléccel és oldalsávval](docs/kapocs-3-asztal.png)
+![A Kapocs 3.4.8 asztali módja: balra a Kezdőlap, középen három kis mérő, jobbra egy nyitott webkártya](docs/kapocs-3-asztal.png)
 
-*A 3.0.0 asztali módjának helyi próbája. A személyes adatok ki vannak takarva.*
+*A 3.4.8 asztali módja nyitott webkártyával és kis mérőkkel. A gép adatai kitaláltak. A webkártyán a [Wikipédia KDE szócikke](https://hu.wikipedia.org/wiki/KDE) látszik (CC BY-SA 4.0).*
 
 ## Nyelvválasztás
 
@@ -58,7 +58,7 @@ A **Beállítások → Névjegy** lapon kattints a Kapocs logójára. A gyors el
 
 ## Mit tud?
 
-- **🏠 Kezdőlap** – időjárás 7 napra, processzor-, videókártya-, memória- és hálózati terhelés élő grafikonokkal, a meghajtók foglaltsága és hőfoka, elérhető rendszerfrissítések, átvitelek és letöltések (a folyamatban lévők is).
+- **🏠 Kezdőlap** – időjárás 7 napra, processzor-, videókártya-, memória- és hálózati terhelés élő grafikonokkal, a meghajtók foglaltsága és hőfoka, elérhető rendszerfrissítések, átvitelek és letöltések (a folyamatban lévők is). A processzor, a videókártya, a hálózat és a meghajtók 2,5 × 2,5 cm-es kis mérőként is kitehetők, minden ablak fölé.
 - **💬 Üzenetküldés** – Messenger, WhatsApp, Telegram, Google Üzenetek (SMS), Discord, Instagram, Teams, Slack: amelyiket kiválasztod, saját ikont kap, tartós bejelentkezéssel, asztali értesítésekkel és olvasatlan-számlálóval. A Viber gombja a telepített Vibert indítja.
 - **🗄 FTP / NAS** – kétpaneles, FileZilla-szerű nézet: bal oldalt a gép, jobb oldalt a szerver (SFTP, FTP, FTPS – [rclone](https://rclone.org/)), vagy két meghajtó egymás mellett; másolás áthúzással vagy gombokkal. Gyors elérés, bélyegképes lista, előnézet, és a telefon új fotóinak mentése a NAS-ra (KDE Connect). Kijelölés szóközzel, átnevezés másolás közben, a meghajtók szabad helye a fejlécben.
 - **✉ Gmail** – a leveleid a bal sávban, saját ikonnal: olvasás, írás, válasz, olvasatlan-számláló, tartós bejelentkezés.

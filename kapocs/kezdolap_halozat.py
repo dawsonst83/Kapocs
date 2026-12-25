@@ -124,11 +124,13 @@ class NetworkChart(Sparkline):
 
 
 class NetworkCard(HCard):
+    has_chart = has_mini = True
+
     def __init__(self, settings):
         super().__init__("Hálózat", "wifi")
         self.settings = settings
         self.chart = NetworkChart()
-        period = QComboBox()
+        period = self.period = QComboBox()
         period.setAccessibleName("Hálózati grafikon időtartama")
         for minutes in PERIODS:
             period.addItem(f"Utolsó {minutes} perc", minutes)
@@ -174,6 +176,14 @@ class NetworkCard(HCard):
         self.chart.update()
         if self.settings.value("home/network_minutes", 2, type=int) != minutes:
             self.settings.setValue("home/network_minutes", minutes)
+
+    def show_chart(self, on):
+        """Grafikon nélkül az időtartam-választónak sincs szerepe."""
+        self.chart.setVisible(on)
+        self.period.setVisible(on)
+        self.content.setStretchFactor(self.chart, 1 if on else 0)
+        self.lay.setStretchFactor(self.content, 0 if on else 1)          # a sebességek a többi sor alatt maradnak
+        self.lay.setAlignment(self.content, Qt.AlignmentFlag(0) if on else Qt.AlignmentFlag.AlignTop)
 
     def _rate(self, title, color):
         column = QVBoxLayout()

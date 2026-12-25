@@ -1,5 +1,18 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.4.8
+Kis mérők minden ablak fölött, kártyánként kikapcsolható grafikonok, elrejthető Meghajtók gomb
+
+### Kezdőlap
+
+- A processzor, a videókártya, a memória, a hálózat és a meghajtók kártyáján külön-külön kikapcsolható a grafikon: Szerkesztés, majd a kártyán a „Grafikon: be” gomb a Rögzítés mellett. A számok megmaradnak. Az Alaphelyzet minden grafikont visszakapcsol.
+- Kis mérők: a processzor, a videókártya, a hálózat és a meghajtók 2,5 × 2,5 cm-es külön kis ablakban is kitehetők. Szerkesztés, majd a kártyán a Kicsi gomb. Egérrel bárhová húzhatók, a képernyő széléhez és egymáshoz igazodnak, a Shift ezt kikapcsolja. A helyüket a Kapocs megjegyzi.
+- A kis mérő alapból minden fölött látszik, a teljes képernyős programok fölött is. Jobb kattintással állítható, hogy csak az ablakok fölött vagy az asztalon legyen, és 3,5 vagy 5 cm-es is lehet. KDE Plasma Wayland munkamenetben ehhez ugyanaz a csomag kell, mint az asztali módhoz (LayerShellQt).
+
+### Fájlkezelő
+
+- Ha a meghajtók külön ikonja is látszik a bal sávban, a Meghajtók gomb elrejthető: Beállítások → Meghajtók, „Ilyenkor a Meghajtók gomb ne látszódjon”. Alapból ki van kapcsolva. Ha egyetlen külön ikon sincs a sávban, a gomb magától visszajön.
+
 ## 3.4.7
 Homokfúvás induláskor és képernyővédőként, Meghajtók egy helyen, biztonságosabb webkártya
 

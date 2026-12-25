@@ -933,6 +933,13 @@ class SettingsDialog(QDialog):
         self.drive_icons = QCheckBox("A meghajtók külön ikonja is látszik a bal sávban")
         self.drive_icons.setChecked(ctrl.opt("drive_icons", False))
         v.addWidget(self.drive_icons)
+        self.hide_drives_btn = QCheckBox("Ilyenkor a Meghajtók gomb ne látszódjon")
+        self.hide_drives_btn.setChecked(ctrl.opt("hide_drives_btn", False))
+        self.hide_drives_btn.setToolTip("Ha egyetlen külön ikon sincs a sávban, a Meghajtók gomb akkor is megjelenik. "
+                                        "Az összes meghajtó listája a fájlkezelő házikó gombjával is megnyitható.")
+        self.hide_drives_btn.setEnabled(self.drive_icons.isChecked())
+        self.drive_icons.toggled.connect(self.hide_drives_btn.setEnabled)
+        v.addWidget(self.hide_drives_btn)
         self.drive_list = QListWidget()
         self.drive_list.setIconSize(QSize(28, 28))
         chosen = ctrl.selected_drive_keys()
@@ -1736,6 +1743,7 @@ class SettingsDialog(QDialog):
                 if self.drive_list.item(i).checkState() == Qt.CheckState.Checked]
         st.setValue("files/drives", json.dumps(keys, ensure_ascii=False))
         st.setValue("opt/drive_icons", self.drive_icons.isChecked())
+        st.setValue("opt/hide_drives_btn", self.hide_drives_btn.isChecked())
         st.setValue("opt/files_trash", self.files_trash.isChecked())
         st.setValue("opt/files_thumbs", self.files_thumbs.isChecked())
         st.setValue("opt/gdrive", self.gdrive.isChecked())

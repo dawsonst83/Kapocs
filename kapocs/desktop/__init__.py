@@ -102,6 +102,18 @@ def cover_screen(runtime):
     return cover
 
 
+def float_window(runtime):
+    """A kis mérők ablakát a képernyő adott pontjára és rétegére teszi; csak Waylanden."""
+    from PyQt6.QtGui import QGuiApplication
+
+    if not QGuiApplication.platformName().startswith("wayland"):
+        return None
+    place = _layer_library(runtime).kapocs_float_window
+    place.argtypes = [ctypes.c_void_p] + [ctypes.c_int] * 5
+    place.restype = ctypes.c_bool
+    return place
+
+
 def inset_desktop_content(window, screen, area="teljes"):
     full = screen.geometry()
     usable = screen.availableGeometry()

@@ -126,6 +126,74 @@ def test_elenk_es_egyszeru_grafikonok_valtasa(ctrl_home):
     assert not h.net_line.grab().isNull()
 
 
+def test_grafikon_kartyankent_kikapcsolhato(ctrl_home):
+    """Szerkesztéskor a Grafikon gomb csak a saját kártyáján rejt el, a számok maradnak, és újraindítás után is így van."""
+    from PyQt6.QtCore import Qt
+    from kapocs.kezdolap_elemek import FANCY_CHARTS
+    from kapocs.kezdolap_racs import load_layout
+    h, app = ctrl_home
+    dash, saved, fancy = h.dash, h.ctrl.settings.value("home/layout"), FANCY_CHARTS[0]
+    before = dict(dash.layout_data)
+    try:
+        h.apply_chart_style(True)
+        h.set_editing(True)
+        assert dash.overlays["weather"].chart_btn is None                  # ahol nincs grafikon, gomb sincs
+        for cid, chart in (("cpu", h.cpu_line), ("gpu", h.gpu_line), ("mem", h.mem_ring), ("net", h.net_line)):
+            assert not chart.isHidden()
+            assert dash.overlays[cid].chart_btn.text().endswith("be")
+            dash.overlays[cid].chart_btn.click()
+            assert dash.overlays[cid].chart_btn.text().endswith("ki")
+            assert chart.isHidden() and not dash.chart_on(cid)
+        assert h.cpu_cores.isHidden() and h.c_net.period.isHidden()
+        assert h.c_cpu.lay.alignment() == h.c_net.content.alignment() == Qt.AlignmentFlag.AlignTop    # nem csúsznak szét a sorok
+        assert not h.cpu_big.isHidden() and not h.mem_ring_row.isHidden() and not h.c_net.down.isHidden()
+        for style in (False, True):                                        # a stílusváltás sem hozza vissza
+            h.apply_chart_style(style)
+            assert h.mem_ring.isHidden() and h.mem_bar.isHidden() and h.mem_legend.isHidden()
+            assert not h.mem_ring_row.isHidden() and h.cpu_line.isHidden()
+        assert set(load_layout(h.ctrl.settings, dash.defaults)["nochart"]) == {"cpu", "gpu", "mem", "net"}
+        dash.overlays["cpu"].chart_btn.click()
+        assert not h.cpu_line.isHidden() and h.gpu_line.isHidden()
+    finally:
+        h.set_editing(False)
+        dash.layout_data = {**before, "nochart": []}
+        if saved is None:
+            h.ctrl.settings.remove("home/layout")
+        else:
+            h.ctrl.settings.setValue("home/layout", saved)
+        h.apply_chart_style(fancy)
+    assert not h.mem_ring.isHidden() and not h.net_line.isHidden()
+
+
+def test_meghajto_gyurujenek_kapcsoloja_kihuzas_utan_is_megmarad(ctrl_home, monkeypatch, tmp_path):
+    from kapocs import kezdolap
+    from kapocs.kezdolap_racs import load_layout
+    from kapocs.meghajtok import Drive
+    h, app = ctrl_home
+    saved, before = h.ctrl.settings.value("home/layout"), dict(h.dash.layout_data)
+    drives = [Drive("proba", str(tmp_path), "Próba", True, 100, 50)]
+    monkeypatch.setattr(kezdolap, "mounted_drives", lambda: list(drives))
+    try:
+        h.rebuild_disks(force=True)
+        assert h.disk_cards[0].has_chart and not h.disk_cards[0].donut.isHidden()
+        h.dash.set_chart("disk:proba", False)
+        assert h.disk_cards[0].donut.isHidden() and not h.disk_cards[0].free.isHidden()
+        row = drives.pop()
+        h.rebuild_disks(force=True)
+        assert load_layout(h.ctrl.settings, {})["nochart"] == ["disk:proba"]   # most nincs csatlakoztatva
+        drives.append(row)
+        h.rebuild_disks(force=True)
+        assert h.disk_cards[0].donut.isHidden()
+    finally:
+        monkeypatch.undo()
+        h.dash.layout_data = {**before, "nochart": []}
+        if saved is None:
+            h.ctrl.settings.remove("home/layout")
+        else:
+            h.ctrl.settings.setValue("home/layout", saved)
+        h.rebuild_disks(force=True)
+
+
 def test_free_card_drop_and_reopen(app, tmp_path):
     from PyQt6.QtCore import QMimeData, QPointF, QRect, QSettings, Qt
     from PyQt6.QtGui import QDropEvent

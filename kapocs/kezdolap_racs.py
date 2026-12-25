@@ -2,10 +2,11 @@
 
 Szerkesztés módban (a Kezdőlap jobb felső sarkában a rács-ikon) minden kártya fölé egy átlátszó
 réteg kerül: a kártya megfogható és áthúzható, a jobb felső sarkában a méret (szélesség, magasság,
-rácssorok) és az elrejtés gombja van. Az elrendezés a beállításokba kerül (home/layout).
+rácssorok) és az elrejtés gombja van, a grafikonos kártyákon a grafikon kapcsolója is. Az elrendezés a beállításokba kerül (home/layout).
 """
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
+from .nyelv import tr
 
 from PyQt6.QtGui import QDrag, QPainterPath  # noqa: E402
 from PyQt6.QtCore import QEvent  # noqa: E402
@@ -75,7 +76,7 @@ def pack(items, width: int, *, fitted=False) -> list:
 
 
 def load_layout(settings, defaults: dict) -> dict:
-    """{"order": [...], "span": {...}, "height": {...}, "rowspan": {...}, "hidden": [...]}"""
+    """{"order": [...], "span": {...}, "height": {...}, "rowspan": {...}, "hidden": [...], "nochart": [...]}"""
     try:
         d = json.loads(str(settings.value("home/layout", "") or "{}"))
     except ValueError:
@@ -104,7 +105,9 @@ def load_layout(settings, defaults: dict) -> dict:
     hidden = cards("hidden")
     if "messages" in defaults and "messages" not in saved and "messages" not in hidden:
         hidden.append("messages")
-    return dict(order=order, span=span, height=height, rowspan=rowspan, hidden=hidden)
+    raw = d.get("nochart")                       # a most nem csatlakoztatott meghajtóké is megmarad
+    nochart = list(dict.fromkeys(c for c in raw if isinstance(c, str))) if isinstance(raw, list) else []
+    return dict(order=order, span=span, height=height, rowspan=rowspan, hidden=hidden, nochart=nochart)
 
 
 def save_layout(settings, layout: dict):
@@ -150,16 +153,54 @@ class EditOverlay(QWidget):
         self.hide_btn.setText("✕")
         self.hide_btn.setToolTip("Elrejtés (a „Rejtett kártyák” menüből visszahozható)")
         self.hide_btn.clicked.connect(lambda: dash.hide_card(self.cid))
-        for b in (self.size_btn, self.hide_btn):
+        self.chart_btn = None
+        if getattr(card, "has_chart", False):
+            on = dash.chart_on(cid)
+            self.chart_btn = QToolButton(self)
+            self.chart_btn.setIcon(lucide_icon("chart-line", "#FFFFFF"))
+            self.chart_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            self.chart_btn.setText(tr("Grafikon: be" if on else "Grafikon: ki"))
+            self.chart_btn.setToolTip("A grafikon elrejtése, a számok maradnak" if on else "A grafikon megjelenítése")
+            self.chart_btn.clicked.connect(lambda: dash.set_chart(self.cid, not dash.chart_on(self.cid)))
+        self.mini_btn = None                         # kis, lebegő mérő (kis_merok.py)
+        minis = getattr(dash, "minis", None)
+        if minis is not None and getattr(card, "has_mini", False):
+            self.mini_btn = QToolButton(self)
+            self.mini_btn.setIcon(lucide_icon("picture-in-picture-2", "#FFFFFF"))
+            self.mini_btn.setCheckable(True)
+            self.mini_btn.setText("Kicsi")
+            self.mini_btn.clicked.connect(lambda: (minis.toggle(cid), self._show_mini()))
+            self._show_mini()
+        for b in filter(None, (self.chart_btn, self.mini_btn, self.size_btn, self.hide_btn)):
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setStyleSheet("QToolButton { background: rgba(37,99,235,0.92); color: white; border: 0; "
                             "border-radius: 8px; padding: 3px 9px; font-weight: 600; } "
                             "QToolButton:hover { background: rgba(29,78,216,1); } "
+                            "QToolButton:checked { background: rgba(4,120,87,0.95); } "
                             "QToolButton::menu-indicator { image: none; }")
             row.addWidget(b, 0, Qt.AlignmentFlag.AlignTop)
+        if self.chart_btn is not None and not dash.chart_on(cid):       # kikapcsolva szürke
+            self.chart_btn.setStyleSheet(self.chart_btn.styleSheet().replace(
+                "rgba(37,99,235,0.92)", "rgba(100,116,139,0.92)").replace("rgba(29,78,216,1)", "rgba(71,85,105,1)"))
         card.installEventFilter(self)
         self.setGeometry(card.rect())
         self.raise_()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if getattr(self, "chart_btn", None) is not None:    # keskeny kártyán csak a jel és a be / ki, hogy a cím látszódjon
+            text = tr("Grafikon: be" if self.dash.chart_on(self.cid) else "Grafikon: ki")
+            self.chart_btn.setText(text.split(": ")[-1] if self.width() < 480 else text)
+        if getattr(self, "mini_btn", None) is not None:
+            self.mini_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly if self.width() < 480
+                                             else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            self.size_btn.setText("⤢" if self.width() < 400 else tr("⤢ Méret"))     # a több gomb is elférjen
+
+    def _show_mini(self):
+        on = self.dash.minis.has(self.cid)
+        self.mini_btn.setChecked(on)
+        self.mini_btn.setToolTip("A kis mérő bezárása" if on else
+                                 "Kis, 2,5 × 2,5 cm-es mérő, amely minden ablak fölött látszik")
 
     def _fill_sizes(self):
         m = self.size_btn.menu()
@@ -360,6 +401,7 @@ class DashWidget(QWidget):
         for c in range(COLS):
             self.grid.setColumnStretch(c, 1)
         self.layout_data = load_layout(settings, defaults)
+        self.minis = None                          # a lebegő kis mérők kezelője, ha van
         self.editing = False
         self.overlays = {}
         self.extra_hidden = set()                  # a program rejti el (pl. nincs videókártya)
@@ -374,6 +416,9 @@ class DashWidget(QWidget):
 
     def rowspan_of(self, cid: str) -> int:
         return max(1, min(2, int(self.layout_data.get("rowspan", {}).get(cid, 1))))
+
+    def chart_on(self, cid: str) -> bool:
+        return cid not in self.layout_data.get("nochart", ())
 
     # --- elhelyezés
     def visible_ids(self) -> list:
@@ -478,6 +523,12 @@ class DashWidget(QWidget):
             rowspans.pop(cid, None)
         self._store()
 
+    def set_chart(self, cid: str, on: bool):
+        """A kártya grafikonja látszódjon-e; a számok mindig maradnak."""
+        rest = [c for c in self.layout_data.get("nochart", ()) if c != cid]
+        self.layout_data["nochart"] = rest if on else rest + [cid]
+        self._store()
+
     def hide_card(self, cid):
         if cid not in self.layout_data["hidden"]:
             self.layout_data["hidden"].append(cid)
@@ -489,7 +540,7 @@ class DashWidget(QWidget):
 
     def reset(self):
         self.layout_data = dict(order=list(self.defaults), span=dict(self.defaults),
-                                height={}, rowspan={}, hidden=[])
+                                height={}, rowspan={}, hidden=[], nochart=[])
         self.settings.remove("home/layout")
         self.changed.emit()
 

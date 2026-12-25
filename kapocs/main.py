@@ -1320,6 +1320,7 @@ class Controller:
         """Az oldalakat a profilok előtt kell törölni, különben a QtWebEngine figyelmeztet."""
         self.closing = True
         self.saver.shutdown()
+        self.window.home_page.minis.shutdown()
         self.comfort.timer.stop()
         self.comfort.clear()
         QApplication.clipboard().dataChanged.disconnect(self.comfort.capture)

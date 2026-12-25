@@ -1,4 +1,5 @@
 """A home gomb meghajtóválasztója és a Kuka saját keretű üvegablaka."""
+import json
 import os
 
 import pytest
@@ -320,6 +321,45 @@ def test_meghajtok_gomb_a_bal_savban(shared_ctrl, folders, places, monkeypatch):
         window.select(window.home_index)
 
 
+def test_a_meghajtok_gomb_elrejtheto(shared_ctrl, folders, places, monkeypatch):  # noqa: F811
+    """Csak a külön ikonok mellett rejthető el, és ha egyetlen ikon sincs, visszajön."""
+    window, st = shared_ctrl.window, shared_ctrl.settings
+    button = window.drives_btn
+
+    def hidden(icons, hide):
+        st.setValue("opt/drive_icons", icons)
+        st.setValue("opt/hide_drives_btn", hide)
+        window.rebuild_drives(force=True)
+        return button.isHidden()
+    try:
+        st.remove("opt/hide_drives_btn")
+        st.setValue("opt/drive_icons", True)
+        window.rebuild_drives(force=True)
+        assert not button.isHidden()                                            # alapból marad
+        assert not hidden(False, True) and not hidden(True, False) and hidden(True, True)
+        assert not any(window.group.button(i).isHidden() for i in window.drive_ids)
+        window.select(window.home_index)
+        window.show_drives()                                                    # a lista gomb nélkül is megnyílik
+        assert window.files_page.drive_picker.is_open() and button.isHidden()
+        window.files_page.drive_picker.choose(places[1])
+        assert next(window.group.button(i) for i, d in window.drive_ids.items() if d.key == "bal").isChecked()
+        kept = list(places)
+        places.clear()                                                          # minden ikon eltűnt
+        window.rebuild_drives()
+        assert not button.isHidden()
+        places.extend(kept)
+        window.rebuild_drives()
+        assert button.isHidden()
+    finally:
+        window.files_page.drive_picker.dismiss()
+        st.remove("opt/drive_icons")
+        st.remove("opt/hide_drives_btn")
+        monkeypatch.undo()
+        window.rebuild_drives(force=True)
+        window.select(window.home_index)
+    assert not button.isHidden()
+
+
 def test_levalasztas_es_rahuzas_a_kartyan(page, places, folders, monkeypatch):  # noqa: F811
     window, picker, done, dropped = page.ctrl.window, page.drive_picker, [], []
     stick = places[3]
@@ -385,3 +425,29 @@ def test_kulon_ikonok_kapcsoloja(shared_ctrl):
     finally:
         dialog.reject()
         dialog.deleteLater()
+
+
+def test_a_gomb_elrejtesenek_pipaja(shared_ctrl, monkeypatch):
+    """A pipa csak a külön ikonokkal együtt él, a mentés megjegyzi, és angolul, németül is megvan a szövege."""
+    from kapocs import beallitasok, nyelv
+    st = shared_ctrl.settings
+    dialog = beallitasok.SettingsDialog(shared_ctrl)
+    try:
+        box = dialog.hide_drives_btn
+        assert not box.isChecked() and not box.isEnabled()
+        dialog.drive_icons.setChecked(True)
+        assert box.isEnabled()
+        box.setChecked(True)
+        folder = os.path.dirname(nyelv.__file__)
+        for code in ("en", "de"):
+            with open(os.path.join(folder, f"ui_{code}.json"), encoding="utf-8") as f:
+                texts = json.load(f)
+            assert texts[box.text()] != box.text() and texts[box.toolTip()] != box.toolTip()
+        dialog.accept()
+        assert shared_ctrl.opt("hide_drives_btn", False) and shared_ctrl.opt("drive_icons", False)
+    finally:
+        dialog.reject()
+        dialog.deleteLater()
+        st.remove("opt/drive_icons")
+        st.remove("opt/hide_drives_btn")
+        shared_ctrl.window.rebuild_drives(force=True)

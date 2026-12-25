@@ -1055,6 +1055,10 @@ class MainWindow(QMainWindow):
         """A meghajtók külön ikonja is látszik-e a bal sávban (Beállítások → Meghajtók)."""
         return self.ctrl.opt("drive_icons", False)
 
+    def _show_drives_btn(self):
+        """A Meghajtók gomb a külön ikonok mellett elrejthető; ha egyetlen ikon sincs, mindig látszik."""
+        self.drives_btn.setHidden(self.drive_icons() and bool(self.drive_ids) and self.ctrl.opt("hide_drives_btn", False))
+
     def show_drives(self):
         """A Meghajtók lap: minden meghajtó egy helyen."""
         if self.ctrl.locked:
@@ -1145,6 +1149,7 @@ class MainWindow(QMainWindow):
             self.place_order.add(btn, d.key)
             self.drive_ids[1000 + n] = d
             btn.setVisible(icons)
+        self._show_drives_btn()
         self.files_page.drives_changed(drives)
         for key in gone:                                     # a második panelben megnyitott meghajtót kihúzták
             self.files_page.drive_removed(key)

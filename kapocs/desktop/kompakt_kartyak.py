@@ -109,7 +109,7 @@ class DesktopHomePage(HomePage):
                 right_minimum = max(175, self.gpu_details.minimumSizeHint().width())
                 gpu_side_by_side = card_width >= 44 + 3 * right_minimum
 
-        self.cpu_cores.show()
+        self.cpu_cores.setVisible(self.dash.chart_on("cpu"))
         self.gpu_details.show()
         self.gpu_big.hide()
         if self.gpu_row is None:

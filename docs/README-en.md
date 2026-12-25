@@ -1,4 +1,4 @@
-# Kapocs 3.4.7
+# Kapocs 3.4.8
 
 [Magyar](../README.md) · [English](README-en.md) · [Deutsch](README-de.md)
 
@@ -24,7 +24,7 @@ Web cards have light brown tabs. The active web card has a caramel background an
 
 ## Features
 
-- **Home** shows a seven-day forecast, calendar, reminders, storage, CPU, GPU, memory and network activity. Drag cards in edit mode. Hold Shift to suspend snapping. Desktop and window layouts are saved separately.
+- **Home** shows a seven-day forecast, calendar, reminders, storage, CPU, GPU, memory and network activity. Drag cards in edit mode. Hold Shift to suspend snapping. Desktop and window layouts are saved separately. CPU, GPU, network and drives can also float above every window as 2.5 × 2.5 cm mini meters.
 - **Messaging** brings Messenger, WhatsApp, Telegram, Google Messages, Discord and Gmail together. Check notifications with the bell icon or turn on Do Not Disturb.
 - **Files** provides a Drives page with every drive in one place, Dolphin integration, a dual-pane FTP/NAS view and optional Google Drive access. External drives use `lsblk` and `udisksctl`. Shift+Delete permanently removes files after confirmation.
 - **Transfers** supports LocalSend on Wi-Fi and Magic Wormhole over the Internet. Connect phones through KDE Connect or the local web interface to share files and clipboard content.

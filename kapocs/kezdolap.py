@@ -468,6 +468,8 @@ class HomePage(QWidget):
         self.c_konsole = KonsoleCard(ctrl.settings, self)
         self.c_backup = BackupStatusCard(ctrl.settings, self)
 
+        self.c_cpu.has_chart = self.c_gpu.has_chart = self.c_mem.has_chart = True
+        self.c_cpu.has_mini = self.c_gpu.has_mini = True
         self.hw_cards = [self.c_cpu] + ([self.c_gpu] if self.gpu.vendor else []) + [self.c_mem, self.c_net]
         self.c_gpu.setVisible(bool(self.gpu.vendor))
 
@@ -707,6 +709,8 @@ class HomePage(QWidget):
         self.reflow_timer = QTimer(self, singleShot=True)
         self.reflow_timer.timeout.connect(self._reflow)
         self.home_scroll.viewport().installEventFilter(self)
+        from .kis_merok import KisMerok
+        self.minis = self.dash.minis = KisMerok(ctrl, self)
         self._reflow()
         self.tick()
 
@@ -776,7 +780,8 @@ class HomePage(QWidget):
         for i, day in enumerate(self.days):
             day.setVisible(width * weather_span >= 470 * COLS or i < 5)
         cpu_span = self.dash.card_span("cpu", self.dash.layout_data["span"]["cpu"], width)
-        self.cpu_cores.setVisible(cpu_span >= COLS // 2 and width * cpu_span >= 390 * COLS)
+        self._show_charts()
+        self.cpu_cores.setVisible(self.dash.chart_on("cpu") and cpu_span >= COLS // 2 and width * cpu_span >= 390 * COLS)
         gpu_span = self.dash.card_span("gpu", self.dash.layout_data["span"]["gpu"], width)
         gpu_wide = gpu_span >= COLS // 2 and width * gpu_span >= 390 * COLS
         self.gpu_details.setVisible(gpu_wide)
@@ -811,12 +816,26 @@ class HomePage(QWidget):
         self._mem_style()
         self._reflow()
 
+    def _show_charts(self):
+        """Kártyánként kikapcsolható grafikonok (Szerkesztés → Grafikon); a számok maradnak."""
+        self.cpu_line.setVisible(self.dash.chart_on("cpu"))
+        self.gpu_line.setVisible(self.dash.chart_on("gpu"))
+        self.c_net.show_chart(self.dash.chart_on("net"))
+        self._mem_style()
+        for cid, card in (("cpu", self.c_cpu), ("gpu", self.c_gpu)):      # a sorok felül maradnak együtt
+            card.lay.setAlignment(Qt.AlignmentFlag(0) if self.dash.chart_on(cid) else Qt.AlignmentFlag.AlignTop)
+        for key, card in self._disk_by_key.items():
+            card.donut.setVisible(self.dash.chart_on(f"disk:{key}"))
+
     def _mem_style(self):
-        """A memória: élénk stílusban gyűrű a számokkal, különben a régi sáv jelmagyarázattal."""
+        """A memória: élénk stílusban gyűrű a számokkal, különben a régi sáv jelmagyarázattal;
+        kikapcsolt grafikonnal csak a számok."""
         fancy = FANCY_CHARTS[0]
-        self.mem_ring_row.setVisible(fancy)
-        self.mem_bar.setVisible(not fancy)
-        self.mem_legend.setVisible(not fancy)
+        chart = not hasattr(self, "dash") or self.dash.chart_on("mem")
+        self.mem_ring.setVisible(chart)
+        self.mem_ring_row.setVisible(fancy or not chart)
+        self.mem_bar.setVisible(chart and not fancy)
+        self.mem_legend.setVisible(chart and not fancy)
 
     def eventFilter(self, watched, event):
         if watched is self.home_scroll.viewport() and event.type() == event.Type.Resize:

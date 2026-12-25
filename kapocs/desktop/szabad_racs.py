@@ -356,7 +356,7 @@ class DesktopEditOverlay(EditOverlay):
                 "rgba(29,78,216,1)", "rgba(6,95,70,1)")
         self.pin_btn.setStyleSheet(style)
         self.pin_btn.clicked.connect(lambda: dash.set_pinned(self.cid, not self.pinned))
-        self.layout().insertWidget(1, self.pin_btn, 0, Qt.AlignmentFlag.AlignTop)
+        self.layout().insertWidget(self.layout().indexOf(self.size_btn), self.pin_btn, 0, Qt.AlignmentFlag.AlignTop)
         if on:
             self.size_btn.hide()
             self.setCursor(Qt.CursorShape.ArrowCursor)

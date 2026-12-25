@@ -1,4 +1,4 @@
-# Kapocs 3.4.7
+# Kapocs 3.4.8
 
 [Magyar](../README.md) · [English](README-en.md) · [Deutsch](README-de.md)
 
@@ -24,7 +24,7 @@ Webkarten haben hellbraune Tabs. Der aktive Tab ist karamellbraun und dunkel umr
 
 ## Funktionen
 
-- **Startseite** mit Wettervorhersage für sieben Tage, Kalender, Erinnerungen, Speicherplatz, CPU, GPU, Arbeitsspeicher und Netzwerk. Verschiebe Karten im Bearbeitungsmodus. Mit der Umschalttaste setzt du das Einrasten aus. Desktop und Fenster haben getrennte Layouts.
+- **Startseite** mit Wettervorhersage für sieben Tage, Kalender, Erinnerungen, Speicherplatz, CPU, GPU, Arbeitsspeicher und Netzwerk. Verschiebe Karten im Bearbeitungsmodus. Mit der Umschalttaste setzt du das Einrasten aus. Desktop und Fenster haben getrennte Layouts. CPU, GPU, Netzwerk und Laufwerke gibt es auch als Mini-Anzeigen (2,5 × 2,5 cm), die über allen Fenstern bleiben.
 - **Nachrichten** bündelt Messenger, WhatsApp, Telegram, Google Messages, Discord und Gmail. Über die Glocke liest du Benachrichtigungen oder aktivierst „Nicht stören“.
 - **Dateien** bietet eine Seite mit allen Laufwerken, Dolphin-Integration, zwei Ansichten für FTP/NAS und optional Google Drive. Externe Laufwerke benötigen `lsblk` und `udisksctl`. Umschalt+Entf löscht Dateien nach Bestätigung endgültig.
 - **Übertragungen** nutzt LocalSend im WLAN und Magic Wormhole über das Internet. Über KDE Connect oder die lokale Weboberfläche kannst du Dateien und die Zwischenablage mit dem Smartphone teilen.

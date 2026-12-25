@@ -16,6 +16,9 @@ from .kezdolap_elemek import *  # noqa: F401,F403
 
 
 class DiskCard(HCard):
+    has_chart = True                     # a gyűrű a kártya szerkesztésekor kikapcsolható
+    has_mini = True                      # kis, lebegő mérőként is kitehető
+
     def __init__(self, page, drive, parent=None):
         super().__init__(parent=parent)
         self.page, self.drive = page, drive
