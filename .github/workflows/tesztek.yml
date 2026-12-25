@@ -12,7 +12,12 @@ on:
 jobs:
   tesztek:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
+    # négy gépen egyszerre, mindegyiken a próbák negyede (tests/conftest.py osztja szét a mért idők szerint)
+    strategy:
+      fail-fast: false        # hibánál a többi rész is végigfut, így minden hiba egyszerre látszik
+      matrix:
+        resz: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -33,6 +38,7 @@ jobs:
         run: python -m compileall -q kapocs
       - name: Próbák
         env:
+          KAPOCS_RESZ: ${{ matrix.resz }}/4
           QT_QPA_PLATFORM: offscreen
           QTWEBENGINE_CHROMIUM_FLAGS: --no-sandbox --disable-gpu
         run: python -m pytest -q tests

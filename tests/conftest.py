@@ -103,3 +103,34 @@ def _rejtett_hibak(_takaritas):
     if sys.excepthook is hook:
         sys.excepthook = old
     assert not errors, "Hiba egy eseménykezelőben:\n" + "\n".join(errors[:3])
+
+
+# ---------------------------------------------------------------- több gépen egyszerre
+def split_files(counts, seconds, parts):
+    """A tesztfájlok szétosztása nagyjából egyforma idejű részekre: {fájl: rész (1…parts)}.
+
+    counts: {fájl: hány próba van benne}; seconds: a mért idők (idok.json), az új fájloké becsült."""
+    cost = {name: seconds.get(name, 0.6 * count) for name, count in counts.items()}
+    load, out = [0.0] * parts, {}
+    for name in sorted(cost, key=lambda n: (-cost[n], n)):          # a leghosszabbtól, mindig a legüresebb részbe
+        at = load.index(min(load))
+        load[at] += cost[name]
+        out[name] = at + 1
+    return out
+
+
+def pytest_collection_modifyitems(config, items):
+    """KAPOCS_RESZ=2/4: csak a négy rész közül a második (a GitHub négy gépen, egyszerre futtatja őket)."""
+    part = os.environ.pop("KAPOCS_RESZ", "")        # a próbákból indított további tesztek már ne osszanak
+    if not part:
+        return
+    number, parts = map(int, part.split("/"))
+    if not 1 <= number <= parts:
+        raise pytest.UsageError(f"KAPOCS_RESZ hibás: {part}")
+    counts = {}
+    for item in items:
+        counts[item.path.name] = counts.get(item.path.name, 0) + 1
+    with open(os.path.join(os.path.dirname(__file__), "idok.json"), encoding="utf-8") as f:
+        where = split_files(counts, json.load(f), parts)
+    config.hook.pytest_deselected(items=[i for i in items if where[i.path.name] != number])
+    items[:] = [i for i in items if where[i.path.name] == number]
