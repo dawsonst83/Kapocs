@@ -105,6 +105,23 @@ def test_a_homok_surusodik_majd_elfogy(sand):
     assert start < middle * .5 and end < late < middle
 
 
+def test_a_szemek_vizszintesen_szallnak(app):
+    pix = QPixmap(12, 1)
+    pix.fill(QColor("#20a040"))
+    try:
+        one = homokfuvas.Homok([(QRectF(560, 200, 12, 1), pix)], QSize(600, 400), 1.0, "little")
+    except Exception as error:  # noqa: BLE001
+        pytest.skip(f"nincs videokártya: {error}")
+    rows, places = set(), set()
+    for n in range(1, 40):
+        image = one.image(n / 40).copy()
+        spots = {(x, y) for x in range(550) for y in range(400) if image.pixelColor(x, y).alpha() > 60}
+        rows |= {y for _x, y in spots}
+        places |= spots
+    one.close()
+    assert len(places) > 20 and len(rows) <= 13                  # tizenkét szem: mind a maga sorában marad
+
+
 def _strip(image, top, bottom):
     image = image.copy()
     return sum(image.pixelColor(x, y).alpha() > 60 for x in range(600) for y in range(top + 2, bottom))
