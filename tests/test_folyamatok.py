@@ -2,6 +2,7 @@
 import os
 import subprocess
 import sys
+import tempfile
 import time
 
 
@@ -58,6 +59,8 @@ def test_terheles_figyelo():
 
 def test_mintavetel_es_leallitas(tmp):
     from kapocs.folyamatok import ProcessSampler, terminate
+    # A program neve a mappájáé: egyedi legyen, különben az egyszerre futó tesztek egymásét is leállítanák.
+    tmp = tempfile.mkdtemp(prefix="mintavetel-", dir=tmp)
     script = os.path.join(tmp, "main.py")
     open(script, "w").write("import time\nend=time.time()+20\nwhile time.time()<end: pass\n")
     # héjból indítva (mint a terminálból): a héj „gyökér”, így a szkript önálló program lesz
