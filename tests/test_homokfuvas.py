@@ -97,19 +97,17 @@ def test_a_little_szeme_egy_keppont(app):
     one.close()
 
 
-def test_a_fatyol_szine(app):
-    def tones(veil):
-        try:
-            one = homokfuvas.Homok(_parts(), QSize(600, 400), 1.0, "little", veil)
-        except Exception as error:  # noqa: BLE001
-            pytest.skip(f"nincs videokártya: {error}")
-        one.move(_parts())                                       # átrendeződés után is megmarad
-        found = [tone for part in one.parts for tone in part.tones]
-        one.close()
-        return found
-    sandy = tones("sand")
-    assert len(sandy) == 24 and all(tone.x() > tone.y() > tone.z() for tone in sandy)
-    assert not all(tone.x() > tone.y() > tone.z() for tone in tones("color"))
+def test_a_homok_surusodik_majd_elfogy(sand):
+    def grains(k):
+        """A kártyákon kívüli sávban szálló szemek; itt semmi nem épül fel."""
+        return sum(_strip(sand.image(at), 384, 400) for at in (k - .015, k, k + .015))
+    start, middle, late, end = grains(.06), grains(.5), grains(.86), grains(.97)
+    assert start < middle * .5 and end < late < middle
+
+
+def _strip(image, top, bottom):
+    image = image.copy()
+    return sum(image.pixelColor(x, y).alpha() > 60 for x in range(600) for y in range(top + 2, bottom))
 
 
 def test_elveszett_videokartya_utan_a_rajzolt_folytatja(app):
@@ -140,9 +138,6 @@ def test_beallitasok(app):
     for i, seconds in enumerate((5, 10, 15, 30, 60, 120)):
         panel.lengths.button(i).click()
         assert panel.slider.maximum() == 1000 * seconds + SHINE == duration(SAND, seconds)
-    assert panel.preview.veil == "sand" and panel.veils.button(0).isChecked()
-    panel.veils.button(1).click()
-    assert panel.preview.veil == "color"
     panel.lengths.button(3).click()
     panel.grains.button(0).click()
     assert panel.timer.interval() == 16                          # Big: 60 kocka másodpercenként
@@ -158,9 +153,6 @@ def test_beallitasok(app):
     assert panel.preview.grab().toImage() == ready
     panel.save(st)
     assert homokfuvas.options(st) == ("big", 30) and st.value("glass/effect") == SAND
-    assert homokfuvas.veils(st) == "color"
-    st.setValue("glass/sand_veil", "x")
-    assert homokfuvas.veils(st) == "sand"
     panel.effects.button(3).click()
     assert panel.sand_row.isHidden() and panel.preview.sand is None and panel.slider.maximum() == 1560
     panel.close()

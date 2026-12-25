@@ -6,7 +6,7 @@ Homokfúvás induláskor és képernyővédőként, Meghajtók egy helyen, bizto
 ### Homokfúvás és képernyővédő
 
 - Új, hetedik indulási effekt: Homokfúvás. Induláskor a homok a képernyő bal széléről indul, és a Kezdőlap balról jobbra épül fel belőle. Minden második szem átszáll a képen, és jobbra kimegy, a végén pedig fény fut végig a képernyőn. A Beállítások → Üveghatás lapon választható, és ott ki is próbálható. Kattintásra azonnal kész a Kezdőlap.
-- A Homokfúvás szemcséje kétféle lehet: a Little egyetlen képpontos, finom homok, a Big nagyobb szemekből áll, gyengébb gépekhez. A hossza 5, 10, 15, 30 másodperc, 1 vagy 2 perc, alapból Little szemcsével 1 perc: minél hosszabb, annál lassabban száll a homok. A szél fátyla homokszínű vagy színes, a képernyővédőnél is.
+- A Homokfúvás szemcséje kétféle lehet: a Little egyetlen képpontos, finom homok, a Big nagyobb szemekből áll, gyengébb gépekhez. A hossza 5, 10, 15, 30 másodperc, 1 vagy 2 perc, alapból Little szemcsével 1 perc: minél hosszabb, annál lassabban száll a homok. A szél az egész képernyőn sodorja a homokot: pár szemmel kezdődik, sűrűsödik, és mire a kép összeáll, elfogy.
 - A homokot a videokártya rajzolja. Ahol ez nem megy, a Kapocs kevesebb és nagyobb szemmel mutatja ugyanezt.
 - A Homokfúvást szélhang kíséri, az indítási hang kapcsolójával elnémítható.
 - Új képernyővédő: ha nem nyúlsz a géphez, a Kapocs képe minden ablak fölött lassan homokká porlad, majd újra összeáll. Egérmozdulatra vagy bármelyik billentyűre azonnal eltűnik. A Beállítások → Általános lapon kapcsolható be, ott állítható, hány perc után induljon, és mennyi idő alatt essen szét, illetve álljon össze a kép.
