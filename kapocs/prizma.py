@@ -46,10 +46,11 @@ SAND = EFFECTS[6]
 LAYERED = EFFECTS[5:]                          # ezek a Kezdőlap darabjait külön-külön mozgatják
 SPEEDS = (1.0, 0.5, 0.2, 0.1)
 DURATION = 1560
+SHINE = 1000                                   # a Homokfúvás végén ennyi ms alatt fut végig a fény
 
 
 def duration(effect, seconds=homokfuvas.SECONDS[0]):
-    return 1000 * seconds if effect == SAND else 10000 if effect == EFFECTS[5] else DURATION
+    return 1000 * seconds + SHINE if effect == SAND else 10000 if effect == EFFECTS[5] else DURATION
 
 
 def options(st, desktop=False):
@@ -64,6 +65,11 @@ def options(st, desktop=False):
     )
 
 
+def sand_time(ms, seconds):
+    """(a homok, a fény) ideje, mindkettő 0..1: a fény akkor indul, amikor a homok már összeállt."""
+    return min(1.0, ms / (1000 * seconds)), max(0.0, ms / 1000 - seconds) * 1000 / SHINE
+
+
 def ease(x):
     x = max(0.0, min(1.0, x))
     return x * x * (3 - 2 * x)
@@ -71,6 +77,25 @@ def ease(x):
 
 def sections(w, h, side, top):
     return [QRectF(side, 0, w - side, top), QRectF(0, 0, side, h), QRectF(side, top, w - side, h - top)]
+
+
+def sweep(p, w, h, a):
+    """A képernyőn balról jobbra végigfutó fénycsík; a: hol tart (0..1)."""
+    width = max(w * 0.13, 30)
+    x = -width + (w + 0.56 * h + 2 * width) * a
+    g = QLinearGradient(x - width, 0, x + width, width * 1.12)
+    for pos, color in (
+        (0, "#00ffffff"),
+        (0.32, "#13a3dfff"),
+        (0.46, "#45ffffff"),
+        (0.50, "#56b4faff"),
+        (0.54, "#38e6c6ff"),
+        (0.58, "#28ffda96"),
+        (0.64, "#1cffffff"),
+        (1, "#00ffffff"),
+    ):
+        g.setColorAt(pos, QColor(color))
+    p.fillRect(QRectF(0, 0, w, h), g)
 
 
 def draw(p, pix, panels, t, effect, sidebar=None):
@@ -135,21 +160,7 @@ def draw(p, pix, panels, t, effect, sidebar=None):
     if effect in (EFFECTS[0], EFFECTS[3]):
         a = t if effect == EFFECTS[0] else (t - 0.55) / 0.39
         if 0 < a < 1:
-            width = max(w * 0.13, 30)
-            x = -width + (w + 0.56 * h + 2 * width) * a
-            g = QLinearGradient(x - width, 0, x + width, width * 1.12)
-            for pos, color in (
-                (0, "#00ffffff"),
-                (0.32, "#13a3dfff"),
-                (0.46, "#45ffffff"),
-                (0.50, "#56b4faff"),
-                (0.54, "#38e6c6ff"),
-                (0.58, "#28ffda96"),
-                (0.64, "#1cffffff"),
-                (1, "#00ffffff"),
-            ):
-                g.setColorAt(pos, QColor(color))
-            p.fillRect(QRectF(0, 0, w, h), g)
+            sweep(p, w, h, a)
         for i, rect in enumerate(panels):
             amount = ease((t - i * 0.12) * 3) * ease((1 - t) * 5)
             pt = QPointF(rect.left() + rect.width() * (0.5 + 0.45 * math.sin(5 * t + i)), rect.top() + 6)
@@ -316,7 +327,10 @@ class GlassIntro(Szetcsuszas):
             if self.effect == EFFECTS[5]:
                 layers(p, self.parts, self.width(), self.height(), seconds)
             elif self.sand is not None:
-                self.sand = homokfuvas.paint(p, self.sand, self.t)
+                k, light = sand_time(self.t * duration(SAND, self.seconds), self.seconds)
+                self.sand = homokfuvas.paint(p, self.sand, k)
+                if 0 < light < 1:
+                    sweep(p, self.width(), self.height(), light)
             p.end()
             return
         p.fillRect(self.rect(), self.palette().window())
@@ -402,9 +416,11 @@ class Preview(QWidget):
             p.end()
             return
         if self.effect == SAND:
-            k = self.time / duration(SAND, self.seconds)
+            k, light = sand_time(self.time, self.seconds)
             if k >= 1:
                 p.drawPixmap(0, 0, self.pix)
+                if 0 < light < 1:
+                    sweep(p, w, h, light)
             else:
                 key = (key, self.grain)
                 if key != self.sand_key:

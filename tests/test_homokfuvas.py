@@ -7,7 +7,7 @@ from PyQt6.QtGui import QColor, QPainter, QPixmap
 from PyQt6.QtTest import QTest
 
 from kapocs import homokfuvas
-from kapocs.prizma import EFFECTS, SAND, EffectPanel, GlassIntro, duration
+from kapocs.prizma import EFFECTS, SAND, SHINE, EffectPanel, GlassIntro, duration, sand_time
 
 
 def _parts():
@@ -100,21 +100,34 @@ def test_beallitasok(app):
     assert panel.sand_row.isHidden() and not panel.speeds.button(0).isHidden()
     panel.effects.button(6).click()
     assert not panel.sand_row.isHidden() and panel.speeds.button(0).isHidden()
-    assert panel.slider.maximum() == 5000 and panel.timer.isActive() and panel.timer.interval() == 10
+    assert panel.slider.maximum() == 5000 + SHINE and panel.timer.isActive() and panel.timer.interval() == 10
     for i, seconds in enumerate((5, 10, 15, 30)):
         panel.lengths.button(i).click()
-        assert panel.slider.maximum() == 1000 * seconds == duration(SAND, seconds)
+        assert panel.slider.maximum() == 1000 * seconds + SHINE == duration(SAND, seconds)
     panel.grains.button(0).click()
     assert panel.timer.interval() == 16                          # Big: 60 kocka másodpercenként
     panel.slider.setValue(9000)
     panel.preview.grab()
     assert panel.preview.sand is not None
+    panel.slider.setValue(30000)                                # összeállt, még nincs rajta fény
+    ready = panel.preview.grab().toImage()
+    panel.slider.setValue(30000 + SHINE // 2)
+    shining = panel.preview.grab().toImage()
+    assert shining != ready
+    panel.slider.setValue(panel.slider.maximum())
+    assert panel.preview.grab().toImage() == ready
     panel.save(st)
     assert homokfuvas.options(st) == ("big", 30) and st.value("glass/effect") == SAND
     panel.effects.button(3).click()
     assert panel.sand_row.isHidden() and panel.preview.sand is None and panel.slider.maximum() == 1560
     panel.close()
     panel.deleteLater()
+
+
+def test_a_feny_a_homok_utan_fut_vegig():
+    assert sand_time(2500, 5) == (.5, 0) and sand_time(5000, 5) == (1, 0)
+    k, light = sand_time(5000 + SHINE / 2, 5)
+    assert k == 1 and light == pytest.approx(.5)
 
 
 def test_inditaskor(shared_ctrl, app, monkeypatch):
@@ -157,6 +170,11 @@ def test_inditaskor(shared_ctrl, app, monkeypatch):
         assert not layer.isVisible() and layer.sand is None and winds[0].stopped
         app.processEvents()
         layer = start()
+        layer._timer.stop()
+        layer.t = 10000 / duration(SAND, 10)
+        ready = layer.grab().toImage()
+        layer.t = (10000 + SHINE / 2) / duration(SAND, 10)
+        assert layer.grab().toImage() != ready                  # az összeállt Kezdőlapon végigfut a fény
         layer._clock = type("Ora", (), {"elapsed": lambda self: 60000})()
         layer._tick()
         assert not layer.isVisible() and layer.sand is None and not winds[1].stopped
