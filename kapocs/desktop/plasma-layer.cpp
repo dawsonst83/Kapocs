@@ -35,3 +35,28 @@ extern "C" bool kapocs_attach_to_desktop(QWindow *window, int side, int extent)
     surface->setActivateOnShow(false);
     return true;
 }
+
+// Képernyővédő: egy teljes képernyő, minden ablak és a panel fölött; a billentyűket is ez kapja.
+extern "C" bool kapocs_cover_screen(QWindow *window)
+{
+    if (!window || window->isVisible()) {
+        return false;
+    }
+
+    auto *surface = LayerShellQt::Window::get(window);
+    if (!surface) {
+        return false;
+    }
+    using Layer = LayerShellQt::Window;
+    surface->setScope(QStringLiteral("kapocs-screensaver"));
+    surface->setLayer(Layer::LayerOverlay);
+    Layer::Anchors anchors(Layer::AnchorTop);
+    anchors |= Layer::AnchorBottom;
+    anchors |= Layer::AnchorLeft;
+    anchors |= Layer::AnchorRight;
+    surface->setAnchors(anchors);
+    surface->setDesiredSize(QSize(0, 0));
+    surface->setExclusiveZone(-1);
+    surface->setKeyboardInteractivity(Layer::KeyboardInteractivityExclusive);
+    return true;
+}

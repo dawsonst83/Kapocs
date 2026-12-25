@@ -213,6 +213,8 @@ class Controller:
         self.idle_timer = QTimer()
         self.idle_timer.timeout.connect(self._check_idle)
         self.idle_timer.start(5000)
+        from .kepernyovedo import Kepernyovedo
+        self.saver = Kepernyovedo(self)
         if self.opt("show_nearby", True):
             self.start_nearby()
 
@@ -1317,6 +1319,7 @@ class Controller:
     def shutdown(self):
         """Az oldalakat a profilok előtt kell törölni, különben a QtWebEngine figyelmeztet."""
         self.closing = True
+        self.saver.shutdown()
         self.comfort.timer.stop()
         self.comfort.clear()
         QApplication.clipboard().dataChanged.disconnect(self.comfort.capture)

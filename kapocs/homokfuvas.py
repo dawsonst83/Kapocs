@@ -569,16 +569,25 @@ class RajzoltHomok:
             f = max(-.1, min(1.1, ((across - part.side) / part.span - veil.top) / (veil.low - veil.top)))
             part.grains.append((when, part.y + y if part.down else part.x + x, across, veil, f,
                                 rnd.uniform(.45, 1.15), tone))
-        part.born, part.landed, part.last = None, 0, 2.0
+        part.born, part.landed = None, 0
 
     def _body(self, p, part, u):
         if u <= START:
             p.drawPixmap(part.x, part.y, part.plain)
             return
-        if part.born is None or u > part.last:
+        if part.born is None:
             part.born, part.landed = QPixmap(part.w, part.h), 0
             part.born.fill(Qt.GlobalColor.transparent)
-        part.last, end = u, part.landed
+        end = part.landed
+        while end and part.cells[end - 1][0] < u:            # szétporladáskor visszafelé fogynak a kockák
+            end -= 1
+        if end < part.landed:
+            q = QPainter(part.born)
+            q.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
+            for _when, cell in part.cells[end:part.landed]:
+                q.fillRect(cell, Qt.GlobalColor.black)
+            q.end()
+            part.landed = end
         while end < len(part.cells) and part.cells[end][0] >= u:
             end += 1
         if end > part.landed:

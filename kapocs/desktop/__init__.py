@@ -66,7 +66,7 @@ def widen_messenger(page):
         page.runJavaScript(source, script.worldId())
 
 
-def build_desktop_layer(runtime):
+def _layer_library(runtime):
     source = Path(__file__).with_name("plasma-layer.cpp")
     runtime.mkdir(mode=0o700, exist_ok=True)
     digest = hashlib.sha256(source.read_bytes()).hexdigest()[:16]
@@ -80,11 +80,26 @@ def build_desktop_layer(runtime):
                  "-lLayerShellQtInterface", "-o", str(library)], check=True,
             )
             library.replace(library_path)
-    library = ctypes.CDLL(str(library_path))
-    attach = library.kapocs_attach_to_desktop
+    return ctypes.CDLL(str(library_path))
+
+
+def build_desktop_layer(runtime):
+    attach = _layer_library(runtime).kapocs_attach_to_desktop
     attach.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
     attach.restype = ctypes.c_bool
     return attach
+
+
+def cover_screen(runtime):
+    """A képernyővédő ablakát minden más fölé teszi; csak Waylanden."""
+    from PyQt6.QtGui import QGuiApplication
+
+    if not QGuiApplication.platformName().startswith("wayland"):
+        return None
+    cover = _layer_library(runtime).kapocs_cover_screen
+    cover.argtypes = [ctypes.c_void_p]
+    cover.restype = ctypes.c_bool
+    return cover
 
 
 def inset_desktop_content(window, screen, area="teljes"):

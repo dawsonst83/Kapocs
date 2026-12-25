@@ -233,6 +233,8 @@ class SettingsDialog(QDialog):
         self.badge.setEnabled(has_tray)
         v.addWidget(self.badge)
         t.addWidget(box)
+        from . import kepernyovedo
+        t.addWidget(kepernyovedo.controls(self))
 
         self.look_box = QGroupBox("Megjelenés")                         # ez is az „Üveghatás” lapra kerül
         v = QVBoxLayout(self.look_box)
@@ -1769,6 +1771,8 @@ class SettingsDialog(QDialog):
         st.setValue("opt/trash_preview", self.files_bin.isChecked())
         from . import kenyelem
         kenyelem.save_options(self, st)
+        from . import kepernyovedo
+        kepernyovedo.save(self, st)
         self._save_archive_controls()
         st.setValue("opt/glass_break", self.glass_break.isChecked())
         st.setValue("opt/move_dust", self.move_dust.isChecked())
