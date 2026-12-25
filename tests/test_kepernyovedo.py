@@ -155,7 +155,7 @@ def test_mikor_indul(shared_ctrl, calm, monkeypatch):
 
 def test_fut_es_azonnal_leall(shared_ctrl, app, calm, monkeypatch):
     monkeypatch.setattr(kepernyovedo.homokfuvas, "make",
-                        lambda parts, size, dpr, grain: homokfuvas.RajzoltHomok(parts, size, dpr))
+                        lambda parts, size, dpr, grain, veil: homokfuvas.RajzoltHomok(parts, size, dpr))
     window, saver = shared_ctrl.window, shared_ctrl.saver
     window.show()
     window.select(window.home_index)

@@ -1,6 +1,6 @@
 """Homokfúvás: induláskor a Kezdőlap homokból áll össze (a prizma.py hetedik effektje).
 
-Minden szem a képernyő bal szélén kívülről indul a színes fátylakon (szelfujas.py). Minden első a saját képpontjára
+Minden szem a képernyő bal szélén kívülről indul a szél fátylain (szelfujas.py). Minden első a saját képpontjára
 érkezik, minden második átszáll a képen, és jobbra kimegy. A bal oldal épül fel először, a jobb szélső utoljára. Egy teljes képernyőhöz több százezer szem kell, ezért a videokártya
 számolja ki a helyüket (Homok), ablak nélkül, egy képbe rajzolva. Ha nincs használható videokártya, a
 RajzoltHomok kevés, nagy szemmel ugyanezt a QPainterrel mutatja. Minden helyzet az eltelt időből számolódik."""
@@ -20,11 +20,14 @@ from . import intro
 from .szelfujas import FLIGHT, GONE, SAND, SILK, START, _Veil, main_color, smooth, wind_samples
 
 GRAINS = ("little", "big")
+COLORS = ("sand", "color")                     # a fátylak színe
 SECONDS = (5, 10, 15, 30, 60, 120)
+DEFAULT = 60                                   # ennyi mp az alap
 FRAMES = {"little": 100, "big": 60}            # képkocka másodpercenként
 SIZE = {"little": 1, "big": 6}                 # a szem mérete a képernyő valódi képpontjaiban
 MOST = 1500000                                 # ennél több szemet a videokártya sem kap
 VEILS = 6
+SHADES = [QColor(c) for c in ("#ecd0a2", "#f6e3c0", "#dcb981", "#e6c795", "#cfa76c", "#f1d9b0")]
 FIRST, WHOLE = .02, 1.05                       # a darabok idejében: üres kép, illetve kiment az utolsó szem is
 MOVES = GONE + FLIGHT * 1.65                    # ennél korábban egyetlen szem sincs még úton
 THREADS, STEPS = 36, 32                        # egy fátyol szálai és azok töréspontjai
@@ -35,10 +38,16 @@ def options(st):
     """(szemcse, másodperc) a beállításokból; hibás értéknél az alap."""
     grain = st.value("glass/sand_grain", GRAINS[0])
     try:
-        seconds = int(st.value("glass/sand_seconds", SECONDS[0]))
+        seconds = int(st.value("glass/sand_seconds", DEFAULT))
     except (TypeError, ValueError):
-        seconds = SECONDS[0]
-    return grain if grain in GRAINS else GRAINS[0], seconds if seconds in SECONDS else SECONDS[0]
+        seconds = DEFAULT
+    return grain if grain in GRAINS else GRAINS[0], seconds if seconds in SECONDS else DEFAULT
+
+
+def veils(st):
+    """A fátylak színe a beállításokból: homokszínű vagy színes."""
+    value = st.value("glass/sand_veil", COLORS[0])
+    return value if value in COLORS else COLORS[0]
 
 
 def _vec(color):
@@ -257,13 +266,13 @@ void main() { gl_FragColor = texture2D(image, at); }
 class Homok:
     """A videokártyával rajzolt homok. image(k): a kész kép (0 ≤ k < 1), átlátszó háttérrel."""
 
-    def __init__(self, parts, size, dpr=1.0, grain="little"):
+    def __init__(self, parts, size, dpr=1.0, grain="little", veil="sand"):
         self.context = self.surface = None
         self.frame = self.soft = None
         self.textures, self.programs, self.buffers, self.places = [], {}, {}, {}
         self.size = pixels(size, dpr)
         self.dpr, self.grain = dpr, SIZE.get(grain, 1)
-        self.seed = random.random()
+        self.veil, self.seed = veil, random.random()
         self._split(parts)
         try:
             self._open()
@@ -273,6 +282,9 @@ class Homok:
 
     def _split(self, parts):
         self.parts = _split(parts, self.size, self.dpr, random.Random(self.seed))   # újramérés után is ugyanaz a szél
+        if self.veil == "sand":
+            for n, part in enumerate(self.parts):
+                part.tones = [QVector4D(_vec(SHADES[(n + i) % len(SHADES)]), 1) for i in range(VEILS)]
 
     def move(self, parts):
         """Közben átrendeződtek a kártyák: új képek és helyek, a többi marad."""
@@ -655,10 +667,10 @@ def paint(p, sand, k):
     return sand
 
 
-def make(parts, size, dpr=1.0, grain="little"):
+def make(parts, size, dpr=1.0, grain="little", veil="sand"):
     """A videokártyás homok, vagy ha az nem megy, a rajzolt."""
     try:
-        return Homok(parts, size, dpr, grain)
+        return Homok(parts, size, dpr, grain, veil)
     except Exception:                                        # noqa: BLE001 – régi kártya, hiányzó QtOpenGL csomag
         return RajzoltHomok(parts, size, dpr)
 

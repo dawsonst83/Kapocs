@@ -437,7 +437,8 @@ class Kepernyovedo(QObject):
         screen = window.screen() or QGuiApplication.primaryScreen()
         size, dpr = screen.geometry().size(), screen.devicePixelRatio()
         self.was_locked = self.ctrl.locked
-        self.sand = homokfuvas.make(picture(self.ctrl, size), size, dpr, "little")
+        self.sand = homokfuvas.make(picture(self.ctrl, size), size, dpr, "little",
+                                    homokfuvas.veils(self.ctrl.settings))
         self.k, self.turn = 1.0, 0
         cover = self._cover()
         for one in [screen] + [s for s in QGuiApplication.screens() if s is not screen]:

@@ -49,7 +49,7 @@ DURATION = 1560
 SHINE = 1000                                   # a Homokfúvás végén ennyi ms alatt fut végig a fény
 
 
-def duration(effect, seconds=homokfuvas.SECONDS[0]):
+def duration(effect, seconds=homokfuvas.DEFAULT):
     return 1000 * seconds + SHINE if effect == SAND else 10000 if effect == EFFECTS[5] else DURATION
 
 
@@ -177,6 +177,7 @@ class GlassIntro(Szetcsuszas):
         super().__init__(window, window.central, False)
         self.effect, self.speed, _ = options(settings, bool(getattr(window.ctrl, "desktop_area", None)))
         self.grain, self.seconds = homokfuvas.options(settings)
+        self.veil = homokfuvas.veils(settings)
         if self.effect == SAND:                # ennek a hossza állítható, nem a sebessége
             self.speed = 1.0
             self._timer.setTimerType(Qt.TimerType.PreciseTimer)
@@ -262,7 +263,7 @@ class GlassIntro(Szetcsuszas):
             return
         if self.sand is not None:
             self.sand.close()
-        self.sand = homokfuvas.make(self.parts, self.size(), dpr, self.grain)
+        self.sand = homokfuvas.make(self.parts, self.size(), dpr, self.grain, self.veil)
         if isinstance(self.sand, homokfuvas.RajzoltHomok):
             self._timer.setInterval(1000 // homokfuvas.FRAMES["big"])
 
@@ -361,7 +362,8 @@ class Preview(QWidget):
         self.effect = EFFECTS[3]
         self.time = DURATION
         self.cache = None
-        self.grain, self.seconds = homokfuvas.GRAINS[0], homokfuvas.SECONDS[0]
+        self.grain, self.seconds = homokfuvas.GRAINS[0], homokfuvas.DEFAULT
+        self.veil = homokfuvas.COLORS[0]
         self.sand, self.sand_key = None, None
 
     def drop(self):
@@ -422,10 +424,10 @@ class Preview(QWidget):
                 if 0 < light < 1:
                     sweep(p, w, h, light)
             else:
-                key = (key, self.grain)
+                key = (key, self.grain, self.veil)
                 if key != self.sand_key:
                     self.drop()
-                    self.sand = homokfuvas.make(self.parts, self.size(), 1.0, self.grain)
+                    self.sand = homokfuvas.make(self.parts, self.size(), 1.0, self.grain, self.veil)
                     self.sand_key = key
                 self.sand = homokfuvas.paint(p, self.sand, k)
             p.end()
@@ -482,10 +484,13 @@ class EffectPanel(QWidget):
         row.addWidget(self.reduced)
         layout.addLayout(row)
         self.sand_row = QWidget()
-        row = QHBoxLayout(self.sand_row)
-        row.setContentsMargins(0, 0, 0, 0)
+        rows = QVBoxLayout(self.sand_row)
+        rows.setContentsMargins(0, 0, 0, 0)
+        row = QHBoxLayout()
+        rows.addLayout(row)
         self.preview.grain, self.preview.seconds = homokfuvas.options(st)
-        self.grains, self.lengths = QButtonGroup(self), QButtonGroup(self)
+        self.preview.veil = homokfuvas.veils(st)
+        self.grains, self.lengths, self.veils = QButtonGroup(self), QButtonGroup(self), QButtonGroup(self)
         for i, (grain, title, tip) in enumerate((
                 ("big", "Big homokszemcsék", "Nagyobb szemek, gyengébb gépekhez"),
                 ("little", "Little homokszemcsék", "Egyetlen képpontos, finom homok"))):
@@ -507,7 +512,22 @@ class EffectPanel(QWidget):
             b.setChecked(seconds == self.preview.seconds)
             self.lengths.addButton(b, i)
             row.addWidget(b)
+        row = QHBoxLayout()
+        rows.addLayout(row)
+        row.addWidget(QLabel("Fátyol:"))
+        for i, (veil, title) in enumerate(zip(homokfuvas.COLORS, ("Homokszínű", "Színes"))):
+            b = QPushButton(title)
+            b.setToolTip("A homokot vivő szél fátylainak színe; a képernyővédőnél is ez érvényes")
+            b.setCheckable(True)
+            b.setChecked(veil == self.preview.veil)
+            font = b.font()
+            font.setBold(True)
+            b.setMinimumWidth(QFontMetrics(font).horizontalAdvance(tr(title)) + 34)
+            self.veils.addButton(b, i)
+            row.addWidget(b)
+        row.addStretch()
         self.grains.idClicked.connect(self._sand_changed)
+        self.veils.idClicked.connect(self._sand_changed)
         self.lengths.idClicked.connect(self._sand_changed)
         layout.addWidget(self.sand_row)
         self._show_sand()
@@ -594,6 +614,7 @@ class EffectPanel(QWidget):
     def _sand_changed(self, _i):
         self.preview.grain = self.grains.checkedButton().property("grain")
         self.preview.seconds = homokfuvas.SECONDS[self.lengths.checkedId()]
+        self.preview.veil = homokfuvas.COLORS[self.veils.checkedId()]
         self.choose(EFFECTS.index(SAND))
 
     def choose(self, i):
@@ -652,3 +673,4 @@ class EffectPanel(QWidget):
         st.setValue("glass/reduced", self.reduced.isChecked())
         st.setValue("glass/sand_grain", self.preview.grain)
         st.setValue("glass/sand_seconds", self.preview.seconds)
+        st.setValue("glass/sand_veil", self.preview.veil)
