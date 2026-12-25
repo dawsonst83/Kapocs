@@ -502,7 +502,7 @@ class EffectPanel(QWidget):
         row.addStretch()
         row.addWidget(QLabel("Hossz:"))
         for i, seconds in enumerate(homokfuvas.SECONDS):
-            b = QPushButton(f"{seconds} mp")
+            b = QPushButton(f"{seconds} mp" if seconds < 60 else f"{seconds // 60} perc")
             b.setCheckable(True)
             b.setChecked(seconds == self.preview.seconds)
             self.lengths.addButton(b, i)

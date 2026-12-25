@@ -101,9 +101,10 @@ def test_beallitasok(app):
     panel.effects.button(6).click()
     assert not panel.sand_row.isHidden() and panel.speeds.button(0).isHidden()
     assert panel.slider.maximum() == 5000 + SHINE and panel.timer.isActive() and panel.timer.interval() == 10
-    for i, seconds in enumerate((5, 10, 15, 30)):
+    for i, seconds in enumerate((5, 10, 15, 30, 60, 120)):
         panel.lengths.button(i).click()
         assert panel.slider.maximum() == 1000 * seconds + SHINE == duration(SAND, seconds)
+    panel.lengths.button(3).click()
     panel.grains.button(0).click()
     assert panel.timer.interval() == 16                          # Big: 60 kocka másodpercenként
     panel.slider.setValue(9000)

@@ -1,8 +1,10 @@
 {
  "   Ennyi perc alatt essen szét, majd ugyanennyi alatt álljon össze:": "   Minutes to fall apart, and the same to come together:",
  "   Ennyi perc tétlenség után induljon:": "   Start after this many idle minutes:",
+ "1 perc": "1 min",
  "10 mp": "10 s",
  "15 mp": "15 s",
+ "2 perc": "2 min",
  "30 mp": "30 s",
  "5 mp": "5 s",
  "A KDE ennél hamarabb zárolja a gépet, ezért a képernyővédő nem fog látszani. Állíts be kevesebb percet.": "KDE locks the computer sooner than this, so the screensaver will not be seen. Set fewer minutes.",

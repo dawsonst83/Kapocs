@@ -1,8 +1,10 @@
 {
  "   Ennyi perc alatt essen szét, majd ugyanennyi alatt álljon össze:": "   Minuten zum Zerfallen und ebenso viele zum Zusammensetzen:",
  "   Ennyi perc tétlenség után induljon:": "   Start nach so vielen Minuten Leerlauf:",
+ "1 perc": "1 Min.",
  "10 mp": "10 s",
  "15 mp": "15 s",
+ "2 perc": "2 Min.",
  "30 mp": "30 s",
  "5 mp": "5 s",
  "A KDE ennél hamarabb zárolja a gépet, ezért a képernyővédő nem fog látszani. Állíts be kevesebb percet.": "KDE sperrt den Rechner früher, daher wird der Bildschirmschoner nicht zu sehen sein. Stelle weniger Minuten ein.",

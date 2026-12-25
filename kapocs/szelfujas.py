@@ -3,6 +3,7 @@
 A képek a törlés előtt készülnek (Kep), az effekt egy átlátszó fedőrétegen fut, amelyen a kattintás átmegy. Az ikon
 közben egy helyben marad, és az ikonnézetben a többi fájl is, amíg el nem tűnt. Minden helyzet az eltelt időből
 számolódik, így kihagyott képkocka után is ott folytatódik, ahol tartania kell."""
+import array
 import math
 import os
 import random
@@ -531,21 +532,28 @@ class Szelfujas(QWidget):
 
 # ---------------------------------------------------------------- hang
 def wind_samples(length=LONG, sr=intro.SR, rnd=None, rest=4000):
-    """Feltámadó, majd elcsendesedő széllökés. → float lista"""
+    """Feltámadó, majd elcsendesedő széllökés. → float tömb (2 percnyi listaként több száz MB lenne)"""
     rnd = rnd or random.Random()
-    count = int(sr * (length + .1))
-    out, low, band, wobble = [0.0] * count, 0.0, 0.0, rnd.uniform(0, 6.3)
+    count, skip = int(sr * (length + .1)), intro.SR / sr         # kisebb mintavételnél ugyanolyan mély hang kell
+    out, low, band, wobble = array.array("f", bytes(4 * count)), 0.0, 0.0, rnd.uniform(0, 6.3)
     for i in range(count):
         if not i % rest:
             time.sleep(.001)                                            # közben a rajzolás se akadjon
         u = i / count
         gust = math.sin(math.pi * min(1.0, u * 1.08)) ** 1.6 * (.75 + .25 * math.sin(u * 15 + wobble))
         cut = .015 + .13 * gust                                         # erősebb szélnél magasabb a süvítés
+        slow = cut * .22
+        if skip != 1:
+            cut, slow = 1 - (1 - cut) ** skip, 1 - (1 - slow) ** skip
         low += (rnd.uniform(-1, 1) - low) * cut
-        band += (low - band) * cut * .22
+        band += (low - band) * slow
         out[i] = (low - band) * gust
     peak = max(1e-9, max(map(abs, out)))
-    return [x * .32 / peak for x in out]
+    for i in range(count):
+        if not i % rest:
+            time.sleep(.0005)
+        out[i] *= .32 / peak
+    return out
 
 
 def play_sound(length=LONG):

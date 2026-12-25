@@ -20,7 +20,7 @@ from . import intro
 from .szelfujas import FLIGHT, GONE, SAND, SILK, START, _Veil, main_color, smooth, wind_samples
 
 GRAINS = ("little", "big")
-SECONDS = (5, 10, 15, 30)
+SECONDS = (5, 10, 15, 30, 60, 120)
 FRAMES = {"little": 100, "big": 60}            # képkocka másodpercenként
 SIZE = {"little": 1, "big": 6}                 # a szem mérete a képernyő valódi képpontjaiban
 MOST = 1500000                                 # ennél több szemet a videokártya sem kap
@@ -676,12 +676,14 @@ class Szel:
     def _work(self):
         path = ""
         try:
-            samples = wind_samples(self.seconds, rest=400)   # sűrűn átadja a helyet, hogy a kép ne akadjon
+            # sűrűn átadja a helyet, hogy a kép ne akadjon; amíg készül, a homok már fúj, ezért kicsit rövidebb
+            rate = intro.SR // (3 if self.seconds > 30 else 1)
+            samples = wind_samples(self.seconds * .93, rate, rest=400)
             if self.stopped.is_set():
                 return
             fd, path = tempfile.mkstemp(prefix="kapocs-szel-", suffix=".wav")
             os.close(fd)
-            intro.write_wav(path, samples)
+            intro.write_wav(path, samples, rate)
             with self.lock:
                 if self.stopped.is_set():
                     return
