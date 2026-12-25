@@ -1,7 +1,7 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
-## 3.4.6
-Biztonságosabb webkártya, új üveghatások, megújult Kuka
+## 3.4.7
+Biztonságosabb webkártya, javított letöltésjelzés
 
 ### Webkártya
 
@@ -10,6 +10,23 @@ Biztonságosabb webkártya, új üveghatások, megújult Kuka
 - Webkártya: az idegen betűkkel írt, ismert webhelyre hasonlító címek eredeti, xn-- kezdetű alakjukban látszanak, így az álcázott cím feltűnik.
 - Webkártya: a nem titkosított (http) oldalaknál figyelmeztetés látszik a címsor előtt. A router és a saját hálózat címeinél nem.
 - Webkártya: az ismert adathalász webhelyek nem nyílnak meg, helyettük figyelmeztetés jelenik meg, ahonnan szükség esetén mégis megnyithatók. A két nyilvános listát (CERT Polska, Phishing.Database) a Kapocs a háttérben frissíti, és a saját gépeden keres bennük, a megnyitott oldalakról nem küld adatot. Kikapcsolható a Beállítások Biztonság lapján.
+
+### Fájlkezelő
+
+- A fájltárhelyekről indított letöltéseken is látszik a töltődő felirat és a százalék. Eddig csak a Kapocs saját letöltőjével töltött fájlokon jelent meg.
+- Csomagolás bekapcsolt porhatásnál: ha az új archívum a fájlok közt nem látszana, a csomagolási animáció fut helyette, és a lista a helyén marad. Sok fájl mellett eddig ilyenkor semmi nem látszott. A csomagolási animáció ezért a porhatás mellett is ki-be kapcsolható.
+
+### Javítások
+
+- Ha egy félkész letöltést a meghajtón neveznek át, a Kapocs követi az új nevet, és nem marad mellette üres, késznek jelölt fájl. Ha a félkész fájlt közben törlik, hibát jelez.
+- Ha a Kapocs mellett megnyitott program volt, a Kezdőlap kártyái folyamatosan újrarendeződtek a háttérben, és fölöslegesen terhelték a gépet. Most csak akkor rendeződnek újra, ha valami tényleg változott.
+- Kilépéskor hibaablak jelenhetett meg, vagy összeomolhatott a Kapocs, ha közben még tartott egy háttérmunka: a programok ellenőrzése, a takarítható fájlok mérése, egy mappa vagy a közeli eszközök beolvasása. Ez megszűnt.
+
+## 3.4.6
+Új üveghatások, megújult Kuka
+
+### Webkártya
+
 - Webkártya: üveg háttér a weblapok fehér háttere helyett. A Beállítások melletti csepp gombbal kártyánként ki-be kapcsolható; a szöveg a háttérhez igazodik, a lap nem töltődik újra.
 
 ### Üveghatások a fájlkezelőben
@@ -56,9 +73,6 @@ Biztonságosabb webkártya, új üveghatások, megújult Kuka
 
 ### Javítások
 
-- Ha egy félkész letöltést a meghajtón neveznek át, a Kapocs követi az új nevet, és nem marad mellette üres, késznek jelölt fájl. Ha a félkész fájlt közben törlik, hibát jelez.
-- Ha a Kapocs mellett megnyitott program volt, a Kezdőlap kártyái folyamatosan újrarendeződtek a háttérben, és fölöslegesen terhelték a gépet. Most csak akkor rendeződnek újra, ha valami tényleg változott.
-- Kilépéskor hibaablak jelenhetett meg, vagy összeomolhatott a Kapocs, ha közben még tartott egy háttérmunka: a programok ellenőrzése, a takarítható fájlok mérése, egy mappa vagy a közeli eszközök beolvasása. Ez megszűnt.
 - Megnyitott programok: egy program bezárása után a következőnek indított is mindig megkapja a helyét és a fülét.
 - Egymás melletti fájlpanelek használatakor a mappafa csak alul jelenik meg.
 

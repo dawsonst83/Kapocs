@@ -1,4 +1,4 @@
-# Kapocs 3.4.6
+# Kapocs 3.4.7
 
 [Magyar](../README.md) · [English](README-en.md) · [Deutsch](README-de.md)
 
