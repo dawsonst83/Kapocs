@@ -249,8 +249,10 @@ def test_a_perjel_listaja_alatt_nyitva_marad_a_mappafa(page, places, monkeypatch
     assert wait(lambda: not drawer.is_open())
 
 
-def test_a_meghajtok_lap_fejlece(page, places):  # noqa: F811
+def test_a_meghajtok_lap_fejlece(page, places, monkeypatch):  # noqa: F811
     """A lapon a cím Meghajtók, az útvonal nem látszik, jobbra az összes hely; bezárva minden visszaáll."""
+    from kapocs import rendszer
+    monkeypatch.setattr(rendszer, "drive_device", lambda path: None)            # a próbamappák egy lemezen is lehetnek
     page.open_drive(places[1])
     QTest.qWait(60)
     title, free, status = page.title.text(), page.free.text(), page.status.text()

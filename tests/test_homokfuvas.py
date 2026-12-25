@@ -229,11 +229,17 @@ def test_inditaskor(shared_ctrl, app, monkeypatch):
               "opt/intro": True, "opt/intro_sound": True, "opt/glass": True}
     before = {key: st.value(key) for key in values}
 
+    def wait(done):                                             # lassú gépen később indul és később méri újra
+        until = time.monotonic() + 8
+        while not done() and time.monotonic() < until:
+            QTest.qWait(20)
+        return done()
+
     def start():
         shared_ctrl._play_intro()
-        QTest.qWait(200)
-        layer, = [w for w in win.findChildren(GlassIntro) if w.isVisible()]
-        return layer
+        layers = [w for w in win.findChildren(GlassIntro) if w.isVisible()]
+        assert len(layers) == 1 and wait(lambda: layers[0].t > 0)
+        return layers[0]
     try:
         for key, value in values.items():
             st.setValue(key, value)
@@ -244,9 +250,11 @@ def test_inditaskor(shared_ctrl, app, monkeypatch):
         assert layer.sand is not None and 0 < layer.t < .3      # a lassítás (0.1×) erre nem hat
         assert winds[0].seconds == pytest.approx(10 / layer.speed) and not winds[0].stopped
         assert layer.sand.size == homokfuvas.pixels(layer.size(), layer.devicePixelRatioF())
+        wide = layer.width()
         win.resize(win.width() + 14, win.height())
-        QTest.qWait(200)
-        assert layer.isVisible() and layer.sand.size.width() == round(layer.width() * layer.devicePixelRatioF())
+        assert wait(lambda: layer.width() != wide and layer.sand is not None
+                    and layer.sand.size == homokfuvas.pixels(layer.size(), layer.devicePixelRatioF()))
+        assert layer.isVisible()
         QTest.mouseClick(layer, Qt.MouseButton.LeftButton)      # kattintásra azonnal kész, és a szél is elhallgat
         assert not layer.isVisible() and layer.sand is None and winds[0].stopped
         app.processEvents()
