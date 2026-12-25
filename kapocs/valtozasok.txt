@@ -13,6 +13,7 @@ Biztonságosabb webkártya, javított letöltésjelzés
 
 ### Fájlkezelő
 
+- Az elérési út elején a / jelre kattintva helyben kinyílik az összes meghajtó listája, a külsőkkel és a pendrive-okkal együtt, a szabad hellyel. A még nem csatolt meghajtó kattintásra csatlakozik. A rendszer gyökérmappája a lista végén található.
 - A fájltárhelyekről indított letöltéseken is látszik a töltődő felirat és a százalék. Eddig csak a Kapocs saját letöltőjével töltött fájlokon jelent meg.
 - Csomagolás bekapcsolt porhatásnál: ha az új archívum a fájlok közt nem látszana, a csomagolási animáció fut helyette, és a lista a helyén marad. Sok fájl mellett eddig ilyenkor semmi nem látszott. A csomagolási animáció ezért a porhatás mellett is ki-be kapcsolható.
 

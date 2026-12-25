@@ -1,5 +1,6 @@
 {
  "Csalónak jelölt webhely: {site}. A Kapocs nem nyitotta meg. Ne adj meg rajta jelszót vagy bankkártyaadatot. (Forrás: {source})": "Reported as a scam website: {site}. Kapocs did not open it. Do not enter passwords or card details there. (Source: {source})",
+ "Gyökérmappa": "Root folder",
  "Mégis megnyitom": "Open anyway",
  "Ismert adathalász webhelyek tiltása a webkártyán, nyilvános listák alapján": "Block known phishing websites in web cards, based on public lists",
  "A listákat a Kapocs a háttérben tölti le, és a saját gépeden keres bennük. A megnyitott oldalakról senkinek nem küld adatot.": "Kapocs downloads the lists in the background and searches them on your computer. It sends no data about the pages you open.",

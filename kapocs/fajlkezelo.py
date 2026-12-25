@@ -1145,6 +1145,7 @@ class PathBreadcrumbBar(QFrame):
     path_clicked = pyqtSignal(str)
     edit_requested = pyqtSignal()
     edit_finished = pyqtSignal()
+    menu_closed = pyqtSignal()
     path_shown = pyqtSignal(str)
 
     def __init__(self, line_edit: QLineEdit, parent=None):
@@ -1152,6 +1153,8 @@ class PathBreadcrumbBar(QFrame):
         self._line_edit = line_edit
         self._editing = False
         self._current_path = ""
+        self.root_menu = None                                # root_menu() → QMenu: a „/” ezt nyitja, nem a gyökeret
+        self.menu = None
 
         self.setObjectName("crumb_bar")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1256,7 +1259,11 @@ class PathBreadcrumbBar(QFrame):
                 f" border-radius: 6px; padding: 2px 8px; font-weight: {weight}; min-height: 18px; }}"
                 f"QPushButton:hover {{ background: {c['hover']}; border-color: {c['edge']}; }}"
             )
-            btn.clicked.connect(lambda _=False, dest=target: self.path_clicked.emit(dest))
+            if target == "/" and self.root_menu is not None:
+                btn.setToolTip("Meghajtók: minden csatlakoztatott meghajtó és pendrive")
+                btn.clicked.connect(lambda _=False, b=btn: self._open_menu(b))
+            else:
+                btn.clicked.connect(lambda _=False, dest=target: self.path_clicked.emit(dest))
             self._crumb_lay.addWidget(btn)
 
             if not is_last:
@@ -1270,6 +1277,23 @@ class PathBreadcrumbBar(QFrame):
             self._scroll.horizontalScrollBar().maximum()))
         timer.timeout.connect(timer.deleteLater)
         timer.start()
+
+    def _open_menu(self, button):
+        """A gomb alatt nyílik; ha ott nem fér el a képernyőn, fölötte."""
+        menu = self.root_menu()
+        menu.setAttribute(Qt.WidgetAttribute.WA_NoMouseReplay)         # a „/” második kattintása csak becsukja
+        menu.aboutToHide.connect(self._menu_closed)
+        self.menu = menu
+        spot, high = button.mapToGlobal(QPoint(0, button.height() + 3)), menu.sizeHint().height()
+        if spot.y() + high > button.screen().availableGeometry().bottom():
+            spot = button.mapToGlobal(QPoint(0, -3 - high))
+        menu.popup(spot)
+
+    def _menu_closed(self):
+        menu, self.menu = self.menu, None
+        if menu is not None:
+            menu.deleteLater()
+        self.menu_closed.emit()
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton and not self._editing:
@@ -1408,6 +1432,7 @@ class FilesPage(QWidget):
 
         self.crumb = PathBreadcrumbBar(self.path, self)
         self.crumb.path_clicked.connect(self.go)
+        self.crumb.root_menu = lambda: self.main.drive_picker.menu(self)
         bar.addStretch(1)
 
         self.search = QLineEdit()

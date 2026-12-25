@@ -1,9 +1,10 @@
 """A fájlkezelő home gombja: az összes meghajtó egy üveglapon az aktív panel fölött, a bedugott pendrive-okkal együtt."""
 from PyQt6.QtCore import QEvent, QRectF, QSize, Qt, QTimer
 from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
-from PyQt6.QtWidgets import QAbstractButton, QFrame, QGridLayout, QLabel, QScrollArea, QToolButton, QVBoxLayout, QHBoxLayout, QWidget
+from PyQt6.QtWidgets import (QAbstractButton, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QScrollArea, QToolButton,
+                             QVBoxLayout, QWidget)
 
-from .common import human_size, on_dark, page_text
+from .common import human_size, lucide_icon, on_dark, page_text
 from .meghajtok import drive_icon_for
 from .nyelv import tr
 
@@ -13,6 +14,17 @@ def inks() -> tuple:
     if QColor(page_text("#F4FCFF" if on_dark() else "#1D2B33")).lightness() > 128:
         return QColor("#F4FCFF"), QColor("#C6E4EE"), QColor(255, 214, 140)
     return QColor("#12303C"), QColor("#36566A"), QColor("#8A4B00")
+
+
+def space_note(drive) -> str:
+    """Mennyi szabad, vagy miért nem használható."""
+    if not drive.usable:
+        if drive.external:
+            return tr("Kattints a csatoláshoz")
+        return tr("Nem elérhető") if not drive.online else tr("Nincs csatolva")
+    if not drive.total:
+        return ""
+    return f"{human_size(drive.free)} {tr('szabad')} / {human_size(drive.total)}"
 
 
 class DriveCard(QAbstractButton):
@@ -33,14 +45,7 @@ class DriveCard(QAbstractButton):
         return QSize(self.WIDE, self.HIGH)
 
     def note(self) -> str:
-        drive = self.drive
-        if not drive.usable:
-            if drive.external:
-                return tr("Kattints a csatoláshoz")
-            return tr("Nem elérhető") if not drive.online else tr("Nincs csatolva")
-        if not drive.total:
-            return ""
-        return f"{human_size(drive.free)} {tr('szabad')} / {human_size(drive.total)}"
+        return space_note(self.drive)
 
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
@@ -218,6 +223,22 @@ class DrivePicker(QWidget):
     def choose(self, drive):
         self.dismiss()
         self.page.ctrl.window.open_any_drive(drive)
+
+    def menu(self, pane) -> QMenu:
+        """Az útvonalsáv „/” gombjának listája: minden meghajtó, a végén a rendszer gyökérmappája."""
+        pane.activate()
+        menu = QMenu(pane)
+        for drive in self.drives():
+            action = menu.addAction(drive_icon_for(drive), tr(drive.label).replace("&", "&&") + "\t" + space_note(drive))
+            action.setToolTip(drive.describe())
+            action.triggered.connect(lambda _=False, d=drive: self.choose(d))
+            if pane.drive is not None and pane.drive.key == drive.key:
+                font = action.font()
+                font.setBold(True)
+                action.setFont(font)
+        menu.addSeparator()
+        menu.addAction(lucide_icon("folder", "#5D6166"), tr("Gyökérmappa") + " ( / )", lambda: pane.go("/"))
+        return menu
 
     def _arrange(self):
         room = max(1, self.width() - 36)

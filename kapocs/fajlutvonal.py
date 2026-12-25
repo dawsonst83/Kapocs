@@ -118,6 +118,7 @@ class PathDrawer(QFrame):
         self._h, self.behind = self.NARROW, None
         self.crumb.path_shown.connect(self._path_shown)
         self.crumb.edit_finished.connect(self.close_timer.start)
+        self.crumb.menu_closed.connect(self.close_timer.start)
         self.style()
         self.hide()
 
@@ -318,7 +319,8 @@ class PathDrawer(QFrame):
     def _slide(self, up, forced=False):
         if not self.on or (up and not forced and not self.underMouse()):
             return
-        if not up and (self.pinned or self.grip.held is not None or self.crumb._editing or self.underMouse()):
+        if not up and (self.pinned or self.grip.held is not None or self.crumb._editing or self.crumb.menu is not None
+                       or self.underMouse()):
             return
         if up:
             self.close_timer.stop()

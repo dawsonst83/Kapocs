@@ -5,7 +5,7 @@ import pytest
 from PyQt6.QtCore import QPoint, QRect, Qt
 from PyQt6.QtGui import QColor, QImage, QRegion
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QListWidget, QWidget
+from PyQt6.QtWidgets import QListWidget, QPushButton, QWidget
 
 from kapocs import meghajtovalaszto
 from kapocs.meghajtok import Drive
@@ -199,3 +199,46 @@ def test_eger_vissza_a_meghajtok_kozott(page, places, monkeypatch):  # noqa: F81
     assert not page.mouse_forward()
     page.mouse_back()
     assert page.mouse_back() is False and not page.drive_picker.isVisible() and not left
+
+
+def test_a_perjel_listaja(page, places, monkeypatch):  # noqa: F811
+    """Az útvonalsáv „/” gombja helyben listázza a meghajtókat, a külsőket is."""
+    opened, crumb, here = [], page.crumb, page.current()
+    monkeypatch.setattr(page.ctrl.window, "open_any_drive", opened.append)
+
+    def press():
+        crumb._inner.findChildren(QPushButton)[0].click()
+        assert crumb.menu is not None and crumb.menu.isVisible() and page.current() == here
+        return crumb.menu, [a for a in crumb.menu.actions() if not a.isSeparator()]
+    menu, rows = press()
+    QTest.qWait(60)
+    shot(menu, "99_perjel_menu")
+    names, notes = zip(*(a.text().split("\t") for a in rows[:-1]))
+    assert list(names) == [d.label for d in places]
+    assert "szabad" in notes[3] and notes[4] == "Kattints a csatoláshoz"
+    assert [a.font().bold() for a in rows] == [False, True, False, False, False, False]
+    rows[3].trigger()
+    assert [d.label for d in opened] == ["PENDRIVE"]
+    menu.close()
+    assert crumb.menu is None
+    _menu, rows = press()
+    rows[-1].trigger()                                                          # a gyökérmappa is elérhető maradt
+    assert page.current() == "/"
+    crumb.menu.close()
+
+
+def test_a_perjel_listaja_alatt_nyitva_marad_a_mappafa(page, places, monkeypatch):  # noqa: F811
+    page.b_split.click()
+    QTest.qWait(80)
+    drawer = page.drawer
+    monkeypatch.setattr(drawer, "underMouse", lambda: False)
+    drawer.open_now()
+    assert wait(lambda: drawer._h == drawer.full())
+    page.second.activate()
+    page.crumb._inner.findChildren(QPushButton)[0].click()
+    assert page.pane() is page                                                  # ebben a panelben nyílik majd meg
+    drawer._slide(False)
+    QTest.qWait(300)
+    assert drawer._h == drawer.full() and page.crumb.menu.isVisible()
+    page.crumb.menu.close()
+    assert wait(lambda: not drawer.is_open())

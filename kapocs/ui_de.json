@@ -1,5 +1,6 @@
 {
  "Csalónak jelölt webhely: {site}. A Kapocs nem nyitotta meg. Ne adj meg rajta jelszót vagy bankkártyaadatot. (Forrás: {source})": "Als Betrugsseite gemeldet: {site}. Kapocs hat sie nicht geöffnet. Gib dort keine Passwörter oder Kartendaten ein. (Quelle: {source})",
+ "Gyökérmappa": "Stammverzeichnis",
  "Mégis megnyitom": "Trotzdem öffnen",
  "Ismert adathalász webhelyek tiltása a webkártyán, nyilvános listák alapján": "Bekannte Phishing-Websites in Webkarten anhand öffentlicher Listen sperren",
  "A listákat a Kapocs a háttérben tölti le, és a saját gépeden keres bennük. A megnyitott oldalakról senkinek nem küld adatot.": "Kapocs lädt die Listen im Hintergrund herunter und durchsucht sie auf deinem Computer. Über geöffnete Seiten werden keine Daten gesendet.",
