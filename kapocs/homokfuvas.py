@@ -5,7 +5,7 @@ sebességgel. Minden első a saját képpontjára érkezik, minden második áts
 képernyő magasságában fújnak, az elején sűrűsödnek, a végére elfogynak. A bal oldal épül fel először, a jobb szélső
 utoljára. Egy teljes képernyőhöz több százezer szem kell, ezért a videokártya számolja ki a helyüket (Homok), ablak
 nélkül, egy képbe rajzolva. Ha nincs használható videokártya, a RajzoltHomok kevés, nagy szemmel ugyanezt a QPainterrel
-mutatja. Minden helyzet az eltelt időből számolódik."""
+mutatja. Kérésre homokszínű szélfátylak is úsznak a homokkal együtt. Minden helyzet az eltelt időből számolódik."""
 import array
 import math
 import os
@@ -16,7 +16,7 @@ import threading
 
 from PyQt6.QtCore import QPointF, QRect, QRectF, QSize, Qt
 from PyQt6.QtGui import (QColor, QImage, QOffscreenSurface, QOpenGLContext, QPainter, QPen, QPixmap, QSurfaceFormat,
-                         QVector2D, QVector3D)
+                         QVector2D, QVector3D, QVector4D)
 
 from . import intro
 from .szelfujas import GONE, SAND, START, wind_samples
@@ -30,6 +30,8 @@ MOST = 1500000                                 # ennél több szemet a videokár
 FIRST, WHOLE = .02, 1.2                        # a darabok idejében: üres kép, illetve kiment az utolsó szem is
 CROSS = .34                                    # ennyi idő alatt ér át egy szem a képernyőn
 SPEED = 1.06 / CROSS                           # képernyőszélesség az idő egységében
+SHADES = ("#ecd0a2", "#f6e3c0", "#dcb981", "#e6c795", "#cfa76c", "#f1d9b0")          # a szélfátylak színei
+THREADS, STEPS = 36, 48                        # egy fátyol szálai és azok töréspontjai
 DRAWN = 2600                                   # a processzorral rajzolt szemek száma
 
 
@@ -41,6 +43,11 @@ def options(st):
     except (TypeError, ValueError):
         seconds = DEFAULT
     return grain if grain in GRAINS else GRAINS[0], seconds if seconds in SECONDS else DEFAULT
+
+
+def windy(st):
+    """Kér-e szélfátylakat a homokhoz; alapból nem."""
+    return str(st.value("glass/sand_wind", False)).lower() == "true"
 
 
 def _vec(color):
@@ -164,13 +171,71 @@ void main() {
 }
 """)
 
+WIND = ("""#version 120
+attribute vec4 a;                     // hol tart a képen, hányadik szál, melyik széle, 4 * fátyol + árnyalat
+uniform vec2 screen;
+uniform float now, thick, power;
+uniform vec4 V[6], A[6], B[6], C[6];  // fátyol: (felső, alsó szél, lökések száma, fázisa), két hullám, szín
+const float FIRST = %f, LAST = %f, SPEED = %f, HALF = %f;
+varying vec3 tone;
+varying float light, side;
+float height(int n, float s, float f) {   // s: a homokkal együtt úszó hely, ezért a fátyol is vele halad
+    return V[n].x + (V[n].y - V[n].x) * f + A[n].x * sin(6.283 * A[n].y * s + A[n].z + A[n].w * f)
+           + B[n].x * sin(6.283 * B[n].y * s + B[n].z + B[n].w * f);
+}
+void main() {
+    int n = int(floor(a.w / 4.));
+    float x = a.x * 1.04 - .02, s = x - now * SPEED, born = now - x / SPEED;   // born: mikor lépett be a bal szélen
+    float gust = smoothstep(-.8, .7, sin(6.283 * V[n].z * s + V[n].w));
+    light = power * (.15 + .85 * gust) * smoothstep(FIRST, FIRST + HALF, born)
+            * (1. - smoothstep(LAST - HALF, LAST, born));
+    side = a.z;
+    tone = clamp(C[n].rgb * (a.w - 4. * float(n)), 0., 1.);
+    float slope = (height(n, s + .01, a.y) - height(n, s - .01, a.y)) * screen.y / (.02 * screen.x);
+    vec2 at = vec2(x, height(n, s, a.y)) * screen + vec2(-slope, 1.) / sqrt(1. + slope * slope) * a.z * thick * .5;
+    gl_Position = vec4(at / screen * 2. - 1., 0., 1.);
+}
+""" % (FIRST, WHOLE - .01 - CROSS, SPEED, CROSS / 2), """#version 120
+varying vec3 tone;
+varying float light, side;
+void main() {
+    float alpha = light * smoothstep(1., .4, abs(side));
+    gl_FragColor = vec4(tone * alpha, alpha);
+}
+""")
+
+COPY = ("""#version 120
+attribute vec4 a;
+varying vec2 at;
+void main() { at = a.xy; gl_Position = vec4(a.xy * 2. - 1., 0., 1.); }
+""", """#version 120
+uniform sampler2D image;
+varying vec2 at;
+void main() { gl_FragColor = texture2D(image, at); }
+""")
+
+
+def _breeze():
+    """Hat fátyol az egész képernyő magasságában: → a WIND négy tömbje."""
+    u, out = random.uniform, ([], [], [], [])
+    for i, color in enumerate(random.sample(SHADES, len(SHADES))):
+        middle, wide = (i + .5) / len(SHADES), u(.07, .16)
+        color = QColor(color)
+        for one, values in zip(out, ((middle - wide, middle + wide, u(.5, .9), u(0, 6.3)),
+                                     (u(.04, .08), u(.5, .9), u(0, 6.3), u(.8, 1.9)),
+                                     (u(.012, .03), u(1.3, 2.1), u(0, 6.3), u(-2.8, 2.8)),
+                                     (color.redF(), color.greenF(), color.blueF(), 1))):
+            one.append(QVector4D(*values))
+    return out
+
 
 class Homok:
     """A videokártyával rajzolt homok. image(k): a kész kép (0 ≤ k < 1), átlátszó háttérrel."""
 
-    def __init__(self, parts, size, dpr=1.0, grain="little"):
+    def __init__(self, parts, size, dpr=1.0, grain="little", wind=False):
         self.context = self.surface = None
-        self.frame = None
+        self.frame = self.soft = None
+        self.wind = _breeze() if wind else None              # átrendeződés után is ugyanazok a fátylak
         self.textures, self.programs, self.buffers, self.places = [], {}, {}, {}
         self.size = pixels(size, dpr)
         self.dpr, self.grain = dpr, SIZE.get(grain, 1)
@@ -222,7 +287,9 @@ class Homok:
 
     def _load(self):
         from PyQt6.QtOpenGL import QOpenGLFramebufferObject, QOpenGLShader, QOpenGLShaderProgram
-        for name, (vertex, fragment) in (("body", BODY), ("grain", GRAIN)):
+        for name, (vertex, fragment) in (("body", BODY), ("grain", GRAIN), ("wind", WIND), ("copy", COPY)):
+            if self.wind is None and name in ("wind", "copy"):
+                continue
             program = QOpenGLShaderProgram()
             if not (program.addShaderFromSourceCode(QOpenGLShader.ShaderTypeBit.Vertex, vertex)
                     and program.addShaderFromSourceCode(QOpenGLShader.ShaderTypeBit.Fragment, fragment)):
@@ -236,7 +303,50 @@ class Homok:
             raise RuntimeError("nem fér el a kép")
         square = array.array("f", (0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0))
         self._buffer("square", square, 4)
+        if self.wind is not None:
+            self._load_wind()
         self._load_parts()
+
+    def _load_wind(self):
+        from PyQt6.QtOpenGL import QOpenGLFramebufferObject
+        self.soft = QOpenGLFramebufferObject(self.size / (2 if self.grain == 1 else 4))      # ettől selymesek
+        if not self.soft.isValid():
+            raise RuntimeError("nem fér el a kép")
+        tones = (1 / 1.4, 1 / 1.15, 1.0, 1.2, 1.0, 1 / 1.15)
+        threads = array.array("f")
+        for which in range(len(SHADES)):
+            for n in range(THREADS):
+                f, tone = n / (THREADS - 1), 4 * which + tones[int(n * 18 / THREADS) % 6]
+                for i in range(STEPS):
+                    s, e = i / STEPS, (i + 1) / STEPS
+                    threads.extend((s, f, -1, tone, e, f, -1, tone, e, f, 1, tone,
+                                    s, f, -1, tone, e, f, 1, tone, s, f, 1, tone))
+        self._buffer("threads", threads, 4)
+
+    def _blow(self, now):
+        """A fátylak kisebb képre kerülnek, és onnan simítva a homok alá."""
+        gl, program = self.gl, self.programs["wind"]
+        self.soft.bind()
+        gl.glViewport(0, 0, self.soft.width(), self.soft.height())
+        gl.glClear(0x4000)
+        program.bind()
+        for name, value in (("screen", QVector2D(self.size.width(), self.size.height())), ("now", now),
+                            ("thick", self.size.height() * .02), ("power", .07)):
+            self._set(program, name, value)
+        for name, values in zip("VABC", self.wind):
+            key = program, name
+            if key not in self.places:
+                self.places[key] = program.uniformLocation(name)
+            program.setUniformValueArray(self.places[key], values)
+        self._draw(program, "threads")
+        self.frame.bind()
+        gl.glViewport(0, 0, self.size.width(), self.size.height())
+        gl.glBindTexture(0x0DE1, self.soft.texture())
+        gl.glTexParameteri(0x0DE1, 0x2801, 0x2601)
+        gl.glTexParameteri(0x0DE1, 0x2800, 0x2601)
+        program = self.programs["copy"]
+        program.bind()
+        self._draw(program, "square")
 
     def _buffer(self, name, data, width):
         from PyQt6.QtOpenGL import QOpenGLBuffer
@@ -316,6 +426,8 @@ class Homok:
                 if u < GONE:
                     texture.bind()
                     self._draw(self._use("body", part, u, now), "square")
+            if self.wind is not None and 0 < k < 1:
+                self._blow(now)
             leave = leaving(k)
             for (part, u, texture), (cols, rows) in zip(live, self.counts):
                 if leave > 0:
@@ -348,7 +460,7 @@ class Homok:
             for program in self.programs.values():
                 program.removeAllShaders()
         self.textures, self.buffers, self.programs, self.places = [], {}, {}, {}
-        self.frame = None
+        self.frame = self.soft = None
         if current:
             context.doneCurrent()
 
@@ -474,10 +586,10 @@ def paint(p, sand, k):
     return sand
 
 
-def make(parts, size, dpr=1.0, grain="little"):
+def make(parts, size, dpr=1.0, grain="little", wind=False):
     """A videokártyás homok, vagy ha az nem megy, a rajzolt."""
     try:
-        return Homok(parts, size, dpr, grain)
+        return Homok(parts, size, dpr, grain, wind)
     except Exception:                                        # noqa: BLE001 – régi kártya, hiányzó QtOpenGL csomag
         return RajzoltHomok(parts, size, dpr)
 

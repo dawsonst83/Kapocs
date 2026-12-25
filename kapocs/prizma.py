@@ -177,6 +177,7 @@ class GlassIntro(Szetcsuszas):
         super().__init__(window, window.central, False)
         self.effect, self.speed, _ = options(settings, bool(getattr(window.ctrl, "desktop_area", None)))
         self.grain, self.seconds = homokfuvas.options(settings)
+        self.veils = homokfuvas.windy(settings)
         if self.effect == SAND:                # ennek a hossza állítható, nem a sebessége
             self.speed = 1.0
             self._timer.setTimerType(Qt.TimerType.PreciseTimer)
@@ -262,7 +263,7 @@ class GlassIntro(Szetcsuszas):
             return
         if self.sand is not None:
             self.sand.close()
-        self.sand = homokfuvas.make(self.parts, self.size(), dpr, self.grain)
+        self.sand = homokfuvas.make(self.parts, self.size(), dpr, self.grain, self.veils)
         if isinstance(self.sand, homokfuvas.RajzoltHomok):
             self._timer.setInterval(1000 // homokfuvas.FRAMES["big"])
 
@@ -362,6 +363,7 @@ class Preview(QWidget):
         self.time = DURATION
         self.cache = None
         self.grain, self.seconds = homokfuvas.GRAINS[0], homokfuvas.DEFAULT
+        self.veils = False
         self.sand, self.sand_key = None, None
 
     def drop(self):
@@ -422,10 +424,10 @@ class Preview(QWidget):
                 if 0 < light < 1:
                     sweep(p, w, h, light)
             else:
-                key = (key, self.grain)
+                key = (key, self.grain, self.veils)
                 if key != self.sand_key:
                     self.drop()
-                    self.sand = homokfuvas.make(self.parts, self.size(), 1.0, self.grain)
+                    self.sand = homokfuvas.make(self.parts, self.size(), 1.0, self.grain, self.veils)
                     self.sand_key = key
                 self.sand = homokfuvas.paint(p, self.sand, k)
             p.end()
@@ -482,8 +484,10 @@ class EffectPanel(QWidget):
         row.addWidget(self.reduced)
         layout.addLayout(row)
         self.sand_row = QWidget()
-        row = QHBoxLayout(self.sand_row)
-        row.setContentsMargins(0, 0, 0, 0)
+        rows = QVBoxLayout(self.sand_row)
+        rows.setContentsMargins(0, 0, 0, 0)
+        row = QHBoxLayout()
+        rows.addLayout(row)
         self.preview.grain, self.preview.seconds = homokfuvas.options(st)
         self.grains, self.lengths = QButtonGroup(self), QButtonGroup(self)
         for i, (grain, title, tip) in enumerate((
@@ -509,6 +513,12 @@ class EffectPanel(QWidget):
             row.addWidget(b)
         self.grains.idClicked.connect(self._sand_changed)
         self.lengths.idClicked.connect(self._sand_changed)
+        self.veils = QCheckBox("Szélfátylak")
+        self.veils.setToolTip("Homokszínű fátylak úsznak a homokkal; a képernyővédőnél is ez érvényes")
+        self.preview.veils = homokfuvas.windy(st)
+        self.veils.setChecked(self.preview.veils)
+        self.veils.toggled.connect(self._sand_changed)
+        rows.addWidget(self.veils)
         layout.addWidget(self.sand_row)
         self._show_sand()
         row = QHBoxLayout()
@@ -572,8 +582,8 @@ class EffectPanel(QWidget):
             p.end()
             self.effects.button(i).setIcon(QIcon(icon))
         self.setStyleSheet(f"""
-            #prizma QCheckBox#reduce::indicator {{width:20px;height:20px;border:1px solid {fg};border-radius:10px;background:rgba(127,132,147,80);}}
-            #prizma QCheckBox#reduce::indicator:checked {{background:#00b4ac;border:4px solid {fg};width:14px;height:14px;border-radius:10px;}}
+            #prizma QCheckBox::indicator {{width:20px;height:20px;border:1px solid {fg};border-radius:10px;background:rgba(127,132,147,80);}}
+            #prizma QCheckBox::indicator:checked {{background:#00b4ac;border:4px solid {fg};width:14px;height:14px;border-radius:10px;}}
             #prizma QLabel, #prizma QCheckBox {{color:{fg};background:transparent;}}
             #prizma QPushButton {{background:rgba(255,255,255,{20 if dark else 100});color:{fg};
                 border:1px solid rgba(255,255,255,{edge});border-radius:10px;padding:7px;}}
@@ -594,6 +604,7 @@ class EffectPanel(QWidget):
     def _sand_changed(self, _i):
         self.preview.grain = self.grains.checkedButton().property("grain")
         self.preview.seconds = homokfuvas.SECONDS[self.lengths.checkedId()]
+        self.preview.veils = self.veils.isChecked()
         self.choose(EFFECTS.index(SAND))
 
     def choose(self, i):
@@ -652,3 +663,4 @@ class EffectPanel(QWidget):
         st.setValue("glass/reduced", self.reduced.isChecked())
         st.setValue("glass/sand_grain", self.preview.grain)
         st.setValue("glass/sand_seconds", self.preview.seconds)
+        st.setValue("glass/sand_wind", self.preview.veils)

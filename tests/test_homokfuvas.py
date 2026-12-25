@@ -127,6 +127,24 @@ def test_a_szemek_vizszintesen_szallnak(app):
     assert len(paces) > 10 and max(paces) - min(paces) <= 1      # és mind egyforma gyorsan halad
 
 
+def test_a_szelfatylak_valaszthatok(app):
+    def make(wind):
+        try:
+            return homokfuvas.Homok(_parts(), QSize(600, 400), 1.0, "little", wind)
+        except Exception as error:  # noqa: BLE001
+            pytest.skip(f"nincs videokártya: {error}")
+    plain, windy = make(False), make(True)
+    assert plain.image(.5) == make(False).image(.5) and plain.soft is None
+    assert windy.image(.5) != plain.image(.5)
+    veils = windy.wind
+    windy.move(_parts())                                         # átrendeződés után is ugyanaz a szél fúj
+    assert windy.wind is veils
+    for k in (0, 1):                                             # az elején és a végén nyoma sincs
+        assert windy.image(k) == plain.image(k)
+    plain.close()
+    windy.close()
+
+
 def _strip(image, top, bottom):
     image = image.copy()
     return sum(image.pixelColor(x, y).alpha() > 60 for x in range(600) for y in range(top + 2, bottom))
@@ -160,6 +178,9 @@ def test_beallitasok(app):
     for i, seconds in enumerate((5, 10, 15, 30, 60, 120)):
         panel.lengths.button(i).click()
         assert panel.slider.maximum() == 1000 * seconds + SHINE == duration(SAND, seconds)
+    assert not panel.preview.veils and not panel.veils.isChecked()
+    panel.veils.click()
+    assert panel.preview.veils
     panel.lengths.button(3).click()
     panel.grains.button(0).click()
     assert panel.timer.interval() == 16                          # Big: 60 kocka másodpercenként
@@ -175,6 +196,9 @@ def test_beallitasok(app):
     assert panel.preview.grab().toImage() == ready
     panel.save(st)
     assert homokfuvas.options(st) == ("big", 30) and st.value("glass/effect") == SAND
+    assert homokfuvas.windy(st)
+    st.remove("glass/sand_wind")
+    assert not homokfuvas.windy(st)                              # alapból nincs szél
     panel.effects.button(3).click()
     assert panel.sand_row.isHidden() and panel.preview.sand is None and panel.slider.maximum() == 1560
     panel.close()
