@@ -128,6 +128,33 @@ def test_meretezes_a_rogzitett_szomszedig(app, tmp_path):
     dash.hide()
 
 
+def test_meret_menu_megmondja_mi_nem_fer_el(app, tmp_path, monkeypatch):
+    from kapocs import kezdolap_racs as racs
+    monkeypatch.setattr(racs, "COLS", 48)
+    monkeypatch.setattr(racs, "SIZES", tuple((label, n * 4) for label, n in racs.SIZES))
+    monkeypatch.setattr(racs, "SNAP", tuple(range(1, 49)))
+    dash, widgets = _dash(tmp_path, {"weather": (500, 200), "gpu": (400, 200)}, {"weather": (0, 0), "gpu": (640, 0)})
+    dash.resize(3360, 1300)
+    dash.show()
+    dash.layout_data["span"]["weather"] = 9
+    monkeypatch.setattr(dash, "width", lambda: 3360)
+    dash.set_editing(True)
+
+    def sizes():
+        dash.overlays["weather"]._fill_sizes()
+        actions = dash.overlays["weather"].size_btn.menu().actions()
+        return {a.text().split(" –")[0]: a for a in actions}
+    assert sizes()["Kicsi (¼)"].isEnabled()                    # szabad szomszéd: az igazodik
+    dash.set_pinned("gpu")
+    now = sizes()
+    for label in ("Kicsi (¼)", "Fél (½)", "Teljes szélesség"):
+        assert not now[label].isEnabled() and "rögzített" in now[label].text()
+    assert now["Keskeny (⅙)"].isEnabled()
+    now["Keskeny (⅙)"].trigger()
+    assert dash.layout_data["span"]["weather"] == 8
+    dash.hide()
+
+
 def test_egyseges_hezag_a_kartyak_kozott():
     from kapocs.desktop.szabad_racs import even_gaps
     rects = {"weather": QRect(0, 4, 619, 325), "calendar": QRect(633, 4, 619, 326),

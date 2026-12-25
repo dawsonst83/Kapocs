@@ -16,6 +16,7 @@ from PyQt6.QtCore import QMimeData as _QMimeData, QRectF as _QRectF  # noqa: E40
 COLS = 12
 MIME = "application/x-kapocs-kartya"
 SIZES = (("Kicsi (¼)", 3), ("Közepes (⅓)", 4), ("Fél (½)", 6), ("Nagy (⅔)", 8), ("Teljes szélesség", 12))
+NARROW = "Keskeny (⅙)"             # széles képernyőn a Kicsinél is kisebb szélesség
 HEIGHTS = (
     ("Automatikus (alap)", 0),
     ("Nagyon kompakt (215 px)", 215),
@@ -212,14 +213,24 @@ class EditOverlay(QWidget):
 
         hdr_w = m.addAction("Szélesség")
         hdr_w.setEnabled(False)
-        for label, n in SIZES:
+        sizes = tuple(SIZES)
+        if COLS > 12 and COLS % 6 == 0 and self.dash.card_span(self.cid, COLS // 6, width) == COLS // 6:
+            sizes = ((NARROW, COLS // 6),) + sizes
+        for label, n in sizes:
             shown = self.dash.card_span(self.cid, n, width)
-            a = m.addAction(label if shown == n else f"{label} – ebben az ablakban szélesebb")
+            blocked = n != cur_span and self.dash.room_for(self.cid, n) == cur_span
+            text = tr(label)
+            if blocked:                                  # különben a kattintás szó nélkül nem csinálna semmit
+                text += " " + tr("– nem fér el a rögzített kártya mellett")
+            elif shown != n:
+                text += " " + tr("– ebben az ablakban szélesebb")
+            a = m.addAction(text)
+            a.setEnabled(not blocked)
             a.setCheckable(True)
             a.setChecked(cur_span == n)
             a.triggered.connect(lambda _=False, n=n: self.dash.resize_card(self.cid, n))
 
-        if cur_span not in {n for _, n in SIZES}:
+        if cur_span not in {n for _, n in sizes}:
             custom = m.addAction(f"Egyéni ({cur_span}/{COLS})")
             custom.setCheckable(True)
             custom.setChecked(True)
@@ -499,6 +510,10 @@ class DashWidget(QWidget):
         save_layout(self.settings, self.layout_data)
         self.settings.sync()
         self.changed.emit()
+
+    def room_for(self, cid, span: int) -> int:
+        """Ennyi oszlop lesz a kártya, ha ezt a szélességet választják."""
+        return span
 
     def resize_card(self, cid, span=None, height=None):
         if span is not None:

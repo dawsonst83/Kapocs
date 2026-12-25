@@ -652,11 +652,17 @@ class DesktopDashboard(DashWidget):
                 height = max(1, min(height, min(room)))
         return span, height
 
+    def keeps_place(self, cid) -> bool:
+        return bool(self.keep_all and self.positions and cid in self.visible_ids() and cid not in self.pinned)
+
+    def room_for(self, cid, span):
+        return self.fit_to_pinned(cid, span, None)[0] if self.keeps_place(cid) else span
+
     def resize_card(self, cid, span=None, height=None):
         if span is not None and cid in self.web_widths:
             self.web_widths.pop(cid)
             self.save_positions()
-        if self.keep_all and self.positions and cid in self.visible_ids() and cid not in self.pinned:
+        if self.keeps_place(cid):
             card = self.cards[cid][0]                # a méretezett kártya marad, a szomszédai igazodnak
             span, height = self.fit_to_pinned(cid, span, height)
             self.positions.setdefault(cid, (card.x(), card.y()))
