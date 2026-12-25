@@ -1060,7 +1060,7 @@ class SettingsDialog(QDialog):
         self.page_pane.toggled.connect(lambda _on: (self._show_page(), self._shade_timer.start()))
         self._show_page()
         row = QHBoxLayout()
-        self.glass_break = QCheckBox("Végleges törléskor a fájl porrá válik, és elfújja a szél")
+        self.glass_break = QCheckBox("Végleges törléskor a fájl, lejáratkor az üzenet porrá válik, és elfújja a szél")
         self.glass_break.setChecked(ctrl.opt("glass_break", True))
         row.addWidget(self.glass_break)
         row.addStretch(1)

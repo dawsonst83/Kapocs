@@ -101,7 +101,6 @@ def test_elo_chat_olvasas_es_eltunes(app, tmp, monkeypatch):
     monkeypatch.setattr(chat, "_write", lambda packet: records.append(packet) or True)
     monkeypatch.setattr(live.time, "monotonic", lambda: 1000)
     chat.ready = True
-    chat.last_activity = 1000
     chat.peer_seen = 1000
     assert (chat._minutes(), live.read_minutes(0), live.read_minutes(90)) == (5, 5, 60)
     settings.setValue(live.READ_MINUTES_KEY, 20)
@@ -209,7 +208,7 @@ def test_elo_chat_finomitasok(app, tmp, monkeypatch):
     assert chat.unread_count() == 1
     assert any("Péter" in title and "Szia Péter!" in body for title, body in notices)
 
-    # 5. Offline jelzés válasz nélkül, ping/pong nem nullázza a tétlenséget
+    # 5. Offline jelzés válasz nélkül
     now[0] += live.PEER_OFFLINE_SECONDS + 1
     chat._tick()
     assert not chat.peer_online and "Offline" in chat.online_badge.text()
@@ -224,16 +223,19 @@ def test_elo_chat_finomitasok(app, tmp, monkeypatch):
     chat.end_button.click()
     assert not chat.ready and not chat.messages
 
-    # Újraaktíválás a tétlenségi és kilépési próbákhoz
+    # Újraaktiválás a csend és a kilépés próbájához
     chat.partial = b'{"event":"connected"}\n'
     chat._receive()
     chat._packet(dict(type="text", id="4a" + "0" * 30, text="Aktív", minutes=10))
 
-    # 7. 15 perc tétlenség után bezárás
-    now[0] = chat.last_activity + live.INACTIVITY_SECONDS
-    chat._tick()
-    assert not chat.ready and not chat.messages
-    assert any("15 perc tétlenség" in body for _, body in notices)
+    # 7. Csend után sem zárul be magától; a régi Kapocs óráját olvasási jelzés tartja életben
+    records.clear()
+    for _ in range(8 * 60):
+        now[0] += 15
+        chat._packet(dict(type="ping", id=os.urandom(16).hex()))
+        chat._tick()
+    assert chat.ready and not any(p["type"] == "close" for p in records)
+    assert 20 <= sum(p["type"] == "read" for p in records) <= 25           # 2 óra alatt 5 percenként
 
     # 8. Ha a másik fél kilép, az üzenetek azonnal törlődnek és értesítés megy
     chat.ready = True
@@ -245,6 +247,105 @@ def test_elo_chat_finomitasok(app, tmp, monkeypatch):
     assert any("kilépett" in body for _, body in notices)
 
     chat.stop()
+    page.close()
+    page.deleteLater()
+
+
+class _Transfer:
+    """A TransferCard helyett: nem indít programot, a próba mondja meg, hol tart."""
+
+    def __new__(cls, *args, **kwargs):
+        from PyQt6.QtCore import pyqtSignal
+        from PyQt6.QtWidgets import QWidget
+
+        class Card(QWidget):
+            code_ready = pyqtSignal(str)
+            files_received = pyqtSignal(list)
+            transferring, live, aborted = False, True, 0
+
+            def start(self):
+                pass
+
+            def running(self):
+                return self.live
+
+            def abort(self):
+                self.live = False
+                self.aborted += 1
+        return Card()
+
+
+def test_elo_chat_fajlkuldest_csak_kezzel_lehet_megszakitani(app, tmp, monkeypatch):
+    from types import SimpleNamespace
+    from PyQt6.QtCore import QSettings
+    from kapocs import elo_beszelgetes as live
+    from kapocs.tavoli import RemotePage
+
+    now = [1000.0]
+    monkeypatch.setattr(live.time, "monotonic", lambda: now[0])
+    ctrl = SimpleNamespace(settings=QSettings(os.path.join(tmp, "chat3.ini"), QSettings.Format.IniFormat), locked=False)
+    page = RemotePage(ctrl)
+    chat = page.chat
+    chat.transfer_class, chat.wormhole_path = _Transfer, lambda: "/bin/true"
+    monkeypatch.setattr(chat, "_write", lambda packet: True)
+    path = os.path.join(tmp, "film.mkv")
+    open(path, "w").close()
+
+    def connect():
+        chat.partial = b'{"event":"connected"}\n'
+        chat._receive()
+
+    def send():
+        chat._set_attachment(path, "")
+        chat._send()
+        return list(chat.messages.values())[-1]
+
+    def wait(minutes):
+        for _ in range(minutes * 4):
+            now[0] += 15
+            chat._tick()
+
+    # el nem kezdett küldés és le nem töltött fájl: a megadott idő után eltűnik, a beszélgetés marad
+    connect()
+    message = send()
+    chat._packet(dict(type="file", id="7" * 32, name="kep.png", code="7-alpha-beta", minutes=5))
+    assert message.stamp.text() == "Én  ·  eltűnik: 5:00"
+    wait(4)
+    assert message.stamp.text() == "Én  ·  eltűnik: 1:00" and len(chat.messages) == 2
+    wait(1)
+    assert chat.ready and not chat.messages and message.transfer.aborted == 1
+    # az elkezdődött átvitelt megvárja, bármeddig tart
+    message = send()
+    message.transfer.transferring = True
+    wait(120)
+    assert chat.ready and message in chat.messages.values() and not message.transfer.aborted
+    assert message.stamp.text() == "Én  ·  az átvitel után tűnik el"
+    chat._packet(dict(type="text", id="8" * 32, text="Szia", minutes=5))
+    assert chat.messages["8" * 32].stamp.text() == "Másik fél  ·  eltűnik: 5:00"
+    # a másik fél kapcsolata megszakad: a futó átvitel végigmegy, minden más eltűnik
+    chat.partial = b'{"event":"closed"}\n'
+    chat._receive()
+    assert not chat.ready and list(chat.messages.values()) == [message] and not message.transfer.aborted
+    assert chat.end_button.isEnabled() and chat.timer.isActive()
+    message.transfer.live = False                                   # elkészült: a számláló csak most indul
+    chat._tick()
+    assert message.stamp.text().endswith("eltűnik: 5:00")
+    wait(4)
+    assert message.stamp.text().endswith("eltűnik: 1:00")
+    wait(1)
+    assert not chat.messages and not chat.timer.isActive() and not chat.end_button.isEnabled()
+
+    # kézzel viszont megszakítható, és a kérdés szól a futó küldésről
+    connect()
+    message = send()
+    transfer = message.transfer
+    transfer.transferring = True
+    asked = []
+    monkeypatch.setattr(live, "confirm", lambda _parent, text: asked.append(text) or len(asked) > 1)
+    chat.end_button.click()
+    assert chat.ready and not transfer.aborted and "fájlküldés is megszakad" in asked[0]
+    chat.end_button.click()
+    assert not chat.ready and not chat.messages and transfer.aborted == 1
     page.close()
     page.deleteLater()
 

@@ -4,6 +4,7 @@ QR-kódja és a párosított böngészők."""
 from .kezdolap import *  # noqa: F401,F403
 from .web import *  # noqa: F401,F403
 from .kdeconnect import *  # noqa: F401,F403
+from .kuldes_valaszto import pick
 from .telefon_kepernyo import ScreenCard
 from .telefon_tailscale import TailscaleCard
 from PyQt6.QtWidgets import QSlider  # noqa: E402
@@ -155,8 +156,7 @@ class PhoneCard(HCard):
             QMessageBox.information(self.window(), APP_NAME, error)
 
     def send_files(self):
-        paths, _ = QFileDialog.getOpenFileNames(self.window(), "Fájlok küldése KDE Connecttel",
-                                                os.path.expanduser("~"))
+        paths = pick(self.page.ctrl, self.window(), "Fájlok küldése KDE Connecttel", "files")
         if paths:
             self.page.kdc.share(self.did, paths)
 

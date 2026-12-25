@@ -14,6 +14,7 @@ from .common import human_size, local_paths_from_mime
 from .elokep import MAX_IMAGE_BYTES, kind_of, make_thumb
 from .fajlikonok import document_icon
 from .fajljegyzet import TextFile, TextPad, read_text
+from .sajat_fajlok import separate_files
 
 PLAIN = (".txt", ".md", ".log", ".ini", ".conf", ".csv", ".json")           # üresen is szövegként nyílnak
 
@@ -262,6 +263,7 @@ class _Task(QRunnable):
         self.args, self.signals = (token, path, limit), signals
 
     def run(self):
+        separate_files()
         token, path, limit = self.args
         try:
             result, info = load_preview(path, limit)

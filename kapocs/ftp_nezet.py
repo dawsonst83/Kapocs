@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButt
 from .common import LIST_COVER, glass_css, human_size, on_dark, lucide_icon, lucide_pixmap
 from .elokep import ThumbLoader, kind_of, make_thumb
 from .ftp_fotok import exif_info, gps_text, gps_url
+from .sajat_fajlok import separate_files
 
 ROW_H = 52                                # egy sor magassága a bélyegképes listában
 THUMB = QSize(48, 36)
@@ -649,6 +650,7 @@ class Preview(QFrame):
             return
 
         def work():
+            separate_files()
             info = exif_info(path)
             reader = QImageReader(path)
             size = reader.size()

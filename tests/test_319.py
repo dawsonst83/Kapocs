@@ -6,7 +6,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from PyQt6.QtCore import QEvent, QMimeData, QPointF, QSettings, Qt, QUrl
+from PyQt6.QtCore import QEvent, QMimeData, QPoint, QPointF, QSettings, Qt, QUrl
 from PyQt6.QtGui import QMouseEvent
 from PyQt6.QtTest import QTest
 
@@ -870,12 +870,18 @@ def test_folyamat_alapjan_is_felismeri(tmp_path):
 
 def test_uzenet_effekt(app, tmp_path, monkeypatch):
     from kapocs import szoveg_effekt
-    from kapocs.szoveg_effekt import TextIn, TextOut
+    from kapocs import szelfujas
+    from kapocs.szelfujas import Szelfujas
+    from kapocs.szoveg_effekt import TextIn
     from kapocs.tavoli import RemotePage
     monkeypatch.delenv("KAPOCS_NO_INTRO", raising=False)
     monkeypatch.setattr(szoveg_effekt, "DURATION_MS", 120)
+    sounds, options = [], {}
+    monkeypatch.setattr(szelfujas, "play_sound", sounds.append)
+    monkeypatch.setattr(szelfujas, "LONG", .6)
+    monkeypatch.setattr(szelfujas, "SHORT", .6)
     settings = QSettings(str(tmp_path / "chat.ini"), QSettings.Format.IniFormat)
-    page = RemotePage(SimpleNamespace(settings=settings, locked=False, opt=lambda k, d: d))
+    page = RemotePage(SimpleNamespace(settings=settings, locked=False, opt=lambda k, d: options.get(k, d)))
     page.resize(900, 700)
     page.show()
     chat = page.chat
@@ -883,9 +889,32 @@ def test_uzenet_effekt(app, tmp_path, monkeypatch):
     chat._add("a" * 32, "Szia, megjött a csomag!", True, 5)
     assert chat.findChildren(TextIn)
     assert _wait(app, lambda: not chat.findChildren(TextIn), 3)
+    # eltűnéskor ugyanaz a szélfújás, mint a végleges fájltörlésnél; a helye addig üresen marad
+    chat._add("b" * 32, "Ez marad", True, 5)
+    app.processEvents()
+    place = chat.messages["a" * 32].bubble.mapTo(page, QPoint())
+    below = chat.messages["b" * 32].widget
+    before = below.y()
     chat._remove("a" * 32)
-    assert not chat.messages and chat.findChildren(TextOut)
-    assert _wait(app, lambda: not chat.findChildren(TextOut), 3)
+    effect = page.findChild(Szelfujas)
+    assert list(chat.messages) == ["b" * 32] and len(sounds) == 1 and effect.glasses[0].kep.rect.topLeft() == place
+    app.processEvents()
+    assert below.y() == before
+    assert _wait(app, lambda: not page.findChildren(Szelfujas), 5)
+    assert _wait(app, lambda: below.y() < before, 3)
+    # több üzenet egyszerre: egy effekt, egy hang; kikapcsolva egyszerűen eltűnnek
+    chat._add("c" * 32, "Másik", False, 5)
+    app.processEvents()
+    chat._reset("Vége")
+    assert not chat.messages and len(page.findChild(Szelfujas).glasses) == 2 and len(sounds) == 2
+    chat.scroll.hide()                                          # másik oldalra lépve abbamarad
+    chat.scroll.show()
+    assert _wait(app, lambda: not page.findChildren(Szelfujas), .5)
+    options["glass_break"] = False
+    chat._add("d" * 32, "Csendben", True, 5)
+    app.processEvents()
+    chat._remove("d" * 32)
+    assert not page.findChildren(Szelfujas) and len(sounds) == 2
     page.close()
 
 

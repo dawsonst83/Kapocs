@@ -1,7 +1,7 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
 ## 3.4.10
-Választható homok a képernyővédőben
+Nem fagy le, ha a router vagy a NAS nem válaszol; fájlküldés NAS-ról és pendrive-ról; választható homok a képernyővédőben
 
 ### Képernyővédő
 
@@ -11,7 +11,22 @@ Választható homok a képernyővédőben
 
 - Rendezéskor a rögzített kártya jelzi, miért nem mozdul: ha húzni vagy méretezni próbálod, felirat jelenik meg rajta, és villogó keret mutatja a feloldó gombot. Eddig ilyenkor semmi nem történt, és a Kapocs lefagyottnak tűnt.
 - Húzás közben kék keret mutatja, hová kerül a kártya. Ha egy rögzített kártya miatt máshová kerülne, a keret sárga, és elengedéskor az útban lévő kártya jelzi, hogyan oldható fel. Eddig a kártya szó nélkül visszaugrott a helyére.
+- A memória is kitehető 2,5 × 2,5 cm-es kis mérőként, a használt memória százalékával, mennyiségével és görbéjével. Szerkesztés, majd a Memória kártyán a Kicsi gomb.
 - Új gomb a rendezés sávjában: Minden kártya feloldása. A kártyák a helyükön maradnak, de újra húzhatók és méretezhetők.
+
+### Fájlküldés és élő beszélgetés
+
+- Az élő beszélgetés nem zárul be magától 15 perc után, csak a Beszélgetés lezárása gombbal, a Kapocs bezárásakor, vagy ha a másik fél kilép. Eddig egy hosszabb fájlküldés közben is bezárult, és a félkész küldés is megszakadt.
+- Az üzeneteknél az időpont helyett az látszik, mennyi idő múlva tűnnek el.
+- Az eltűnő üzenet ugyanúgy porlad homokká, és fújja el a szél, mint a véglegesen törölt fájlt. A fájltörlés effektjével és hangjával együtt kapcsolható ki.
+- A már elkezdődött fájlátvitelt a lejárati idő nem szakítja meg: a fájl üzenete megvárja a végét, bármekkora a fájl, és csak utána indul a visszaszámlálás. Ha az átvitel a megadott időn belül nem kezdődik el, az üzenet a többihez hasonlóan eltűnik.
+- Fájlküldésnél a választóablak bal oldalán ott vannak a meghajtók, a pendrive-ok és a csatlakoztatott NAS / FTP szerverek. Ami még nincs csatolva, az ablak alján egy kattintással csatolható.
+- Ha a másik fél kapcsolata megszakad, a már folyamatban lévő fájlátvitel nem áll le azonnal vele együtt.
+- Zárás előtt a Kapocs figyelmeztet, ha épp fájlküldés van folyamatban.
+
+### Fájlkezelő és FTP / NAS
+
+- Javítva: ha másolás közben a router vagy a NAS egy időre nem válaszolt, az egész Kapocs lefagyott, amíg az vissza nem tért. Most csak a másolás vár, a Kapocs közben használható.
 
 ### Telepítés
 

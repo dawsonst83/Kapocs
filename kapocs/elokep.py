@@ -14,6 +14,8 @@ from concurrent.futures import ThreadPoolExecutor
 from PyQt6.QtCore import QObject, QSize, QUrl, pyqtSignal
 from PyQt6.QtGui import QIcon, QImage, QImageReader, QPixmap, QPainter, QColor, QPen
 
+from .sajat_fajlok import separate_files
+
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".heic", ".heif", ".avif", ".svg"}
 VIDEO_EXT = {".mp4", ".mkv", ".avi", ".mov", ".webm", ".m4v", ".wmv", ".flv", ".mpg", ".mpeg", ".ts", ".m2ts",
              ".3gp", ".ogv"}
@@ -137,7 +139,8 @@ class ThumbLoader(QObject):
     def __init__(self, workers=3, limit=3000, parent=None):
         super().__init__(parent)
         self.workers = workers
-        self.pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="kapocs-elokep")
+        self.pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="kapocs-elokep",
+                                       initializer=separate_files)
         self.icons = OrderedDict()                 # útvonal → QIcon (vagy None: nem készíthető)
         self.limit = limit
         self.queue = []                            # várólista – a legutóbb kért kerül sorra először

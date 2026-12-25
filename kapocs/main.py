@@ -24,6 +24,7 @@ from .letoltes import *  # noqa: F401,F403
 from .kepernyokep import ShotJob  # noqa: F401
 from .desktop import RUN_MODE_KEY
 from .ertesitesek import NoticeCenter
+from .kuldes_valaszto import pick
 from .uveglap import load_ink
 from .ablak import *  # noqa: F401,F403
 
@@ -454,11 +455,8 @@ class Controller:
         if not exe:
             return
         if not path:
-            home = os.path.expanduser("~")
-            if folder:
-                path = QFileDialog.getExistingDirectory(self.window, "Melyik mappát küldöd?", home)
-            else:
-                path, _ = QFileDialog.getOpenFileName(self.window, "Melyik fájlt küldöd?", home)
+            path = next(iter(pick(self, self.window, "Melyik mappát küldöd?" if folder else "Melyik fájlt küldöd?",
+                                  "folder" if folder else "file")), "")
         if not path:
             return
         if not os.path.exists(path):

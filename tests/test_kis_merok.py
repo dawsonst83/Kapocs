@@ -51,7 +51,7 @@ def test_kartya_gombja_teszi_ki_es_zarja_be(ctrl_home, minis):
     home, _app = ctrl_home
     try:
         home.set_editing(True)
-        assert home.dash.overlays["weather"].mini_btn is None and home.dash.overlays["mem"].mini_btn is None
+        assert home.dash.overlays["weather"].mini_btn is None and home.dash.overlays["mem"].mini_btn is not None
         button = home.dash.overlays["cpu"].mini_btn
         button.click()
         window = minis.windows["cpu"]
@@ -81,6 +81,27 @@ def test_ertekek_es_rajz(ctrl_home, minis, monkeypatch):
     for window in (cpu, net):
         picture = window.grab().toImage()
         assert picture.pixelColor(picture.width() // 2, picture.height() // 2).alpha() > 0
+
+
+def test_memoria_kis_meroje(ctrl_home, minis, monkeypatch):
+    gb, state = 1024 ** 3, {}
+    monkeypatch.setattr(km, "memory", lambda: state["now"])
+    state["now"] = (64 * gb, 16 * gb, 8 * gb)
+    minis.toggle("mem")
+    minis.tick()
+    window = minis.windows["mem"]
+    assert (window.title, window.value, window.note, window.hot) == ("RAM", "25%", "16,0 / 64,0 GB", False)
+    assert list(window.lines[0])[-1] == 25 and not window.lines[1] and window.bar is None        # görbe, nem csík
+    state["now"] = (64 * gb, 60 * gb, gb)
+    minis.tick()
+    assert window.value == "94%" and window.hot
+    state["now"] = (2048 * gb, 16 * gb, gb)                                             # eltérő mértékegység
+    minis.tick()
+    assert window.note == "16,0 GB / 2,0 TB"
+    state["now"] = (0, 0, 0)                                                            # nem olvasható: marad az előző
+    minis.tick()
+    assert window.note == "16,0 GB / 2,0 TB"
+    window.grab()
 
 
 def test_atallitas_megtartja_az_erteket_es_nem_takar(ctrl_home, minis, monkeypatch):

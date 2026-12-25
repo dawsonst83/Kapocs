@@ -1,4 +1,5 @@
 """Végleges törléskor a fájl ikonja a bal szélétől kezdve homokká porlad, és a szél jobbra elfújja, színes fátylak közt.
+Ugyanígy tűnnek el az élő beszélgetés üzenetei (elo_beszelgetes.py).
 
 A képek a törlés előtt készülnek (Kep), az effekt egy átlátszó fedőrétegen fut, amelyen a kattintás átmegy. Az ikon
 közben egy helyben marad, és az ikonnézetben a többi fájl is, amíg el nem tűnt. Minden helyzet az eltelt időből
@@ -309,6 +310,14 @@ class Kep:
         self.pix = widget.grab()
         self.rect = QRect(widget.mapTo(widget.window(), QPoint(0, 0)), widget.size())
         self.text = text
+
+    @classmethod
+    def part(cls, widget, seen):
+        """Csak a látszó része (görgethető listában a többi kilógna)."""
+        kep = cls.__new__(cls)
+        kep.pix, kep.text = widget.grab(seen), ""
+        kep.rect = QRect(widget.mapTo(widget.window(), seen.topLeft()), seen.size())
+        return kep
 
     @classmethod
     def from_icon(cls, icon, rect, dpr):

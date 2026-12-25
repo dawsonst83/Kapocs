@@ -1,4 +1,5 @@
-"""Kis mérők: 2,5 × 2,5 cm-es, külön ablakban lebegő processzor-, videókártya-, hálózat- és meghajtókártyák.
+"""Kis mérők: 2,5 × 2,5 cm-es, külön ablakban lebegő processzor-, videókártya-, memória-, hálózat- és
+meghajtókártyák.
 
 A Kezdőlap Szerkesztés módjában a kártya „Kicsi” gombja teszi ki őket. Egérrel bárhová húzhatók, a jobb gombos menüben
 állítható, hogy minden fölött, csak az ablakok fölött vagy az asztalon legyenek. Waylanden a képernyővédőhöz hasonlóan
@@ -11,9 +12,9 @@ from PyQt6.QtCore import QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer, py
 from PyQt6.QtGui import QActionGroup, QColor, QGuiApplication, QLinearGradient, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import QMenu, QWidget
 
-from .common import lucide_pixmap
+from .common import human_size, lucide_pixmap
 from .nyelv import tr
-from .rendszer import CpuMeter, NetMeter, cpu_temp, human_rate
+from .rendszer import CpuMeter, NetMeter, cpu_temp, human_rate, memory
 
 KEY = "home/mini"
 SIZES = (2.5, 3.5, 5.0)                        # cm
@@ -304,6 +305,8 @@ class KisMerok(QObject):
             return "CPU", "cpu"
         if cid == "gpu":
             return ("GPU", "gpu") if self.home.gpu.vendor else None
+        if cid == "mem":
+            return "RAM", "memory-stick"
         if cid == "net":
             return tr("Hálózat"), "wifi"
         card = self.home._disk_by_key.get(cid.removeprefix("disk:"))
@@ -432,7 +435,7 @@ class KisMerok(QObject):
             if any((cid in self.windows) != (self._kind(cid) is not None) for cid in self.saved):
                 self.apply()
         for cid, window in list(self.windows.items()):
-            getattr(self, "_" + (cid if cid in ("cpu", "gpu", "net") else "disk"))(window)
+            getattr(self, "_" + (cid if cid in ("cpu", "gpu", "mem", "net") else "disk"))(window)
 
     def _cpu(self, window):
         load, heat = self.cpu.sample(), cpu_temp()
@@ -445,6 +448,14 @@ class KisMerok(QObject):
         load, heat = data.get("load"), data.get("temp")
         window.show_values(f"{load:.0f}%" if load is not None else "–", f"{heat:.0f} °C" if heat else "",
                            points=() if load is None else (load,), hot=(load or 0) >= 98)
+
+    def _mem(self, window):
+        total, used, _cache = memory()
+        if not total:
+            return
+        pct, have, whole = 100 * used / total, human_size(used), human_size(total)
+        short = have.split()[0] if have.split()[1] == whole.split()[1] else have
+        window.show_values(f"{pct:.0f}%", f"{short} / {whole}", points=(pct,), hot=pct >= 90)
 
     def _net(self, window):
         rates = self.net.sample()

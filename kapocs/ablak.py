@@ -469,6 +469,7 @@ class MainWindow(QMainWindow):
         self.drive_sig = None
         self.external_volumes = ExternalVolumes(self)
         self.external_volumes.changed.connect(self.rebuild_drives)
+        self.picker_mounts = set()                  # a küldés fájlválasztójából csatolt meghajtók
         self.external_volumes.completed.connect(self._volume_completed)
         self.external_volumes.stopped.connect(self._disk_stopped)
         self.external_volumes.ready.connect(self._offer_scan)
@@ -1240,6 +1241,7 @@ class MainWindow(QMainWindow):
 
     def _volume_completed(self, dev, action, error):
         if error:
+            self.picker_mounts.discard(dev)
             self.ftp_page.drive_mounted(dev, ok=False)
             title = "Nem sikerült leválasztani" if action == "unmount" else "Nem sikerült csatolni"
             QMessageBox.warning(self, APP_NAME, f"{title} ({dev}).\n{error[-400:]}")
@@ -1249,6 +1251,9 @@ class MainWindow(QMainWindow):
         self.ftp_page.drives_changed()
         if action == "mount" and self.ftp_page.drive_mounted(dev):
             return                                  # a NAS oldalon kérték: ott nyílt meg
+        if action == "mount" and dev in self.picker_mounts:
+            self.picker_mounts.discard(dev)
+            return                                  # a küldés fájlválasztójából kérték: ott nyílt meg
         if action == "mount":
             for index, drive in self.drive_ids.items():
                 if drive.device == dev and drive.usable:

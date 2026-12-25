@@ -29,6 +29,7 @@ from .kezdolap_hutes import *  # noqa: F401,F403
 from .kezdolap_openrgb import OpenRGBCard
 from .kezdolap_konsole import KonsoleCard
 from .kezdolap_halozat import NetworkCard
+from .kuldes_valaszto import pick
 from .kezdolap_gpu import GpuDetails, HardwareDetails
 from .rendszer import fmt_uptime, system_uptime
 from .kezdolap_mentes import BackupStatusCard
@@ -473,7 +474,7 @@ class HomePage(QWidget):
         self.c_backup = BackupStatusCard(ctrl.settings, self)
 
         self.c_cpu.has_chart = self.c_gpu.has_chart = self.c_mem.has_chart = True
-        self.c_cpu.has_mini = self.c_gpu.has_mini = True
+        self.c_cpu.has_mini = self.c_gpu.has_mini = self.c_mem.has_mini = True
         self.hw_cards = [self.c_cpu] + ([self.c_gpu] if self.gpu.vendor else []) + [self.c_mem, self.c_net]
         self.c_gpu.setVisible(bool(self.gpu.vendor))
 
@@ -1187,8 +1188,7 @@ class HomePage(QWidget):
     def _phone_send(self):
         if not self.phone_id:
             return
-        paths, _ = QFileDialog.getOpenFileNames(self.window(), "Fájlok küldése a telefonra",
-                                                os.path.expanduser("~"))
+        paths = pick(self.ctrl, self.window(), "Fájlok küldése a telefonra", "files")
         if paths:
             self.ctrl.kdc.share(self.phone_id, paths)
 

@@ -2,6 +2,7 @@
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .messenger import *  # noqa: F401,F403
+from .sajat_fajlok import Feed
 
 import ipaddress
 
@@ -811,11 +812,13 @@ class LSSendJob:
                 conn.putheader("Content-Length", str(it["size"]))
                 conn.endheaders()
                 left = it["size"]
-                with it["open"]() as f:
+                with Feed(it["open"], LS_CHUNK) as f:                # egy megakadt NAS ne állítsa meg az ablakot
                     while left > 0:
                         if self.cancelled:
                             raise _Abort()
-                        chunk = f.read(min(LS_CHUNK, left))
+                        chunk = f.read(lambda: self.cancelled)[:left]
+                        if self.cancelled:
+                            raise _Abort()
                         if not chunk:
                             raise OSError("a fájl rövidebb lett küldés közben")
                         conn.send(chunk)

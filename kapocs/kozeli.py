@@ -5,6 +5,7 @@ from .elemek import *  # noqa: F401,F403
 from .messenger import *  # noqa: F401,F403
 from .localsend import *  # noqa: F401,F403
 from .tavoli import *  # noqa: F401,F403
+from .kuldes_valaszto import pick
 
 # ================================================================ Fájlküldés wifin (LocalSend)
 class LSBridge(QObject):
@@ -467,8 +468,7 @@ class NearbyPage(QFrame):
         dev = self.selected_device()
         if not dev:
             return
-        paths, _ = QFileDialog.getOpenFileNames(self.window(), f"Fájlok küldése: {dev.alias}",
-                                                os.path.expanduser("~"))
+        paths = pick(self.ctrl, self.window(), f"Fájlok küldése: {dev.alias}", "files")
         if paths:
             self.ctrl.send_nearby(dev, paths)
 
@@ -476,10 +476,9 @@ class NearbyPage(QFrame):
         dev = self.selected_device()
         if not dev:
             return
-        path = QFileDialog.getExistingDirectory(self.window(), f"Mappa küldése: {dev.alias}",
-                                                os.path.expanduser("~"))
-        if path:
-            self.ctrl.send_nearby(dev, [path])
+        paths = pick(self.ctrl, self.window(), f"Mappa küldése: {dev.alias}", "folder")
+        if paths:
+            self.ctrl.send_nearby(dev, paths)
 
     def send_text(self):
         dev = self.selected_device()

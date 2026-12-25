@@ -4,6 +4,7 @@ from .naptar import *  # noqa: F401,F403
 from .kdeconnect import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .lemezallapot import nvme_health, detail_text, GOOD, WARN, BAD  # noqa: F401
+from .kuldes_valaszto import pick
 
 import pwd as _pwd
 import html as _html
@@ -856,8 +857,7 @@ class DeviceChip(QToolButton):
         m.exec(self.mapToGlobal(pos))
 
     def _pick_files(self):
-        paths, _ = QFileDialog.getOpenFileNames(self.window(), f"Fájlok küldése: {self.dev.alias}",
-                                                os.path.expanduser("~"))
+        paths = pick(self.ctrl, self.window(), f"Fájlok küldése: {self.dev.alias}", "files")
         if paths:
             self.ctrl.send_nearby(self.dev, paths)
 

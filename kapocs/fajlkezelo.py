@@ -22,6 +22,7 @@ from .gorgetheto_menu import ScrollMenu  # noqa: E402
 from PyQt6.QtCore import QPointF, QRect, QVariantAnimation as _QVA, QEasingCurve as _QEC, QDir as _QDir  # noqa: E402
 from .meghajtok import *  # noqa: F401,F403
 from . import rejtett  # noqa: E402
+from .sajat_fajlok import separate_files  # noqa: E402
 from .tulajdonsagok import PropertiesDialog, hidden_types, _desktop_dirs, _default_desktop_id  # noqa: E402
 from .archivum import *  # noqa: F401,F403
 from .elokep import ThumbLoader, kind_of, video_tool_missing  # noqa: F401
@@ -334,6 +335,7 @@ class FileOps(QObject):
         self._reset_stats()
 
         def wrapped():
+            separate_files()                         # egy megakadt router vagy NAS ne állítsa meg az ablakot
             try:
                 target(*args)
             finally:
