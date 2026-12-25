@@ -165,7 +165,7 @@ def test_elveszett_videokartya_utan_a_rajzolt_folytatja(app):
 def test_beallitasok(app):
     st = QSettings("kapocs-teszt", "homok")
     st.clear()
-    assert homokfuvas.options(st) == ("little", 60) and len(EFFECTS) == 7 and EFFECTS[6] == "Homokfúvás"
+    assert homokfuvas.options(st) == ("little", 60) and len(EFFECTS) == 8 and EFFECTS[6] == "Homokfúvás"
     st.setValue("glass/sand_seconds", "x")
     st.setValue("glass/sand_grain", "x")
     assert homokfuvas.options(st) == ("little", 60)
@@ -271,6 +271,62 @@ def test_inditaskor(shared_ctrl, app, monkeypatch):
     finally:
         for key, value in before.items():
             st.remove(key) if value is None else st.setValue(key, value)
+
+
+def test_a_weblap_nem_latszik_at_a_homokon(shared_ctrl, app, monkeypatch):
+    """Szabad asztali módban a réteg átlátszó, a böngésző képe pedig az ablak többi része alatt van: a homok előtt
+    a kész webkártya villant fel. A pillanatképen viszont rajta kell lennie a weblapnak."""
+    from kapocs import prizma_inditas
+    monkeypatch.delenv("KAPOCS_NO_INTRO", raising=False)
+    win, st = shared_ctrl.window, shared_ctrl.settings
+    home = win.home_page
+    monkeypatch.setattr(win.central, "transparent_home", True, raising=False)
+    values = {"glass/effect": SAND, "glass/intro_choice": True, "glass/reduced": False, "glass/sand_seconds": 10,
+              "glass/classic_intro": False, "opt/intro": True, "opt/intro_sound": False, "opt/glass": True}
+    before = {key: st.value(key) for key in values}
+    places, real = [], prizma_inditas.capture
+
+    def capture(window):
+        places.append(card.view.pos())
+        return real(window)
+
+    def wait(done):
+        until = time.monotonic() + 8
+        while not done() and time.monotonic() < until:
+            QTest.qWait(20)
+        return done()
+    monkeypatch.setattr(prizma_inditas, "capture", capture)
+    card = home.add_webcard("http://localhost:9/homok", "Homok")
+    try:
+        for key, value in values.items():
+            st.setValue(key, value)
+        win.show()
+        win.select(win.home_index)
+        QTest.qWait(200)
+        own, inside = card.view.geometry(), card.tabs.rect()
+        assert inside.intersects(own)
+        shared_ctrl._play_intro()
+        layer, = [w for w in win.findChildren(GlassIntro) if w.isVisible()]
+        assert not inside.intersects(card.view.geometry())       # már az első képkocka előtt sincs ott
+        assert card.view.isVisible()                             # de nem áll le a lap
+        assert wait(lambda: layer.t > 0)
+        assert places and places[0] == own.topLeft()
+        assert not inside.intersects(card.view.geometry())
+        card.view.setGeometry(own)                               # az elrendezés közben visszatette
+        assert wait(lambda: not inside.intersects(card.view.geometry()))
+        taken = len(places)
+        card.view.loadFinished.emit(True)                        # a most betöltött lappal újra elkészül a kép
+        assert wait(lambda: len(places) > taken) and places[-1] == own.topLeft()
+        layer.finish()
+        assert card.view.geometry() == own
+    finally:
+        for one in win.findChildren(GlassIntro):
+            if one.isVisible():
+                one.finish()
+        home.remove_webcard(card.data["id"])
+        for key, value in before.items():
+            st.remove(key) if value is None else st.setValue(key, value)
+        app.processEvents()
 
 
 def test_a_szel_elhallgattathato(monkeypatch, tmp):

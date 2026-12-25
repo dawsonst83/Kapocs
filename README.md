@@ -1,4 +1,4 @@
-# Kapocs 3.4.8
+# Kapocs 3.4.9
 
 [Magyar](README.md) · [English](docs/README-en.md) · [Deutsch](docs/README-de.md)
 
@@ -16,9 +16,9 @@ A Kezdőlap rácsikonjára kattintva bármelyik kártyát áthúzhatod, a webká
 
 A Kapocs egy kis asztali program KDE Plasma 6-ra: egy helyen van benne az Üzenetküldés, a fájlküldés neten és wifin, egy egyszerű fájlkezelő, és egy Kezdőlap a gép állapotával.
 
-![A Kapocs 3.4.8 asztali módja: balra a Kezdőlap, középen három kis mérő, jobbra egy nyitott webkártya](docs/kapocs-3-asztal.png)
+![A Kapocs 3.4.9 asztali módja: balra a Kezdőlap, középen három kis mérő, jobbra a Google egy webkártyán](docs/kapocs-3-asztal.png)
 
-*A 3.4.8 asztali módja nyitott webkártyával és kis mérőkkel. A gép adatai kitaláltak. A webkártyán a [Wikipédia KDE szócikke](https://hu.wikipedia.org/wiki/KDE) látszik (CC BY-SA 4.0).*
+*A 3.4.9 asztali módja teljes képernyőn, kis mérőkkel. A webkártyán a Google kezdőlapja van nyitva. A gép adatai kitaláltak.*
 
 ## Nyelvválasztás
 

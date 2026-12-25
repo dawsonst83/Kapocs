@@ -1121,7 +1121,8 @@ class MainWindow(QMainWindow):
         open_drive, icons = self.files_page.drive, self.drive_icons()
         shown = self.stack.currentIndex() == self.files_index
         cur_key = open_drive.key if shown and open_drive else None
-        gone = {d.key for d in self.drive_ids.values()} - {d.key for d in drives}
+        before = list(self.drive_ids.values())
+        gone = {d.key for d in before} - {d.key for d in drives}
         for i in list(self.drive_ids):
             btn = self.group.button(i)
             if btn is not None:
@@ -1156,13 +1157,24 @@ class MainWindow(QMainWindow):
         self.place_order.apply(["oldal:drives"] + [d.key for d in drives]
                                + ["oldal:phone", "oldal:programs", "oldal:clean"])
         self._mark_pane_drive()
-        if (cur_key is not None and not any(d.key == cur_key for d in drives)
-                and not any(d.key == cur_key for d in self.drive_list(everything=True))):
+        if cur_key is not None and self._drive_lost(open_drive, before, drives):
             if self.files_page.drive_picker.is_open():       # a listáról választották le: a lista marad
                 self._open_any(self.files_page)
                 self.files_page.drive_picker.open()
             else:
                 self.select(self.home_index)                 # a megnyitott meghajtót kihúzták
+
+    def _drive_lost(self, shown, before, now) -> bool:
+        """Eltűnt-e a megnyitott meghajtó. A mappaként megnyitott hely (gyorsművelet, telefon) nincs a meghajtók közt:
+        az csak azzal a meghajtóval együtt tűnik el, amelyiken van. A lemezhez nem nyúl, mert egy halott NAS megakasztaná."""
+        if any(d.key == shown.key for d in now):
+            return False
+        drives = self.drive_list(everything=True)
+        if not shown.folder:
+            return not any(d.key == shown.key for d in drives)
+        there, path = {d.path for d in drives if d.usable}, os.path.normpath(shown.path)
+        return any(d.usable and d.path not in there
+                   and (path + os.sep).startswith(os.path.normpath(d.path).rstrip(os.sep) + os.sep) for d in before)
 
     def _volume_menu(self, button, drive, pos):
         if self.ctrl.locked:
@@ -1517,9 +1529,6 @@ class MainWindow(QMainWindow):
         if locked and getattr(self.stack, "slide", None):
             self.stack.slide.stop()
         if locked:
-            from .atvitel import ArchivePanel
-            for panel in self.findChildren(ArchivePanel):
-                panel.to_background()
             self.side_anim.stop()
             self._set_side_width(SIDE_NARROW)
         for w in (self.side, self.side_space, self.stack):

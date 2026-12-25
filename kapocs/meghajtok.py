@@ -30,6 +30,11 @@ class Drive:
         self.network, self.online = network, online      # hálózati meghajtó (NAS): a szerver, és elérhető-e
 
     @property
+    def folder(self) -> bool:
+        """Csak egy megnyitott mappa vagy a telefon tárhelye (MainWindow.open_folder), nem valódi meghajtó."""
+        return self.key.startswith(("mappa:", "kdc:"))
+
+    @property
     def usable(self) -> bool:
         """Csatolva van és elérhető – csak ilyenkor szabad a tartalmát / foglaltságát lekérdezni."""
         return self.mounted and self.online

@@ -1,13 +1,13 @@
 """Áthelyezéskor a fájl ikonja a helyén porrá válik, a szél átviszi a másik panelbe, és ott a porból újra összeáll.
 
-Ugyanez az összeállás jó a másoláshoz (keep: az eredeti ikon a helyén marad) és a csomagoláshoz (nincs forrás: a por
-a semmiből, körbe gyűlik össze). Minden helyzet az eltelt időből számolódik. Amíg az új ikon nem állt össze, a nézet
+Ugyanez az összeállás jó a másoláshoz (keep: az eredeti ikon a helyén marad), a be- és a kicsomagoláshoz (nincs
+forrás: a por a semmiből, körbe gyűlik össze). Minden helyzet az eltelt időből számolódik. Amíg az új ikon nem állt össze, a nézet
 nem rajzolja ki (unborn); ha az effekt bármiért abbamarad, a fájl azonnal látszik."""
 import math
 import os
 import random
 
-from PyQt6.QtCore import QCollator, QDir, QElapsedTimer, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer
+from PyQt6.QtCore import QElapsedTimer, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPen, QPixmap, QPolygonF
 from PyQt6.QtWidgets import QTreeView, QWidget
 
@@ -27,11 +27,12 @@ SETTLE = .4                                    # az új fájl előbb a lista vé
 
 class Szallo:
     """Egy ikon útja. src: honnan (None: a semmiből), dst: hová. land: ott össze is áll (False: a cél nem látszik,
-    a por a panel széléig száll). keep: másolás, az eredeti ép marad. ghost: a halvány készülő másolat helyén áll össze."""
+    a por a panel széléig száll). keep: másolás, az eredeti ép marad. ghost: a halvány készülő másolat helyén áll össze.
+    fade: nincs ott a fájl, amely átvenné a helyét, ezért a végén elhalványul."""
 
     def __init__(self, pix, src, dst, rnd, delay=0.0, light=False, keep=False):
         self.pix, self.src, self.dst, self.delay, self.keep = pix, src, dst, delay, keep
-        self.u, self.land, self.ghost = 0.0, True, False
+        self.u, self.land, self.ghost, self.fade = 0.0, True, False, False
         home = src or dst
         self.unit = max(.6, min(2.0, home.height() / 110))
         self.back = src is not None and dst.center().x() < src.center().x() - 20
@@ -121,7 +122,9 @@ class Szallo:
             q.end()
             self.landed = end
         if end:
+            p.setOpacity(1 - smooth((u - .95) / .05) if self.fade else 1.0)
             p.drawPixmap(self.dst, self.born)
+            p.setOpacity(1.0)
 
     # --- az út a két ikon közt
     def _road(self):
@@ -309,7 +312,7 @@ class Reteg(QWidget):
 
 
 def alone(ctrl) -> bool:
-    """Bekapcsolt porhatásnál másoláskor, áthelyezéskor és csomagoláskor más látvány nem fut mellette."""
+    """Bekapcsolt porhatásnál másoláskor, áthelyezéskor, be- és kicsomagoláskor más látvány nem fut mellette."""
     return hasattr(ctrl, "opt") and ctrl.opt("move_dust", True)
 
 
@@ -319,53 +322,6 @@ def _icon_box(view, rect, icon) -> QRect:
         size = max(36, min(70, 2 * rect.height()))
         return QRect(6, rect.center().y() - size // 2, size, size)
     return layout(rect, view.fontMetrics(), icon, max(32, view.iconSize().width()))[0]
-
-
-def _future_row(page, name):
-    """Hányadik sorba kerül majd ez az új fájl; None, ha előre nem tudható (méret vagy típus szerinti rendezés)."""
-    model, root, header = page.model, page.view.rootIndex(), page.tree.header()
-    column, down = header.sortIndicatorSection(), header.sortIndicatorOrder() == Qt.SortOrder.DescendingOrder
-    count = model.rowCount(root)
-    if column not in (0, 3):
-        return None
-    order = QCollator()                                      # a QFileSystemModel is így rendez, a mappák vannak elöl
-    order.setNumericMode(True)
-    order.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
-
-    def before(n):
-        index = model.index(count - 1 - n if down else n, 0, root)
-        return (model.sourceModel().isDir(model.mapToSource(index)) or column == 3       # a most készülő a legfrissebb
-                or order.compare(model.fileName(index), name) < 0)
-    low, high = 0, count
-    while low < high:
-        middle = (low + high) // 2
-        low, high = (middle + 1, high) if before(middle) else (low, middle)
-    return count - low if down else low
-
-
-def will_show(page, path) -> bool:
-    """Látszik-e majd ez a még nem létező fájl a panelben, ha senki nem görget."""
-    view, model, root, name = page.view, page.model, page.view.rootIndex(), os.path.basename(path)
-    count, filters = model.rowCount(root), model.sourceModel().nameFilters()
-    if os.path.splitext(name)[1].casefold() in model.excluded or filters and not QDir.match(filters, name):
-        return False
-    if not count:
-        return True
-    row, bar, port = _future_row(page, name), view.verticalScrollBar(), view.viewport().rect()
-    if row is None:
-        if bar.maximum() > bar.minimum():
-            return False
-        row = count                                          # minden elfér: elég, ha a végén is van még hely
-    if row < count:
-        rect = view.visualRect(model.index(row, 0, root))
-    else:
-        rect = view.visualRect(model.index(count - 1, 0, root))
-        if isinstance(view, QTreeView) or rect.right() + rect.width() > port.right():
-            first = view.visualRect(model.index(0, 0, root))
-            rect = QRect(first.x(), rect.y() + rect.height(), rect.width(), rect.height())
-        else:
-            rect.translate(rect.width(), 0)
-    return port.contains(_icon_box(view, rect, document_icon(os.path.splitext(name)[1][1:])).center())
 
 
 def _hold(view, places):
@@ -383,10 +339,11 @@ class Porhid(QObject):
 
     def __init__(self, page):
         super().__init__(page)
-        self.page, self.shot, self.runs, self.grown = page, None, [], set()
+        self.page, self.shot, self.runs, self.grown, self.faint = page, None, [], set(), None
         ops = page.ops
         ops.sig_launch.connect(self.launched)
         ops.sig_stats.connect(self.progress)
+        ops.sig_archive.connect(self.unpacking)
         ops.sig_placed.connect(self.placed)
         ops.sig_done.connect(self.finished)
 
@@ -428,22 +385,33 @@ class Porhid(QObject):
             return
         there = self.shot[0]
         if os.path.dirname(item) == os.path.normpath(there.current()):
-            self.grown.add(item)
-            there.view.growing = frozenset(self.grown)
-            there.view.viewport().update()
+            self._grow(there.view, item)
+
+    def _grow(self, view, path):
+        self.grown.add(path)
+        self.faint = view
+        view.growing = frozenset(self.grown)
+        view.viewport().update()
+
+    def unpacking(self, job):
+        """Kicsomagoláskor a saját mappa már az elején létrejön: amíg telik, halványan látszik."""
+        if job and job[0] and job[3] and self.on():
+            there = self._pane(os.path.dirname(os.path.normpath(job[2])))
+            if there is not None:
+                self._grow(there.view, os.path.normpath(job[2]))
 
     def finished(self, _text=""):
         """Vége (vagy megszakadt): ami még halvány lenne, az rendesen látszik."""
-        shot, self.shot, self.grown = self.shot, None, set()
-        if shot is not None and shot[0].view.growing:
-            shot[0].view.growing = frozenset()
-            shot[0].view.viewport().update()
+        view, self.faint, self.shot, self.grown = self.faint, None, None, set()
+        if view is not None and view.growing:
+            view.growing = frozenset()
+            view.viewport().update()
 
     def placed(self, pairs, move):
         shot, grown = self.shot, self.grown
         self.finished()
-        if shot is None:                                     # csomagolás: nincs előzménye
-            if not self.on() or any(a for a, _b in pairs) or self.page.archive_effects.running():
+        if shot is None:                                     # be- vagy kicsomagolás: nincs előzménye
+            if not self.on() or any(a for a, _b in pairs):
                 return
             there = self._pane(os.path.dirname(pairs[0][1]))
             if there is None:
@@ -491,6 +459,7 @@ class Atkoltozes:
             self.icons.append(icon)
             self.items.append(item)
             self.starts.append(src)
+        self.fixed = False                                   # a panel közepén áll össze, mert a fájl nem látszik
         self.length = BORN if pic is None else LONG if one else SHORT
         self.view.unborn = frozenset(self.targets)
         self.held = move and pic is not None and bool(pic.places)
@@ -510,6 +479,16 @@ class Atkoltozes:
         self.layer.go()
         if self.owner.page.ctrl.opt("glass_break_sound", True):
             play_sound(self.length)
+
+    def _middle(self):
+        """A lista nem gördül el: az első új ikon a panel közepén áll össze, aztán elhalványul."""
+        item, port = self.items[0], self.view.viewport()
+        item.dst.moveCenter(port.mapTo(self.view.window(), port.rect().center()))
+        item.land = item.fade = self.fixed = True
+        self.items = self.layer.items = [item]
+        self.view.unborn = frozenset()
+        self.layer.fit()
+        self._go()
 
     def _seat(self, path, icon):
         """(hely, látszik-e) a cél panelben; None, ha a fájl még nem jelent meg benne."""
@@ -538,10 +517,12 @@ class Atkoltozes:
         if self._lost() or now >= self.length + self.items[-1].delay:
             self.stop()
             return
+        if self.fixed:
+            return
         seats = [self._seat(path, icon) for path, icon in zip(self.targets, self.icons)]
         waiting = None in seats
         if waiting and self.since.elapsed() > 1000 * FIND and not self.layer.ready:
-            self.stop()                                      # nem jelent meg (például rejtett fájl)
+            self._middle()                                   # nem jelent meg (például rejtett fájl)
             return
         late = self.since.elapsed() > 1000 * FIND
         for item, seat in zip(self.items, seats):
@@ -555,8 +536,8 @@ class Atkoltozes:
                 item.src = start.translated(0, down)
         if not waiting and not self.layer.ready:
             if not any(item.land for item in self.items):
-                if self.since.elapsed() > 1000 * SETTLE:     # a semmiből, a látszó részen kívül: nincs mit mutatni
-                    self.stop()
+                if self.since.elapsed() > 1000 * SETTLE:     # a semmiből, a látszó részen kívül
+                    self._middle()
                 return
             self._go()
         if self.opening and (not waiting or late):
@@ -582,3 +563,41 @@ class Atkoltozes:
             _release(view)
         self.view.unborn = frozenset()
         self.view.viewport().update()
+
+
+class Proba(Reteg):
+    """Kipróbálás a Beállításokból egy mintaképen, fájlhoz nem nyúl. how: "copy", "move" vagy "pack"."""
+    finished = pyqtSignal()
+
+    def __init__(self, window, center, how):
+        size = max(64, min(150, window.width() // 6, window.height() // 4))
+        away = min(2 * size, max(size, window.width() // 2 - size))
+        dst = QRect(0, 0, size, size)
+        dst.moveCenter(center if how == "pack" else center + QPoint(away, 0))
+        src = None if how == "pack" else dst.translated(-2 * away, 0)
+        pix = Kep.from_icon(document_icon("zip" if how == "pack" else "mp4"), dst, window.devicePixelRatioF()).pix
+        super().__init__(window, [Szallo(pix, src, dst, random.Random(), keep=how == "copy")],
+                         BORN if how == "pack" else LONG, self._at)
+        self._over = False
+
+    @classmethod
+    def play(cls, window, center, how, sound=True):
+        layer = cls(window, center, how)
+        layer.start()
+        layer.go()
+        if sound:
+            play_sound(layer.length)
+        return layer
+
+    def _at(self, now):
+        if now >= self.length + .5:                          # a kész kép még egy pillanatig látszik
+            self.stop()
+
+    def stop(self):
+        if self._over:
+            return
+        self._over = True
+        self.timer.stop()
+        self.hide()
+        self.finished.emit()
+        self.deleteLater()

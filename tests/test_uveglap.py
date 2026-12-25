@@ -1,60 +1,6 @@
-"""A másolás üveglapjai: egy kocka 1%, a végén minden a helyén van, és a választott színek elmentődnek."""
-import pytest
-
+"""A másolás üvegablaka: az állása és a hibája látszik, és a választott színek elmentődnek."""
 STATS = dict(verb="Másolás", move=False, n=1, count=1, dest="/b", src="/a/x.mkv", dst="/b/x.mkv",
              done=0, total=1000, speed=1, avg=1, eta=9)
-
-
-@pytest.fixture
-def pane(app):
-    from kapocs.uveglap import Uvegatvitel
-    w = Uvegatvitel()
-    w.resize(680, w.height())
-    w.show()
-    app.processEvents()
-    w._timer.stop()
-    yield w
-    w.close()
-    w.deleteLater()
-
-
-def _run(w, seconds):
-    for _ in range(int(seconds / 0.02)):
-        w.step(0.02)
-
-
-@pytest.mark.parametrize("move", [True, False])
-def test_egy_kocka_egy_szazalek(pane, move):
-    pane.set_item("x.mkv", False, move)
-    pane.set_percent(37.9)
-    _run(pane, 4)
-    assert len(pane.arrived()) == 37 and not pane.flying and not pane._timer.isActive()
-    pane.grab()
-    pane.set_percent(20)                                   # visszafelé soha nem megy
-    assert pane.target == 37.9
-    pane.set_percent(100)
-    _run(pane, 4)
-    assert sorted(pane.arrived()) == list(range(100)) and pane.shine == 1.0 and not pane._timer.isActive()
-    pane.grab()
-    pane.reset()
-    assert not pane.arrived() and pane.shine is None
-
-
-def test_rejtve_nem_dolgozik(pane):
-    pane.hide()
-    pane.set_percent(50)
-    assert not pane._timer.isActive() and len(pane.arrived()) == 50
-
-
-def test_alakzat_teruletei():
-    import random
-    from kapocs.uveglap import region
-    from PyQt6.QtCore import QPointF
-    for seed in range(20):
-        cells = set(random.Random(seed).sample(range(100), 40))
-        path, _edges = region(cells, 300, 130, 0)
-        for i in range(100):
-            assert path.contains(QPointF((i % 10 + 0.5) * 30, (i // 10 + 0.5) * 13)) == (i in cells)
 
 
 def test_a_vege_es_a_hiba_latszik(app):
@@ -62,15 +8,16 @@ def test_a_vege_es_a_hiba_latszik(app):
     p = TransferPanel()
     p.update_stats(dict(STATS, done=500))
     p._open_now()
-    assert p.glass.target == 50 and p.eta.isHidden() and p.left_note.text() == "van hátra"
+    assert p.slider.value == 50 and p.eta.isHidden() and p.left_note.text() == "van hátra"
+    assert p.item.text() == "x.mkv" and not p.item.isHidden()
     p._pause_clicked()
     assert p.left.text() == "Szünetel"
     p.finish("⚠ Másolás: 1 elem nem sikerült.")
-    assert not p.eta.isHidden() and "nem sikerült" in p.eta.text() and p.glass.target == 50
+    assert not p.eta.isHidden() and "nem sikerült" in p.eta.text() and p.slider.value == 50
     p.update_stats(dict(STATS, done=10))                    # a következő művelet tiszta lappal indul
-    assert p.glass.target == 1 and p.eta.isHidden()
+    assert p.slider.value == 1 and p.eta.isHidden()
     p.finish("✅ Másolás kész (1 elem).")
-    assert p.glass.target == 100 and p.percent.text() == "100%"
+    assert p.slider.value == 100 and p.percent.text() == "100%"
     p._hide_now()
     p.deleteLater()
 

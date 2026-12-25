@@ -200,8 +200,8 @@ def test_atvitel_panel(app, monkeypatch):
     assert p.active and p.isHidden()          # rövid műveletnél nem villan fel
     p._open_now()
     assert not p.isHidden() and "Áthelyezés" in p.windowTitle()
-    assert p.graph.color.name() == icon_ink() and p.glass.move_mode
-    assert p.glass.target == pytest.approx(521 * 100 / 2560) and "MB/s" in p.speed.text()
+    assert p.graph.color.name() == icon_ink() and p.item.text() == "film.rar"
+    assert p.slider.value == pytest.approx(521 * 100 / 2560) and "MB/s" in p.speed.text()
     assert p.left.text() == "57 mp" and p.percent.text() == "20%"
     assert "2 / 4 fájl" in p.amount.text() and "/mnt/samsung" in p.sub.text()
     assert p.source.text() == "Honnan: /a"
@@ -215,7 +215,7 @@ def test_atvitel_panel(app, monkeypatch):
     p._pause_clicked()
     assert seen == [True, False]
     p.update_stats(dict(st, move=False, verb="Másolás"))
-    assert not p.glass.move_mode
+    assert "Másolás" in p.windowTitle()
     p._hider.setInterval(10)
     p.finish("✅ Másolás kész (4 elem).")
     assert not p.active and p.pause_btn.isHidden() and p.cancel_btn.text() == "Bezárás"

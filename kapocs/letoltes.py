@@ -2304,9 +2304,7 @@ class DownloadsPage(QWidget):
             QMessageBox.information(self, APP_NAME, "Ez a fájl már nincs meg ezen a helyen.")
             return
         if self._extract_ops is None:
-            from .atvitel import ArchiveEffects
             self._extract_ops = ops = FileOps(self)
-            self.archive_effects = ArchiveEffects(self, ops)
             ops.sig_percent.connect(lambda pct: self._extract_label(f"{pct}%"))
             ops.sig_progress.connect(self._extract_note)
             ops.sig_password.connect(lambda _a, _f, _own, wrong: setattr(self, "_extract_locked", (True, wrong)))

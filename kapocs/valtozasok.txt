@@ -1,5 +1,23 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.4.9
+Új indulási effekt: Fényszálak + Aurora, homokos be- és kicsomagolás, a webkártya nem villan fel a Homokfúvás előtt
+
+### Indulási effektek
+
+- Új, nyolcadik indulási effekt: Fényszálak + Aurora. Középről fényszálak futnak a kártyákhoz, és egyenként felvillantják őket, majd sarki fény úszik át a képernyőn, és maga mögött hagyja a kész Kezdőlapot. 5 másodpercig tart, és hangja nincs. Beállítások, majd a belépési effektek között választható.
+- Javítva: szabad asztali módban a webkártya weblapja már a Homokfúvás és az Üvegkártyák érkezése előtt, készen megjelent, és végig átlátszott a homokon. Most a többi kártyával együtt, a homokból épül fel.
+- Ha a weblap csak az effekt közben töltődik be, a webkártya már a betöltött lappal áll össze.
+
+### Másolás, áthelyezés, csomagolás
+
+- Kikerültek a régi látványok: a másolás ablakában kockánként átcsúszó fájl, és a be- és kicsomagolás üveglapokból álló animációja a két kapcsolójával. Mindenhol a homok maradt.
+- Kicsomagoláskor is homokból áll össze az új mappa vagy a kibontott fájlok. Amíg a kibontás tart, az új mappa halványan látszik.
+- Ha az új archívum a hosszú lista nem látszó részére kerülne, a homok a panel közepén rakja össze az ikonját. A lista a helyén marad.
+- A másolás ablaka alacsonyabb lett: a fájl neve, a sebesség, a százalék, a hátralévő idő és a grafikon látszik benne.
+- A Beállítások → Üveghatás lapon a Másolás és az Áthelyezés próbája az ablak után a homokot is megmutatja, és a Csomagolás is kipróbálható.
+- Javítva: ha gyorsműveletből vagy a telefonról megnyitott mappa volt a fájlkezelőben, egy pendrive bedugásától vagy kihúzásától a Kapocs visszaugrott a Kezdőlapra. Most csak akkor lép vissza, ha az a meghajtó tűnt el, amelyiken a mappa van.
+
 ## 3.4.8
 Kis mérők minden ablak fölött, kártyánként kikapcsolható grafikonok, elrejthető Meghajtók gomb
 

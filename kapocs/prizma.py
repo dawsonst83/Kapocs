@@ -3,6 +3,7 @@
 import math
 
 from . import felulet
+from PyQt6 import sip
 from PyQt6.QtCore import QElapsedTimer, QPoint, QPointF, QRectF, QSize, Qt, QTimer
 from PyQt6.QtGui import (
     QColor,
@@ -28,7 +29,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from . import homokfuvas
+from . import fenyszalak, homokfuvas
 from .elemek import paint_theme
 from .intro import Szetcsuszas
 from .nyelv import tr
@@ -41,8 +42,10 @@ EFFECTS = (
     "Vízcsepp / Fagy",
     "Üvegkártyák érkezése",
     "Homokfúvás",
+    "Fényszálak + Aurora",
 )
 SAND = EFFECTS[6]
+FIBER = EFFECTS[7]
 LAYERED = EFFECTS[5:]                          # ezek a Kezdőlap darabjait külön-külön mozgatják
 SPEEDS = (1.0, 0.5, 0.2, 0.1)
 DURATION = 1560
@@ -50,7 +53,9 @@ SHINE = 1000                                   # a Homokfúvás végén ennyi ms
 
 
 def duration(effect, seconds=homokfuvas.DEFAULT):
-    return 1000 * seconds + SHINE if effect == SAND else 10000 if effect == EFFECTS[5] else DURATION
+    if effect == SAND:
+        return 1000 * seconds + SHINE
+    return {EFFECTS[5]: 10000, FIBER: fenyszalak.LENGTH}.get(effect, DURATION)
 
 
 def options(st, desktop=False):
@@ -172,6 +177,36 @@ def draw(p, pix, panels, t, effect, sidebar=None):
     p.restore()
 
 
+class WebCover:
+    """Átlátszó réteg alatt eltünteti a webkártyák lapjait.
+
+    A böngésző képét a Qt külön, az ablak többi része alá teszi, ezért ahol a réteg átlátszó, ott a weblap átlátszana
+    rajta. Elrejteni nem lehet, mert attól a kártya átrendeződne és a lap leállna: a helyéről csúszik ki, a szülője
+    pedig levágja."""
+
+    def __init__(self, home, loaded):
+        self.home, self.loaded = home, loaded
+        self.away, self.seen = {}, set()       # nézet: az eredeti helye; amelyeknek már figyeljük a betöltését
+
+    def hide(self):
+        """Többször is hívható: az új lapot és az elrendezéstől visszakerült nézetet is elviszi."""
+        for card in self.home.web_cards.values():
+            view = card.view
+            if view is None or not view.isVisible() or view.x() <= -view.width():
+                continue
+            if view not in self.seen:
+                self.seen.add(view)
+                view.loadFinished.connect(self.loaded)
+            self.away[view] = view.pos()
+            view.move(-view.width() - 10, view.y())
+
+    def show(self):
+        away, self.away = self.away, {}
+        for view, pos in away.items():
+            if not sip.isdeleted(view) and view.x() <= -view.width():
+                view.move(pos)
+
+
 class GlassIntro(Szetcsuszas):
     def __init__(self, window, settings):
         super().__init__(window, window.central, False)
@@ -194,6 +229,16 @@ class GlassIntro(Szetcsuszas):
         self.sidebar = None
         self.refit = QTimer(self, interval=60, singleShot=True)
         self.refit.timeout.connect(self._begin)
+        self.fresh = QTimer(self, interval=500, singleShot=True)     # a betöltött lap képe kicsit később készül el
+        self.fresh.timeout.connect(self.refit.start)
+        self.cover = None
+        if self.free and self.effect in LAYERED:
+            self.cover = WebCover(window.home_page, self._web_loaded)
+            self.cover.hide()
+
+    def _web_loaded(self, _ok):
+        """Az induláskor még üres webkártya a betöltött lappal épüljön fel."""
+        self.fresh.start()
 
     def _begin(self):
         if self.isVisible():
@@ -205,7 +250,13 @@ class GlassIntro(Szetcsuszas):
                 from .prizma_inditas import capture, card_layout, start_audio
 
                 self.layout_state = card_layout(win)
-                self.parts = capture(win)
+                if self.cover is not None:
+                    self.cover.show()                        # a pillanatképen legyen rajta a weblap
+                try:
+                    self.parts = capture(win)
+                finally:
+                    if self.cover is not None:
+                        self.cover.hide()
                 self.next_layout_check = self._clock.elapsed() + 100 if self._timer.isActive() else 100
                 if self.free and self.target.source is not None:
                     self.bg = self.target.source.scaled(
@@ -221,7 +272,7 @@ class GlassIntro(Szetcsuszas):
                     )
                 if self.effect == SAND:
                     self._sand()
-                elif self.bg is not None:
+                elif self.effect == EFFECTS[5] and self.bg is not None:
                     self.soft = self.bg.scaledToWidth(18, Qt.TransformationMode.SmoothTransformation)
                 self.pix = self.bg if self.bg is not None else QPixmap()
                 if self._timer.isActive():
@@ -232,7 +283,7 @@ class GlassIntro(Szetcsuszas):
                 self._timer.start()
                 if self.audio_enabled and self.effect == SAND:
                     self.wind = homokfuvas.Szel(self.seconds / self.speed)
-                elif self.audio_enabled and self.speed == 1:
+                elif self.audio_enabled and self.speed == 1 and self.effect == EFFECTS[5]:
                     self.audio = start_audio(self)
                 self.update()
                 return
@@ -272,6 +323,8 @@ class GlassIntro(Szetcsuszas):
         if win.ctrl.locked or win.stack.currentWidget() is not win.home_page:
             self.finish()
             return
+        if self.cover is not None:
+            self.cover.hide()
         elapsed = self._clock.elapsed()
         if self.effect in LAYERED and elapsed >= self.next_layout_check:
             from .prizma_inditas import card_layout
@@ -293,7 +346,12 @@ class GlassIntro(Szetcsuszas):
         if self.wind is not None:
             self.wind.stop()
             self.wind = None
+        self.fresh.stop()
+        self.refit.stop()
         super().finish(cut_sound=False)
+        if self.cover is not None:
+            self.cover.show()
+            self.cover = None
         if self.sand is not None:
             self.sand.close()
             self.sand = None
@@ -327,6 +385,8 @@ class GlassIntro(Szetcsuszas):
                 p.setOpacity(1)
             if self.effect == EFFECTS[5]:
                 layers(p, self.parts, self.width(), self.height(), seconds)
+            elif self.effect == FIBER:
+                fenyszalak.paint(p, self.parts, self.width(), self.height(), self.t)
             elif self.sand is not None:
                 k, light = sand_time(self.t * duration(SAND, self.seconds), self.seconds)
                 self.sand = homokfuvas.paint(p, self.sand, k)
@@ -415,6 +475,14 @@ class Preview(QWidget):
             from .prizma_inditas import layers
 
             layers(p, self.parts, w, h, self.time / 1000)
+            p.end()
+            return
+        if self.effect == FIBER:
+            t = self.time / fenyszalak.LENGTH
+            if t < 1:
+                fenyszalak.paint(p, self.parts, w, h, t)
+            else:
+                p.drawPixmap(0, 0, self.pix)
             p.end()
             return
         if self.effect == SAND:
@@ -561,9 +629,9 @@ class EffectPanel(QWidget):
         self.update()
         fg, edge = ("#f6f7ff", 45) if dark else ("#142340", 215)
         colors = (
-            ("#5dedff", "#ddb1ff", "#ff9cdd", "#ffda62", "#76ffb6", "#92ceff", "#ecd0a2")
+            ("#5dedff", "#ddb1ff", "#ff9cdd", "#ffda62", "#76ffb6", "#92ceff", "#ecd0a2", "#8dffcf")
             if dark
-            else ("#006678", "#663bb2", "#932562", "#8a5000", "#036a51", "#075c8f", "#7a5510")
+            else ("#006678", "#663bb2", "#932562", "#8a5000", "#036a51", "#075c8f", "#7a5510", "#0a6b4c")
         )
         for i, color in enumerate(colors):
             icon = QPixmap(60, 60)

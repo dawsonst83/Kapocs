@@ -97,6 +97,54 @@ def test_usb_sidebar_menu(shared_ctrl, monkeypatch):
         win.rebuild_drives(force=True)
 
 
+def test_megnyitott_mappa_mellett_pendrive(shared_ctrl, app, monkeypatch, tmp_path):
+    """A gyorsműveletből vagy a telefonról megnyitott mappa nem meghajtó: más pendrive ki- és bedugásától nem ugrik
+    vissza a Kezdőlapra, csak ha épp az a meghajtó tűnik el, amelyiken a mappa van."""
+    from kapocs import ablak
+    win, here = shared_ctrl.window, tmp_path / "itthon"
+    stick, twin = str(tmp_path / "USB"), tmp_path / "USB 2" / "munka"
+    for folder in (here, twin, tmp_path / "USB" / "filmek"):
+        folder.mkdir(parents=True)
+    plugged = []
+
+    def drives():
+        out = [Drive("~", "/home/test", "Saját mappa")]
+        for path in plugged:
+            disk = Drive(path, path, "USB")
+            disk.device = "/dev/sdz1"
+            out.append(disk)
+        return out
+
+    def plug(on):
+        plugged[:] = [stick] if on else []
+        win.external_volumes.volumes = {"/dev/sdz1": ("USB", (stick,), "id")} if on else {}
+        win.rebuild_drives()
+        app.processEvents()
+        return win.stack.currentIndex() == win.files_index
+    _no_scan(win, monkeypatch)
+    monkeypatch.setattr(ablak, "mounted_drives", drives)
+    monkeypatch.setattr(ablak, "drive_device", lambda p: "/dev/sdz1" if p == stick else "")
+    monkeypatch.setattr(shared_ctrl, "selected_drive_keys", lambda: [])
+    monkeypatch.setattr(win.external_volumes, "volumes", {})
+    try:
+        win.show()
+        plug(False)
+        for path, key in ((here, ""), (here, "kdc:telefon"), (twin, "")):                # a hasonló nevű mappa sem az
+            win.open_folder(str(path), key=key)
+            assert plug(True) and plug(False)
+            assert win.files_page.current() == str(path)
+        plug(True)
+        win.open_folder(f"{stick}/filmek")
+        assert not plug(False) and win.stack.currentIndex() == win.home_index             # ezt tényleg kihúzták
+        plug(True)
+        win.open_any_drive(next(d for d in win.drive_ids.values() if d.path == stick))
+        assert win.stack.currentIndex() == win.files_index and not plug(False)            # a meghajtónál marad a régi
+    finally:
+        monkeypatch.undo()
+        win.select(win.home_index)
+        win.rebuild_drives(force=True)
+
+
 def _lsblk(tran="usb", roots=(["/run/media/x/Adat"], ["/run/media/x/EFI"])):
     import json
     return json.dumps({"blockdevices": [

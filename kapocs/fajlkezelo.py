@@ -24,7 +24,7 @@ from .meghajtok import *  # noqa: F401,F403
 from .tulajdonsagok import PropertiesDialog, hidden_types, _desktop_dirs, _default_desktop_id  # noqa: E402
 from .archivum import *  # noqa: F401,F403
 from .elokep import ThumbLoader, kind_of, video_tool_missing  # noqa: F401
-from .atvitel import ArchiveEffects, TransferPanel  # noqa: E402
+from .atvitel import TransferPanel  # noqa: E402
 from .ftp_nezet import tones  # noqa: E402
 from .utkozes import FolderDrop, lettered_path, same_item, transfer  # noqa: E402
 from .kepkicsi import can_shrink, shrink_image  # noqa: E402
@@ -262,7 +262,7 @@ class FileOps(QObject):
     sig_archive = pyqtSignal(tuple)
     sig_undo = pyqtSignal(list)
     sig_launch = pyqtSignal(list, str, bool)           # másolás vagy áthelyezés indul: források, célmappa, áthelyezés-e
-    sig_placed = pyqtSignal(list, bool)                # [(forrás, új hely)], áthelyezés-e; csomagoláskor a forrás üres
+    sig_placed = pyqtSignal(list, bool)                # [(forrás, új hely)], áthelyezés-e; be- és kicsomagoláskor a forrás üres
     sig_arrived = pyqtSignal(list)                     # az elkészült elemek útvonala a célban
     track_undo = False
     sig_progress = pyqtSignal(str)
@@ -441,8 +441,14 @@ class FileOps(QObject):
     def extract(self, archives, folder, own_folder=True, password=None):
         firsts = list(dict.fromkeys(first_volume(a) for a in archives))
 
+        def names():
+            try:
+                return set(os.listdir(folder))
+            except OSError:
+                return set()
+
         def work():
-            bad = 0
+            bad, before = 0, names()
             for n, a in enumerate(firsts, 1):
                 name = os.path.basename(a)
                 count = f" ({n}/{len(firsts)})" if len(firsts) > 1 else ""
@@ -454,7 +460,7 @@ class FileOps(QObject):
                 self._emit(self.sig_percent, 0)
                 dest = unique_path(folder, archive_stem(a)) if own_folder else folder
                 try:
-                    self._emit(self.sig_archive, (True, a, dest))
+                    self._emit(self.sig_archive, (True, a, dest, own_folder))
                     extract_archive(a, dest, password, prog)
                 except PasswordNeeded:
                     self._emit(self.sig_archive, ())
@@ -469,6 +475,9 @@ class FileOps(QObject):
                     bad += 1
                     self._emit(self.sig_progress, f"⚠ {os.path.basename(a)}: {e}")
                     continue
+            new = sorted(names() - before)
+            if new:
+                self._emit(self.sig_placed, [("", os.path.join(folder, name)) for name in new], False)
             self._emit(self.sig_done, f"⚠ Kibontás: {bad} archívum nem sikerült." if bad
                        else "✅ Kibontás kész.")
         return self._start(work)
@@ -1374,7 +1383,6 @@ class FilesPage(QWidget):
             self.ops = main.ops
         else:
             self.ops = FileOps(self)
-            self.archive_effects = ArchiveEffects(self, self.ops)
             self.ops.sig_progress.connect(self._set_status)
             # Az oldal törlése a későbbi állapotfrissítést is megszünteti.
             self._status_timer = QTimer(self, singleShot=True, interval=5000)

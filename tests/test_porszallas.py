@@ -131,17 +131,55 @@ def test_csomagolas_a_semmibol(app, panels):
     assert _wait(app, lambda: run.items[0].landed > 0) and _wait(app, lambda: _clean(page))
 
 
-@pytest.mark.parametrize("name, mode, column, down, dust", [
+def _zip(path, names):
+    import zipfile
+    with zipfile.ZipFile(path, "w") as z:
+        for name in names:
+            z.writestr(name, "x" * 2000)
+
+
+def test_kicsomagolas_sajat_mappaba(app, panels):
+    page, _other, left, _right, sounds = panels
+    _zip(f"{left}/kepek.zip", ["egy.txt", "ketto.txt"])
+    page.dust.unpacking((True, f"{left}/kepek.zip", f"{left}/kepek", True))                # amíg telik: halvány
+    assert page.view.growing == {f"{left}/kepek"}
+    page.dust.finished()
+    assert not page.view.growing
+    page.ops.extract([f"{left}/kepek.zip"], left, True)
+    assert _wait(app, lambda: page.dust.runs)
+    run, = page.dust.runs
+    assert run.targets == [f"{left}/kepek"] and run.items[0].src is None and run.items[0].ghost
+    assert _wait(app, lambda: run.items[0].landed > 0) and _wait(app, lambda: _clean(page)) and len(sounds) == 1
+    assert sorted(os.listdir(f"{left}/kepek")) == ["egy.txt", "ketto.txt"] and not page.view.growing
+
+
+def test_kicsomagolas_helyben(app, panels):
+    """Csak az új elemek állnak össze; ami már ott volt, az a helyén marad."""
+    page, _other, left, _right, _sounds = panels
+    _zip(f"{left}/ket.zip", ["uj1.txt", "uj2.txt"])
+    page.ops.extract([f"{left}/ket.zip"], left, False)
+    assert _wait(app, lambda: page.dust.runs)
+    assert page.dust.runs[0].targets == [f"{left}/uj1.txt", f"{left}/uj2.txt"] and not page.view.growing
+    assert _wait(app, lambda: _clean(page))
+    with open(f"{left}/rossz.zip", "wb") as f:
+        f.write(b"nem zip")
+    page.ops.extract([f"{left}/rossz.zip"], left, False)                                   # sérült: nincs mit mutatni
+    assert _wait(app, lambda: not page.ops.busy)
+    _wait(app, lambda: False, .2)
+    assert _clean(page)
+
+
+@pytest.mark.parametrize("name, mode, column, down, seen", [
     ("aaa.zip", "icons", 0, False, True),                    # előbb a lista végére kerül, csak utána rendeződik előre
     ("aaa.zip", "details", 0, False, True),
     ("zzz.zip", "icons", 0, False, False),
     ("zzz.zip", "details", 0, False, False),
     ("zzz.zip", "details", 0, True, True),                   # fordított névsorban elöl van
     ("zzz.zip", "details", 3, True, True),                   # a legfrissebb elöl
-    ("aaa.zip", "details", 1, False, False),                 # méret szerint nem tudható előre
+    ("aaa.zip", "details", 1, False, None),                  # méret szerint: a hely előre nem tudható, de a homok biztosan fut
 ])
-def test_csomagolas_sok_fajl_mellett(app, panels, name, mode, column, down, dust):
-    """Ha az archívum nem látszana, a lista a helyén marad, és a régi csomagolási animáció fut."""
+def test_csomagolas_sok_fajl_mellett(app, panels, name, mode, column, down, seen):
+    """Ha az archívum nem látszana, a lista a helyén marad, és a panel közepén áll össze az ikonja."""
     page, _other, left, _right, sounds = panels
     page.b_split.setChecked(False)
     _fill(left, [f"m{n:03}.txt" for n in range(200)])
@@ -150,22 +188,18 @@ def test_csomagolas_sok_fajl_mellett(app, panels, name, mode, column, down, dust
     try:
         assert _wait(app, lambda: page.model.rowCount(page.view.rootIndex()) == 203)
         _wait(app, lambda: False, .4)
-        bar, effects = page.view.verticalScrollBar(), page.archive_effects
+        bar = page.view.verticalScrollBar()
         assert bar.maximum() > 0 and bar.value() == 0
         page.ops.compress([f"{left}/a.txt"], f"{left}/{name}", "zip")
-        if dust:
-            assert _wait(app, lambda: page.dust.runs)
-            run, = page.dust.runs
-            assert _wait(app, lambda: run.items[0].landed > 0) and run.items[0].land and len(sounds) == 1
-            assert effects.panel is None
-        else:
-            assert _wait(app, lambda: effects.panel is not None and effects.panel.isVisible())
-            assert _wait(app, lambda: not page.ops.busy and not effects.running())
-            _wait(app, lambda: False, .6)
-            assert not page.dust.runs and not sounds and effects.panel.glass.target == 100
+        assert _wait(app, lambda: page.dust.runs)
+        run, = page.dust.runs
+        assert _wait(app, lambda: run.items[0].landed > 0) and run.items[0].land and len(sounds) == 1
+        assert run.fixed == run.items[0].fade and seen in (None, not run.fixed)
+        if run.fixed:
+            port = page.view.viewport()
+            assert run.items[0].dst.center() == port.mapTo(page.window(), port.rect().center())
         assert _wait(app, lambda: _clean(page)) and bar.value() == 0 and os.path.exists(f"{left}/{name}")
     finally:
-        page.archive_effects.start(())
         page.tree.sortByColumn(0, Qt.SortOrder.AscendingOrder)
 
 
@@ -173,7 +207,7 @@ def test_hosszu_masolas_halvany_amig_keszul(app, panels, monkeypatch):
     page, other, left, right, _sounds = panels
     monkeypatch.setattr(type(page.ops), "CHUNK", 1024)
     with open(f"{left}/nagy.iso", "wb") as f:
-        f.write(b"x" * 1024 * 400)
+        f.write(b"x" * 1024 * 4000)                     # legyen idő szüneteltetni
     assert _wait(app, lambda: page.model.index(f"{left}/nagy.iso").isValid())
     page._transfer_to([f"{left}/nagy.iso"], right, False)
     page.ops.pause()
@@ -241,9 +275,6 @@ def test_mas_latvany_nem_fut_mellette(app, panels, shared_ctrl, monkeypatch):
     for part in (page.fx, page.fx.scenes, page.glass, other.glass, page.sync.light):
         monkeypatch.setattr(part, "on", lambda _key: True)
     page.glass.moved.clear()                                                             # az előző tesztek azonos nevű fájljai
-    shown = []
-    monkeypatch.setattr(page.archive_effects, "panel", None)
-    monkeypatch.setattr("kapocs.atvitel.ArchivePanel", lambda *a, **k: shown.append(a) or 1 / 0)
     page.fx.dropped(page.icons, QPoint(20, 20), left, QRect(0, 0, 90, 90), [f"{left}/a.txt"], False)
     page._transfer_to([f"{left}/a.txt"], right, True)
     assert _wait(app, lambda: page.dust.runs) and _wait(app, lambda: _clean(page))
@@ -251,8 +282,6 @@ def test_mas_latvany_nem_fut_mellette(app, panels, shared_ctrl, monkeypatch):
     assert not page.glass.ghosts and "done" not in page.sync.states.values()
     page.fx.scenes.prepare_cut(page, [f"{left}/b.txt"])
     assert not page.fx.scenes.ready                                                      # törléskor is csak a porrá válás
-    page.archive_effects.start((False, f"{left}/x.zip", left))
-    assert not shown
     shared_ctrl.settings.setValue("opt/move_dust", False)
     shared_ctrl.settings.setValue("opt/glass_break", False)
     try:
@@ -260,9 +289,6 @@ def test_mas_latvany_nem_fut_mellette(app, panels, shared_ctrl, monkeypatch):
         page.fx.scenes.prepare_cut(page, [f"{left}/b.txt"])
         assert page.fx.waiting and page.fx.scenes.ready
         page.fx.scenes.ready = []
-        with pytest.raises(ZeroDivisionError):
-            page.archive_effects.start((False, f"{left}/x.zip", left))
-        assert shown
     finally:
         page.fx.waiting = []
         shared_ctrl.settings.remove("opt/glass_break")

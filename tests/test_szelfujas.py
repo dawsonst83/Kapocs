@@ -220,7 +220,6 @@ def test_kiprobalas_a_beallitasokbol(shared_ctrl, app, monkeypatch):
     assert _wait(app, lambda: form.break_try.isEnabled())
     form.glass_break.setChecked(False)
     assert form.glass_break_sound.isEnabled()                                     # az áthelyezésnek is van hangja
-    assert form.archive_checks["pack_glass"].isEnabled()                          # porhatás mellett is futhat (test_porszallas.py)
     form.move_dust.setChecked(False)
     assert not form.glass_break_sound.isEnabled()
     form.accept()
@@ -232,9 +231,13 @@ def test_kiprobalas_a_beallitasokbol(shared_ctrl, app, monkeypatch):
 
 
 def test_masolas_kiprobalasa(shared_ctrl, app, monkeypatch):
-    from kapocs import atvitel, uveglap
+    from kapocs import atvitel, porszallas, uveglap
     monkeypatch.setattr(atvitel.ProbaPanel, "LENGTH", 0.4)
-    monkeypatch.setattr(atvitel, "HIDE_AFTER_MS", 50)
+    monkeypatch.setattr(atvitel.ProbaPanel, "STAY", 50)
+    monkeypatch.setattr(porszallas, "LONG", .6)
+    monkeypatch.setattr(porszallas, "BORN", .6)
+    sounds = []
+    monkeypatch.setattr(porszallas, "play_sound", sounds.append)
     saved = (uveglap.text_ink(), uveglap.icon_ink(), *uveglap.tint())
     shared_ctrl.show_settings("glass")
     form = shared_ctrl.window.settings_form
@@ -247,17 +250,28 @@ def test_masolas_kiprobalasa(shared_ctrl, app, monkeypatch):
         assert panel.isVisible() and title in panel.title.text() and panel.moving == (title == "Áthelyezés")
         assert uveglap.text_ink() == "#112233" and uveglap.tint()[0] == "Sárga"     # a mentetlen színek látszanak
         assert not form.break_try.isEnabled()
-        panel.autoclose.setChecked(True)
-        assert _wait(app, lambda: form._demo_panel is None)                          # lefut és bezárul
+        assert _wait(app, lambda: form._demo_effect is not None)                     # lefut, és a porhatás jön
+        item, = form._demo_effect.items
+        assert not panel.isVisible() and item.keep == (title == "Másolás") and item.src is not None
+        assert uveglap.text_ink() == "#112233" and not button.isEnabled()
+        assert _wait(app, lambda: form._demo_effect is None)
         assert (uveglap.text_ink(), uveglap.icon_ink(), *uveglap.tint()) == saved and button.isEnabled()
+    assert len(sounds) == 2
+    form.pack_try.click()                                                            # csomagolás: ablak nélkül, a semmiből
+    assert form._demo_panel is None and form._demo_effect.items[0].src is None and len(sounds) == 3
+    assert _wait(app, lambda: form._demo_effect is None) and form.pack_try.isEnabled()
+    form.move_dust.setChecked(False)
+    form.move_try.click()                                                            # kikapcsolt porhatásnál csak az ablak
+    assert _wait(app, lambda: form.move_try.isEnabled()) and len(sounds) == 3
+    form.move_dust.setChecked(True)
     monkeypatch.setattr(atvitel.ProbaPanel, "LENGTH", 60)
     form.copy_try.click()
     form._demo_panel.cancel_btn.click()                                              # Mégse
-    assert form._demo_panel is None and uveglap.tint()[0] == saved[2]
+    assert form._demo_panel is None and form._demo_effect is None and uveglap.tint()[0] == saved[2]
     form.copy_try.click()
     panel = form._demo_panel
     form.reject()                                                                    # a Beállítások bezárása is leállítja
-    assert not panel.isVisible() and uveglap.text_ink() == saved[0]
+    assert not panel.isVisible() and form._demo_effect is None and uveglap.text_ink() == saved[0]
 
 
 def _fill(folder, names):

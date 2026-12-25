@@ -1066,9 +1066,13 @@ class SettingsDialog(QDialog):
         row.addWidget(QLabel("Kipróbálás:"))
         self.copy_try, self.move_try = QPushButton("Másolás"), QPushButton("Áthelyezés")
         for b, move in ((self.copy_try, False), (self.move_try, True)):
-            b.setToolTip("Megmutatja az üvegablakot a most választott színekkel, fájlhoz nem nyúl")
+            b.setToolTip("Megmutatja az ablakot a most választott színekkel, utána a porhatást. Fájlhoz nem nyúl.")
             b.clicked.connect(lambda _=False, m=move: self._try_transfer(m))
             row.addWidget(b)
+        self.pack_try = QPushButton("Csomagolás")
+        self.pack_try.setToolTip("A be- és a kicsomagolás porhatása egy mintaképen, fájlhoz nem nyúl")
+        self.pack_try.clicked.connect(lambda: self._try_dust("pack"))
+        row.addWidget(self.pack_try)
         self.break_try = QPushButton("Törlés")
         self.break_try.setToolTip("Egy mintaképen mutatja meg, semmit nem töröl")
         self.break_try.clicked.connect(self._try_glass_break)
@@ -1076,7 +1080,7 @@ class SettingsDialog(QDialog):
         self._demo_saved, self._demo_panel, self._demo_effect = None, None, None
         self.rejected.connect(self._end_demo)
         v.addLayout(row)
-        self.move_dust = QCheckBox("Áthelyezéskor, másoláskor és csomagoláskor a fájl porból áll össze")
+        self.move_dust = QCheckBox("Másoláskor, áthelyezéskor, be- és kicsomagoláskor a fájl porból áll össze")
         self.move_dust.setChecked(ctrl.opt("move_dust", True))
         v.addWidget(self.move_dust)
         self.glass_break_sound = QCheckBox("   Szél hangja hozzá")
@@ -1088,7 +1092,6 @@ class SettingsDialog(QDialog):
             check.toggled.connect(sound_on)
         sound_on()
         v.addWidget(self.glass_break_sound)
-        self._archive_controls(v)
         t.addWidget(box)
         t.addStretch(1)
 
@@ -1488,7 +1491,7 @@ class SettingsDialog(QDialog):
         set_ink(self.ink["text"], self.ink["icon"])
         set_tint(self.own_tint, self.tint_strength.value())
         set_pane_clear(self.pane_clear.value())
-        for b in (self.copy_try, self.move_try, self.break_try, *self.archive_tries):
+        for b in (self.copy_try, self.move_try, self.pack_try, self.break_try):
             b.setEnabled(False)
 
     def _end_demo(self):
@@ -1505,43 +1508,31 @@ class SettingsDialog(QDialog):
         set_ink(*saved[:2])
         set_tint(*saved[2:4])
         set_pane_clear(saved[4])
-        for b in (self.copy_try, self.move_try, self.break_try, *self.archive_tries):
+        for b in (self.copy_try, self.move_try, self.pack_try, self.break_try):
             b.setEnabled(True)
-
-    def _archive_controls(self, v):
-        self.archive_checks = {}
-        self.archive_tries = []
-        for key, label in (("pack_glass", "Becsomagolási animáció"),
-                           ("unpack_glass", "Kicsomagolási animáció")):
-            row = QHBoxLayout()
-            check = QCheckBox(label)
-            check.setChecked(self.ctrl.opt(key, True))
-            if key == "pack_glass":
-                check.setToolTip("A porhatás mellett akkor fut, ha az új archívum nem látszana a listában.")
-            self.archive_checks[key] = check
-            row.addWidget(check)
-            row.addStretch(1)
-            button = QPushButton("Kipróbálás")
-            button.clicked.connect(lambda _, unpack=key == "unpack_glass": self._try_archive(unpack))
-            self.archive_tries.append(button)
-            row.addWidget(button)
-            v.addLayout(row)
-
-    def _save_archive_controls(self):
-        for key, check in self.archive_checks.items():
-            self.ctrl.settings.setValue("opt/" + key, check.isChecked())
-
-    def _try_archive(self, unpack):
-        from .atvitel import ArchivePanel
-        self._start_demo()
-        self._demo_panel = ArchivePanel(self.window(), unpack, "Minta/Fotók.zip", "Fotók", demo=True)
-        self._demo_panel.closed.connect(self._end_demo)
 
     def _try_transfer(self, move):
         from .atvitel import ProbaPanel
         self._start_demo()
-        self._demo_panel = ProbaPanel(self.window(), move)
-        self._demo_panel.closed.connect(self._end_demo)
+        panel = self._demo_panel = ProbaPanel(self.window(), move)
+        panel.closed.connect(lambda: self._transfer_tried(panel, move))
+
+    def _transfer_tried(self, panel, move):
+        """Ha végigért, a porhatás jön, ahogy a fájlkezelőben is; Mégse után vége."""
+        if self._demo_panel is not panel:
+            return
+        if panel.at >= panel.LENGTH and self.move_dust.isChecked():
+            self._try_dust("move" if move else "copy")
+        else:
+            self._end_demo()
+
+    def _try_dust(self, how):
+        from .porszallas import Proba
+        window = self.window()
+        self._start_demo()
+        self._demo_effect = Proba.play(window, self.mapTo(window, self.rect().center()), how,
+                                       self.glass_break_sound.isChecked())
+        self._demo_effect.finished.connect(self._end_demo)
 
     def _try_glass_break(self):
         from .szelfujas import Kep, Szelfujas
@@ -1781,7 +1772,6 @@ class SettingsDialog(QDialog):
         kenyelem.save_options(self, st)
         from . import kepernyovedo
         kepernyovedo.save(self, st)
-        self._save_archive_controls()
         st.setValue("opt/glass_break", self.glass_break.isChecked())
         st.setValue("opt/move_dust", self.move_dust.isChecked())
         st.setValue("opt/glass_break_sound", self.glass_break_sound.isChecked())

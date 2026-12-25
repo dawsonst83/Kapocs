@@ -1,4 +1,4 @@
-"""Átvitel-ablak: másolás / áthelyezés kis felugró üvegablakban, két üveglappal és sebességgörbével.
+"""Átvitel-ablak: másolás / áthelyezés kis felugró üvegablakban, sebességgörbével.
 
 A FileOps másolószála adatokat küld (sig_stats: dict); az ablak ezekből fél másodpercenként egy pontot
 tesz a grafikonra. A grafikon a teljes átvitelt mutatja az elejétől (nem gördül ki belőle semmi);
@@ -8,7 +8,7 @@ import math
 
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
-from .uveglap import ArchiveGlass, Csuszka, Uvegatvitel, faded, icon_ink, ink_bus, paint_backdrop, paint_frame, text_ink
+from .uveglap import Csuszka, faded, icon_ink, ink_bus, paint_backdrop, paint_frame, text_ink
 
 from PyQt6.QtCore import QObject, QPointF, QRectF  # noqa: E402
 from PyQt6.QtGui import QPainterPath, QPen  # noqa: E402
@@ -170,7 +170,6 @@ class TransferPanel(QDialog):
     módban, ahol a fejléc csak a Kezdőlapon látszik, a fájlkezelő alján lévő vékony sávval (strip) is.
     Jelzések: pause_requested(bool: szünet-e), cancel_requested(), open_dest(mappa),
     finished_hidden(szöveg): a művelet a háttérben ért véget."""
-    glass_type = Uvegatvitel
     pause_requested = pyqtSignal(bool)
     cancel_requested = pyqtSignal()
     open_dest = pyqtSignal(str)
@@ -217,8 +216,13 @@ class TransferPanel(QDialog):
         head.addWidget(self.sub, 1)
         lay.addLayout(head)
 
-        self.glass = self.glass_type(self)
-        lay.addWidget(self.glass)
+        self.item = QLabel()                         # az éppen soron lévő fájl vagy mappa neve
+        self.item.setTextFormat(Qt.TextFormat.PlainText)
+        self.item.setObjectName("glassItem")
+        self.item.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addSpacing(8)
+        lay.addWidget(self.item)
+        lay.addSpacing(4)
         self.slider = Csuszka(self)
         lay.addWidget(self.slider)
 
@@ -281,7 +285,7 @@ class TransferPanel(QDialog):
             brow.addWidget(b)
         lay.addSpacing(5)
         lay.addLayout(brow)
-        for label in (self.source, self.title, self.sub, self.speed, self.avg, self.percent, self.amount, self.left,
+        for label in (self.source, self.title, self.sub, self.item, self.speed, self.avg, self.percent, self.amount, self.left,
                       self.left_note, self.eta, self.queue_text):
             shade = QGraphicsDropShadowEffect(label)                # világos betű az üvegen is olvasható legyen
             shade.setBlurRadius(5)
@@ -320,6 +324,7 @@ class TransferPanel(QDialog):
         self.setStyleSheet(f"""
             QDialog#transferGlass QLabel, QDialog#transferGlass QCheckBox {{color:{css(255)}; background:transparent;}}
             QDialog#transferGlass QLabel#glassTitle {{font-size:17px; font-weight:600;}}
+            QDialog#transferGlass QLabel#glassItem {{font-size:15px;}}
             QDialog#transferGlass QLabel#glassBig {{font-size:18px; font-weight:600;}}
             QDialog#transferGlass QPushButton {{color:{css(255)}; background:rgba(255,255,255,44);
                 border:1px solid rgba(255,255,255,115); border-radius:14px; padding:4px 14px; min-height:18px;}}
@@ -411,7 +416,6 @@ class TransferPanel(QDialog):
         self._keep_hidden = False
         self.stats = {}
         self.graph.clear()
-        self.glass.reset()
         self.slider.set_percent(0)
         self.eta.hide()
         self.strip.setVisible(self.background and self.use_strip)
@@ -450,23 +454,9 @@ class TransferPanel(QDialog):
         folder = st.get("root_folder")
         if folder:
             name = os.path.basename(folder)
-        self.glass.set_item(name, bool(folder), bool(st.get("move")))
-        loader = getattr(getattr(self.parent(), "model", None), "thumbs", None)
-        source = getattr(self, "archive_source", src)
-        if loader is not None and source and not folder:
-            thumb = loader.icons.get(source)
-            if thumb is not None or source != getattr(self, "_last_source", None):
-                self.glass.thumbnail = thumb
-        else:
-            self.glass.thumbnail = None
-        tools = getattr(self.parent(), "tools", None)
-        folder_path = folder or (source if getattr(self.glass, "source_folder", False) else "")
-        if tools and folder_path:
-            self.glass.thumbnail = tools.icon(folder_path)
-        self._last_source = source
-        self.glass.setToolTip(src)
+        self.item.setText(self.item.fontMetrics().elidedText(name, Qt.TextElideMode.ElideMiddle, self._inner - 24))
+        self.item.setToolTip(src)
         exact = done * 100 / total if total else 0
-        self.glass.set_percent(exact)
         self.slider.set_percent(exact)
         self.title.setText(verb)
         self.title.setToolTip(src)
@@ -511,7 +501,7 @@ class TransferPanel(QDialog):
         self._opener.stop()
         self._sampler.stop()
         self.strip.hide()
-        self.graph.push(self.stats.get("final_value", 0), self.stats.get("avg", 0))
+        self.graph.push(0, self.stats.get("avg", 0))
         head = text.lstrip("✅⚠️⛔❌ ").split(" (")[0] if text else "Kész"
         self.setWindowTitle(self.stats.get("verb", "Másolás"))
         self.title.setText(self.title.fontMetrics().elidedText(
@@ -519,7 +509,6 @@ class TransferPanel(QDialog):
         self.title.setToolTip(text)
         self.eta.setText(text)
         if text.startswith("✅"):
-            self.glass.set_percent(100)
             self.slider.set_percent(100)
             self.percent.setText("100%")
             self.left.setText("Kész")
@@ -569,13 +558,15 @@ class TransferPanel(QDialog):
 
 class ProbaPanel(TransferPanel):
     """Kipróbálás a Beállításokból: ugyanaz az ablak kitalált adatokkal, fájlhoz nem nyúl.
-    closed: bezárták, háttérbe tették vagy lefutott."""
+    closed: bezárták vagy lefutott."""
     closed = pyqtSignal()
-    LENGTH = 6.0                                     # ennyi mp alatt ér végig
+    LENGTH = 3.0                                     # ennyi mp alatt ér végig
+    STAY = 500                                       # a végén ennyi ms-ig látszik
 
     def __init__(self, parent, move=False):
         super().__init__(parent, use_strip=False)
         self.back_btn.setEnabled(False)
+        self.autoclose.setEnabled(False)
         self.moving = move
         self.at = 0.0
         self._ended = False
@@ -603,6 +594,7 @@ class ProbaPanel(TransferPanel):
         if part >= 1:
             self._feeder.stop()
             self.finish("✅ Próba kész, fájl nem változott")
+            self._hider.start(self.STAY)
 
     def hideEvent(self, event):
         super().hideEvent(event)
@@ -683,136 +675,3 @@ class TransferTab(QToolButton):
 
 def _esc(s: str) -> str:
     return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-
-
-class ArchivePanel(TransferPanel):
-    """Az átvitel méretei és színei, a grafikonon a tényleges százalék."""
-    glass_type = ArchiveGlass
-    closed = pyqtSignal()
-
-    def __init__(self, parent, unpack, path, dest, demo=False, may_show=lambda: True, source_info=("", True, 0)):
-        self.demo = demo
-        super().__init__(parent, may_show=may_show, use_strip=False)
-        self.glass.unpack = unpack
-        self.glass.destination = os.path.basename(os.path.normpath(dest))
-        self.archive_source = ""
-        if not unpack:
-            source, folder, count = source_info
-            self.archive_source = source
-            self.glass.source_name = os.path.basename(source) or (f"{count} elem" if count else "Fotók")
-            self.glass.source_folder = folder
-        self.graph.format_rate = lambda value: f"{value:.0f}%"
-        self.graph.scale_max = lambda value: 100.0
-        self._hider.setInterval(3200)
-        self._feeder = QTimer(self, interval=100)
-        self._feeder.timeout.connect(self.advance)
-        self.begin()
-        self.start_time = time.monotonic()
-        verb = "Kicsomagolás" if unpack else "Becsomagolás"
-        self.update_stats(dict(src=path, dest=dest, verb=verb + (" (próba)" if demo else ""),
-                               total=100, done=0))
-        if demo:
-            self._opener.stop()
-            self._center()
-            self.show()
-            self._feeder.start()
-
-    def _set_buttons(self):
-        super()._set_buttons()
-        self.pause_btn.hide()
-        self.cancel_btn.setVisible(not self.active or self.demo)
-        self.back_btn.setVisible(self.active and not self.demo)
-        self.back_btn.setToolTip("Az ablak elrejtése, a művelet fut tovább.")
-
-    def _refresh(self):
-        super()._refresh()
-        pct = self.stats["done"]
-        self.speed.setText(human_time(int(time.monotonic() - self.start_time)))
-        self.avg.setText("Eltelt idő")
-        self.amount.setText(f"{pct} / 100")
-        self.left.setText(human_time(math.ceil((time.monotonic() - self.start_time) * (100 - pct) / pct))
-                          if pct else "…")
-
-    def _sample(self):
-        if not self.may_show() and self.isVisible():
-            self.to_background()
-        if self.stats:
-            self.graph.push(self.stats["done"])
-            self.speed.setText(human_time(int(time.monotonic() - self.start_time)))
-
-    def progress(self, pct):
-        if self.active and pct > self.stats["done"]:
-            self.update_stats(dict(self.stats, done=min(99, pct)))
-
-    def advance(self):
-        pct = self.stats["done"] + 1
-        if pct == 100:
-            self.finish("✅ Próba kész, fájl nem változott")
-        else:
-            self.progress(pct)
-
-    def finish(self, text):
-        self._feeder.stop()
-        self.stats["final_value"] = 100 if text.startswith("✅") else self.stats["done"]
-        super().finish(text)
-        self.speed.setText(human_time(int(time.monotonic() - self.start_time)))
-        if text.startswith("✅"):
-            self.amount.setText("100 / 100")
-        if self.demo:
-            self._hider.start()
-
-    def _cancel_clicked(self):
-        self.hide()
-
-    def hideEvent(self, event):
-        super().hideEvent(event)
-        if self.demo:
-            self._feeder.stop()
-            self._sampler.stop()
-            self.closed.emit()
-            self.deleteLater()
-
-
-class ArchiveEffects(QObject):
-    def __init__(self, page, ops):
-        super().__init__(page)
-        self.panel = None
-        ops.sig_archive.connect(self.start)
-        ops.sig_percent.connect(self.progress)
-        ops.sig_done.connect(self.finish)
-
-    def start(self, job):
-        if self.panel is not None:
-            self.panel.hide()
-            self.panel.deleteLater()
-            self.panel = None
-        page = self.parent()
-        ctrl = page.ctrl
-        if not job or not hasattr(ctrl, "opt"):
-            return
-        from .porszallas import alone
-        dust = getattr(page, "dust", None) if not job[0] and alone(ctrl) else None
-        if dust is not None and (not dust.on() or dust.packs(job[1])):
-            return                                           # az archívum porból áll össze (porszallas.py)
-        key = "unpack_glass" if job[0] else "pack_glass"
-        if ctrl.opt(key, True):
-            self.panel = ArchivePanel(page, *job[:3], source_info=job[3] if len(job)>3 else ("", True, 0), may_show=lambda: not getattr(ctrl, "locked", False))
-            self.panel.open_dest.connect(self.open_folder)
-            if dust is not None:                             # a porhatás helyett fut: rövid csomagolásnál is látszik
-                self.panel._opener.stop()
-                self.panel._open_now()
-
-    def running(self) -> bool:
-        return self.panel is not None and self.panel.active
-
-    def open_folder(self, folder):
-        if os.path.isdir(folder):
-            self.parent().ctrl.window.open_folder(folder)
-
-    def progress(self, pct):
-        if self.panel is not None and self.panel.active:
-            self.panel.progress(pct)
-
-    def finish(self, text):
-        if self.panel is not None and self.panel.active:
-            self.panel.finish(text)
