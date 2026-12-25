@@ -1,0 +1,193 @@
+"""Homokfúvás: a hetedik indulási effekt a videokártyával és nélküle, a beállításai és a hangja."""
+import time
+
+import pytest
+from PyQt6.QtCore import QRectF, QSettings, QSize, Qt
+from PyQt6.QtGui import QColor, QPainter, QPixmap
+from PyQt6.QtTest import QTest
+
+from kapocs import homokfuvas
+from kapocs.prizma import EFFECTS, SAND, EffectPanel, GlassIntro, duration
+
+
+def _parts():
+    """Fejléc, bal sáv és két kártya, mindegyik a maga színével."""
+    out = []
+    for rect, color in ((QRectF(60, 5, 530, 40), "#c03020"), (QRectF(5, 5, 45, 380), "#2060c0"),
+                        (QRectF(60, 60, 250, 300), "#20a040"), (QRectF(330, 60, 250, 300), "#8040c0")):
+        pix = QPixmap(rect.size().toSize())
+        pix.fill(QColor(color))
+        out.append((rect, pix))
+    return out
+
+
+def _seen(image, step=7):
+    image = image.copy()
+    return sum(image.pixelColor(x, y).alpha() > 20 for x in range(0, image.width(), step)
+               for y in range(0, image.height(), step))
+
+
+@pytest.fixture(params=["little", "big", "rajzolt"])
+def sand(request, app):
+    if request.param == "rajzolt":
+        one = homokfuvas.RajzoltHomok(_parts(), QSize(600, 400))
+    else:
+        try:
+            one = homokfuvas.Homok(_parts(), QSize(600, 400), 1.0, request.param)
+        except Exception as error:  # noqa: BLE001
+            pytest.skip(f"nincs videokártya: {error}")
+    yield one
+    one.close()
+
+
+def test_a_kep_homokbol_osszeall(sand):
+    amounts = [_seen(sand.image(k)) for k in (0, .5, .999)]
+    assert amounts[0] < amounts[1] * .7 and amounts[1] > 0
+    last = sand.image(.999)
+    assert last.size() == QSize(600, 400)
+    for x, y, color in ((300, 20, "#c03020"), (25, 200, "#2060c0"), (180, 200, "#20a040"), (450, 330, "#8040c0")):
+        got, want = last.pixelColor(x, y), QColor(color)         # a végén minden képpont az eredeti, és jól áll
+        assert abs(got.red() - want.red()) + abs(got.green() - want.green()) + abs(got.blue() - want.blue()) <= 6
+    assert last.pixelColor(320, 200).alpha() == 0                # a kártyák közt az asztal látszik
+
+
+def test_a_kinyilt_bal_sav_a_kartyak_folott(sand):
+    parts = _parts()
+    parts[2] = (QRectF(20, 60, 250, 300), parts[2][1])
+    sand.move(parts)
+    last = sand.image(.999)
+    assert last.pixelColor(35, 200).blue() > 150 and last.pixelColor(120, 200).green() > 120
+
+
+def test_kozben_atrendezodo_kartyak(sand):
+    parts = _parts()
+    parts[3] = (QRectF(330, 60, 250, 100), parts[3][1].copy(0, 0, 250, 100))
+    sand.move(parts)
+    last = sand.image(.999)
+    assert last.pixelColor(450, 100).alpha() == 255 and last.pixelColor(450, 330).alpha() == 0
+
+
+def test_a_little_szeme_egy_keppont(app):
+    try:
+        one = homokfuvas.Homok(_parts(), QSize(600, 400), 1.0, "little")
+    except Exception as error:  # noqa: BLE001
+        pytest.skip(f"nincs videokártya: {error}")
+    assert one.grain == homokfuvas.SIZE["little"] == 1 and one.count > 100000
+    one.close()
+
+
+def test_elveszett_videokartya_utan_a_rajzolt_folytatja(app):
+    class Rossz(homokfuvas.RajzoltHomok):
+        def image(self, k):
+            raise RuntimeError("elveszett")
+    target = QPixmap(600, 400)
+    p = QPainter(target)
+    left = homokfuvas.paint(p, Rossz(_parts(), QSize(600, 400)), .999)
+    p.end()
+    assert type(left) is homokfuvas.RajzoltHomok
+    assert target.toImage().pixelColor(180, 200) == QColor("#20a040")
+
+
+def test_beallitasok(app):
+    st = QSettings("kapocs-teszt", "homok")
+    st.clear()
+    assert homokfuvas.options(st) == ("little", 5) and len(EFFECTS) == 7 and EFFECTS[6] == "Homokfúvás"
+    st.setValue("glass/sand_seconds", "x")
+    st.setValue("glass/sand_grain", "x")
+    assert homokfuvas.options(st) == ("little", 5)
+    panel = EffectPanel(st)
+    panel.show()
+    assert panel.sand_row.isHidden() and not panel.speeds.button(0).isHidden()
+    panel.effects.button(6).click()
+    assert not panel.sand_row.isHidden() and panel.speeds.button(0).isHidden()
+    assert panel.slider.maximum() == 5000 and panel.timer.isActive() and panel.timer.interval() == 10
+    for i, seconds in enumerate((5, 10, 15, 30)):
+        panel.lengths.button(i).click()
+        assert panel.slider.maximum() == 1000 * seconds == duration(SAND, seconds)
+    panel.grains.button(0).click()
+    assert panel.timer.interval() == 16                          # Big: 60 kocka másodpercenként
+    panel.slider.setValue(9000)
+    panel.preview.grab()
+    assert panel.preview.sand is not None
+    panel.save(st)
+    assert homokfuvas.options(st) == ("big", 30) and st.value("glass/effect") == SAND
+    panel.effects.button(3).click()
+    assert panel.sand_row.isHidden() and panel.preview.sand is None and panel.slider.maximum() == 1560
+    panel.close()
+    panel.deleteLater()
+
+
+def test_inditaskor(shared_ctrl, app, monkeypatch):
+    winds = []
+
+    class Wind:
+        def __init__(self, seconds):
+            self.seconds, self.stopped = seconds, False
+            winds.append(self)
+
+        def stop(self):
+            self.stopped = True
+    monkeypatch.setattr(homokfuvas, "Szel", Wind)
+    monkeypatch.delenv("KAPOCS_NO_INTRO", raising=False)
+    win, st = shared_ctrl.window, shared_ctrl.settings
+    values = {"glass/effect": SAND, "glass/intro_choice": True, "glass/reduced": False, "glass/speed": "0.1",
+              "glass/sand_grain": "big", "glass/sand_seconds": 10, "glass/classic_intro": False,
+              "opt/intro": True, "opt/intro_sound": True, "opt/glass": True}
+    before = {key: st.value(key) for key in values}
+
+    def start():
+        shared_ctrl._play_intro()
+        QTest.qWait(200)
+        layer, = [w for w in win.findChildren(GlassIntro) if w.isVisible()]
+        return layer
+    try:
+        for key, value in values.items():
+            st.setValue(key, value)
+        win.show()
+        win.select(win.home_index)
+        app.processEvents()
+        layer = start()
+        assert layer.sand is not None and 0 < layer.t < .3      # a lassítás (0.1×) erre nem hat
+        assert winds[0].seconds == pytest.approx(10 / layer.speed) and not winds[0].stopped
+        assert layer.sand.size == homokfuvas.pixels(layer.size(), layer.devicePixelRatioF())
+        win.resize(win.width() + 14, win.height())
+        QTest.qWait(200)
+        assert layer.isVisible() and layer.sand.size.width() == round(layer.width() * layer.devicePixelRatioF())
+        QTest.mouseClick(layer, Qt.MouseButton.LeftButton)      # kattintásra azonnal kész, és a szél is elhallgat
+        assert not layer.isVisible() and layer.sand is None and winds[0].stopped
+        app.processEvents()
+        layer = start()
+        layer._clock = type("Ora", (), {"elapsed": lambda self: 60000})()
+        layer._tick()
+        assert not layer.isVisible() and layer.sand is None and not winds[1].stopped
+        win.resize(win.width() - 14, win.height())
+    finally:
+        for key, value in before.items():
+            st.remove(key) if value is None else st.setValue(key, value)
+
+
+def test_a_szel_elhallgattathato(monkeypatch, tmp):
+    monkeypatch.setattr(homokfuvas.intro, "player", lambda: ["sleep", "30", "#"])
+    monkeypatch.setattr(homokfuvas.tempfile, "mkstemp", _in(tmp))
+    made = []
+    real = homokfuvas.subprocess.Popen
+    monkeypatch.setattr(homokfuvas.subprocess, "Popen",
+                        lambda cmd, **more: made.append(real(["sleep", "30"], **more)) or made[-1])
+    wind = homokfuvas.Szel(.2)
+    until = time.monotonic() + 5
+    while not made and time.monotonic() < until:
+        time.sleep(.01)
+    time.sleep(.05)
+    wind.stop()
+    assert made[0].wait(timeout=3) is not None
+    until = time.monotonic() + 3
+    import os
+    while os.listdir(tmp) and time.monotonic() < until:
+        time.sleep(.01)
+    assert not os.listdir(tmp)                                   # az ideiglenes hangfájl nem marad ott
+
+
+def _in(folder):
+    import tempfile
+    real = tempfile.mkstemp
+    return lambda **more: real(dir=folder, **more)

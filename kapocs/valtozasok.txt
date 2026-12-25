@@ -1,7 +1,14 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
 ## 3.4.7
-Meghajtók egy helyen, biztonságosabb webkártya, javított letöltésjelzés
+Homokfúvás induláskor, Meghajtók egy helyen, biztonságosabb webkártya
+
+### Indulás
+
+- Új, hetedik indulási effekt: Homokfúvás. Induláskor a Kezdőlap színes homokból áll össze, amelyet balról hoz a szél. A Beállítások → Üveghatás lapon választható, és ott ki is próbálható. Kattintásra azonnal kész a Kezdőlap.
+- A Homokfúvás szemcséje kétféle lehet: a Little egyetlen képpontos, finom homok, a Big nagyobb szemekből áll, gyengébb gépekhez. A hossza 5, 10, 15 vagy 30 másodperc.
+- A homokot a videokártya rajzolja. Ahol ez nem megy, a Kapocs kevesebb és nagyobb szemmel mutatja ugyanezt.
+- A Homokfúvást szélhang kíséri, az indítási hang kapcsolójával elnémítható.
 
 ### Webkártya
 

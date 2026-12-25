@@ -337,7 +337,7 @@ class SettingsDialog(QDialog):
         self.classic_intro = QCheckBox("Korábbi szétcsúszás használata az üvegeffekt helyett")
         self.classic_intro.setChecked(ctrl.settings.value("glass/classic_intro", False, type=bool))
         look.addWidget(self.classic_intro)
-        self.intro_sound = QCheckBox("   Indítási hang (az üvegkártyáknál 1× sebességen)")
+        self.intro_sound = QCheckBox("   Indítási hang (az üvegkártyáknál 1× sebességen, a homokfúvásnál széllel)")
         self.intro_sound.setChecked(ctrl.opt("intro_sound", True))
         def sync_intro():
             self.classic_intro.setEnabled(self.intro.isChecked())

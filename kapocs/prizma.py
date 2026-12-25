@@ -6,6 +6,7 @@ from . import felulet
 from PyQt6.QtCore import QElapsedTimer, QPoint, QPointF, QRectF, QSize, Qt, QTimer
 from PyQt6.QtGui import (
     QColor,
+    QFontMetrics,
     QIcon,
     QLinearGradient,
     QPainter,
@@ -27,8 +28,10 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from . import homokfuvas
 from .elemek import paint_theme
 from .intro import Szetcsuszas
+from .nyelv import tr
 
 EFFECTS = (
     "Fénycsík-söprés",
@@ -37,13 +40,16 @@ EFFECTS = (
     "Rétegzett csúszás",
     "Vízcsepp / Fagy",
     "Üvegkártyák érkezése",
+    "Homokfúvás",
 )
+SAND = EFFECTS[6]
+LAYERED = EFFECTS[5:]                          # ezek a Kezdőlap darabjait külön-külön mozgatják
 SPEEDS = (1.0, 0.5, 0.2, 0.1)
 DURATION = 1560
 
 
-def duration(effect):
-    return 10000 if effect == EFFECTS[5] else DURATION
+def duration(effect, seconds=homokfuvas.SECONDS[0]):
+    return 1000 * seconds if effect == SAND else 10000 if effect == EFFECTS[5] else DURATION
 
 
 def options(st, desktop=False):
@@ -159,6 +165,12 @@ class GlassIntro(Szetcsuszas):
     def __init__(self, window, settings):
         super().__init__(window, window.central, False)
         self.effect, self.speed, _ = options(settings, bool(getattr(window.ctrl, "desktop_area", None)))
+        self.grain, self.seconds = homokfuvas.options(settings)
+        if self.effect == SAND:                # ennek a hossza állítható, nem a sebessége
+            self.speed = 1.0
+            self._timer.setTimerType(Qt.TimerType.PreciseTimer)
+            self._timer.setInterval(1000 // homokfuvas.FRAMES[self.grain])
+        self.sand = self.wind = None
         self.speed *= felulet.speed()
         self.audio_enabled = settings.value("opt/intro_sound", True, type=bool)
         self.audio = None
@@ -177,7 +189,7 @@ class GlassIntro(Szetcsuszas):
             self.bg = self.target.background() if self.target.enabled else None
             win = self.window()
             side = win.side
-            if self.effect == EFFECTS[5]:
+            if self.effect in LAYERED:
                 from .prizma_inditas import capture, card_layout, start_audio
 
                 self.layout_state = card_layout(win)
@@ -195,7 +207,9 @@ class GlassIntro(Szetcsuszas):
                         self.width(),
                         self.height(),
                     )
-                if self.bg is not None:
+                if self.effect == SAND:
+                    self._sand()
+                elif self.bg is not None:
                     self.soft = self.bg.scaledToWidth(18, Qt.TransformationMode.SmoothTransformation)
                 self.pix = self.bg if self.bg is not None else QPixmap()
                 if self._timer.isActive():
@@ -204,7 +218,9 @@ class GlassIntro(Szetcsuszas):
                 self.setFocus()
                 self._clock.start()
                 self._timer.start()
-                if self.audio_enabled and self.speed == 1:
+                if self.audio_enabled and self.effect == SAND:
+                    self.wind = homokfuvas.Szel(self.seconds / self.speed)
+                elif self.audio_enabled and self.speed == 1:
                     self.audio = start_audio(self)
                 self.update()
                 return
@@ -225,19 +241,34 @@ class GlassIntro(Szetcsuszas):
             else:
                 super()._begin()
 
+    def _sand(self):
+        dpr = self.devicePixelRatioF()
+        if self.sand is not None and self.sand.size == homokfuvas.pixels(self.size(), dpr):
+            try:
+                self.sand.move(self.parts)
+            except Exception:                                # noqa: BLE001 – elveszett videokártya
+                self.sand = homokfuvas.again(self.sand, self.parts)
+            return
+        if self.sand is not None:
+            self.sand.close()
+        self.sand = homokfuvas.make(self.parts, self.size(), dpr, self.grain)
+        if isinstance(self.sand, homokfuvas.RajzoltHomok):
+            self._timer.setInterval(1000 // homokfuvas.FRAMES["big"])
+
     def _tick(self):
         win = self.window()
         if win.ctrl.locked or win.stack.currentWidget() is not win.home_page:
             self.finish()
             return
         elapsed = self._clock.elapsed()
-        if self.effect == EFFECTS[5] and elapsed >= self.next_layout_check:
+        if self.effect in LAYERED and elapsed >= self.next_layout_check:
             from .prizma_inditas import card_layout
             self.next_layout_check = elapsed + 100
             if card_layout(win) != self.layout_state and not self.refit.isActive():
                 self.refit.start()
-        self.t = elapsed * self.speed / duration(self.effect)
+        self.t = elapsed * self.speed / duration(self.effect, self.seconds)
         if self.t >= 1:
+            self.wind = None                                 # a szél a végén magától csendesedik el
             self.finish(False)
         else:
             self.update()
@@ -247,10 +278,16 @@ class GlassIntro(Szetcsuszas):
             self.audio.kill()
             self.audio.waitForFinished(100)
             self.audio = None
+        if self.wind is not None:
+            self.wind.stop()
+            self.wind = None
         super().finish(cut_sound=False)
+        if self.sand is not None:
+            self.sand.close()
+            self.sand = None
 
     def eventFilter(self, obj, ev):
-        if ev.type() == ev.Type.Resize and self.pix is not None and self.effect == EFFECTS[5]:
+        if ev.type() == ev.Type.Resize and self.pix is not None and self.effect in LAYERED:
             self.setGeometry(self.target.geometry())
             self.refit.start()
         elif ev.type() == ev.Type.Hide or (self.pix is not None and ev.type() == ev.Type.Resize):
@@ -259,7 +296,7 @@ class GlassIntro(Szetcsuszas):
 
     def paintEvent(self, event):
         p = QPainter(self)
-        if self.effect == EFFECTS[5]:
+        if self.effect in LAYERED:
             from .prizma_inditas import layers
 
             seconds = self.t * 10
@@ -276,7 +313,10 @@ class GlassIntro(Szetcsuszas):
                 p.setOpacity(1 - ease(seconds / 1.5))
                 p.drawPixmap(self.rect(), self.soft)
                 p.setOpacity(1)
-            layers(p, self.parts, self.width(), self.height(), seconds)
+            if self.effect == EFFECTS[5]:
+                layers(p, self.parts, self.width(), self.height(), seconds)
+            elif self.sand is not None:
+                self.sand = homokfuvas.paint(p, self.sand, self.t)
             p.end()
             return
         p.fillRect(self.rect(), self.palette().window())
@@ -307,6 +347,18 @@ class Preview(QWidget):
         self.effect = EFFECTS[3]
         self.time = DURATION
         self.cache = None
+        self.grain, self.seconds = homokfuvas.GRAINS[0], homokfuvas.SECONDS[0]
+        self.sand, self.sand_key = None, None
+
+    def drop(self):
+        """A homok a videokártya memóriáját foglalja: csak addig él, amíg látszik."""
+        if self.sand is not None:
+            self.sand.close()
+        self.sand = self.sand_key = None
+
+    def hideEvent(self, event):
+        self.drop()
+        super().hideEvent(event)
 
     def paintEvent(self, event):
         w, h = self.width(), self.height()
@@ -349,6 +401,19 @@ class Preview(QWidget):
             layers(p, self.parts, w, h, self.time / 1000)
             p.end()
             return
+        if self.effect == SAND:
+            k = self.time / duration(SAND, self.seconds)
+            if k >= 1:
+                p.drawPixmap(0, 0, self.pix)
+            else:
+                key = (key, self.grain)
+                if key != self.sand_key:
+                    self.drop()
+                    self.sand = homokfuvas.make(self.parts, self.size(), 1.0, self.grain)
+                    self.sand_key = key
+                self.sand = homokfuvas.paint(p, self.sand, k)
+            p.end()
+            return
         draw(p, self.pix, panels, self.time / DURATION, self.effect)
         p.end()
 
@@ -378,7 +443,7 @@ class EffectPanel(QWidget):
             b.setChecked(name == effect)
             b.setMinimumHeight(50)
             self.effects.addButton(b, i)
-            grid.addWidget(b, i // 2, i % 2)
+            grid.addWidget(b, i // 2, i % 2, 1, 2 if i == len(EFFECTS) - 1 and not i % 2 else 1)
         self.effects.idClicked.connect(self.choose)
         layout.addLayout(grid)
         row = QHBoxLayout()
@@ -400,12 +465,42 @@ class EffectPanel(QWidget):
         self.reduced.setChecked(reduced)
         row.addWidget(self.reduced)
         layout.addLayout(row)
+        self.sand_row = QWidget()
+        row = QHBoxLayout(self.sand_row)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.preview.grain, self.preview.seconds = homokfuvas.options(st)
+        self.grains, self.lengths = QButtonGroup(self), QButtonGroup(self)
+        for i, (grain, title, tip) in enumerate((
+                ("big", "Big homokszemcsék", "Nagyobb szemek, gyengébb gépekhez"),
+                ("little", "Little homokszemcsék", "Egyetlen képpontos, finom homok"))):
+            b = QPushButton(title)
+            b.setToolTip(tip)
+            b.setCheckable(True)
+            b.setChecked(grain == self.preview.grain)
+            b.setProperty("grain", grain)
+            font = b.font()
+            font.setBold(True)                 # kijelölve vastag betűs: akkor is férjen ki
+            b.setMinimumWidth(QFontMetrics(font).horizontalAdvance(tr(title)) + 34)
+            self.grains.addButton(b, i)
+            row.addWidget(b)
+        row.addStretch()
+        row.addWidget(QLabel("Hossz:"))
+        for i, seconds in enumerate(homokfuvas.SECONDS):
+            b = QPushButton(f"{seconds} mp")
+            b.setCheckable(True)
+            b.setChecked(seconds == self.preview.seconds)
+            self.lengths.addButton(b, i)
+            row.addWidget(b)
+        self.grains.idClicked.connect(self._sand_changed)
+        self.lengths.idClicked.connect(self._sand_changed)
+        layout.addWidget(self.sand_row)
+        self._show_sand()
         row = QHBoxLayout()
         self.pause = QPushButton("Lejátszás")
         self.pause.clicked.connect(self.toggle)
         self.slider = QSlider(Qt.Orientation.Horizontal)
         self.slider.setAccessibleName("Effekt idővonala")
-        self.slider.setRange(0, duration(self.preview.effect))
+        self.slider.setRange(0, duration(self.preview.effect, self.preview.seconds))
         self.slider.sliderPressed.connect(self.stop)
         self.slider.valueChanged.connect(self.seek)
         self.elapsed = QLabel()
@@ -440,9 +535,9 @@ class EffectPanel(QWidget):
         self.update()
         fg, edge = ("#f6f7ff", 45) if dark else ("#142340", 215)
         colors = (
-            ("#5dedff", "#ddb1ff", "#ff9cdd", "#ffda62", "#76ffb6", "#92ceff")
+            ("#5dedff", "#ddb1ff", "#ff9cdd", "#ffda62", "#76ffb6", "#92ceff", "#ecd0a2")
             if dark
-            else ("#006678", "#663bb2", "#932562", "#8a5000", "#036a51", "#075c8f")
+            else ("#006678", "#663bb2", "#932562", "#8a5000", "#036a51", "#075c8f", "#7a5510")
         )
         for i, color in enumerate(colors):
             icon = QPixmap(60, 60)
@@ -472,9 +567,25 @@ class EffectPanel(QWidget):
             #prizma QPushButton#replay {{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #0784a6,stop:1 #8050dd);color:white;}}
         """)
 
+    def _show_sand(self):
+        """A Homokfúvásnak szemcséje és hossza van, a többi effektnek sebessége."""
+        sand = self.preview.effect == SAND
+        self.sand_row.setVisible(sand)
+        for b in self.speeds.buttons():
+            b.setVisible(not sand)
+        self.timer.setInterval(1000 // homokfuvas.FRAMES[self.preview.grain] if sand else 16)
+
+    def _sand_changed(self, _i):
+        self.preview.grain = self.grains.checkedButton().property("grain")
+        self.preview.seconds = homokfuvas.SECONDS[self.lengths.checkedId()]
+        self.choose(EFFECTS.index(SAND))
+
     def choose(self, i):
         self.preview.effect = EFFECTS[i]
-        self.slider.setMaximum(duration(self.preview.effect))
+        if self.preview.effect != SAND:
+            self.preview.drop()
+        self._show_sand()
+        self.slider.setMaximum(duration(self.preview.effect, self.preview.seconds))
         if self.reduced.isChecked():
             self.stop()
             self.slider.setValue(self.slider.maximum())
@@ -488,7 +599,8 @@ class EffectPanel(QWidget):
         self.percent.setText(f"{round(100 * ms / self.slider.maximum())}%")
 
     def tick(self):
-        self.position += self.clock.restart() * felulet.speed() * SPEEDS[self.speeds.checkedId()]
+        speed = 1 if self.preview.effect == SAND else SPEEDS[self.speeds.checkedId()]
+        self.position += self.clock.restart() * felulet.speed() * speed
         self.slider.setValue(min(self.slider.maximum(), round(self.position)))
         if self.slider.value() >= self.slider.maximum():
             self.stop()
@@ -522,3 +634,5 @@ class EffectPanel(QWidget):
         st.setValue("glass/effect", self.preview.effect)
         st.setValue("glass/speed", str(SPEEDS[self.speeds.checkedId()]))
         st.setValue("glass/reduced", self.reduced.isChecked())
+        st.setValue("glass/sand_grain", self.preview.grain)
+        st.setValue("glass/sand_seconds", self.preview.seconds)

@@ -530,13 +530,13 @@ class Szelfujas(QWidget):
 
 
 # ---------------------------------------------------------------- hang
-def wind_samples(length=LONG, sr=intro.SR, rnd=None):
+def wind_samples(length=LONG, sr=intro.SR, rnd=None, rest=4000):
     """Feltámadó, majd elcsendesedő széllökés. → float lista"""
     rnd = rnd or random.Random()
     count = int(sr * (length + .1))
     out, low, band, wobble = [0.0] * count, 0.0, 0.0, rnd.uniform(0, 6.3)
     for i in range(count):
-        if not i % 4000:
+        if not i % rest:
             time.sleep(.001)                                            # közben a rajzolás se akadjon
         u = i / count
         gust = math.sin(math.pi * min(1.0, u * 1.08)) ** 1.6 * (.75 + .25 * math.sin(u * 15 + wobble))
