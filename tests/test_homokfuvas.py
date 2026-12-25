@@ -112,14 +112,19 @@ def test_a_szemek_vizszintesen_szallnak(app):
         one = homokfuvas.Homok([(QRectF(560, 200, 12, 1), pix)], QSize(600, 400), 1.0, "little")
     except Exception as error:  # noqa: BLE001
         pytest.skip(f"nincs videokártya: {error}")
-    rows, places = set(), set()
+    rows, places, paces = set(), set(), []
     for n in range(1, 40):
         image = one.image(n / 40).copy()
         spots = {(x, y) for x in range(550) for y in range(400) if image.pixelColor(x, y).alpha() > 60}
+        new = {y: x for x, y in spots}
+        if n > 1:
+            paces += [x - old[y] for y, x in new.items() if y in old and y != 200 and x > old[y]]
+        old = new
         rows |= {y for _x, y in spots}
         places |= spots
     one.close()
     assert len(places) > 20 and len(rows) <= 13                  # tizenkét szem: mind a maga sorában marad
+    assert len(paces) > 10 and max(paces) - min(paces) <= 1      # és mind egyforma gyorsan halad
 
 
 def _strip(image, top, bottom):

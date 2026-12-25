@@ -1,11 +1,11 @@
 """Homokfúvás: induláskor a Kezdőlap homokból áll össze (a prizma.py hetedik effektje).
 
-Minden szem a képernyő bal szélén kívülről indul, és végig vízszintesen, a saját sorában száll. Minden első a saját
-képpontjára érkezik, minden második átszáll a képen, és jobbra kimegy; ezek az egész képernyő magasságában fújnak, az
-elején sűrűsödnek, a végére elfogynak. A bal oldal épül fel először, a jobb szélső utoljára. Egy teljes képernyőhöz több
-százezer szem kell, ezért a videokártya számolja ki a helyüket (Homok), ablak nélkül, egy képbe rajzolva. Ha nincs
-használható videokártya, a RajzoltHomok kevés, nagy szemmel ugyanezt a QPainterrel mutatja. Minden helyzet az eltelt
-időből számolódik."""
+Minden szem a képernyő bal szélén kívülről indul, és végig vízszintesen, a saját sorában száll, mind egyforma
+sebességgel. Minden első a saját képpontjára érkezik, minden második átszáll a képen, és jobbra kimegy; ezek az egész
+képernyő magasságában fújnak, az elején sűrűsödnek, a végére elfogynak. A bal oldal épül fel először, a jobb szélső
+utoljára. Egy teljes képernyőhöz több százezer szem kell, ezért a videokártya számolja ki a helyüket (Homok), ablak
+nélkül, egy képbe rajzolva. Ha nincs használható videokártya, a RajzoltHomok kevés, nagy szemmel ugyanezt a QPainterrel
+mutatja. Minden helyzet az eltelt időből számolódik."""
 import array
 import math
 import os
@@ -19,7 +19,7 @@ from PyQt6.QtGui import (QColor, QImage, QOffscreenSurface, QOpenGLContext, QPai
                          QVector2D, QVector3D)
 
 from . import intro
-from .szelfujas import FLIGHT, GONE, SAND, START, wind_samples
+from .szelfujas import GONE, SAND, START, wind_samples
 
 GRAINS = ("little", "big")
 SECONDS = (5, 10, 15, 30, 60, 120)
@@ -28,6 +28,8 @@ FRAMES = {"little": 100, "big": 60}            # képkocka másodpercenként
 SIZE = {"little": 1, "big": 6}                 # a szem mérete a képernyő valódi képpontjaiban
 MOST = 1500000                                 # ennél több szemet a videokártya sem kap
 FIRST, WHOLE = .02, 1.2                        # a darabok idejében: üres kép, illetve kiment az utolsó szem is
+CROSS = .34                                    # ennyi idő alatt ér át egy szem a képernyőn
+SPEED = 1.06 / CROSS                           # képernyőszélesség az idő egységében
 DRAWN = 2600                                   # a processzorral rajzolt szemek száma
 
 
@@ -82,7 +84,7 @@ def leaving(k):
 COMMON = """#version 120
 uniform vec2 screen, origin, size;    // a kép, a darab helye és mérete képpontban
 uniform float u, down, grain, seed, now;
-const float START = %f, GONE = %f, FLIGHT = %f, FIRST = %f, WHOLE = %f;
+const float START = %f, GONE = %f, FIRST = %f, WHOLE = %f, CROSS = %f, SPEED = %f;
 float hash(vec2 p, float n) {
     vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973) + n * .1379 + seed);
     q += dot(q, q.yzx + 33.33);
@@ -99,7 +101,7 @@ float when(vec2 local) {              // mikor ér a helyére az itteni szem
     return START + (GONE - START) * clamp(1. - along / far + ragged, 0., 1.);
 }
 vec4 place(vec2 at) { return vec4(at / screen * 2. - 1., 0., 1.); }
-""" % (START, GONE, FLIGHT, FIRST, WHOLE)
+""" % (START, GONE, FIRST, WHOLE, CROSS, SPEED)
 
 BODY = (COMMON + """
 attribute vec4 a;
@@ -118,7 +120,7 @@ void main() {
 GRAIN = (COMMON + """
 attribute float a;
 uniform sampler2D image;
-uniform float cols, step, leave;
+uniform float cols, step, leave, takes;
 uniform vec3 sand;
 varying vec4 color;
 void main() {
@@ -133,20 +135,20 @@ void main() {
     if (own.a < .06) return;
     float tint = hash(cell, 16.);
     if (mod(cell.x + cell.y, 2.) > .5) {                      // átszálló szem: mind a maga idejében indul
-        float base = hash(cell, 21.), lasts = .24 + .2 * hash(cell, 22.);
+        float base = hash(cell, 21.);
         float pick = .8 * hash(cell, 23.) + .2 * hash(cell, 25.); // mire félig ér, teljes; a végén fordítva
         pick += 4. * pick * (1. - pick) * (.022 * sin(pick * 21. + base * 10.7) + .008 * sin(pick * 43. - base * 25.8));
-        float s = (now - FIRST - pick * (WHOLE - FIRST - .01 - lasts)) / lasts;
+        float s = (now - FIRST - pick * (WHOLE - FIRST - .01 - CROSS)) / CROSS;
         if (s <= 0. || s >= 1.) return;
         float x = s * 1.06 - .03, light = .95 * leave;
         gl_Position = place(vec2(x, base) * screen);
         color = vec4(mix(own.rgb, sand * mix(.62, 1., hash(cell, 24.)), .7 + .3 * tint) * light, light);
         return;
     }
-    vec2 home = origin + local;       // t: 1-nél indul a bal szélen kívülről, 0-nál ér a helyére
-    float t = (u - when(local)) / (FLIGHT * (.35 + 1.3 * home.x / screen.x));
-    if (t <= 0. || t >= 1.) return;
-    float x = home.x - (.25 * t + .75 * pow(t, 1.7)) * (home.x + screen.x * (.01 + .1 * hash(cell, 14.)));
+    vec2 home = origin + local;
+    float left = (u - when(local)) * takes;                   // ennyi idő múlva ér a helyére
+    float x = home.x - left * SPEED * screen.x;
+    if (left <= 0. || x < 0. || x > (now - FIRST) * SPEED * screen.x) return;
     gl_Position = place(vec2(x, home.y));
     // messziről csak kevés látszik: különben a fejléc homokja sűrű csíkban jönne
     float seen = .015 + .85 * pow(hash(cell, 27.), 10.);
@@ -322,6 +324,7 @@ class Homok:
                     self._set(program, "cols", float(cols))
                     self._set(program, "step", float(self.step))
                     self._set(program, "leave", leave)
+                    self._set(program, "takes", part.length)
                     self._set(program, "sand", _vec(SAND))
                     self._draw(program, "grains", cols * rows)
             image = self.frame.toImage(False)                                   # fejjel lefelé rajzoltuk: így áll jól
@@ -388,14 +391,12 @@ class RajzoltHomok:
             mix = rnd.uniform(.35, .85)
             tone = tuple(min(255, round((a * (1 - mix) + b * mix) / 40) * 40) for a, b in
                          zip((color.red(), color.green(), color.blue()), (SAND.red(), SAND.green(), SAND.blue())))
-            if len(part.grains) % 2:                         # átszálló szem: (indulás, meddig ér át)
-                lasts = rnd.uniform(.24, .44)
+            if len(part.grains) % 2:                         # átszálló szem: (mikor indul, milyen magasan)
                 pick = .8 * rnd.random() + .2 * rnd.random()  # mire félig ér, teljes erejű; a végén fordítva
-                part.grains.append((FIRST + pick * (WHOLE - FIRST - .01 - lasts), lasts, None,
-                                    rnd.uniform(0, 1), 0, 0, tone))
+                part.grains.append((FIRST + pick * (WHOLE - FIRST - .01 - CROSS), None, rnd.random(), 0, tone))
             else:
                 seen = .03 + .85 * rnd.random() ** 10        # messziről csak kevés látszik
-                part.grains.append((when, part.x + x, part.y + y, 0, seen, rnd.random(), tone))
+                part.grains.append((when, part.x + x, part.y + y, seen, tone))
         part.born, part.landed = None, 0
 
     def _body(self, p, part, u):
@@ -438,22 +439,17 @@ class RajzoltHomok:
                 self._body(p, part, u)
             if not shade:
                 continue
-            for when, along, across, base, seen, spread, tone in part.grains:
-                if across is None:
-                    s = (now - when) / along
+            for when, along, across, seen, tone in part.grains:
+                if along is None:
+                    s = (now - when) / CROSS
                     if 0 < s < 1:
-                        s = s * 1.06 - .03
-                        layers.setdefault((tone, True), []).append(QPointF(s * wide, base * high))
+                        layers.setdefault(tone, []).append(QPointF((s * 1.06 - .03) * wide, across * high))
                     continue
-                t = (u - when) / (FLIGHT * (.35 + 1.3 * along / wide))
-                if not 0 < t < 1:
-                    continue
-                way = (.25 * t + .75 * t ** 1.7) * (along + wide * (.01 + .1 * spread))
-                if way < wide * seen:
-                    layers.setdefault((tone, t < .6), []).append(QPointF(along - way, across))
-        for (tone, near), points in layers.items():
-            p.setPen(QPen(QColor(*tone, round((240 if near else 160) * shade)), self.grain,
-                          cap=Qt.PenCapStyle.RoundCap))
+                left = (u - when) * part.length * SPEED * wide                  # ennyire van még a helyétől
+                if 0 < left < seen * wide and 0 < along - left < (now - FIRST) * SPEED * wide:
+                    layers.setdefault(tone, []).append(QPointF(along - left, across))
+        for tone, points in layers.items():
+            p.setPen(QPen(QColor(*tone, round(240 * shade)), self.grain, cap=Qt.PenCapStyle.RoundCap))
             p.drawPoints(points)
         p.end()
         image.setDevicePixelRatio(self.dpr)
