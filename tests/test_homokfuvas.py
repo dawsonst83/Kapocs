@@ -278,8 +278,13 @@ def test_a_szel_elhallgattathato(monkeypatch, tmp):
     monkeypatch.setattr(homokfuvas.tempfile, "mkstemp", _in(tmp))
     made = []
     real = homokfuvas.subprocess.Popen
-    monkeypatch.setattr(homokfuvas.subprocess, "Popen",
-                        lambda cmd, **more: made.append(real(["sleep", "30"], **more)) or made[-1])
+
+    def start(cmd, *args, **more):                              # más háttérszál is indíthat közben programot: azt nem figyeli
+        if list(cmd[:2]) != ["sleep", "30"]:
+            return real(cmd, *args, **more)
+        made.append(real(["sleep", "30"], **more))
+        return made[-1]
+    monkeypatch.setattr(homokfuvas.subprocess, "Popen", start)
     wind = homokfuvas.Szel(.2)
     until = time.monotonic() + 5
     while not made and time.monotonic() < until:
