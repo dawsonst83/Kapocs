@@ -122,6 +122,8 @@ def test_megnyitott_mappa_mellett_pendrive(shared_ctrl, app, monkeypatch, tmp_pa
         app.processEvents()
         return win.stack.currentIndex() == win.files_index
     _no_scan(win, monkeypatch)
+    # az időzítő lekérdezése se írja felül a kitalált meghajtókat a gépbe épp bedugott pendrive-val
+    monkeypatch.setattr(win.external_volumes, "_update", lambda *_a: None)
     monkeypatch.setattr(ablak, "mounted_drives", drives)
     monkeypatch.setattr(ablak, "drive_device", lambda p: "/dev/sdz1" if p == stick else "")
     monkeypatch.setattr(shared_ctrl, "selected_drive_keys", lambda: [])

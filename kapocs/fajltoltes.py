@@ -1,6 +1,6 @@
 """Töltődő felirat a fájlkezelőben: a fájl névsávja annyira telik meg, amennyi már megérkezett belőle.
 
-Forrásai: a Kapocs saját másolása, áthelyezése, tömörítése és kibontása (FileOps), és a saját letöltései.
+A Kapocs saját letöltéseit mutatja; a fájlműveleteknél a homok látszik (porszallas.py).
 Csak akkor dolgozik, amíg valami tart."""
 import os
 import time
@@ -27,16 +27,8 @@ class CaptionFill(QObject):
         super().__init__(page)
         self.page, self.light = page, light
         self.loads = {}
-        self.copying = set()                                 # ezek a FileOps műveletéhez tartoznak
-        self.item = self.archive = None
         self.timer = QTimer(self, interval=40)
         self.timer.timeout.connect(self.step)
-        ops = page.ops
-        ops.sig_stats.connect(self.copied)
-        ops.sig_archive.connect(self.packing)
-        ops.sig_percent.connect(self.packed)
-        ops.sig_arrived.connect(self.arrived)
-        ops.sig_done.connect(self.finished)
         downloads = getattr(page.ctrl, "downloads", None)
         if downloads is not None:
             for item in getattr(downloads, "items", ()):
@@ -58,54 +50,10 @@ class CaptionFill(QObject):
         self._wake()
         return path
 
-    def done(self, path):
-        load = self.loads.get(os.path.normpath(path))
-        if load is not None and load.ended is None:
-            load.want, load.ended = 1.0, time.monotonic()
-            self._wake()
-
     def drop(self, path):
         path = os.path.normpath(path) if path else ""
         if self.loads.pop(path, None) is not None:
             self._repaint([path])
-
-    def copied(self, st):
-        """A másolás állása: az éppen készülő elem, és a célmappa, ha az is látszik."""
-        item = st.get("item")
-        if not item or not st.get("total"):
-            return
-        if self.item and self.item != item:
-            self.done(self.item)
-        self.item = item
-        whole = st["done"] / st["total"]
-        size = st.get("item_total") or 0
-        self.copying.add(self.set(item, (st["done"] - st.get("item_start", 0)) / size if size else whole))
-        if st.get("dest"):
-            self.copying.add(self.set(st["dest"], whole))
-
-    def packing(self, job):
-        """Tömörítés: a készülő archívum; kibontás: az új mappa."""
-        if self.archive:
-            self.done(self.archive)
-        self.archive = (job[2] if job[0] else job[1]) if job else None
-
-    def packed(self, percent):
-        if self.archive and percent >= 0:
-            self.copying.add(self.set(self.archive, percent / 100))
-
-    def arrived(self, paths):
-        for path in paths:
-            self.done(path)
-
-    def finished(self, text):
-        good = text.startswith("✅")
-        for path in self.copying:
-            if good:
-                self.done(path)
-            elif path in self.loads and self.loads[path].ended is None:
-                self.drop(path)                              # megszakadt: nem telik meg
-        self.copying.clear()
-        self.item = self.archive = None
 
     @staticmethod
     def _download_path(item):

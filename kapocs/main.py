@@ -189,6 +189,8 @@ class Controller:
         self.locked = False
         self.pending_texts = []
         self._orig_style = app.style().name()
+        if desktop_area == "szabad":
+            clear_desktop_once(self.settings)
         self._decide_dark()                       # a főablak már a jó színekkel épül fel
         self.apply_look()                         # az ablak előtt: így nem kell mindent kétszer stílusozni
         self.window = MainWindow(self)

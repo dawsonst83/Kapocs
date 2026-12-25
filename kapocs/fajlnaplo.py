@@ -15,7 +15,6 @@ from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPen, QRadialGradient
 
 from . import extra_uveg, felulet
 from .common import DATA_DIR
-from .porszallas import alone
 
 STORE = os.path.join(DATA_DIR, "fajlnyomok.json")
 HALF = 10 * 86400                              # ennyi idő alatt feleződik egy megnyitás súlya
@@ -142,30 +141,17 @@ def paint_cold(q, w, h):
 
 
 class SyncPulse(QObject):
-    """Mi vár, mi érkezik és mi lett kész: a Kapocs saját fájlműveletei és letöltései; a két panel közös."""
+    """Mi vár, mi érkezik és mi lett kész: a Kapocs saját letöltései; a két panel közös."""
     def __init__(self, page, light):
         super().__init__(page)
         self.page, self.light = page, light
-        self.states, self.ready, self.item = {}, {}, ""      # útvonal → állapot; útvonal → a „kész” vége; a készülő elem
+        self.states, self.ready = {}, {}                      # útvonal → állapot; útvonal → a „kész” vége
         self.timer = QTimer(self, interval=66)
         self.timer.timeout.connect(self.step)
-        ops = page.ops
-        for signal in (ops.sig_queue, ops.sig_idle, ops.sig_done):
-            signal.connect(self.refresh)
-        ops.sig_stats.connect(self._copied)
-        ops.sig_arrived.connect(self._landed)
         self.downloads = getattr(page.ctrl, "downloads", None)
         if self.downloads is not None:
             self.downloads.item_changed.connect(self._downloaded)
             self.downloads.removed.connect(self.refresh)
-
-    def _landed(self, paths):
-        if not alone(self.page.ctrl):                        # a porhatás maga mutatja, hogy megérkezett
-            self.arrived(paths)
-
-    def _copied(self, st):
-        self.item = st.get("item") or ""
-        self.refresh()
 
     def _downloaded(self, item):
         path = getattr(item, "path", "") or ""
@@ -189,19 +175,12 @@ class SyncPulse(QObject):
         """Az állapotok újraszámolása; ami változott, az újrarajzolódik."""
         old, new, now = self.states, {}, time.monotonic()
         if self.light.on("fSync"):
-            ops = self.page.ops
             for item in getattr(self.downloads, "items", ()) if self.downloads is not None else ():
                 path = self._part(item)
                 if path and item.state in ("queued", "waiting", "paused", "running"):
                     new[path] = "move" if item.state == "running" else "wait"
-            new.update((os.path.normpath(path), "wait") for path in ops.waiting_paths()[:500])
-            if ops.busy:
-                running = list(ops.sources[:500]) + ([self.item] if self.item else [])
-                new.update((os.path.normpath(path), "move") for path in running)
-            else:
-                self.item = ""
             self.ready = {path: end for path, end in self.ready.items() if end > now}
-            new.update((path, "done") for path in self.ready if new.get(path) != "move" or not ops.busy)
+            new.update((path, "done") for path in self.ready)
         else:
             self.ready.clear()
         self.states = new

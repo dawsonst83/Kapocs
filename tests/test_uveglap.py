@@ -7,7 +7,9 @@ def test_a_vege_es_a_hiba_latszik(app):
     from kapocs.atvitel import TransferPanel
     p = TransferPanel()
     p.update_stats(dict(STATS, done=500))
-    p._open_now()
+    p._appear()
+    assert p.isHidden()                       # magától nem nyílik meg
+    p.to_front()
     assert p.slider.value == 50 and p.eta.isHidden() and p.left_note.text() == "van hátra"
     assert p.item.text() == "x.mkv" and not p.item.isHidden()
     p._pause_clicked()

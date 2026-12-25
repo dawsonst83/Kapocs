@@ -193,10 +193,9 @@ def test_masolas_es_tores_uvegenek_atlatszosaga(shared_ctrl, app):
         form.pane_clear.setValue(100)
         assert form.ink_sample.pixmap().toImage() != before
         assert uveglap.pane_clear() == 0                         # a Mentésig csak a minta változik
-        form._try_transfer(False)
+        form.copy_try.click()
         assert uveglap.pane_clear() == 100                       # a kipróbáláskor már látszik
-        panel = form._demo_panel
-        assert panel.grab().toImage().pixelColor(2, 2).alpha() < 60
+        assert shared_ctrl.window.files_page.transfer.grab().toImage().pixelColor(2, 2).alpha() < 60
         form._end_demo()
         assert uveglap.pane_clear() == 0
         form.accept()

@@ -43,6 +43,13 @@ def app():
 
 
 @pytest.fixture
+def socket_dir():
+    # A pytest a teszt nevét is beleteszi az útvonalba, ami túl hosszú lehet az AF_UNIX számára; a TMPDIR is lehet hosszú.
+    with tempfile.TemporaryDirectory(prefix="ipc-", dir="/tmp") as directory:
+        yield directory
+
+
+@pytest.fixture
 def tmp(tmp_path):
     return str(tmp_path)
 

@@ -3,7 +3,7 @@ import json
 import os
 from pathlib import Path
 
-from . import felulet
+from . import felulet, rejtett
 from PyQt6.QtCore import QObject, Qt, QEvent, QVariantAnimation, QEasingCurve, QRectF
 from PyQt6.QtGui import QCursor, QPainter, QColor, QPen, QRadialGradient, QShortcut, QKeySequence
 from PyQt6.QtWidgets import QDialogButtonBox, QTreeView, QGraphicsEffect, QToolButton, QComboBox, QAbstractSpinBox
@@ -571,12 +571,13 @@ class Extras(QObject):
                              if i.state == "done" and i.path else w.select(w.downloads_index)))
         folder = w.files_page.current() or save_dir()
         excluded = getattr(getattr(w.files_page, "model", None), "excluded", ())
+        listed = rejtett.names(folder)
         try:
             with os.scandir(folder) as entries:
                 for entry in entries:
                     if os.path.splitext(entry.name)[1].casefold() in excluded and not entry.is_dir():
                         continue
-                    if not entry.name.startswith("."):
+                    if not entry.name.startswith(".") and entry.name not in listed:
                         rows.append(("Fájlok · " + entry.name, lambda p=entry.path: self.show_file(p)))
                     if len(rows) >= 5000:
                         break

@@ -14,13 +14,14 @@ import subprocess
 from PyQt6 import sip
 from PyQt6.QtCore import QElapsedTimer, QObject, QRectF, QSize, QSocketNotifier, Qt, QTimer, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QColor, QGuiApplication, QImageReader, QLinearGradient, QPainter, QPixmap
-from PyQt6.QtWidgets import QWidget
+from PyQt6.QtWidgets import QApplication, QWidget
 
 from . import homokfuvas
 
 FRAMES = 30                                    # lassú mozgáshoz ennyi kocka másodpercenként bőven elég
 FADE = 2.0                                     # ennyi mp alatt tűnik elő az ablakok fölött
 MOVE = 5                                       # ennyi képpontnál kisebb rezdülés (meglökött asztal) nem állítja le
+DEAF = 300                                     # ennyi ms-on belül az ablaknak is éreznie kell, hogy hozzányúltak a géphez
 DEFAULTS = {"on": False, "after": 3, "length": 5}                      # percben
 RANGES = {"after": (1, 120), "length": (1, 30)}
 
@@ -317,6 +318,7 @@ class Fedo(QWidget):
         self.clock.start()
         self.still = QElapsedTimer()
         self.still.start()
+        self.felt = QElapsedTimer()                          # az utolsó egérmozdulat, amit ez az ablak megkapott
         self.setGeometry(screen.geometry())
         self.setScreen(screen)
         self.layered = False
@@ -350,6 +352,7 @@ class Fedo(QWidget):
         if self.origin is None or self.clock.elapsed() < self.grace or self.still.elapsed() > 2000:
             self.origin = at                                 # az ablak megjelenése és a rezdülés nem számít
         self.still.restart()
+        self.felt.start()
         if (at - self.origin).manhattanLength() > MOVE:
             self.woken.emit()
 
@@ -384,6 +387,8 @@ class Kepernyovedo(QObject):
         self.idle.resumed.connect(self._resumed)
         self.retry = QTimer(self, singleShot=True)
         self.retry.timeout.connect(self._try)
+        self.deaf = QTimer(self, singleShot=True, interval=DEAF)
+        self.deaf.timeout.connect(self._unfelt)
         self.timer = QTimer(self, interval=1000 // FRAMES)
         self.timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.timer.timeout.connect(self._tick)
@@ -408,7 +413,21 @@ class Kepernyovedo(QObject):
     def _resumed(self):
         self.waiting = False
         self.retry.stop()
-        if self.windows and not self.windows[0].layered:     # a rétegként kitett ablak maga látja az egeret
+        if not self.windows:
+            return
+        if not self.windows[0].layered or self._blocked():
+            self.stop()
+        elif self.idle.input:                                # a rétegként kitett ablak maga látja az egeret, ha megkapja
+            self.deaf.start()
+
+    @staticmethod
+    def _blocked():
+        """Nyitva van-e a Kapocs egy kérdése: olyankor a Qt a képernyővédőtől is elveszi az egeret és a billentyűket."""
+        return QApplication.activeModalWidget() is not None
+
+    def _unfelt(self):
+        """Hozzányúltak a géphez, de egyik ablak sem kapta meg: magától soha nem tűnne el."""
+        if not any(shade.felt.isValid() and shade.felt.elapsed() < 1000 for shade in self.windows):
             self.stop()
 
     def _try(self):
@@ -465,6 +484,9 @@ class Kepernyovedo(QObject):
             self.stop()
 
     def _tick(self):
+        if not self.waiting and self._blocked():             # itt van valaki, és közben ugrott fel egy kérdés
+            self.stop()
+            return
         seconds = self.clock.elapsed() / 1000
         phase = seconds / self.length
         turn = int(phase)
@@ -486,6 +508,7 @@ class Kepernyovedo(QObject):
         if not windows:
             return
         self.timer.stop()
+        self.deaf.stop()
         for shade in windows:                                # előbb a kép tűnjön el, a többi ráér
             shade.blockSignals(True)
             shade.hide()

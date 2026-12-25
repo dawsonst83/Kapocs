@@ -138,31 +138,34 @@ def test_atnevezes_utan_latszik(lab, monkeypatch):  # noqa: F811
     assert os.path.exists(lab.path("jegyzet.txt")) and not page.traces.names    # visszavonva nincs mit mutatni
 
 
-def test_szinkronpulzus(lab, folders, monkeypatch):  # noqa: F811
-    page, sync, ops = lab.page, lab.page.sync, lab.page.ops  # noqa: F811
-    monkeypatch.setattr("kapocs.fajlnaplo.alone", lambda _ctrl: False)          # kikapcsolt porhatásnál jelez a végén
+@pytest.mark.parametrize("dust", [True, False])
+def test_fajlmuveletnel_nincs_regi_hatas(lab, folders, shared_ctrl, monkeypatch, dust):  # noqa: F811
+    """Másolás, várakozás és csomagolás közben sem gyűrű, sem megtelő névsáv: kikapcsolt porhatásnál sem jön vissza."""
+    page, sync, ops, fill = lab.page, lab.page.sync, lab.page.ops, lab.page.fill  # noqa: F811
+    shared_ctrl.settings.setValue("opt/move_dust", dust)
     move(page, None)
-    plain, gate = lab("fSync"), threading.Event()
-    assert not sync.states and not sync.timer.isActive()
+    plain, gate, percents = lab("fSync", "fLoad"), threading.Event(), []
     real = ops._copy_file
     monkeypatch.setattr(ops, "_copy_file", lambda *a: gate.wait(10) and real(*a))
-    first, second, name = lab.path("adat.bin"), lab.path("jegyzet.txt"), "adat.bin"
-    ops.run([first], folders.right, False)
-    ops.run([second], os.path.join(folders.right, "Mentés"), False)
-    assert wait(lambda: sync.states.get(first) == "move" and sync.states.get(second) == "wait")
-    busy = picture(page)
-    shot(page, "72_szinkron")
-    assert changed(plain, busy, lab.cell(name)) and changed(plain, busy, lab.cell("jegyzet.txt"))
-    assert not changed(plain, busy, lab.cell("Projekt"))
-    gate.set()
-    done = os.path.join(folders.right, name)
-    assert wait(lambda: sync.states.get(done) == "done" and first not in sync.states)
-    page.go(folders.right)
-    assert wait(lambda: page.model.index(done).isValid())
-    QTest.qWait(150)
-    shot(page, "73_szinkron_kesz")
-    assert wait(lambda: not ops.busy and not sync.states and not sync.timer.isActive())
-    assert ops.sources == [] and ops.waiting_paths() == []
+    ops.sig_percent.connect(percents.append)
+    try:
+        ops.run([lab.path("adat.bin")], folders.right, False)
+        ops.run([lab.path("jegyzet.txt")], os.path.join(folders.right, "Mentés"), False)
+        assert wait(lambda: ops.busy and ops.queued)
+        QTest.qWait(200)
+        assert not sync.states and not sync.timer.isActive() and not fill.loads
+        busy = picture(page)
+        assert not any(changed(plain, busy, lab.cell(name)) for name in ("adat.bin", "jegyzet.txt", "Projekt"))
+        gate.set()
+        assert wait(lambda: not ops.busy)
+        percents.clear()
+        ops.compress([lab.path("adat.bin")], lab.path("csomag.zip"), "zip")
+        assert wait(lambda: percents and not ops.busy and os.path.exists(lab.path("csomag.zip")))
+        assert not sync.states and not fill.loads
+    finally:
+        gate.set()
+        ops.sig_percent.disconnect(percents.append)
+        shared_ctrl.settings.remove("opt/move_dust")
 
 
 def test_szinkron_letoltesbol(lab):  # noqa: F811
@@ -190,9 +193,9 @@ def test_szinkron_letoltesbol(lab):  # noqa: F811
 
 
 def test_minden_hatas_egyutt(lab):  # noqa: F811
-    """Mind a 63 hatás bekapcsolva: hiba nélkül rajzol, és gyors marad."""
+    """Mind a 61 hatás bekapcsolva: hiba nélkül rajzol, és gyors marad."""
     page, html = lab.page, extra_uveg.PAGE.read_text(encoding="utf-8")  # noqa: F811
-    assert len(extra_uveg.LIVE) == len(set(extra_uveg.LIVE)) == 63 and all(f'id="{key}"' in html for key in extra_uveg.LIVE)
+    assert len(extra_uveg.LIVE) == len(set(extra_uveg.LIVE)) == 61 and all(f'id="{key}"' in html for key in extra_uveg.LIVE)
     for n in range(160):
         with open(lab.path(f"fájl {n:03}.{('pdf', 'txt', 'mp3', 'zip')[n % 4]}"), "wb") as f:
             f.write(b"x" * n * 900)

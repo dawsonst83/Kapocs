@@ -242,31 +242,43 @@ def test_masolas_fule_es_hatterbe_tetele(ctrl_home, monkeypatch):
     assert tab.isHidden()
     panel.update_stats(_atvitel())
     assert tab.isHidden() and not panel.isVisible()          # fél másodpercnél rövidebbnél semmi sem villan
-    panel._open_now()
-    assert panel.isVisible() and tab.isVisible() and tab.isChecked() and tab.text() == "Másolás 40%"
+    panel._appear()                                          # hosszabbnál a füle látszik, az ablak nem ugrik fel
+    assert not panel.isVisible() and tab.isVisible() and not tab.isChecked() and tab.text() == "Másolás 40%"
+    assert not panel.strip.isHidden() and "40%" in panel.strip_text.text() and "9 mp van hátra" in panel.strip_text.text()
+    panel.finish("✅ Másolás kész (4 elem).")                 # értesítés sem kell róla: a homok mutatja
+    assert tab.isHidden() and not panel.isVisible() and not told
+    panel.update_stats(_atvitel())
+    panel._appear()
+    tab.click()
+    assert panel.isVisible() and tab.isChecked()
     panel.close()                                            # az X nem szakítja meg
     assert panel.active and not cancelled and tab.isVisible() and not tab.isChecked()
     panel.update_stats(_atvitel(60))
     assert not panel.isVisible() and tab.text() == "Másolás 60%"
     tab.click()
     assert panel.isVisible() and tab.isChecked()
-    panel.to_background()
+    panel.back_btn.click()
     panel.finish("✅ Másolás kész (4 elem).")
     assert tab.isHidden() and told == ["✅ Másolás kész (4 elem)."]
+    panel.update_stats(_atvitel())
+    panel._appear()
+    panel.finish("⚠ Másolás: 1 elem nem sikerült.")           # a hiba csukott ablaknál sem vész el
+    assert not panel.isVisible() and told[1:] == ["⚠ Másolás: 1 elem nem sikerült."]
 
 
 def test_masolas_hiba_nyitva_marad_es_zarolva_nem_latszik(ctrl_home, monkeypatch):
     home, app = ctrl_home
     panel = home.ctrl.window.files_page.transfer
     panel.update_stats(_atvitel(move=True))
-    panel._open_now()
+    panel._appear()
+    panel.to_front()
     panel.finish("⚠ Áthelyezés: 1 elem nem sikerült.")
     assert panel.isVisible() and not panel._hider.isActive() and panel.cancel_btn.text() == "Bezárás"
     panel.cancel_btn.click()
     assert not panel.isVisible() and home.ctrl.window.transfer_tab.isHidden()
     monkeypatch.setattr(home.ctrl, "locked", True)           # a fájlnevek zárolva nem látszhatnak
     panel.update_stats(_atvitel())
-    panel._open_now()
+    panel._appear()
     assert panel.active and not panel.isVisible()
     panel.to_front()
     assert not panel.isVisible()
@@ -414,7 +426,8 @@ def test_masolasi_sor_az_ablakban_es_az_ftp_oldalon(ctrl_home):
     w = home.ctrl.window
     panel, tab = w.ftp_page.transfer_panel, w.ftp_transfer_tab
     panel.update_stats(_atvitel())
-    panel._open_now()
+    panel._appear()
+    panel.to_front()
     panel.set_queue(2)
     assert panel.queue_row.isVisible() and "2 művelet" in panel.queue_text.text() and "2 művelet" in tab.toolTip()
     assert tab.isVisible() and w.transfer_tab.isHidden()

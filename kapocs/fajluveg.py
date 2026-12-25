@@ -17,7 +17,6 @@ from .common import human_size, icon_style
 from .fajlanyag import GlassMaterial, survey
 from .fajlmozgas import GlassMotion
 from .fajlnaplo import paint_cold, paint_heat
-from .porszallas import alone
 
 DAY = 86400
 GHOST = 9.0                                    # az üveg-emlékezet ennyi másodperc alatt halványul el
@@ -88,7 +87,7 @@ class GlassDetails(QObject):
     """Egy panel ikonnézetének üveghatásai."""
     ready = pyqtSignal(str, tuple)
 
-    def __init__(self, page, light, ops):
+    def __init__(self, page, light):
         super().__init__(page)
         self.page, self.light, self.view = page, light, page.icons
         self.infos, self.inside, self.asked = {}, {}, set()
@@ -97,8 +96,6 @@ class GlassDetails(QObject):
         self.xray = False
         self.thaws = {}                                      # felolvasztott elemek: útvonal → (hely, idő)
         self.visited = None                                  # az imént elhagyott almappa: (útvonal, idő)
-        self.lost, self.moved, self.ghosts = [], {}, []
-        self.cells = {}                                      # a kirajzolt elemek helye és ikonja, a szellemképhez
         self.shapes = {}
         self.sky, self.sky_key, self.star = None, None, None
         self.material = GlassMaterial(self)
@@ -110,8 +107,6 @@ class GlassDetails(QObject):
         model = page.model
         for signal in (model.dataChanged, model.rowsInserted, model.rowsRemoved, model.modelReset, model.layoutChanged):
             signal.connect(self._forget)
-        model.rowsAboutToBeRemoved.connect(self._leaving)
-        ops.sig_arrived.connect(self.arrived)
         self.view.clicked.connect(self.clicked)
         self.view.selectionModel().selectionChanged.connect(self._selected)
         self.view.verticalScrollBar().valueChanged.connect(self.motion.scrolled)
@@ -144,9 +139,6 @@ class GlassDetails(QObject):
         self.over, self.xray = "", False
         self.peeks.clear()
         self.thaws.clear()
-        self.lost.clear()
-        self.cells.clear()
-        self.ghosts.clear()
         self.inside.clear()
         self.asked.clear()
         self.visited = None
@@ -219,8 +211,6 @@ class GlassDetails(QObject):
             self.motion.released(event.position().toPoint())
         elif kind == QEvent.Type.MouseButtonDblClick and event.button() == Qt.MouseButton.LeftButton:
             self.motion.crack(event.position().toPoint())
-        elif kind == QEvent.Type.Resize:
-            self.ghosts.clear()                              # az elrendezés megváltozott, a régi hely már nem igaz
         return False
 
     def set_xray(self, on):
@@ -257,61 +247,6 @@ class GlassDetails(QObject):
     def _selected(self, *_):
         if self.on("fJoin"):                                 # a szomszéd felirata is változik
             self.view.viewport().update()
-
-    # --- üveg-emlékezet
-    def _leaving(self, parent, first, last):
-        """Az eltűnő elemek helye. Hogy áthelyezés volt-e, a művelet végén derül ki."""
-        if (not self.on("fGhost") or icon_style() != "liquid" or not self.view.isVisible()
-                or parent != self.view.rootIndex() or self.page.main.search.text()):
-            return
-        now, shift = time.monotonic(), self.view.verticalScrollBar().value()
-        port = self.view.viewport().rect()
-        for row in range(first, min(last + 1, first + 600)):
-            name = self.page.model.fileName(self.page.model.index(row, 0, parent))
-            rect, icon = self.cells.pop(name, (QRect(), None))      # a nézet ilyenkor már nem tudja a helyét
-            if icon is not None and rect.translated(0, -shift).intersects(port):
-                self.lost.append((name, icon, rect, now))
-        self._match(now)
-
-    def arrived(self, paths):
-        now = time.monotonic()
-        if self.on("fGhost") and not alone(self.page.ctrl):
-            self.moved.update((os.path.basename(path), now) for path in paths[:200]
-                              if os.path.dirname(path) != self.folder)
-            self._match(now)
-
-    def _match(self, now):
-        self.moved = {name: when for name, when in self.moved.items() if now - when < 10}
-        left = []
-        for name, icon, rect, when in self.lost:
-            if name in self.moved:
-                self.ghosts.append((icon, rect, now))
-            elif now - when < 10:
-                left.append((name, icon, rect, when))
-        self.lost = left[-120:]
-        self.ghosts = self.ghosts[-60:]
-        if self.ghosts:
-            self.wake()
-
-    def paint_ghosts(self, view):
-        """Az elmozdított fájlok szellemképe, minden ikon mögött."""
-        if not self.ghosts:
-            return
-        now, shift = time.monotonic(), view.verticalScrollBar().value()
-        p = QPainter(view.viewport())
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        for icon, rect, start in self.ghosts:
-            k = max(0.0, 1 - (now - start) / GHOST)
-            cell = rect.translated(0, -shift)
-            side = view.iconSize().width()
-            box = QRect(0, 0, side, side)
-            box.moveCenter(cell.center())
-            box.moveTop(cell.top() + 6)
-            p.setOpacity(.3 * k)
-            icon.paint(p, box)
-            p.setOpacity(k)
-            self._ring(p, QRectF(cell).adjusted(4, 3, -4, -3), .5)
-        p.end()
 
     @staticmethod
     def _ring(p, rect, power):
@@ -354,12 +289,9 @@ class GlassDetails(QObject):
             self._repaint(self.visited[0])
             if now - self.visited[1] >= GHOST:
                 self.visited = None
-        if self.ghosts:
-            self.ghosts = [ghost for ghost in self.ghosts if now - ghost[2] < GHOST]
-            self.view.viewport().update()
         fast, drift = self.material.step(now, gone)
         drift = self.motion.step_float(now, gone) or drift
-        moving, slow = self.motion.step(now, gone) or moving or fast, bool(self.visited or self.ghosts or drift)
+        moving, slow = self.motion.step(now, gone) or moving or fast, bool(self.visited or drift)
         if not moving and not slow:
             self.timer.stop()
         else:
@@ -385,11 +317,6 @@ class GlassDetails(QObject):
     def begin(self, p, option, index, box, media) -> QRect:
         """Az ikon előtt: ami mögé kerül. Az ikon helyét adja vissza."""
         info, cell = self.info(index), QRectF(option.rect)
-        if self.on("fGhost"):
-            if len(self.cells) > 2000:
-                self.cells.clear()
-            self.cells[os.path.basename(info.path)] = (
-                option.rect.translated(0, self.view.verticalScrollBar().value()), QIcon(option.icon))
         query = self.query()
         if query:
             if query in (index.data() or "").casefold():

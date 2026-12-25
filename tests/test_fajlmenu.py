@@ -3,7 +3,7 @@ import os
 
 
 def test_tomorites_a_tulajdonsagok_elott(shared_ctrl, app, tmp, monkeypatch):
-    from types import SimpleNamespace as N
+    from kapocs.meghajtok import Drive
     from PyQt6.QtTest import QTest
     from kapocs import fajlkezelo
     page, w = shared_ctrl.window.files_page, shared_ctrl.window
@@ -18,7 +18,7 @@ def test_tomorites_a_tulajdonsagok_elott(shared_ctrl, app, tmp, monkeypatch):
     monkeypatch.setattr(fajlkezelo, "QMenu", Menu)
     old, index = page.drive, w.stack.currentIndex()
     try:
-        page.open_drive(N(key=tmp, label="T", path=tmp, network="", usable=True, online=True))
+        page.open_drive(Drive(tmp, tmp, "T"))
         w.stack.setCurrentWidget(page)
         w.show()
         for name in ("a.zip", "b.txt"):

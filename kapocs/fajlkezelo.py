@@ -21,6 +21,7 @@ from .almappa_kereso import SubfolderResults  # noqa: E402
 from .gorgetheto_menu import ScrollMenu  # noqa: E402
 from PyQt6.QtCore import QPointF, QRect, QVariantAnimation as _QVA, QEasingCurve as _QEC, QDir as _QDir  # noqa: E402
 from .meghajtok import *  # noqa: F401,F403
+from . import rejtett  # noqa: E402
 from .tulajdonsagok import PropertiesDialog, hidden_types, _desktop_dirs, _default_desktop_id  # noqa: E402
 from .archivum import *  # noqa: F401,F403
 from .elokep import ThumbLoader, kind_of, video_tool_missing  # noqa: F401
@@ -137,14 +138,14 @@ class IconNameDelegate(QStyledItemDelegate):
             if self.glass is not None:
                 painter.setRenderHint(QPainter.RenderHint.Antialiasing)
                 box = self.glass.begin(painter, opt, index, box, media)
+            moving = getattr(self.parent(), "growing", frozenset()) | getattr(self.parent(), "leaving", frozenset())
+            full = painter.opacity()                         # röntgennézetben már eleve halványabb
+            if moving and index.model().filePath(index) in moving:      # épp másolódik: a homok építi fel vagy bontja le
+                painter.setOpacity(.3 * full)
             if media:
                 painter.drawPixmap(box, opt.icon.pixmap(256, 160))
+                painter.setOpacity(full)
             else:
-                growing = getattr(self.parent(), "growing", None)
-                faint = growing and index.model().filePath(index) in growing      # még másolódik, a végén áll össze
-                full = painter.opacity()                     # röntgennézetben már eleve halványabb
-                if faint:
-                    painter.setOpacity(.3 * full)
                 opt.icon.paint(painter, box, Qt.AlignmentFlag.AlignCenter, mode)
                 painter.setOpacity(full)
                 if self.under is not None:
@@ -263,7 +264,6 @@ class FileOps(QObject):
     sig_undo = pyqtSignal(list)
     sig_launch = pyqtSignal(list, str, bool)           # másolás vagy áthelyezés indul: források, célmappa, áthelyezés-e
     sig_placed = pyqtSignal(list, bool)                # [(forrás, új hely)], áthelyezés-e; be- és kicsomagoláskor a forrás üres
-    sig_arrived = pyqtSignal(list)                     # az elkészült elemek útvonala a célban
     track_undo = False
     sig_progress = pyqtSignal(str)
     sig_percent = pyqtSignal(int)      # 0–100: a folyamatjelző értéke; -1: nincs (elrejtés)
@@ -318,10 +318,6 @@ class FileOps(QObject):
     @property
     def queued(self) -> int:
         return len(self._queue)
-
-    def waiting_paths(self) -> list:
-        """A sorban álló másolások és áthelyezések forrásai."""
-        return [path for target, args in list(self._queue) if target == self._work for path in args[0]]
 
     def clear_queue(self):
         """A várakozók törlése; a most futó művelet folytatódik."""
@@ -460,7 +456,8 @@ class FileOps(QObject):
                 self._emit(self.sig_percent, 0)
                 dest = unique_path(folder, archive_stem(a)) if own_folder else folder
                 try:
-                    self._emit(self.sig_archive, (True, a, dest, own_folder))
+                    # helyben kibontásnál az addigi nevek is kellenek: abból látszik, mi az új (porszallas.py)
+                    self._emit(self.sig_archive, (True, a, dest, own_folder, () if own_folder else names()))
                     extract_archive(a, dest, password, prog)
                 except PasswordNeeded:
                     self._emit(self.sig_archive, ())
@@ -636,7 +633,7 @@ class FileOps(QObject):
         self._emit(self.sig_cancellable, bool(self._total))
         if self._total:
             self._emit(self.sig_percent, 0)
-        reversible, arrived, placed = [], [], []
+        reversible, placed = [], []
         for n, (src_n, rename) in enumerate(jobs, 1):
             if self._cancel.is_set():
                 cancelled = True
@@ -653,7 +650,7 @@ class FileOps(QObject):
                 target = lettered_path(dest, name, os.path.isdir(src_n) and not os.path.islink(src_n))
             elif not overwrite:
                 target = unique_path(dest, name)
-            if self._job:                                     # a készülő elem saját állásához (fajltoltes.py)
+            if self._job:                                     # a készülő elem a homokhatáshoz (porszallas.py)
                 self._job.update(item=target, item_start=self._done_b, item_total=sizes[n - 1])
             try:
                 if overwrite:
@@ -681,7 +678,6 @@ class FileOps(QObject):
                     self._copy_file(src_n, target, verb)
                     if move:
                         os.remove(src_n)
-                arrived.append(target)
                 placed.append((src_n, target))
                 if self.track_undo and not overwrite:
                     reversible.append(fajleszkozok.record("move" if move else "copy", src_n, target))
@@ -697,8 +693,6 @@ class FileOps(QObject):
             self._emit(self.sig_undo, reversible)
         if placed:
             self._emit(self.sig_placed, placed, bool(move))
-        if arrived:
-            self._emit(self.sig_arrived, arrived)
         if cancelled:
             self._emit(self.sig_done, f"⛔ {verb} megszakítva – a félkész fájl törölve, az eredeti megmaradt.")
         else:
@@ -726,43 +720,73 @@ def filter_names(model, views, filters):
     model.setNameFilters(filters)
 
 
-class FileTypeFilter(QSortFilterProxyModel):
-    """Közös kiterjesztésszűrő az ikon- és listanézethez."""
+class ListedFilter(QSortFilterProxyModel):
+    """Fájlmodell, ami elhagyja a rejtettnek jelölt elemeket (rejtett.py). A megnyitott mappa és a szülői akkor is
+    benne vannak, ha rejtettek: különben a nézetnek nem volna gyökere."""
 
-    def __init__(self, parent=None):
+    def __init__(self, source, parent=None):
         super().__init__(parent)
-        self.excluded = frozenset()
-        source = HuFileModel(self)
+        self.show_listed, self.open, self.lists = False, frozenset(), {}
+        self.way = frozenset()                               # a megnyitott mappához vezető rejtett mappák
+        self.later = QTimer(self, singleShot=True, interval=0)
+        self.later.timeout.connect(self._left)
         self.setSourceModel(source)
-        self.directoryLoaded = source.directoryLoaded
-        self.rootPath = source.rootPath
-        self.setReadOnly = source.setReadOnly
-        self.setNameFilterDisables = source.setNameFilterDisables
-        self.setNameFilters = source.setNameFilters
-        self.release = source.release
-        self.setFilter = source.setFilter
-        self.set_thumbs = source.set_thumbs
+        self.setFilter, self.rootPath = source.setFilter, source.rootPath
 
-    @property
-    def thumbs(self):
-        return getattr(self.sourceModel(), "thumbs", None)
-
-    def set_excluded(self, extensions):
-        if self.excluded != extensions:
-            self.excluded = extensions
-            self.invalidateFilter()
+    def listed(self, source, row, parent) -> bool:
+        if self.show_listed:
+            return False
+        folder = source.filePath(parent)
+        if folder not in self.lists:                         # szűrésenként egyszer olvassa be
+            self.lists[folder] = rejtett.names(folder) if folder else frozenset()
+        if not self.lists[folder]:
+            return False
+        path = source.filePath(source.index(row, 0, parent))
+        return os.path.basename(path) in self.lists[folder] and path not in self.open
 
     def filterAcceptsRow(self, row, parent):
-        if not self.excluded:
-            return True
-        source = self.sourceModel()
-        idx = source.index(row, 0, parent)
-        return source.isDir(idx) or os.path.splitext(source.fileName(idx))[1].casefold() not in self.excluded
+        return not self.listed(self.sourceModel(), row, parent)
 
-    def sort(self, column, order=Qt.SortOrder.AscendingOrder):
-        self.sourceModel().sort(column, order)
+    def refilter(self):
+        self.lists.clear()
+        self.invalidateFilter()
+
+    def set_show_listed(self, on):
+        self.show_listed = on
+        self.refilter()
+
+    def enter(self, path):
+        """path nyílik meg: ha rejtett, vagy a szülője az, mostantól a modellben van. Az elhagyott rejtett mappa csak
+        a nézetek átváltása után tűnik el."""
+        path = os.path.normpath(path)
+        way = {path}
+        while os.path.dirname(path) != path:
+            path = os.path.dirname(path)
+            way.add(path)
+        # Csak az ide vezető út listáit nézi meg: egy elhagyott, nem válaszoló hálózati mappa megakasztaná.
+        changed = any(p in self.lists and self.lists[p] != rejtett.names(p) for p in way)
+        way = frozenset(p for p in way if rejtett.hidden(p))
+        if way - self.open:
+            self.open |= way
+            self.refilter()
+        elif changed:
+            self.refilter()                                  # közben máshol (például a Dolphinban) változott a lista
+        self.way = way
+        if way != self.open:
+            self.later.start()
+
+    def _left(self):
+        way = self.way
+        if way != self.open and all(p in way or not self._shown(p) for p in self.open):
+            self.open = way
+            self.refilter()
+
+    def _shown(self, path) -> bool:
+        root = os.path.normpath(self.rootPath() or "/")
+        return root == path or root.startswith(path + os.sep)
 
     def setRootPath(self, path):
+        self.enter(path)
         return self.mapFromSource(self.sourceModel().setRootPath(path))
 
     def index(self, *args):
@@ -775,6 +799,43 @@ class FileTypeFilter(QSortFilterProxyModel):
 
     def filePath(self, idx):
         return self.sourceModel().filePath(self.mapToSource(idx))
+
+
+class FileTypeFilter(ListedFilter):
+    """Közös kiterjesztésszűrő az ikon- és listanézethez."""
+
+    def __init__(self, parent=None):
+        source = HuFileModel()
+        super().__init__(source, parent)
+        source.setParent(self)
+        self.excluded = frozenset()
+        self.directoryLoaded = source.directoryLoaded
+        self.setReadOnly = source.setReadOnly
+        self.setNameFilterDisables = source.setNameFilterDisables
+        self.setNameFilters = source.setNameFilters
+        self.release = source.release
+        self.set_thumbs = source.set_thumbs
+
+    @property
+    def thumbs(self):
+        return getattr(self.sourceModel(), "thumbs", None)
+
+    def set_excluded(self, extensions):
+        if self.excluded != extensions:
+            self.excluded = extensions
+            self.invalidateFilter()
+
+    def filterAcceptsRow(self, row, parent):
+        source = self.sourceModel()
+        if self.listed(source, row, parent):
+            return False
+        if not self.excluded:
+            return True
+        idx = source.index(row, 0, parent)
+        return source.isDir(idx) or os.path.splitext(source.fileName(idx))[1].casefold() not in self.excluded
+
+    def sort(self, column, order=Qt.SortOrder.AscendingOrder):
+        self.sourceModel().sort(column, order)
 
 
 class HuFileModel(QFileSystemModel):
@@ -902,7 +963,7 @@ class FolderTreePanel(QFrame):
         self.handle = _TreeHandle(self)
         self.handle.setFixedWidth(self.NARROW)
         h.addWidget(self.handle)
-        self.dmodel = QFileSystemModel(self)
+        self.dmodel = ListedFilter(QFileSystemModel(self), self)
         self.dmodel.setFilter(_QDir.Filter.AllDirs | _QDir.Filter.NoDotAndDotDot)
         self.tree = QTreeView(self)
         self.tree.setModel(self.dmodel)
@@ -1133,9 +1194,11 @@ class FolderTreePanel(QFrame):
     def set_hidden(self, on):
         f = _QDir.Filter.AllDirs | _QDir.Filter.NoDotAndDotDot
         self.dmodel.setFilter(f | _QDir.Filter.Hidden if on else f)
+        self.dmodel.set_show_listed(on)
 
     def sync(self, path):
         """Az aktuális mappa kijelölése a fában (a szülők kinyílnak)."""
+        self.dmodel.enter(path)
         idx = self.dmodel.index(path)
         if idx.isValid():
             self.tree.setCurrentIndex(idx)
@@ -1581,12 +1644,11 @@ class FilesPage(QWidget):
         self.bar.setFormat("%p%")
         self.bar.hide()
 
-        # kis felugró ablak; a fő oldalon csak a háttérbe tett művelet vékony sávja látszik
+        # magától nem nyílik meg: a fő oldalon csak a futó művelet vékony sávja látszik
         if main is not None:
             self.transfer = main.transfer
         else:
-            self.transfer = TransferPanel(self, may_show=lambda: not getattr(self.ctrl, "locked", False),
-                                          use_strip=not getattr(self.ctrl, "desktop_area", None))
+            self.transfer = TransferPanel(self, may_show=lambda: not getattr(self.ctrl, "locked", False))
             self.transfer.finished_hidden.connect(lambda text: self.ctrl.notify("Fájlkezelő", text))
             self.transfer.bind(self.ops)
             self.ops.sig_queue.connect(self._queue_changed)
@@ -1622,7 +1684,7 @@ class FilesPage(QWidget):
         self.sync = main.sync if main else SyncPulse(self, self.light)
         self.icons.itemDelegate().fill = self.tree.fill = self.fill
         self.layers = self.icons.itemDelegate().layers = VersionLayers(self, self.light)
-        self.glass = GlassDetails(self, self.light, self.ops)
+        self.glass = GlassDetails(self, self.light)
         self.icons.glass = self.icons.itemDelegate().glass = self.glass
         self.fan = main.fan if main else FolderFan(self, self.light)
         self.wheel_fan = WheelFan(self, self.fan)
@@ -1630,7 +1692,6 @@ class FilesPage(QWidget):
         self.lens_watch = LensWatch(self, self.lens)
         if main is None:
             self.dust = Porhid(self)
-            self.ops.sig_arrived.connect(self.fx.arrived)
 
         def key(keys, fn):
             for k in keys:
@@ -2253,6 +2314,7 @@ class FilesPage(QWidget):
             flt |= F.Hidden
         self.model.set_excluded(frozenset() if self.b_hidden.isChecked() else hidden_types(self.ctrl.settings))
         self.model.setFilter(flt)
+        self.model.set_show_listed(self.b_hidden.isChecked())
         if hasattr(self, "ftree"):
             self.ftree.set_hidden(self.b_hidden.isChecked())
 
@@ -2624,6 +2686,13 @@ class FilesPage(QWidget):
             return
         self.tools.remember([fajleszkozok.record("rename", old, new)])
         self.traces.renamed([(old, new)])
+        if rejtett.hidden(old):                              # a rejtett mappa új néven is rejtett marad
+            try:
+                rejtett.mark(new, True)
+                rejtett.mark(old, False)
+            except OSError as e:
+                self._set_status(f"⚠ Az új néven nem sikerült elrejteni: {e.strerror or e}")
+            self._apply_hidden()
         self.thumb_loader.forget(old)
         self.thumb_loader.forget(new)
 
@@ -2704,11 +2773,9 @@ class FilesPage(QWidget):
 
     def _glass(self, paths):
         """A törlés előtt: a törlendők mérete és képe a törlési hatáshoz."""
-        self.fx.scenes.prepare_cut(self, paths)
         return list_break(self.ctrl, self.icons if self.icons.isVisible() else self.tree, paths)
 
     def _break(self, glass, trash=False):
-        self.fx.scenes.cut()
         if not trash:                                        # ami a Kukába kerül, az nem semmisül meg
             glass.play(self.ctrl.opt("glass_break_sound", True))
 
@@ -2944,11 +3011,11 @@ class FilesPage(QWidget):
             menu.addSeparator()
 
             show_hidden = self.b_hidden.isChecked() if hasattr(self, "b_hidden") else False
-            subdirs = []
+            subdirs, listed = [], rejtett.names(norm_folder)
             try:
                 with os.scandir(norm_folder) as it:
                     for entry in it:
-                        if not show_hidden and entry.name.startswith("."):
+                        if not show_hidden and (entry.name.startswith(".") or entry.name in listed):
                             continue
                         try:
                             if entry.is_dir():
@@ -2984,8 +3051,9 @@ class FilesPage(QWidget):
         """Tulajdonságok ablak a kijelöltekhez (ha nincs kijelölés: a megnyitott mappához)."""
         paths = paths or self.selected() or [self.current()]
         dlg = PropertiesDialog(paths, self)
-        if dlg.exec() and dlg.hidden_type is not None:
-            self._apply_hidden()
+        if dlg.exec() and (dlg.hidden_type is not None or dlg.hide_box is not None):
+            for page in self.main.panes():
+                page._apply_hidden()
             self._filter(self.search.text())
             self._update_status()
         dlg.deleteLater()

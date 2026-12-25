@@ -8,6 +8,7 @@ import pytest
 from PyQt6.QtCore import QEvent, QPoint, QPointF, QSettings, QSize, Qt
 from PyQt6.QtGui import QMouseEvent
 from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QMessageBox
 
 from kapocs import homokfuvas, kepernyovedo
 from kapocs.kepernyovedo import Tetlenseg, kde_lock_minutes, options
@@ -64,8 +65,8 @@ class Kiszolgalo:
                     self.send(3, 0, struct.pack("=I", 0))
 
 
-def test_tetlenseg_a_waylandtol(app, tmp, monkeypatch):
-    path = os.path.join(tmp, "wl")
+def test_tetlenseg_a_waylandtol(app, socket_dir, monkeypatch):
+    path = os.path.join(socket_dir, "wl")
     server = Kiszolgalo(path)
     monkeypatch.setenv("WAYLAND_DISPLAY", path)
     watch, seen = Tetlenseg(), []
@@ -88,8 +89,8 @@ def test_tetlenseg_a_waylandtol(app, tmp, monkeypatch):
     assert not watch.again.isActive()
 
 
-def test_beragadt_ebrentartas(app, tmp, monkeypatch):
-    path = os.path.join(tmp, "wl")
+def test_beragadt_ebrentartas(app, socket_dir, monkeypatch):
+    path = os.path.join(socket_dir, "wl")
     server = Kiszolgalo(path, version=2)
     monkeypatch.setenv("WAYLAND_DISPLAY", path)
     watch, seen = Tetlenseg(), []
@@ -111,8 +112,8 @@ def test_beragadt_ebrentartas(app, tmp, monkeypatch):
         assert kepernyovedo.busy(True) is sound and kepernyovedo.busy(False) is False
 
 
-def test_ahol_nincs_ilyen_protokoll(app, tmp, monkeypatch):
-    path = os.path.join(tmp, "wl")
+def test_ahol_nincs_ilyen_protokoll(app, socket_dir, monkeypatch):
+    path = os.path.join(socket_dir, "wl")
     Kiszolgalo(path, ("wl_seat",))
     monkeypatch.setenv("WAYLAND_DISPLAY", path)
     watch = Tetlenseg()
@@ -199,6 +200,52 @@ def test_fut_es_azonnal_leall(shared_ctrl, app, calm, monkeypatch):
     finally:
         saver.clock = real
         saver.stop()
+
+
+def test_nem_ragad_be(shared_ctrl, app, calm, monkeypatch):
+    """Nyitott kérdésnél a Qt elveszi a bevitelt a képernyővédőtől: ekkor az ablakkezelő jelzése állítja le."""
+    monkeypatch.setattr(kepernyovedo.homokfuvas, "make",
+                        lambda parts, size, dpr, grain, wind: homokfuvas.RajzoltHomok(parts, size, dpr))
+    window, saver = shared_ctrl.window, shared_ctrl.saver
+    window.show()
+    app.processEvents()
+
+    def run():
+        saver.waiting = True                                     # így indul, amikor senki nincs a gépnél
+        saver.start()
+        saver.windows[0].layered = saver.idle.input = True
+        return saver.windows[0]
+    box = QMessageBox(window)
+    try:
+        box.setWindowModality(Qt.WindowModality.ApplicationModal)
+        box.show()
+        shade = run()
+        QTest.qWait(60)
+        QTest.mouseClick(shade.windowHandle(), Qt.MouseButton.LeftButton, pos=QPoint(50, 50))
+        QTest.keyClick(shade.windowHandle(), Qt.Key.Key_A)
+        assert saver.windows                                     # az ablak tényleg nem kap semmit
+        saver._resumed()
+        assert not saver.windows and calm == ["ébren", 7]
+        box.hide()
+
+        run()                                                    # más okból nem kapja meg
+        saver._resumed()
+        assert saver.windows and wait(lambda: not saver.windows, 1500)
+
+        shade = run()                                            # meglökött asztal: megkapta, de kevés, ezért marad
+        at = QPointF(200, 300)
+        shade.mouseMoveEvent(QMouseEvent(QEvent.Type.MouseMove, at, at, Qt.MouseButton.NoButton,
+                                         Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
+        saver._resumed()
+        QTest.qWait(kepernyovedo.DEAF + 150)
+        assert saver.windows
+        box.show()                                               # és ha csak ezután ugrik fel egy kérdés
+        assert wait(lambda: not saver.windows, 1500)
+    finally:
+        saver.waiting = saver.idle.input = False
+        saver.stop()
+        box.hide()
+        box.deleteLater()
 
 
 def test_zarolt_kapocsnal_nem_latszanak_a_lapok(shared_ctrl, app, monkeypatch):

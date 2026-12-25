@@ -1,4 +1,4 @@
-"""Az Extrák üvegeffektjei a fájlkezelő valódi ikonjain: buborék, összeolvadás, csattanás, névütközés,
+"""Az Extrák üvegeffektjei a fájlkezelő valódi ikonjain: buborék, összeolvadás, névütközés,
 fényszálak a kijelölt elemek között, fénykarika a mappára kattintáskor, súrlódási csík gyors húzáskor.
 
 A rajzoló réteg (GlassFx) a fájlok fölött van, az egérnek átlátszó, és csak akkor dolgozik, ha van mit
@@ -17,7 +17,6 @@ from PyQt6.QtWidgets import QListView, QTreeView, QWidget
 from . import extra_uveg, felulet
 from .common import on_dark
 from .fajljelenetek import Scenes
-from .porszallas import alone
 
 GLIDE = .45                                    # törlés után a többi fájl ennyi idő alatt csúszik a helyére
 AMBER = QColor("#FFA348")
@@ -109,12 +108,13 @@ class _BubbleDrag:
 
 class IconView(_BubbleDrag, QListView):
     light = None                               # a napszak fénye (fajlfenyek.IconLight)
-    glass = None                               # az elmozdított fájlok szellemképe (fajluveg.GlassDetails)
+    glass = None                               # a feliratok és ikonok üvege (fajluveg.GlassDetails)
     held = None                                # {útvonal: hely}: törlés után a többi fájl egy ideig itt marad
     since = None                               # ekkor indultak el a végleges helyükre
     glide = None
     unborn = frozenset()                       # ezek még csak most állnak össze a porból (porszallas.py)
     growing = frozenset()                      # ezek még másolódnak: halványak, a végén állnak össze
+    leaving = frozenset()                      # ez épp áthelyeződik: halvány, a maradékát a homok rétege rajzolja
 
     # --- törléskor üresen marad a hely, amíg az ikon porrá válik (szelfujas.py)
     def places(self) -> dict:
@@ -203,7 +203,6 @@ class IconView(_BubbleDrag, QListView):
             self.light.paint_beam(self, event.region())
         if self.glass is not None:
             self.glass.motion.paint_wind(self)
-            self.glass.paint_ghosts(self)
         super().paintEvent(event)
         if self.glass is not None:
             self.glass.painted((time.perf_counter() - start) * 1000)
@@ -211,12 +210,17 @@ class IconView(_BubbleDrag, QListView):
 
 class DetailView(_BubbleDrag, QTreeView):
     fill = None                                # töltődő felirat (fajltoltes.CaptionFill)
-    unborn = growing = frozenset()             # mint az ikonnézetben
+    unborn = growing = leaving = frozenset()   # mint az ikonnézetben
 
     def drawRow(self, painter, option, index):
         if self.unborn and self.model().filePath(index) in self.unborn:
             return
+        full = painter.opacity()
+        moving = self.growing | self.leaving
+        if moving and self.model().filePath(index.siblingAtColumn(0)) in moving:
+            painter.setOpacity(.5 * full)                    # még másolódik: a kis ikonját a homok építi fel vagy bontja le
         super().drawRow(painter, option, index)
+        painter.setOpacity(full)
         if self.fill is not None and self.fill.loads:
             self.fill.paint_row(painter, self, option, index)
 
@@ -233,7 +237,6 @@ class GlassFx(QWidget):
         self.cursor = QPointF()
         self.k = 0.0                           # az összeolvadás mértéke
         self.clash, self.clash_key = 0, None
-        self.flights, self.flashes, self.waiting = [], [], []
         self.rings = []                        # fénykarikák
         self.dives = []                        # belemerülés: (ikon, honnan, a panel területe, kezdet)
         self.trail, self.sparks = [], []       # súrlódási csík: (hely, idő, erő), és a szikrái
@@ -376,50 +379,6 @@ class GlassFx(QWidget):
         for page in self.page.panes():
             page.glass.motion.dragged_over(None, "", ())
         self.wake()
-
-    def dropped(self, view, pos, folder, rect, paths, whole):
-        """Elengedés: a fájlok ívben a mappába hullanak."""
-        dust = alone(self.page.ctrl)                         # akkor csak a porhatás fut (porszallas.py)
-        for page in self.page.panes():
-            if view is page.icons and not whole and not dust:
-                page.glass.motion.kick(folder, 1.6)
-        if self.on("fMelt") and not whole and not self.clash and not dust:
-            from .fajlikonok import document_icon, folder_icon
-            start = QPointF(view.viewport().mapTo(self.page, pos) - self.pos())
-            end = self._place(view, rect)
-            now = time.monotonic()
-            for n, path in enumerate(paths[:6]):
-                icon = folder_icon() if os.path.isdir(path) else document_icon(path.rpartition(".")[2])
-                self.flights.append((icon, start + QPointF((n - 2) * 9, -6), QPointF(end.center().x(), end.top() + 26),
-                                     now + n * .07, end))
-        self.leave()
-
-    # --- megérkezés
-    def arrived(self, paths):
-        """Az elkészült másolás vagy áthelyezés elemei: amelyik látszik, arra üvegkeret villan."""
-        if paths and self.on("fGlint") and not alone(self.page.ctrl):
-            self.setGeometry(self.page.panes_rect())
-            self.waiting = [(path, time.monotonic() + 2.5) for path in paths[:24]]
-            self.wake()
-
-    def _look_for_arrivals(self, now):
-        left = []
-        for path, until in self.waiting:
-            for page in self.page.panes():
-                if os.path.dirname(path) != os.path.normpath(page.current()):
-                    continue
-                index = page.model.index(path)
-                rect = page.view.visualRect(index) if index.isValid() else QRect()
-                if rect.isValid() and page.view.viewport().rect().intersects(rect):
-                    if isinstance(page.view, QTreeView):
-                        rect.setLeft(0)
-                        rect.setRight(page.view.viewport().width() - 1)
-                    self.flashes.append((self._place(page.view, rect), now + min(.5, len(self.flashes) * .06)))
-                    break
-            else:
-                if now < until:
-                    left.append((path, until))
-        self.waiting = left
 
     # --- belemerülés
     def dive(self, page, path):
@@ -741,7 +700,7 @@ class GlassFx(QWidget):
             if self.timer.interval() != 16:                  # a nyugvó szálak ritkán néznek körül
                 self.timer.setInterval(16)
             return
-        if (self.goal or self.k > 0 or self.flights or self.waiting or self.flashes or self.rings or self.dives or self.sparks or self.glow or self.scenes.active()
+        if (self.goal or self.k > 0 or self.rings or self.dives or self.sparks or self.glow or self.scenes.active()
                 or (not self.net_due and self.page.isVisible() and (self.on("fThread") or self.on("fBridge")))):
             self.show()
             self.raise_()
@@ -756,17 +715,13 @@ class GlassFx(QWidget):
             self.last = self.goal
         elif self.k < .02:
             self.k = 0.0
-        if self.waiting:
-            self._look_for_arrivals(now)
-        self.flights = [f for f in self.flights if now < f[3] + .42]
-        self.flashes = [f for f in self.flashes if now < f[1] + .62]
         self.rings = [ring for ring in self.rings if now < ring[1] + 1.8]
         self.dives = [dive for dive in self.dives if now < dive[3] + DIVE]
         self.trail = [point for point in self.trail if now < point[1] + TRAIL]
         self.sparks = [spark for spark in self.sparks if now < spark[1] + spark[2]]
         self.scenes.step(now)
         redraw = self._step_nets(now)
-        busy = bool(self.scenes.active() or self.goal or self.k or self.flights or self.waiting or self.flashes or self.rings
+        busy = bool(self.scenes.active() or self.goal or self.k or self.rings
                     or self.dives or self.trail or self.sparks)
         if not busy and not self.glow and not self.linked:
             self.timer.stop()
@@ -786,10 +741,6 @@ class GlassFx(QWidget):
         area = self.scenes.area()
         if self.k:
             area = area.united(self.last[0]).united(QRectF(self.cursor - QPointF(90, 90), self.cursor + QPointF(90, 90)))
-        for _icon, a, b, _t, end in self.flights:
-            area = area.united(QRectF(a, b).normalized()).united(end)
-        for rect, _t in self.flashes:
-            area = area.united(rect)
         for spot, *_rest in self.trail + self.sparks:
             area = area.united(QRectF(spot - QPointF(4, 4), spot + QPointF(4, 4)))
         for center, _start, _sparks, unit, _tint, _clip in self.rings:
@@ -824,20 +775,6 @@ class GlassFx(QWidget):
             self._paint_dive(p, dive, now)
         if self.k:
             self._paint_goal(p, now)
-        for icon, a, b, start, _end in self.flights:
-            t = (now - start) / .4
-            if 0 <= t <= 1:
-                u = t * t * (3 - 2 * t)
-                top = QPointF((a.x() + b.x()) / 2, min(a.y(), b.y()) - 70)
-                spot = a * (1 - u) ** 2 + top * (2 * u * (1 - u)) + b * u * u
-                side = round(46 * (1 - .72 * u))
-                p.setOpacity(1 - max(0, t - .75) * 4)
-                icon.paint(p, QRect(round(spot.x()) - side // 2, round(spot.y()) - side // 2, side, side))
-        p.setOpacity(1)
-        for rect, start in self.flashes:
-            t = (now - start) / .6
-            if 0 <= t <= 1:
-                self._paint_flash(p, rect, t)
         p.end()
 
     def _paint_goal(self, p, now):
@@ -909,23 +846,3 @@ class GlassFx(QWidget):
         bridge.quadTo(mid - n * neck, a - n * wide)
         bridge.closeSubpath()
         return path.united(bridge).united(ball)
-
-    def _paint_flash(self, p, rect, t):
-        k = min(1.0, t / .14) * (1 - max(0.0, t - .4) / .6)
-        grow = 7 * max(0.0, 1 - t / .16)
-        box = rect.adjusted(1 - grow, 1 - grow, grow - 1, grow - 1)
-        path = QPainterPath()
-        path.addRoundedRect(box, 12, 12)
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        for width, alpha in ((7, 60), (1.6, 245)):
-            p.setPen(QPen(QColor(214, 246, 255, round(alpha * k)), width))
-            p.drawPath(path)
-        # két fényfolt fut körbe a kereten
-        head = min(1.0, t / .8) * .5
-        for half in (0, .5):
-            at = path.pointAtPercent((half + head) % 1.0)
-            light = QRadialGradient(at, 26)
-            light.setColorAt(0, QColor(255, 255, 255, round(235 * k)))
-            light.setColorAt(1, QColor(190, 240, 255, 0))
-            p.setPen(QPen(light, 4))
-            p.drawPath(path)

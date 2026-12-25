@@ -71,9 +71,9 @@ def test_expire(app, tmp_path, monkeypatch):
     assert len(entries) == 1 and [i.state for i in items] == ["paused", "running"]
 
 
-def test_ipc(app, tmp_path, monkeypatch):
+def test_ipc(app, socket_dir, monkeypatch):
     from kapocs import helyi_kapcsolat as ipc
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_RUNTIME_DIR", socket_dir)
     server = QLocalServer()
     received = []
     ipc.listen(server, received.append, lambda: None)

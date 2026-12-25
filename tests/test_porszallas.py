@@ -226,6 +226,112 @@ def test_hosszu_masolas_halvany_amig_keszul(app, panels, monkeypatch):
     assert _wait(app, lambda: not page.ops.busy and _clean(page))
 
 
+@pytest.mark.parametrize("look", ["icons", "details"])
+def test_hosszu_muvelet_alatt_vegig_pereg(app, panels, monkeypatch, look):
+    """A homok a művelet alatt végig látszik, annyit épít fel, amennyi kész, és a végén nem kezdi elölről."""
+    page, other, left, right, _sounds = panels
+    monkeypatch.setattr(porszallas, "WAIT", 0)
+    other.set_mode(look)
+    source, target = f"{left}/a.txt", f"{right}/uj.iso"
+    with open(target, "w"):
+        pass
+    assert _wait(app, lambda: other.model.index(target).isValid())
+    page.dust.launched([source], right, False)
+    stats = dict(item=target, src=source, item_start=100, item_total=1000)
+    page.dust.progress(dict(stats, done=350))
+    stream = page.dust.stream
+    assert stream.part == .25 and other.view.growing == {target}
+    assert _wait(app, lambda: stream.isVisible() and stream.shown > .2 and stream.born.laid)
+    assert stream.src is not None and stream.geometry().contains(stream.dst.center()) and stream.born.laid < .3 * len(stream.born.cells)
+    assert not stream.grab().isNull()
+    page.ops.pause()
+    app.processEvents()
+    before = stream.t
+    _wait(app, lambda: False, .15)
+    assert stream.t == before                                                       # szünetben a homok is áll
+    page.ops.pause(False)
+    other.go(left)                                                                  # a cél nem látszik: nem rajzol
+    assert _wait(app, lambda: stream.isHidden())
+    other.go(right)
+    page.dust.progress(dict(stats, done=1090))
+    assert _wait(app, lambda: stream.isVisible() and stream.shown > .7)
+    page.dust.placed([(source, target)], False)
+    assert page.dust.stream is None and not page.dust.runs and _clean(page)
+    page.dust.launched([source], right, False)
+    page.dust.progress(dict(stats, done=350))
+    page.dust.finished()                                                            # megszakítva semmi nem marad ott
+    assert page.dust.stream is None and _wait(app, lambda: _clean(page))
+
+
+@pytest.mark.parametrize("look", ["icons", "details"])
+def test_hosszu_athelyezesnel_a_forras_lebomlik(app, panels, monkeypatch, look):
+    """Amennyi a célban felépült, annyi hiányzik a forrásból; másoláskor és megszakítás után az eredeti ép."""
+    page, other, left, right, _sounds = panels
+    monkeypatch.setattr(porszallas, "WAIT", 0)
+    page.set_mode(look)
+    source, target = f"{left}/a.txt", f"{right}/uj.iso"
+    with open(target, "w"):
+        pass
+    assert _wait(app, lambda: other.model.index(target).isValid())
+    stats = dict(item=target, src=source, item_start=0, item_total=100, done=50)
+    page.dust.launched([source], right, False)
+    page.dust.progress(stats)
+    assert _wait(app, lambda: page.dust.stream.isVisible() and page.dust.stream.shown > .4)
+    assert page.dust.stream.left is None and not page.view.leaving                   # másolás: marad
+    page.dust.launched([source], right, True)
+    page.dust.progress(dict(stats, move=True))
+    stream = page.dust.stream
+    assert _wait(app, lambda: stream.isVisible() and stream.shown > .45)
+    stream.grab()
+    assert page.view.leaving == {source} and abs(stream.left.laid / len(stream.left.cells) - stream.shown) < .1
+    image = stream.left.shape.toImage()
+    high, low = QRect(0, 0, image.width(), image.height() * 3 // 10), QRect(0, image.height() * 7 // 10, image.width(), image.height() * 3 // 10)
+    full = stream.left.pix.toImage()
+    assert _ink(image, high) < .1 * _ink(full, high) and _ink(image, low) > .9 * _ink(full, low)      # felülről fogy
+    page.view.grab()
+    page.dust.finished()                                                            # megszakítva: megint ép
+    assert not page.view.leaving and _clean(page)
+    page.dust.launched([source], right, True)
+    page.dust.progress(dict(stats, done=99, move=True))
+    assert _wait(app, lambda: page.dust.stream.isVisible() and page.dust.stream.shown > .7)
+    os.remove(source)
+    page.dust.placed([(source, target)], True)
+    assert not page.dust.runs and page.view.unborn == {source} and not page.view.leaving   # nem kezdi elölről
+    assert not other.view.unborn and not other.view.growing                         # az új rögtön ép
+    assert _wait(app, lambda: _clean(page))
+
+
+def test_hosszu_csomagolas_alatt_is_pereg(app, panels, monkeypatch):
+    page, _other, left, _right, _sounds = panels
+    monkeypatch.setattr(porszallas, "WAIT", 0)
+    half = f"{left}/uj.zip{porszallas.PART}"
+    with open(half, "w"):
+        pass
+    assert _wait(app, lambda: page.model.index(half).isValid())
+    page.dust.unpacking((False, f"{left}/uj.zip", left, (f"{left}/a.txt", False, 1)))
+    page.dust.percent(40)
+    assert page.dust.stream.part == .4 and page.view.growing == {half}
+    assert _wait(app, lambda: page.dust.stream.isVisible() and page.dust.stream.shown > .3)
+    page.dust.finished()
+    assert page.dust.stream is None and _clean(page)
+
+
+def test_hosszu_helyben_kibontas_alatt_is_pereg(app, panels, monkeypatch):
+    page, _other, left, _right, _sounds = panels
+    monkeypatch.setattr(porszallas, "WAIT", 0)
+    page.dust.unpacking((True, f"{left}/a.txt", left, False, os.listdir(left)))
+    page.dust.percent(10)
+    assert page.dust.stream is None                                                 # még semmi új nincs ott
+    with open(f"{left}/film.mkv", "w"):
+        pass
+    assert _wait(app, lambda: page.dust.stream is not None)                         # új százalék nélkül is elindul
+    assert page.dust.stream.target == f"{left}/film.mkv" and page.dust.stream.part == .1
+    assert page.view.growing == {f"{left}/film.mkv"}
+    page.dust.finished()
+    _wait(app, lambda: False, .1)
+    assert page.dust.stream is None and _clean(page) and not page.dust.late.isActive()
+
+
 def test_ha_nem_latszik_a_cel_a_panel_szeleig_szall(app, panels):
     page, other, left, right, _sounds = panels
     for n in range(120):
@@ -268,27 +374,25 @@ def test_kikapcsolva(app, panels, shared_ctrl):
     assert _clean(page) and not sounds
 
 
-def test_mas_latvany_nem_fut_mellette(app, panels, shared_ctrl, monkeypatch):
-    """Alapból csak a porhatás látszik; kikapcsolva visszajönnek a régi látványok."""
-    from PyQt6.QtCore import QPoint
+@pytest.mark.parametrize("dust", [True, False])
+def test_mas_latvany_nincs(app, panels, shared_ctrl, monkeypatch, dust):
+    """A fájlműveleteknek csak a homok a látványa: minden üveghatást bekapcsolva sem fut más, homok nélkül sem."""
     page, other, left, right, _sounds = panels
     for part in (page.fx, page.fx.scenes, page.glass, other.glass, page.sync.light):
-        monkeypatch.setattr(part, "on", lambda _key: True)
-    page.glass.moved.clear()                                                             # az előző tesztek azonos nevű fájljai
-    page.fx.dropped(page.icons, QPoint(20, 20), left, QRect(0, 0, 90, 90), [f"{left}/a.txt"], False)
-    page._transfer_to([f"{left}/a.txt"], right, True)
-    assert _wait(app, lambda: page.dust.runs) and _wait(app, lambda: _clean(page))
-    assert not page.fx.flights and not page.fx.waiting and not page.fx.flashes
-    assert not page.glass.ghosts and "done" not in page.sync.states.values()
-    page.fx.scenes.prepare_cut(page, [f"{left}/b.txt"])
-    assert not page.fx.scenes.ready                                                      # törléskor is csak a porrá válás
-    shared_ctrl.settings.setValue("opt/move_dust", False)
+        monkeypatch.setattr(part, "on", lambda key: key not in ("fThread", "fBridge"))  # ezek a kijelölést mutatják
+    monkeypatch.setattr(other.tools, "remember", lambda *_: None)
+    shared_ctrl.settings.setValue("opt/move_dust", dust)
     shared_ctrl.settings.setValue("opt/glass_break", False)
+    drawn = []
+    monkeypatch.setattr(page.fx, "wake", lambda: drawn.append(1))
     try:
-        page.fx.arrived([f"{right}/a.txt"])
-        page.fx.scenes.prepare_cut(page, [f"{left}/b.txt"])
-        assert page.fx.waiting and page.fx.scenes.ready
-        page.fx.scenes.ready = []
+        page._transfer_to([f"{left}/a.txt"], right, True)
+        assert _wait(app, lambda: os.path.exists(f"{right}/a.txt") and not page.ops.busy)
+        assert not dust or _wait(app, lambda: page.dust.runs)
+        page._delete_paths([f"{left}/b.txt"])
+        assert _wait(app, lambda: _clean(page)) and not os.path.exists(f"{left}/b.txt")
+        _wait(app, lambda: False, .2)
+        assert not drawn and not page.fx.isVisible()
+        assert not page.sync.states and not page.fill.loads
     finally:
-        page.fx.waiting = []
         shared_ctrl.settings.remove("opt/glass_break")

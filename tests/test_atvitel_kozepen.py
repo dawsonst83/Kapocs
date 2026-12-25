@@ -21,7 +21,9 @@ def test_az_oldal_kozepen_nyilik(shared_ctrl, app, which):
         w.select(w.ftp_index)
     app.processEvents()
     panel.update_stats(STATS)
-    panel._open_now()
+    panel._appear()
+    assert not panel.isVisible()
+    panel.to_front()
     app.processEvents()
     area = QRect(page.mapToGlobal(QPoint(0, 0)), page.size())
     assert panel.isVisible()
@@ -87,7 +89,7 @@ def test_a_ful_akkora_mint_a_tobbi(app):
         other.set_width(width)
         assert tab.size() == other.size()
     panel.update_stats(STATS)
-    panel._open_now()
+    panel._appear()
     assert seen == [True] and tab.text() == "53%" and tab.accessibleName() == "Áthelyezés 53%"
     tab.set_width(220)
     assert tab.text() == "Áthelyezés 53%"

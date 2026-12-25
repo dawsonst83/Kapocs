@@ -4,7 +4,6 @@ A FileOps másolószála adatokat küld (sig_stats: dict); az ablak ezekből fé
 tesz a grafikonra. A grafikon a teljes átvitelt mutatja az elejétől (nem gördül ki belőle semmi);
 ha sok a pont, kettesével összevonja őket.
 """
-import math
 
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
@@ -18,7 +17,7 @@ COPY_COLOR = "#2563EB"          # másolás: kék
 MOVE_COLOR = "#E11D48"          # áthelyezés: piros
 SAMPLE_MS = 500                 # ilyen sűrűn kerül pont a grafikonra
 MAX_POINTS = 480                # ennél több pontnál kettesével összevonja (a teljes idő látszik)
-OPEN_AFTER_MS = 500             # ennél rövidebb műveletnél nem villan fel az ablak
+OPEN_AFTER_MS = 500             # ennél rövidebb műveletnél a füle sem villan fel
 HIDE_AFTER_MS = 2000            # a kész / megszakított művelet ablaka ennyi idő után bezárul
 AUTOCLOSE_KEY = "files/transfer_autoclose"
 WINDOW_W = 740
@@ -165,11 +164,11 @@ class SpeedGraph(QWidget):
 
 
 class TransferPanel(QDialog):
-    """Kis felugró ablak másolás / áthelyezés közben. A „Háttérben” gomb, az Esc és az ablak bezárása
-    csak elrejti (a művelet fut tovább). Visszahozni a fejléc fülével (TransferTab) lehet, ablakos
-    módban, ahol a fejléc csak a Kezdőlapon látszik, a fájlkezelő alján lévő vékony sávval (strip) is.
+    """A másolás / áthelyezés állása: sebesség, szünet, megszakítás. Magától soha nem nyílik meg, a fájlkezelőben csak
+    a homok látszik. A „Háttérben” gomb, az Esc és az ablak bezárása csak elrejti. Megnyitni a fejléc fülével (TransferTab)
+    és a fájlkezelő alján lévő vékony sávval (strip) lehet; mindkettő mutatja a százalékot.
     Jelzések: pause_requested(bool: szünet-e), cancel_requested(), open_dest(mappa),
-    finished_hidden(szöveg): a művelet a háttérben ért véget."""
+    finished_hidden(szöveg): csukott ablaknál hiba történt, vagy véget ért, amit a felhasználó küldött a háttérbe."""
     pause_requested = pyqtSignal(bool)
     cancel_requested = pyqtSignal()
     open_dest = pyqtSignal(str)
@@ -190,6 +189,7 @@ class TransferPanel(QDialog):
         self.paused = False
         self.background = False
         self.queued = 0
+        self.tell_end = False
         self._keep_hidden = False                    # a sor következő eleme is a háttérben indul
         self.stats = {}
         self._stats_t = 0.0
@@ -275,7 +275,7 @@ class TransferPanel(QDialog):
         brow.addStretch(1)
         self.back_btn = QPushButton("Háttérben")
         self.back_btn.setToolTip("Az ablak elrejtése, a művelet fut tovább. A fenti fülével hozható vissza.")
-        self.back_btn.clicked.connect(self.to_background)
+        self.back_btn.clicked.connect(self._send_back)
         self.pause_btn = QPushButton()
         self.pause_btn.clicked.connect(self._pause_clicked)
         self.cancel_btn = QPushButton()
@@ -309,7 +309,7 @@ class TransferPanel(QDialog):
         self._sampler = QTimer(self, interval=SAMPLE_MS)
         self._sampler.timeout.connect(self._sample)
         self._opener = QTimer(self, singleShot=True, interval=OPEN_AFTER_MS)
-        self._opener.timeout.connect(self._open_now)
+        self._opener.timeout.connect(self._appear)
         self._hider = QTimer(self, singleShot=True, interval=HIDE_AFTER_MS)
         self._hider.timeout.connect(self._hide_now)
         ink_bus().changed.connect(self.apply_ink)
@@ -363,14 +363,10 @@ class TransferPanel(QDialog):
         self.changed.emit()
 
     # --- megjelenés
-    def _open_now(self):
-        if not self.active:
-            return
-        self.opened = True
-        if self.may_show():
-            self._center()
-            self.show()
-        else:
+    def _appear(self):
+        """A művelet hosszabb egy pillanatnál: megjelenik a füle (vagy a sávja). Az ablak csukva marad."""
+        if self.active:
+            self.opened = True
             self.to_background()
 
     def to_background(self):
@@ -402,11 +398,16 @@ class TransferPanel(QDialog):
         super().hideEvent(event)
         self.changed.emit()
 
-    def reject(self):                                # Esc
+    def _send_back(self):
+        """A felhasználó maga csukta be: a végéről értesítést kap."""
+        self.tell_end = self.active
         self.to_background()
 
+    def reject(self):                                # Esc
+        self._send_back()
+
     def closeEvent(self, event):                     # az ablak X gombja: nem szakítja meg a műveletet
-        self.to_background()
+        self._send_back()
         event.accept()
 
     # --- adatok a másolószálból
@@ -518,9 +519,10 @@ class TransferPanel(QDialog):
         self.left_note.setText(" ")
         self.speed.setText(rate_text(0))
         self._set_buttons()
-        if hidden:
-            self.finished_hidden.emit(text)
         stopped = "egszakítva" in text
+        if hidden and (self.tell_end or not (stopped or text.startswith("✅"))):
+            self.finished_hidden.emit(text)
+        self.tell_end = self.tell_end and self._keep_hidden
         if stopped or (text.startswith("✅") and self.autoclose.isChecked()):
             self._hider.start()
         self.changed.emit()
@@ -554,56 +556,6 @@ class TransferPanel(QDialog):
         self.pause_requested.emit(self.paused)
         if self.stats:
             self._refresh()
-
-
-class ProbaPanel(TransferPanel):
-    """Kipróbálás a Beállításokból: ugyanaz az ablak kitalált adatokkal, fájlhoz nem nyúl.
-    closed: bezárták vagy lefutott."""
-    closed = pyqtSignal()
-    LENGTH = 3.0                                     # ennyi mp alatt ér végig
-    STAY = 500                                       # a végén ennyi ms-ig látszik
-
-    def __init__(self, parent, move=False):
-        super().__init__(parent, use_strip=False)
-        self.back_btn.setEnabled(False)
-        self.autoclose.setEnabled(False)
-        self.moving = move
-        self.at = 0.0
-        self._ended = False
-        self._feeder = QTimer(self, interval=100)
-        self._feeder.timeout.connect(lambda: self.advance(0.1))
-        self.cancel_requested.connect(self.hide)
-        self.begin()
-        self._opener.stop()
-        self.advance(0)
-        self._center()
-        self.show()
-        self._feeder.start()
-
-    def advance(self, dt):
-        if self.paused or not self.active:
-            return
-        self.at = min(self.LENGTH, self.at + dt)
-        total, part = 4_200_000_000, self.at / self.LENGTH
-        avg = total / self.LENGTH
-        self.update_stats(dict(
-            verb="Áthelyezés (próba)" if self.moving else "Másolás (próba)", move=self.moving,
-            src=os.path.expanduser("~/Videók/minta.mp4"), dest=os.path.expanduser("~/Mentés"),
-            total=total, done=int(total * part), avg=avg, speed=avg * (1 + 0.25 * math.sin(self.at * 3)),
-            eta=self.LENGTH - self.at, n=1 if part >= 1 else 0, count=1))
-        if part >= 1:
-            self._feeder.stop()
-            self.finish("✅ Próba kész, fájl nem változott")
-            self._hider.start(self.STAY)
-
-    def hideEvent(self, event):
-        super().hideEvent(event)
-        if not self._ended:
-            self._ended = True
-            for timer in (self._feeder, self._sampler, self._opener, self._hider):
-                timer.stop()
-            self.closed.emit()
-            self.deleteLater()
 
 
 class TransferTab(QToolButton):

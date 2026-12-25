@@ -12,11 +12,23 @@ Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mu
 ### Másolás, áthelyezés, csomagolás
 
 - Kikerültek a régi látványok: a másolás ablakában kockánként átcsúszó fájl, és a be- és kicsomagolás üveglapokból álló animációja a két kapcsolójával. Mindenhol a homok maradt.
+- A fájllistából is kikerültek a fájlműveletek régi látványai: az átvitel alatti lüktető gyűrű, a megtelő névsáv, a letett fájl íves berepülése, az érkezéskor villanó üvegkeret, az áthelyezett fájl szellemképe és a törléskor kettévágott felirat.
+- Az Üvegeffektek lapról lekerült a Csattanás a rácsra és a Vágás törléskor. A Töltődő felirat és a Szinkronpulzus megmaradt, de csak a letöltéseket mutatja.
+- Hosszabb másolás, áthelyezés és csomagolás alatt végig pereg a homok, és alulról fölfelé felépíti belőle az új ikont: annyi látszik belőle, amennyi már kész. Áthelyezéskor az eredeti ikon közben ugyanennyit fogy.
 - Kicsomagoláskor is homokból áll össze az új mappa vagy a kibontott fájlok. Amíg a kibontás tart, az új mappa halványan látszik.
 - Ha az új archívum a hosszú lista nem látszó részére kerülne, a homok a panel közepén rakja össze az ikonját. A lista a helyén marad.
-- A másolás ablaka alacsonyabb lett: a fájl neve, a sebesség, a százalék, a hátralévő idő és a grafikon látszik benne.
-- A Beállítások → Üveghatás lapon a Másolás és az Áthelyezés próbája az ablak után a homokot is megmutatja, és a Csomagolás is kipróbálható.
+- Másoláskor és áthelyezéskor nem ugrik fel többé ablak: csak a homok látszik. A százalékot és a hátralévő időt a fájlkezelő alján lévő keskeny sáv mutatja, a százalékot a fenti kis fül is. Rákattintva nyílik meg a sebesség, a Szünet és a Mégse. Hiba esetén értesítés jön.
+- A Beállítások → Üveghatás lapon a Másolás, az Áthelyezés és a Csomagolás próbája is a homokot mutatja meg.
+- Új: mappa elrejtése átnevezés nélkül. Jobb gomb, Tulajdonságok, majd a Rejtett sor. A rejtett mappa a Ctrl+H-val látszik, és a Dolphin is elrejti. Ez nem védelem: aki tudja az útvonalát, megnyithatja.
 - Javítva: ha gyorsműveletből vagy a telefonról megnyitott mappa volt a fájlkezelőben, egy pendrive bedugásától vagy kihúzásától a Kapocs visszaugrott a Kezdőlapra. Most csak akkor lép vissza, ha az a meghajtó tűnt el, amelyiken a mappa van.
+
+### Megjelenés
+
+- Javítva: szabad asztali módban alapbeállítással nem üveg, hanem tömör sötét lap volt a kártyák és az oldalak alatt. Ha az Üveg átlátszósága eddig 0% volt, a frissítés egyszer 50%-ra állítja. Beállítások, majd az Üveghatás lapon visszaállítható.
+
+### Képernyővédő
+
+- Javítva: ha a Kapocsban nyitva volt egy kérdés vagy más párbeszédablak, a képernyővédő nem tűnt el sem egérre, sem billentyűre, és csak a gép újraindítása segített. Most ilyenkor is azonnal leáll.
 
 ## 3.4.8
 Kis mérők minden ablak fölött, kártyánként kikapcsolható grafikonok, elrejthető Meghajtók gomb

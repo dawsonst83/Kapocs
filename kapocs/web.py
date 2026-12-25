@@ -5,6 +5,7 @@ Biztonság: csak helyi hálózatról (privát IP) vagy a gép saját Tailscale-h
 párosítás egyszer használatos, 10 percig élő PIN-kóddal (a QR-kód a gép képernyőjén tartalmazza), utána hosszú életű,
 csak a lenyomatával tárolt munkamenet-süti; minden módosító kérés CSRF-tokennel."""
 from .naptar import *  # noqa: F401,F403
+from . import rejtett
 
 import html as _html
 import fcntl as _fcntl
@@ -565,8 +566,9 @@ def files_html(app, path, roots=None, upload=True):
     up = os.path.dirname(real)
     rows = [f'<a class=row href="/fajlok{"?p=" + _quote(up) if app.allowed(up, roots) else ""}">'
             f'{_svg("arrow-up")}<span class=n>Vissza</span></a>']
+    listed = rejtett.names(real)
     for n in names:
-        if n.startswith("."):
+        if n.startswith(".") or n in listed:
             continue
         full = os.path.join(real, n)
         if os.path.isdir(full):

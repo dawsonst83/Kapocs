@@ -1,4 +1,4 @@
-"""Rövid jelenetek a fájlok fölött: pattanó üvegszál húzáskor, vágás törléskor, elpárolgó feliratok és szín-emlékezet
+"""Rövid jelenetek a fájlok fölött: pattanó üvegszál húzáskor, elpárolgó feliratok és szín-emlékezet
 a mappa bezárásakor, és a fájl tegnapi neve rámutatáskor.
 
 A GlassFx (fajleffektek.py) rajzrétegén futnak, az ő időzítőjével. Minden hely ennek a rétegnek a koordinátáiban van."""
@@ -14,7 +14,6 @@ from . import felulet
 from .common import icon_style, on_dark
 
 RETRACT = .38                                  # az elpattant szál két fele ennyi ideig ugrik vissza
-CUT = .8
 FADE = .3                                      # az elpárolgó felirat eltűnése; a pára tovább száll
 VAPOR = 1.6
 ECHO = .56
@@ -53,7 +52,6 @@ class Scenes:
         self.strand = None                                   # (a társ közepe, a pattanás hossza)
         self.strand_key = None                               # amelyik húzáshoz a társat már kereste
         self.snaps = []                                      # (a társ közepe, az egér helye, kezdet)
-        self.ready, self.cuts = [], []                       # törlés előtti feliratok; (kép, hely, kezdet, dőlés)
         self.mists, self.puffs, self.puff = [], [], None     # (kép, hely, kezdet); (hely, sebesség, sugár, kezdet, élet)
         self.waiting, self.echoes = [], []                   # bezárt mappa: (panel, útvonal, határidő); (kép, hely, kezdet)
         self.stamps, self.shown = [], {}                     # (szöveg, a felirat helye, kezdet); útvonal → mikor látszott
@@ -62,7 +60,7 @@ class Scenes:
         return self.fx.on(key)
 
     def active(self) -> bool:
-        return bool(self.strand or self.snaps or self.cuts or self.mists or self.puffs or self.waiting or self.echoes
+        return bool(self.strand or self.snaps or self.mists or self.puffs or self.waiting or self.echoes
                     or self.stamps)
 
     def _start(self):
@@ -142,25 +140,6 @@ class Scenes:
             p.setPen(QPen(QColor(*color, round(alpha * power)), width, cap=Qt.PenCapStyle.RoundCap))
             p.drawPath(path)
 
-    # --- vágás törléskor
-    def prepare_cut(self, page, paths):
-        """A törlés előtt: a látható törlendők felirata képként."""
-        self.ready = []
-        dust = hasattr(page.ctrl, "opt") and page.ctrl.opt("glass_break", True)      # akkor csak a porrá válás látszik
-        if not dust and self.on("fCut") and page.view is page.icons and icon_style() == "liquid":
-            self.ready = [(path, *shot) for path in paths[:200]
-                          if (shot := self._caption(page, page.model.index(path)))][:24]
-
-    def cut(self):
-        """A törlés után: ami tényleg eltűnt, annak a feliratát fénylő vágás szeli ketté."""
-        ready, self.ready = self.ready, []
-        now = time.monotonic()
-        gone = [(pix, rect) for path, pix, rect in ready if not os.path.lexists(path)]
-        for n, (pix, rect) in enumerate(gone):
-            self.cuts.append((pix, rect, now + min(.5, n * .05), random.uniform(-.32, .32)))
-        if gone:
-            self._start()
-
     def _caption(self, page, index):
         """(a felirat képe, a helye) vagy None, ha nem látszik."""
         view = page.icons
@@ -170,48 +149,6 @@ class Scenes:
         self.fx.setGeometry(self.fx.page.panes_rect())
         pix, strip = page.glass.caption_pixmap(index)
         return pix, self.fx._place(view, strip)
-
-    def _paint_cut(self, p, pix, rect, start, slope, now):
-        t = (now - start) / CUT
-        if t >= 1:
-            return
-        if t < 0:
-            p.drawPixmap(rect.topLeft(), pix)
-            return
-        left = QPointF(rect.left() - 8, rect.center().y() + slope * rect.height())
-        right = QPointF(rect.right() + 8, rect.center().y() - slope * rect.height())
-        apart = max(0.0, (t - .24) / .76) ** 1.6
-        for side in (-1, 1):
-            half = QPainterPath(left)
-            half.lineTo(right)
-            half.lineTo(right.x(), rect.center().y() + side * 2 * rect.height())
-            half.lineTo(left.x(), rect.center().y() + side * 2 * rect.height())
-            half.closeSubpath()
-            p.save()
-            p.translate(side * 5 * apart, side * 15 * apart)
-            p.translate(rect.center())
-            p.rotate(side * 5 * apart)
-            p.translate(-rect.center())
-            p.setClipPath(half, Qt.ClipOperation.IntersectClip)
-            p.setOpacity(1 - apart)
-            p.drawPixmap(rect.topLeft(), pix)
-            p.restore()
-        head = min(1.0, t / .24)
-        glow = max(0.0, 1 - max(0.0, t - .24) / .4)
-        tip = left + (right - left) * head
-        line = QLinearGradient(left, right)
-        for at, k in ((0, 0), (.14, 1), (.84, 1), (1, 0)):
-            line.setColorAt(at, QColor(240, 254, 255, round(255 * k * glow)))
-        for width, power in ((7, .22), (3.6, .4), (1.5, 1)):
-            p.setOpacity(power)
-            p.setPen(QPen(line, width))
-            p.drawLine(left, tip)
-        p.setOpacity(1)
-        if head < 1:
-            light = QRadialGradient(tip, 13)
-            light.setColorAt(0, QColor(255, 255, 255, 245))
-            light.setColorAt(1, QColor(160, 236, 255, 0))
-            p.fillRect(QRectF(tip - QPointF(13, 13), tip + QPointF(13, 13)), light)
 
     # --- a mappa bezárása
     def closing(self, page, new):
@@ -313,7 +250,6 @@ class Scenes:
         if self.waiting:
             self._look_for_closed(now)
         self.snaps = [snap for snap in self.snaps if now - snap[2] < RETRACT]
-        self.cuts = [cut for cut in self.cuts if now - cut[2] < CUT]
         self.mists = [mist for mist in self.mists if now - mist[2] < FADE]
         self.puffs = [puff for puff in self.puffs if now - puff[3] < puff[4]]
         self.echoes = [echo for echo in self.echoes if now - echo[2] < ECHO]
@@ -325,7 +261,7 @@ class Scenes:
             area = area.united(QRectF(self.strand[0], self.fx.cursor).normalized().adjusted(-8, -8, 8, 40))
         for a, b, _start in self.snaps:
             area = area.united(QRectF(a, b).normalized().adjusted(-8, -8, 8, 40))
-        for rect in [cut[1] for cut in self.cuts] + [mist[1] for mist in self.mists] + [echo[1] for echo in self.echoes]:
+        for rect in [mist[1] for mist in self.mists] + [echo[1] for echo in self.echoes]:
             area = area.united(rect.adjusted(-20, -20, 20, 40))
         for _text, strip, _start in self.stamps:
             area = area.united(strip.adjusted(-170, -2 * strip.height(), 170, 10))
@@ -360,8 +296,6 @@ class Scenes:
                 size = r * (1 + k)
                 p.drawPixmap(QRectF(at.x() - size, at.y() - size, 2 * size, 2 * size), self.puff[1], QRectF(0, 0, 64, 64))
         p.setOpacity(1)
-        for cut in self.cuts:
-            self._paint_cut(p, *cut, now)
         for pix, rect, start in self.echoes:
             k = (now - start) / ECHO
             if 0 <= k < 1:

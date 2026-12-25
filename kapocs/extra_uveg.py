@@ -13,17 +13,17 @@ from PyQt6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 KEY = "extra/glass_fx"
 PAGE = Path(__file__).with_name("extra_uveg.html")
 # Ezek már a valódi fájlkezelőben is élnek; a lapon jelölés kerül melléjük
-LIVE = ("fBub", "fMelt", "fGlint", "fTense", "fThread", "fAmb", "fCau", "fLoad", "fVers", "fFan", "fHalo", "fTrail",
+LIVE = ("fBub", "fMelt", "fTense", "fThread", "fAmb", "fCau", "fLoad", "fVers", "fFan", "fHalo", "fTrail",
         "fLens", "fDay", "fPeek", "fEtch", "fAuto", "fDeep", "fSize", "fFind", "fGhost", "fFresh", "fJoin", "fDive",
         "fXray", "fLock", "fGrain", "fPane", "fSoap", "fRefr", "fRim", "fSplit", "fLami", "fDens", "fDew", "fWorn",
         "fObs", "fFog", "fSnow", "fAqua", "fVol", "fBreath", "fCast",
-        "fWave", "fNeigh", "fIris", "fHeal", "fSlosh", "fSnap", "fTint", "fCut", "fEvap", "fAfter",
+        "fWave", "fNeigh", "fIris", "fHeal", "fSlosh", "fSnap", "fTint", "fEvap", "fAfter",
         "fFloat", "fMag", "fDrift", "fTune", "fBrz", "fWsh", "fBridge", "fHeat", "fSync",
         "fStamp")
 NOTE = ("Itt mindent kipróbálhatsz. A Kapocs a Mentés gombbal megjegyzi a választásodat. "
         "Mindegyik működik a valódi fájlkezelő ikonnézetében is, a Folyékony üveg stílusnál. A lap alján leírás van mindegyikhez.")
 # A lap „Letisztult” csomagja: ez él, amíg a felhasználó nem választott (extra_uveg.html, CLEAN)
-DEFAULT = frozenset("fMelt fPeek fAmb fEtch fAuto fDeep fSize fVers fLoad fFind fGlint fGhost fTense fFresh fJoin fFan "
+DEFAULT = frozenset("fMelt fPeek fAmb fEtch fAuto fDeep fSize fVers fLoad fFind fGhost fTense fFresh fJoin fFan "
                     "fDive fXray fLock fBub".split())
 _ID = re.compile(r"f[A-Za-z]{2,12}$")
 

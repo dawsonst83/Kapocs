@@ -40,7 +40,7 @@ def test_a_lap_onallo():
     html = extra_uveg.PAGE.read_text(encoding="utf-8")
     assert not re.search(r"""(src|href)=["']?(https?:)?//""", html)
     ids = set(re.findall(r'type="checkbox" id="(f[A-Za-z]+)"', html))
-    assert len(ids - {"fAll", "fSlow", "fReal", "fSound"}) == 63
+    assert len(ids - {"fAll", "fSlow", "fReal", "fSound"}) == 61
     assert all(extra_uveg._ID.match(i) for i in ids)
     packs = html[html.index("const CLEAN="):html.index("const FX=")]
     assert set(re.findall(r"\bf[A-Z][A-Za-z]+", packs)) <= ids
@@ -82,7 +82,7 @@ def test_valodi_lap(app, tmp_path):
     QTimer.singleShot(1500, loop.quit)
     loop.exec()
     lab.save()
-    assert len(extra_uveg.selected(st)) == 62
+    assert len(extra_uveg.selected(st)) == 60
     host.hide()
     host.deleteLater()
 

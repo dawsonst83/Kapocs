@@ -240,6 +240,6 @@ class FolderDrop(QObject):
             event.accept()
             copy = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
             if self.fx is not None:
-                self.fx.dropped(self.view, spot, folder, rect, paths, whole)
+                self.fx.leave()
             self.start(paths, folder, not copy)
         return True

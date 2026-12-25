@@ -8,6 +8,7 @@ import grp as _grp
 import pwd as _pwd
 import stat as _stat
 from PyQt6.QtCore import QFileInfo, QMimeDatabase  # noqa: E402
+from . import rejtett  # noqa: E402
 from PyQt6.QtWidgets import QFileIconProvider, QFormLayout, QGridLayout  # noqa: E402
 
 HIDDEN_TYPES = "files/hidden_extensions"
@@ -448,6 +449,16 @@ class PropertiesDialog(QDialog):
             self.hidden_type = QCheckBox(hint.format(ext=ext.replace("&", "&&")) + "  (Ctrl+H)")
             self.hidden_type.setChecked(ext in hidden_types(self.type_settings))
             form.addRow(label + ":", self.hidden_type)
+        self.hide_box = None
+        if single and info.isDir() and info.fileName():
+            self.hide_box = QCheckBox("Csak a rejtett fájlokkal együtt látszik  (Ctrl+H)")
+            self.was_hidden = rejtett.hidden(p)
+            dotted = info.fileName().startswith(".")
+            self.hide_box.setChecked(self.was_hidden or dotted)
+            if dotted:
+                self.hide_box.setText("A ponttal kezdődő neve miatt rejtett")
+            self.hide_box.setEnabled(not dotted and os.access(os.path.dirname(p), os.W_OK))
+            form.addRow("Rejtett:", self.hide_box)
         lay.addLayout(form)
 
         # --- videó / hang adatai (egy médiafájlnál, a háttérben: hálózati meghajtón lassú lehet)
@@ -640,6 +651,12 @@ class PropertiesDialog(QDialog):
                     QMessageBox.warning(self, APP_NAME, f"Nem sikerült módosítani a jogosultságokat:\n"
                                                         f"{e.strerror or e}")
                     return
+        if self.hide_box is not None and self.hide_box.isEnabled() and self.hide_box.isChecked() != self.was_hidden:
+            try:
+                rejtett.mark(self.paths[0], self.hide_box.isChecked())
+            except OSError as e:
+                QMessageBox.warning(self, APP_NAME, f"Nem sikerült módosítani a mappa láthatóságát:\n{e.strerror or e}")
+                return
         if self.hidden_type is not None:
             extensions = set(hidden_types(self.type_settings))
             if self.hidden_type.isChecked():

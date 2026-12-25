@@ -191,26 +191,6 @@ def test_pattano_szal(lab):  # noqa: F811
     assert wait(lambda: not scenes.active() and not page.fx.isVisible())
 
 
-def test_vagas_torleskor(lab, monkeypatch):  # noqa: F811
-    page, scenes = lab.page, lab.page.fx.scenes  # noqa: F811
-    monkeypatch.setattr(page.ctrl, "opt", lambda key, default=None, real=page.ctrl.opt: False if key == "glass_break" else real(key, default))
-    lab("fCut")
-    scenes.prepare_cut(page, [lab.path("adat.bin"), lab.path("jegyzet.txt")])
-    assert len(scenes.ready) == 2
-    os.remove(lab.path("adat.bin"))
-    scenes.cut()
-    assert len(scenes.cuts) == 1 and not scenes.ready                           # ami megmaradt, azt nem vágja
-    assert wait(lambda: not scenes.active())
-    page._delete_paths([lab.path("jegyzet.txt")])
-    assert len(scenes.cuts) == 1 and not os.path.exists(lab.path("jegyzet.txt"))
-    QTest.qWait(330)
-    shot(page, "56_vagas")
-    assert wait(lambda: not scenes.active() and not page.fx.isVisible())
-    lab()
-    page._delete_paths([lab.path("táj.png")])
-    assert not scenes.cuts
-
-
 def test_mappa_bezarasa(lab):  # noqa: F811
     page, scenes = lab.page, lab.page.fx.scenes  # noqa: F811
     for n in range(6):
@@ -237,7 +217,7 @@ def test_mappa_bezarasa(lab):  # noqa: F811
 def test_huzas_utan_minden_leall(lab, monkeypatch):  # noqa: F811
     from kapocs import felulet
     page, motion = lab.page, lab.page.glass.motion  # noqa: F811
-    keys = ("fSlosh", "fSnap", "fTint", "fCut", "fEvap", "fAfter")
+    keys = ("fSlosh", "fSnap", "fTint", "fEvap", "fAfter")
     lab(*keys)
     drag(page, "táj.png", *(QPoint(60 + n * 40, 60) for n in range(12)))
     page.fx.leave()

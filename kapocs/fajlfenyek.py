@@ -17,7 +17,7 @@ KEYS = ("fAmb", "fCau", "fLoad", "fVers", "fFan", "fLens", "fDay", "fPeek", "fEt
         "fFind", "fGhost", "fFresh", "fJoin", "fXray", "fLock",
         "fGrain", "fPane", "fSoap", "fRefr", "fRim", "fSplit", "fLami", "fDens", "fDew", "fWorn", "fObs", "fFog", "fSnow",
         "fAqua", "fVol", "fBreath", "fCast", "fWave", "fNeigh", "fIris", "fHeal",
-        "fSlosh", "fSnap", "fTint", "fCut", "fEvap", "fAfter",
+        "fSlosh", "fSnap", "fTint", "fEvap", "fAfter",
         "fFloat", "fMag", "fDrift", "fTune", "fBrz", "fWsh", "fBridge", "fHeat", "fSync", "fStamp")
 # A mappa fénye a tartalmáé; ha többféle fájl van benne azonos számban, az előrébb álló dönt
 CONTENT = {"sheet": "#35e08a", "image": "#ff6fb5", "film": "#9a86ff", "music": "#c48bff", "pdf": "#ff5f52",

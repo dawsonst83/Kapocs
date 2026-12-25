@@ -8,7 +8,7 @@ import os
 import random
 
 from PyQt6.QtCore import QElapsedTimer, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPen, QPixmap, QPolygonF
+from PyQt6.QtGui import QColor, QIcon, QImage, QLinearGradient, QPainter, QPen, QPixmap, QPolygonF
 from PyQt6.QtWidgets import QTreeView, QWidget
 
 from . import felulet
@@ -22,6 +22,8 @@ LEAVE = (.03, .42)                             # a porladás kezdete és vége (
 LAND = (.47, .93)                              # az összeállásé
 FAINT = .3                                     # ennyire látszik a készülő másolat
 FIND = 1.5                                     # ennyi ideig várja, hogy az új fájl megjelenjen a másik panelben
+PART = ".resz"                                 # a készülő archívum végződése (archivum.make_archive)
+WAIT = .5                                      # ennél rövidebb műveletnél nem indul el a folyamatos homok
 SETTLE = .4                                    # az új fájl előbb a lista végére kerül, ennyi idő alatt rendeződik a helyére
 
 
@@ -255,6 +257,234 @@ class Szallo:
             self._wind(p, self.u)
 
 
+class Szemcses:
+    """Egy ikon, amely szemcsénként épül fel (alulról) vagy bomlik le (felülről); part: ennyi van meg az útból (0..1)."""
+
+    def __init__(self, erode):
+        self.erode, self.key, self.pix, self.shape, self.cells, self.laid = erode, None, None, None, [], 0
+
+    def fit(self, icon, size, ratio) -> list:
+        """Új ikonnál vagy méretnél (nagyítás, listanézet) elölről kezdi, és az ikon színeit adja vissza."""
+        key = (icon.cacheKey(), size.width(), size.height(), ratio)
+        if key == self.key:
+            return []
+        pix = Kep.from_icon(icon, QRect(QPoint(), size), ratio).pix
+        image, rnd, cells, colors = pix.toImage(), random.Random(7), [], []
+        width, height = image.width(), image.height()
+        side = max(1, round(math.sqrt(width * height / 9000)))
+        for x in range(0, width, side):
+            for y in range(0, height, side):
+                color = image.pixelColor(min(width - 1, x + side // 2), min(height - 1, y + side // 2))
+                if color.alpha() < 12:
+                    continue
+                at = (y / height if self.erode else 1 - y / height) + .05 * math.sin(x / width * 9) + rnd.gauss(0, .025)
+                cells.append((at, QRect(x, y, side, side)))
+                if color.alpha() > 60:
+                    colors.append(color)
+        cells.sort(key=lambda one: one[0])
+        self.key, self.pix, self.cells, self.laid = key, pix, [cell for _at, cell in cells], 0
+        self.shape = QPixmap(pix)
+        if not self.erode:
+            self.shape.fill(Qt.GlobalColor.transparent)
+        return colors
+
+    def paint(self, p, box, part):
+        want = round(len(self.cells) * max(0.0, min(1.0, part)))
+        if want > self.laid:
+            q, ratio = QPainter(self.shape), self.shape.devicePixelRatio()
+            if self.erode:
+                q.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
+            for cell in self.cells[self.laid:want]:
+                area = QRectF(cell.x() / ratio, cell.y() / ratio, cell.width() / ratio, cell.height() / ratio)
+                if self.erode:
+                    q.fillRect(area, Qt.GlobalColor.black)
+                else:
+                    q.drawPixmap(area, self.pix, QRectF(cell))
+            q.end()
+            self.laid = want
+        p.drawPixmap(box, self.shape)
+
+
+class Folyam(QWidget):
+    """Hosszú művelet közben végig pereg a homok a forrás ikonjáról, és alulról fölfelé felépíti belőle az újat: annyi áll
+    belőle, amennyi már kész. Áthelyezéskor (move) a forrás ikonja ugyanennyit fogy, felülről lefelé. A helyeket minden képkockánál újra megkeresi, így görgetéskor és mappaváltáskor is jó
+    helyen van; ha a cél nem látszik, nem rajzol. Ha a forrás nem látszik, a homok körbe gyűlik össze."""
+    GRAINS, THREADS = 1500, 6
+
+    def __init__(self, owner, source, target, move=False):
+        super().__init__(owner.page)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.owner, self.source, self.target = owner, source, target
+        self.part, self.shown = 0.0, 0.0                     # ennyi van kész, és ennyi látszik belőle (0..1)
+        self.src = self.dst = None
+        self.born, self.left = Szemcses(False), Szemcses(True) if move else None
+        self.seen = self.whole = False                       # látszik-e a cél, illetve a forrás ikonja
+        self.view = None                                     # ez a nézet rajzolja halványan a fogyó ikont
+        self.t, self.fade = 0.0, 0.0                         # a pergés ideje (szünetben áll), és a beúszása
+        rnd = random.Random()
+        u = rnd.uniform
+        self.grains = [(u(0, 1), u(2.3, 4.2), u(0, 1), u(0, 1), rnd.gauss(0, .42), u(0, 6.283), u(0, 6.283), u(1.0, 2.3),
+                        rnd.random() < .3, rnd.randrange(8)) for _ in range(self.GRAINS)]
+        self.threads = [(u(-.5, .5), u(.7, 1.3), u(0, 6.283), u(.7, 1.5)) for _ in range(self.THREADS)]
+        self.inks = [SAND] * 8
+        self.clock = QElapsedTimer()
+        self.clock.start()
+        self.timer = QTimer(self, interval=33)
+        self.timer.timeout.connect(self.step)
+        self.timer.start()
+        self.hide()
+
+    def place(self, path, body=None):
+        """(az ikon helye a fájlkezelőben, látszik-e) vagy None, ha ez a mappa most nincs nyitva."""
+        pane = self.owner._pane(os.path.dirname(path)) if path else None
+        index = pane.model.index(path) if pane is not None else None
+        if index is None or not index.isValid():
+            return None
+        view = pane.view
+        rect, picture = view.visualRect(index), index.data(Qt.ItemDataRole.DecorationRole)
+        if path.endswith(PART):                              # a készülő archívum már a végleges ikonjával épül
+            picture = document_icon(path[:-len(PART)].rpartition(".")[2])
+        if rect.isEmpty():
+            return None
+        if isinstance(view, QTreeView):                      # a listában a sor saját kis ikonja
+            side = max(14, min(rect.height() - 2, view.iconSize().height() if view.iconSize().height() > 0 else 22))
+            box = QRect(rect.x() + 3, rect.center().y() - side // 2, side, side)
+        else:
+            box = _icon_box(view, rect, picture)
+        port = view.viewport().rect()
+        seen, middle = port.contains(box.center()), box.center()
+        box.moveCenter(QPoint(max(port.left(), min(port.right(), middle.x())),
+                              max(port.top(), min(port.bottom(), middle.y()))))
+        if body is not None and isinstance(picture, QIcon):
+            colors = body.fit(picture, box.size(), self.devicePixelRatioF())
+            if colors and body is self.born:                 # a homok az új ikon színeiből és homokszínből kever
+                self.inks = [QColor(*(round(a * .45 + b * .55) for a, b in
+                                      zip(random.choice(colors).getRgb()[:3], SAND.getRgb()[:3]))) for _ in range(8)]
+        return box.translated(view.viewport().mapTo(self.owner.page, QPoint(0, 0))), seen, view
+
+    def step(self):
+        page = self.owner.page
+        gone = min(.1, self.clock.restart() / 1000)
+        if not page.isVisible() or page.window().isMinimized():
+            return
+        found = self.place(self.target, self.born)
+        if found is None:                                    # máshol járnak a fájlkezelőben, vagy még nem jelent meg
+            self.hide()
+            self._fading(None)
+            self.fade = 0.0
+            return
+        if not page.ops.paused:
+            self.t += gone * felulet.speed()
+        self.dst, self.seen, _view = found
+        start = self.place(self.source, self.left)
+        self.src, self.whole, view = start or (None, False, None)
+        self._fading(view if self.left is not None else None)
+        self.fade = min(1.0, self.fade + gone / .8)
+        self.shown += (self.part - self.shown) * min(1.0, gone * 4)
+        zone = QRect()
+        for rect in (self.src, self.dst):
+            if rect is not None:
+                side = max(60, rect.height()) + 14
+                zone = zone.united(rect.adjusted(-side, -side, side, side))
+        zone &= page.rect()
+        if zone != self.geometry():
+            self.setGeometry(zone)
+        if self.isHidden():
+            self.show()
+            self.raise_()
+            for top in (page.bin, page.ftree, page.drawer, page.preview, page.drive_picker):   # ezek a homok fölött vannak
+                if top is not None and top.isVisible():
+                    top.raise_()
+        self.update()
+
+    def _way(self):
+        a, b = QPointF(self.src.center()), QPointF(self.dst.center())
+        far = max(1.0, math.hypot(b.x() - a.x(), b.y() - a.y()))
+        return QPointF(-(b.y() - a.y()) / far, (b.x() - a.x()) / far), max(34.0, min(90.0, self.src.height() * .9))
+
+    def paintEvent(self, _e):
+        if self.dst is None or self.born.shape is None:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.translate(-self.pos())
+        if self.seen:
+            self.born.paint(p, self.dst, self.shown)
+        if self.whole and self.left is not None and self.left.shape is not None:
+            self.left.paint(p, self.src, self.shown)
+        p.setOpacity(self.fade)
+        if self.src is not None:
+            self._veil(p)
+        self._pour(p)
+        p.end()
+
+    def _veil(self, p):
+        """Halvány szálak a homok közt, a szél útja."""
+        side, wide = self._way()
+        a, b = QPointF(self.src.center()), QPointF(self.dst.center())
+        line = QLinearGradient(a, b)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        for lane, turns, phase, thick in self.threads:
+            points = []
+            for n in range(41):
+                s = n / 40
+                y = wide * math.sin(math.pi * s) ** .8 * (lane + .3 * math.sin(6.283 * turns * s - 1.7 * self.t + phase))
+                points.append(a + (b - a) * s + side * y)
+            glow = (self.t * .22 + phase) % 1.0
+            for at in (0, .25, .5, .75, 1):
+                near = max(0.0, 1 - 2.4 * min(abs(at - glow), 1 - abs(at - glow)))
+                line.setColorAt(at, QColor(240, 226, 190, round((14 + 46 * near) * math.sin(math.pi * max(.04, min(.96, at))))))
+            p.setPen(QPen(line, thick * 1.5, cap=Qt.PenCapStyle.FlatCap))
+            p.drawPolyline(QPolygonF(points))
+
+    def _pour(self, p):
+        dst, src, t = self.dst, self.src, self.t
+        side, wide = self._way() if src is not None else (None, 0.0)
+        level = dst.bottom() - dst.height() * min(.97, self.shown)          # idáig ér a kész rész: oda hullik
+        layers = {}
+        for late, life, k, v, lane, phase, angle, reach, big, ink in self.grains:
+            s = (t / life + late) % 1.0
+            bx, by = dst.x() + (.12 + .76 * k) * dst.width(), level
+            if src is not None:
+                e = s * s * (3 - 2 * s)
+                x, y = src.x() + (.1 + .8 * k) * src.width(), src.y() + (.1 + .8 * v) * src.height()
+                if self.left is not None:                    # a fogyó ikon tetejéről indul
+                    y = src.y() + src.height() * min(.94, self.shown + .16 * v)
+                away = wide * math.sin(math.pi * s) ** .8 * (lane + .3 * math.sin(6.283 * s * 1.1 - 1.7 * t + phase * .35))
+                x, y = x + (bx - x) * e + side.x() * away, y + (by - y) * e + side.y() * away
+            else:
+                left, turn = (1 - s) ** 1.6, angle + 1.4 * (1 - s)
+                size = max(40, dst.height())
+                x, y = bx + math.cos(turn) * reach * size * left, by + math.sin(turn) * reach * size * .7 * left
+            shine = min(1.0, s / .12, (1 - s) / .06)
+            layers.setdefault((ink, 2 if shine > .8 else 1 if shine > .4 else 0, big), []).append(QPointF(x, y))
+        size = max(1.5, min(2.4, dst.height() / 52))
+        for (ink, power, big), points in layers.items():
+            color = self.inks[ink]
+            p.setPen(QPen(QColor(color.red(), color.green(), color.blue(), (70, 150, 235)[power]), size * (1.55 if big else 1),
+                          cap=Qt.PenCapStyle.RoundCap))
+            p.drawPoints(points)
+
+    def _fading(self, view):
+        """A forrás nézete a fogyó ikont csak halványan rajzolja; None: megint rendesen."""
+        if self.view is not None and self.view is not view:
+            self.view.leaving = frozenset()
+            self.view.viewport().update()
+        if view is not None and self.view is not view:
+            view.leaving = frozenset((self.source,))
+            view.viewport().update()
+        self.view = view
+
+    def stop(self):
+        self.timer.stop()
+        self._fading(None)
+        self.hide()
+        self.deleteLater()
+
+
 class Reteg(QWidget):
     """Fedőréteg a főablakon a két ikon közt; a kattintás átmegy rajta."""
 
@@ -312,7 +542,7 @@ class Reteg(QWidget):
 
 
 def alone(ctrl) -> bool:
-    """Bekapcsolt porhatásnál másoláskor, áthelyezéskor, be- és kicsomagoláskor más látvány nem fut mellette."""
+    """Be van-e kapcsolva a porhatás. A fájlműveleteknek más látványa nincs."""
     return hasattr(ctrl, "opt") and ctrl.opt("move_dust", True)
 
 
@@ -340,9 +570,19 @@ class Porhid(QObject):
     def __init__(self, page):
         super().__init__(page)
         self.page, self.shot, self.runs, self.grown, self.faint = page, None, [], set(), None
+        self.stream, self.built, self.packing = None, set(), None      # a folyamatos homok, és ami abból már felépült
+        self.fresh, self.pct = None, 0                       # helyben kibontás: (archívum, mappa, a régi elemek); százalék
+        self.since = QElapsedTimer()
+        self.since.start()
+        self.late = QTimer(self, singleShot=True, interval=round(1000 * WAIT) + 20)      # hosszú csomagolás százalék nélkül is
+        self.late.timeout.connect(self._late)
+        self.empty = None                                    # ebben a nézetben nem látszik az épp elköltözött elem
+        self.tidy = QTimer(self, singleShot=True, interval=1200)
+        self.tidy.timeout.connect(self._forget)
         ops = page.ops
         ops.sig_launch.connect(self.launched)
         ops.sig_stats.connect(self.progress)
+        ops.sig_percent.connect(self.percent)
         ops.sig_archive.connect(self.unpacking)
         ops.sig_placed.connect(self.placed)
         ops.sig_done.connect(self.finished)
@@ -356,14 +596,11 @@ class Porhid(QObject):
                 return page
         return None
 
-    def packs(self, path) -> bool:
-        """Csomagolás indul: az archívum porból áll-e majd össze. Ha nem látszana, a régi csomagolási animáció fut."""
-        there = self._pane(os.path.dirname(os.path.normpath(path)))
-        return there is not None and will_show(there, path)
-
     def launched(self, paths, dest, move):
         """A művelet indulásakor, amíg a fájlok még a helyükön vannak."""
         self.finished()
+        self._forget()
+        self.since.restart()
         there = self._pane(os.path.normpath(dest)) if paths and self.on() else None
         if there is None:
             return
@@ -379,8 +616,11 @@ class Porhid(QObject):
         return view.places() if hasattr(view, "places") else None
 
     def progress(self, stats):
-        """Hosszabb másolásnál a készülő fájl halványan látszik; akkor áll össze, amikor tényleg kész."""
+        """Hosszabb másolásnál a készülő fájl halványan látszik, és a folyamatosan pergő homokból épül föl."""
         item = stats.get("item")
+        if item and stats.get("item_total"):
+            self._pour(stats.get("root_folder") or stats.get("src", ""), item,
+                       (stats.get("done", 0) - stats["item_start"]) / stats["item_total"], bool(stats.get("move")))
         if self.shot is None or not item or item in self.grown:
             return
         there = self.shot[0]
@@ -390,11 +630,81 @@ class Porhid(QObject):
     def _grow(self, view, path):
         self.grown.add(path)
         self.faint = view
-        view.growing = frozenset(self.grown)
+        view.growing = frozenset(self.grown - self.built)
         view.viewport().update()
+
+    def _pour(self, source, item, part, move=False):
+        """A művelet itt tart (0..1): ha már elég régóta tart, pereg a homok."""
+        if self.since.elapsed() < 1000 * WAIT or not self.on():
+            return
+        if self.stream is None or self.stream.target != item:
+            if part >= 1:                                    # az utolsó pillanatban már nem kezd bele
+                return
+            if self.stream is not None:                      # az előző elem kész
+                self.built.add(self.stream.target)
+                self.stream.stop()
+                if self.faint is not None:
+                    self.faint.growing = frozenset(self.grown - self.built)
+                    self.faint.viewport().update()
+            self.stream = Folyam(self, os.path.normpath(source) if source else "", item, move)
+        self.stream.part = max(0.0, min(1.0, part))
+
+    def percent(self, value):
+        """Be- és kicsomagolás közben csak a százalék jön."""
+        self.pct = max(0, value)
+        if self.packing is None and self.fresh is not None:
+            archive, folder, old = self.fresh
+            there = self._pane(folder)
+            new = min(self._names(there) - old, default="") if there is not None else ""
+            if new:                                          # az első kibontott elem már megjelent
+                self.packing = (archive, os.path.join(folder, new))
+        if self.packing is not None and value >= 0:
+            source, item = self.packing
+            self._pour(source, item, value / 100)
+            there = self._pane(os.path.dirname(item)) if self.stream is not None and item not in self.grown else None
+            if there is not None:
+                self._grow(there.view, item)
+
+    def _vanish(self, view, paths):
+        self._forget()
+        self.empty = view
+        view.unborn = frozenset(paths)
+        view.viewport().update()
+        self.tidy.start()
+
+    def _forget(self):
+        view, self.empty = self.empty, None
+        if view is not None:
+            view.unborn = frozenset()
+            view.viewport().update()
+
+    def _late(self):
+        """Ritkán jön százalék (például egyetlen nagy fájlnál): magától is elkezd peregni."""
+        self.percent(self.pct)
+        if self.packing is None and self.fresh is not None:
+            self.late.start()
+
+    @staticmethod
+    def _names(pane) -> set:
+        """A panelben most látszó elemek nevei, a lemez olvasása nélkül."""
+        model, root = pane.model, pane.view.rootIndex()
+        return {model.fileName(model.index(row, 0, root)) for row in range(model.rowCount(root))}
 
     def unpacking(self, job):
         """Kicsomagoláskor a saját mappa már az elején létrejön: amíg telik, halványan látszik."""
+        self.packing, self.fresh, self.pct = None, None, 0
+        if job and job[0] and job[3]:                        # kibontás saját mappába
+            self.packing = (job[1], os.path.normpath(job[2]))
+        elif job and job[0]:                                 # kibontás helyben: az új elem neve még nem ismert
+            self.fresh = (job[1], os.path.normpath(job[2]), set(job[4]))
+        elif job and not job[0]:
+            self.packing = (job[3][0], os.path.normpath(job[1]) + PART)
+        if self.stream is not None:
+            self.stream.stop()
+            self.stream = None
+        self.since.restart()
+        if self.packing is not None or self.fresh is not None:
+            self.late.start()
         if job and job[0] and job[3] and self.on():
             there = self._pane(os.path.dirname(os.path.normpath(job[2])))
             if there is not None:
@@ -403,12 +713,19 @@ class Porhid(QObject):
     def finished(self, _text=""):
         """Vége (vagy megszakadt): ami még halvány lenne, az rendesen látszik."""
         view, self.faint, self.shot, self.grown = self.faint, None, None, set()
+        self.built, self.packing, self.fresh = set(), None, None
+        self.late.stop()
+        if self.stream is not None:
+            self.stream.stop()
+            self.stream = None
         if view is not None and view.growing:
             view.growing = frozenset()
             view.viewport().update()
 
     def placed(self, pairs, move):
-        shot, grown = self.shot, self.grown
+        shot, grown, built = self.shot, self.grown, self.built
+        if self.stream is not None and self.stream.shown > .6 and not self.stream.isHidden():
+            built.add(self.stream.target.removesuffix(PART))
         self.finished()
         if shot is None:                                     # be- vagy kicsomagolás: nincs előzménye
             if not self.on() or any(a for a, _b in pairs):
@@ -423,6 +740,12 @@ class Porhid(QObject):
                  and not (move and os.path.lexists(a))]
         if not pairs or not there.view.isVisible() or here is not None and not here.view.isVisible():
             return
+        if built:                                            # ami közben már felépült, az nem száll át még egyszer
+            if move and here is not None:                    # a lista még egy pillanatig ismeri az elfogyott ikont
+                self._vanish(here.view, {a for a, b in pairs if b in built})
+            pairs = [(a, b) for a, b in pairs if b not in built]
+            if not pairs:
+                return
         if pic is not None:
             pairs.sort(key=lambda pair: (pic.rects[pair[0]].y(), pic.rects[pair[0]].x()))
         for run in list(self.runs):                          # egy nézetben egyszerre egy: az előző rögtön a végére ugrik

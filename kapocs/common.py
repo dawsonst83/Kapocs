@@ -496,6 +496,8 @@ def glass_shade() -> int:
 # az üveg átlátszósága: 0 = a megszokott üveg, 100 = teljesen átlátszó, csak a keret marad
 GLASS_CLEAR_KEY = "glass/clear"
 GLASS_CLEAR_DEFAULT = 0
+GLASS_CLEAR_DESKTOP = 50    # szabad asztali módban a prizma üveg 0%-nál teljesen tömör lap volna
+CLEAR_ONCE_KEY = "glass/desktop_clear_once"
 _CLEAR = {"value": GLASS_CLEAR_DEFAULT}
 
 
@@ -509,6 +511,16 @@ def set_glass_clear(value):
 
 def glass_clear() -> int:
     return _CLEAR["value"]
+
+
+def clear_desktop_once(settings):
+    """Szabad asztali módban egyszer áttetszőre állítja a 0%-on maradt üveget. A 0%-ot a Beállítások mentése is kiírta,
+    ezért nem látszik, hogy választották-e; aki utána visszaállítja, annál úgy marad."""
+    if settings.contains(CLEAR_ONCE_KEY) or not settings.value("glass/desktop_prism", True, type=bool):
+        return
+    settings.setValue(CLEAR_ONCE_KEY, True)
+    if str(settings.value(GLASS_CLEAR_KEY, GLASS_CLEAR_DEFAULT)) == "0":
+        settings.setValue(GLASS_CLEAR_KEY, GLASS_CLEAR_DESKTOP)
 
 
 # Az oldalak saját színei (Beállítások → Üveghatás); üresen a téma színei érvényesek

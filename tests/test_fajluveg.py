@@ -225,24 +225,6 @@ def test_keresesi_fokusz(lab):
     assert lab("fFind") == lab()
 
 
-def test_uveg_emlekezet_athelyezeskor(lab, folders, monkeypatch):  # noqa: F811
-    page, glass = lab.page, lab.page.glass
-    monkeypatch.setattr(fajluveg, "alone", lambda _ctrl: False)                 # kikapcsolt porhatásnál
-    lab("fGhost")
-    assert page.ops.run([lab.path("jegyzet.txt")], folders.right, True)
-    assert wait(lambda: glass.ghosts)
-    assert os.path.exists(os.path.join(folders.right, "jegyzet.txt")) and glass.timer.isActive()
-    shot(page, "34_szellemkep")
-    ghost = page.icons.viewport().grab().toImage()
-    glass.ghosts = [(icon, rect, start - fajluveg.GHOST) for icon, rect, start in glass.ghosts]
-    assert wait(lambda: not glass.ghosts and not glass.timer.isActive())
-    assert page.icons.viewport().grab().toImage() != ghost
-    os.remove(lab.path("adat.bin"))                                             # a törlés nem áthelyezés
-    assert wait(lambda: page.model.rowCount(page.icons.rootIndex()) == 3)
-    QTest.qWait(100)
-    assert not glass.ghosts
-
-
 def test_uveg_emlekezet_visszalepeskor(lab):
     page, glass = lab.page, lab.page.glass
     lab("fGhost")

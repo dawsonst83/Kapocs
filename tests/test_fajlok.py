@@ -198,7 +198,9 @@ def test_atvitel_panel(app, monkeypatch):
               speed=36.7 * 2 ** 20, avg=37.5 * 2 ** 20, eta=57, file_done=10, file_total=20)
     p.update_stats(st)
     assert p.active and p.isHidden()          # rövid műveletnél nem villan fel
-    p._open_now()
+    p._appear()
+    assert p.isHidden()                       # magától nem nyílik meg
+    p.to_front()
     assert not p.isHidden() and "Áthelyezés" in p.windowTitle()
     assert p.graph.color.name() == icon_ink() and p.item.text() == "film.rar"
     assert p.slider.value == pytest.approx(521 * 100 / 2560) and "MB/s" in p.speed.text()

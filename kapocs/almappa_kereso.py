@@ -12,6 +12,7 @@ from PyQt6.QtCore import QAbstractTableModel, QFileInfo, QModelIndex, QSortFilte
 from PyQt6.QtWidgets import (QAbstractItemView, QFileIconProvider, QHeaderView, QLabel, QListView, QStackedWidget,
                              QTreeView, QVBoxLayout, QWidget)
 
+from . import rejtett
 from .common import human_size, icon_style
 from .fajlikonok import folder_icon, document_icon
 from .elokep import kind_of
@@ -47,10 +48,11 @@ def walk(root, text, hidden=False, stop=lambda: False, excluded=()):
                     found = sorted(entries, key=lambda e: _plain(e.name))
             except OSError:                              # nincs jog hozzá, vagy közben eltűnt
                 continue
+            listed = frozenset() if hidden else rejtett.names(folder)
             for entry in found:
                 if stop():
                     return
-                if entry.name.startswith(".") and not hidden:
+                if (entry.name.startswith(".") or entry.name in listed) and not hidden:
                     continue
                 if not hidden and os.path.splitext(entry.name)[1].casefold() in excluded:
                     try:

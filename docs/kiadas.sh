@@ -3,8 +3,8 @@
 #
 # A projekt mappájában állva:
 #   bash docs/kiadas.sh --proba                  elkészíti, aláírja és ellenőrzi a csomagot, de semmit nem tölt fel
-#   bash docs/kiadas.sh                          kiadja az új verziót
-#   bash docs/kiadas.sh --kulcs "/út/a/kulcs"    ha a titkos kulcsot nem találja magától
+#   bash docs/kiadas.sh                          kiadja az új verziót; ha nem találja a titkos kulcsot, bekéri a helyét
+#   bash docs/kiadas.sh --kulcs "/út/a/kulcs"    a kulcs helye előre megadva
 #
 # Sorrend: napi mentés → a GitHub próbái → csomag → aláírás → ellenőrzés → GitHub-kiadás → visszaolvasás → main ág.
 # A main a legvégén változik, így a többi gép soha nem lát olyan verziót, amelyhez nincs jó csomag.
@@ -120,15 +120,60 @@ if [[ $KESZ == 0 ]]; then
 
     lepes "Aláíró kulcs"
     JO=$(openssl pkey -pubin -in "$NYILVANOS" -pubout 2>/dev/null)
-    illik() { [[ "$(openssl pkey -in "$1" -pubout ${2:+-passin "$2"} 2>/dev/null)" == "$JO" ]]; }
-    if [[ -n "$KULCS" ]]; then
-        illik "$KULCS" || hiba "Ez a kulcs nem a Kapocs nyilvános kulcsának a párja (vagy rossz a jelszava)."
-    else
-        while IFS= read -r -d '' f; do
-            if illik "$f" "pass:"; then KULCS="$f"; break; fi
-        done < <(find "$PROJEKT/Kapocs kulcsok" -maxdepth 3 -type f -size -16k -print0 2>/dev/null)
-        [[ -n "$KULCS" ]] || hiba "Nem találtam a „Kapocs kulcsok” mappában a hozzá illő titkos kulcsot.
+    [[ -n "$JO" ]] || hiba "A nyilvános kulcs nem olvasható: $NYILVANOS"
+    JELSZO=""                                    # csak az openssl kapja meg, a parancssorában nem látszik
+    illik() { [[ "$(KAPOCS_KJ="$JELSZO" openssl pkey -in "$1" -passin env:KAPOCS_KJ -pubout 2>/dev/null)" == "$JO" ]]; }
+    jelszavas() { grep -qa 'ENCRYPTED' "$1"; }
+    megnyit() {                                  # jelszavas kulcsnál itt kéri a jelszót, legfeljebb háromszor
+        local i
+        jelszavas "$1" || { JELSZO=""; illik "$1"; return; }
+        [[ -t 0 ]] || hiba "Ez a kulcs jelszavas, a jelszót terminálban lehet beírni: $1"
+        echo "Jelszavas kulcs: $1"
+        for i in 1 2 3; do
+            IFS= read -rsp "A kulcs jelszava (gépelés közben nem látszik): " JELSZO || JELSZO=""
+            echo
+            illik "$1" && return
+            echo "Rossz a jelszó, vagy ez a kulcs nem a Kapocs nyilvános kulcsának a párja."
+        done
+        JELSZO=""
+        return 1
+    }
+    kulcsot_ker() {                              # a terminálba húzott fájl idézőjelben vagy file:// címként is jöhet
+        local ut i
+        [[ -t 0 ]] || hiba "Nem találtam a „Kapocs kulcsok” mappában a hozzá illő titkos kulcsot.
 Add meg a helyét így: bash docs/kiadas.sh --kulcs \"/út/a/kulcsfájl\""
+        echo "A „Kapocs kulcsok” mappában nincs hozzá illő titkos kulcs."
+        for i in 1 2 3; do
+            read -rep "Húzd ide a kulcsfájlt, vagy írd be a helyét (üresen: kilépés): " ut || ut=""
+            ut=$(python3 -I -c '
+import os, shlex, sys, urllib.parse
+text = sys.argv[1].strip()
+try: parts = shlex.split(text)
+except ValueError: parts = []
+if len(parts) == 1 and not os.path.exists(text): text = parts[0]
+if text.startswith("file://"): text = urllib.parse.unquote(text[7:])
+print(os.path.expanduser(text))' "$ut")
+            [[ -n "$ut" ]] || { echo "Nem adtam ki semmit."; exit 0; }
+            if [[ ! -f "$ut" ]]; then echo "Nincs ilyen fájl: $ut"
+            elif megnyit "$ut"; then KULCS=$(realpath -e -- "$ut"); return
+            else echo "Ez a kulcs nem a Kapocs nyilvános kulcsának a párja (vagy rossz a jelszava)."; fi
+        done
+        hiba "Háromszor sem sikerült, ezért nem adok ki semmit."
+    }
+    if [[ -n "$KULCS" ]]; then
+        megnyit "$KULCS" || hiba "Ez a kulcs nem a Kapocs nyilvános kulcsának a párja (vagy rossz a jelszava)."
+    else
+        ZART=()
+        while IFS= read -r -d '' f; do
+            if illik "$f"; then KULCS="$f"; break; fi
+            if grep -qaE '^-----BEGIN ENCRYPTED PRIVATE KEY|^Proc-Type:.*ENCRYPTED' "$f"; then ZART+=("$f"); fi
+        done < <(find "$PROJEKT/Kapocs kulcsok" -maxdepth 3 -type f -size -16k -print0 2>/dev/null)
+        if [[ -z "$KULCS" ]]; then
+            for f in ${ZART[@]+"${ZART[@]}"}; do
+                if megnyit "$f"; then KULCS="$f"; break; fi
+            done
+        fi
+        [[ -n "$KULCS" ]] || kulcsot_ker
     fi
     echo "Megvan, és a nyilvános kulcs párja."
 
@@ -161,7 +206,7 @@ Add meg a helyét így: bash docs/kiadas.sh --kulcs \"/út/a/kulcsfájl\""
     [[ $PROBA == 1 || "$BENNE" == "$VERZIO" ]] || hiba "A csomagban más verzió van ($BENNE)."
     mkdir "$TMP/ki" && tar -xzf "$TMP/$CSOMAG" -C "$TMP/ki" || hiba "A csomag nem bontható ki."
     PYTHONPYCACHEPREFIX="$TMP/pyc" python3 -m compileall -q "$TMP/ki/Kapocs-$VERZIO/kapocs" || hiba "Hibás Python-fájl van a csomagban."
-    openssl pkeyutl -sign -inkey "$KULCS" -rawin -in "$TMP/$CSOMAG" -out "$TMP/$CSOMAG.sig" || hiba "Az aláírás nem sikerült."
+    KAPOCS_KJ="$JELSZO" openssl pkeyutl -sign -inkey "$KULCS" -passin env:KAPOCS_KJ -rawin -in "$TMP/$CSOMAG" -out "$TMP/$CSOMAG.sig" || hiba "Az aláírás nem sikerült."
     ellenoriz "$TMP/$CSOMAG" "$TMP/$CSOMAG.sig" || hiba "Az aláírás ellenőrzése nem sikerült."
     echo "$CSOMAG ($(du -h "$TMP/$CSOMAG" | cut -f1)), az aláírás érvényes."
     if [[ $PROBA == 1 ]]; then

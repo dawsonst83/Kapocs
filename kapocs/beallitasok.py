@@ -313,7 +313,8 @@ class SettingsDialog(QDialog):
         self.clear_btn.clicked.connect(lambda: self.glass_clear.setValue(100))
         row.addWidget(self.clear_btn)
         b = QPushButton("Alaphelyzet")
-        b.clicked.connect(lambda: self.glass_clear.setValue(GLASS_CLEAR_DEFAULT))
+        b.clicked.connect(lambda: self.glass_clear.setValue(
+            GLASS_CLEAR_DESKTOP if desktop_prism() else GLASS_CLEAR_DEFAULT))
         row.addWidget(b)
         self.clear_row = QWidget()
         row.setContentsMargins(0, 0, 0, 0)
@@ -1066,8 +1067,8 @@ class SettingsDialog(QDialog):
         row.addWidget(QLabel("Kipróbálás:"))
         self.copy_try, self.move_try = QPushButton("Másolás"), QPushButton("Áthelyezés")
         for b, move in ((self.copy_try, False), (self.move_try, True)):
-            b.setToolTip("Megmutatja az ablakot a most választott színekkel, utána a porhatást. Fájlhoz nem nyúl.")
-            b.clicked.connect(lambda _=False, m=move: self._try_transfer(m))
+            b.setToolTip("A porhatás egy mintaképen, fájlhoz nem nyúl")
+            b.clicked.connect(lambda _=False, how="move" if move else "copy": self._try_dust(how))
             row.addWidget(b)
         self.pack_try = QPushButton("Csomagolás")
         self.pack_try.setToolTip("A be- és a kicsomagolás porhatása egy mintaképen, fájlhoz nem nyúl")
@@ -1077,7 +1078,7 @@ class SettingsDialog(QDialog):
         self.break_try.setToolTip("Egy mintaképen mutatja meg, semmit nem töröl")
         self.break_try.clicked.connect(self._try_glass_break)
         row.addWidget(self.break_try)
-        self._demo_saved, self._demo_panel, self._demo_effect = None, None, None
+        self._demo_saved, self._demo_effect = None, None
         self.rejected.connect(self._end_demo)
         v.addLayout(row)
         self.move_dust = QCheckBox("Másoláskor, áthelyezéskor, be- és kicsomagoláskor a fájl porból áll össze")
@@ -1499,10 +1500,7 @@ class SettingsDialog(QDialog):
         saved, self._demo_saved = self._demo_saved, None
         if saved is None:
             return
-        panel, self._demo_panel = self._demo_panel, None
         effect, self._demo_effect = self._demo_effect, None
-        if panel is not None:
-            panel.hide()
         if effect is not None:
             effect.stop()
         set_ink(*saved[:2])
@@ -1510,21 +1508,6 @@ class SettingsDialog(QDialog):
         set_pane_clear(saved[4])
         for b in (self.copy_try, self.move_try, self.pack_try, self.break_try):
             b.setEnabled(True)
-
-    def _try_transfer(self, move):
-        from .atvitel import ProbaPanel
-        self._start_demo()
-        panel = self._demo_panel = ProbaPanel(self.window(), move)
-        panel.closed.connect(lambda: self._transfer_tried(panel, move))
-
-    def _transfer_tried(self, panel, move):
-        """Ha végigért, a porhatás jön, ahogy a fájlkezelőben is; Mégse után vége."""
-        if self._demo_panel is not panel:
-            return
-        if panel.at >= panel.LENGTH and self.move_dust.isChecked():
-            self._try_dust("move" if move else "copy")
-        else:
-            self._end_demo()
 
     def _try_dust(self, how):
         from .porszallas import Proba

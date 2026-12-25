@@ -317,7 +317,6 @@ def test_uvegeffektek_huzaskor(page, folders, shared_ctrl, monkeypatch):
     st = shared_ctrl.settings
     old = st.value(extra_uveg.KEY)
     st.remove(extra_uveg.KEY)
-    st.setValue("opt/move_dust", False)                                         # porhatás mellett ezek nem futnak
     try:
         page.b_split.click()
         second, fx = page.second, page.fx
@@ -353,7 +352,7 @@ def test_uvegeffektek_huzaskor(page, folders, shared_ctrl, monkeypatch):
         assert wait(lambda: fx.k > .95 and drop.mark.isHidden(), 30)
         shot(page, "8_osszeolvad")
         drop.eventFilter(port, drag_event(QEvent.Type.Drop, page.icons, paths, spot))
-        assert fx.flights and started == [(paths, os.path.join(folders.right, "Mentés"), True)]
+        assert started == [(paths, os.path.join(folders.right, "Mentés"), True)]
         assert wait(lambda: not fx.isVisible() and not fx.timer.isActive(), 30)     # utána nem dolgozik
         # névütközés: mappán és a panel üres részén is
         open(os.path.join(folders.right, "Mentés", "táj.png"), "w").close()
@@ -363,13 +362,7 @@ def test_uvegeffektek_huzaskor(page, folders, shared_ctrl, monkeypatch):
         shot(page, "9_nevutkozes")
         drop.eventFilter(port, drag_event(QEvent.Type.DragLeave, page.icons, paths, spot))
         assert wait(lambda: not fx.isVisible(), 30) and not fx.clash
-        # megérkezés: valódi áthelyezés a másik panelbe
         monkeypatch.undo()
-        page.ops.run([os.path.join(folders.left, "adat.bin")], folders.right, True)
-        assert wait(lambda: fx.flashes, 30)
-        QTest.qWait(130)
-        shot(page, "10_csattanas")
-        assert wait(lambda: not fx.isVisible(), 30)
         # kikapcsolva semmi nem rajzol, és a régi kijelölő keret jelzi a célt
         st.setValue(extra_uveg.KEY, '{"on": [], "sound": false}')
         drop.eventFilter(port, drag_event(QEvent.Type.DragMove, page.icons, paths, spot))
@@ -379,7 +372,6 @@ def test_uvegeffektek_huzaskor(page, folders, shared_ctrl, monkeypatch):
         st.setValue("extra/eco", True)
         assert not fx.on("fBub")
     finally:
-        st.remove("opt/move_dust")
         st.remove("extra/eco")
         st.remove(extra_uveg.KEY)
         if old is not None:
@@ -517,39 +509,18 @@ def test_toltodo_felirat(page, folders, shared_ctrl, monkeypatch):
     old = st.value(extra_uveg.KEY)
     st.setValue(extra_uveg.KEY, json.dumps({"on": ["fLoad"], "sound": False}))
     page.light.refresh()
-    big = os.path.join(folders.right, "Mentés", "nagy.iso")
-    with open(big, "wb") as f:
-        f.truncate(24 * 1024 * 1024)
-    monkeypatch.setattr(page.ops, "CHUNK", 1024 * 1024)
-    page.b_split.click()
-    page.second.open_drive(Drive("jobb", folders.right, "Adat"))
     target = os.path.join(folders.left, "nagy.iso")
+    part = os.path.join(folders.left, "jegyzet.txt")
     try:
-        assert wait(lambda: page.model.rowCount(page.view.rootIndex()) == 5)
-        seen = []
-        real = page.ops._tick
-
-        def slow(verb, name):                                 # lassú meghajtó: 24 x 40 ms
-            time.sleep(.04)
-            real(verb, name)
-        monkeypatch.setattr(page.ops, "_tick", slow)
-        page.ops.run([big], folders.left, False)
-        assert wait(lambda: target in fill.loads and .35 < fill.loads[target].now < .95)
-        seen.append(fill.loads[target].now)
-        index = page.model.index(target)
-        assert wait(lambda: page.model.index(target).isValid(), 3)
-        index = page.model.index(target)
-        assert fill.state(index)[1] == 1.0
+        assert wait(lambda: page.model.index(part).isValid())
+        item = SimpleNamespace(state="running", total=100, done=60, path=target, part=part)
+        fill.downloaded(item)
+        assert wait(lambda: fill.loads[part].now == .6)
+        assert fill.state(page.model.index(part)) == (.6, 1.0)
         shot(page, "18_toltodo")
-        assert wait(lambda: not page.ops.busy)
-        assert wait(lambda: not fill.loads and not fill.timer.isActive())           # a végén elhalványul, és nem dolgozik
-        assert os.path.getsize(target) == 24 * 1024 * 1024
-        # mappába másolva a látható célmappa telik; megszakításkor nem telik meg
-        inner = os.path.join(folders.right, "Képek")
-        page.ops.run([target], inner, False)
-        assert wait(lambda: inner in fill.loads and fill.loads[inner].now > .2)
-        page.ops.cancel()
-        assert wait(lambda: not page.ops.busy and not fill.loads)
+        item.state = "error"
+        fill.downloaded(item)                                                       # megszakadt: nem telik meg
+        assert not fill.loads and wait(lambda: not fill.timer.isActive())
         # saját letöltés: a „.part” fájl, a végén a végleges név
         item = SimpleNamespace(state="running", total=100, done=40, path=target + "x", part=target + "x.part")
         fill.downloaded(item)
