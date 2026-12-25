@@ -51,6 +51,27 @@ def test_a_kep_homokbol_osszeall(sand):
     assert last.pixelColor(320, 200).alpha() == 0                # a kártyák közt az asztal látszik
 
 
+def test_balrol_jobbra_epul(sand):
+    def place(k, step=3):
+        """→ (a szemek jobb széle, a bal és a jobb kártya kész képpontjai)"""
+        image = sand.image(k).copy()
+        far = max((x for x in range(0, 600, step) for y in range(0, 400, step) if image.pixelColor(x, y).alpha() > 60),
+                  default=-1)
+        whole = [sum(image.pixelColor(x, y) == QColor(color) for x in range(left, left + 250, 7)
+                     for y in range(60, 360, 7)) for left, color in ((60, "#20a040"), (330, "#8040c0"))]
+        return far, whole
+    assert _seen(sand.image(0), 2) == 0                          # üres képpel kezdődik
+    first = next(n / 100 for n in range(1, 60) if place(n / 100)[0] >= 0)
+    assert place(first)[0] < 200                                 # a homok a bal szélről jön be
+    half = next(n / 50 for n in range(1, 50) if place(n / 50)[1][0] > 700)
+    left, right = place(half)[1]
+    assert right < left * .5                                     # előbb a bal oldal áll össze
+    after = sand.image(.92)                                      # kész a kép, de még száll rajta a homok
+    assert after.pixelColor(575, 200).alpha() == 255 and after != sand.image(.94)
+    end = sand.image(1)
+    assert all(end.pixelColor(x, y).alpha() == 0 for x in range(591, 600) for y in range(0, 400, 5))
+
+
 def test_a_kinyilt_bal_sav_a_kartyak_folott(sand):
     parts = _parts()
     parts[2] = (QRectF(20, 60, 250, 300), parts[2][1])

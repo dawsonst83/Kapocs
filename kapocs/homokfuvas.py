@@ -1,7 +1,7 @@
 """Homokfúvás: induláskor a Kezdőlap homokból áll össze (a prizma.py hetedik effektje).
 
-A mozgás a végleges törlésé (szelfujas.py) visszafelé és tükrözve: a szél balról hozza a homokot a színes fátylakon,
-és minden szem a saját képpontjára érkezik. Egy teljes képernyőhöz több százezer szem kell, ezért a videokártya
+Minden szem a képernyő bal szélén kívülről indul a színes fátylakon (szelfujas.py). Minden első a saját képpontjára
+érkezik, minden második átszáll a képen, és jobbra kimegy. A bal oldal épül fel először, a jobb szélső utoljára. Egy teljes képernyőhöz több százezer szem kell, ezért a videokártya
 számolja ki a helyüket (Homok), ablak nélkül, egy képbe rajzolva. Ha nincs használható videokártya, a
 RajzoltHomok kevés, nagy szemmel ugyanezt a QPainterrel mutatja. Minden helyzet az eltelt időből számolódik."""
 import array
@@ -25,6 +25,8 @@ FRAMES = {"little": 100, "big": 60}            # képkocka másodpercenként
 SIZE = {"little": 1, "big": 6}                 # a szem mérete a képernyő valódi képpontjaiban
 MOST = 1500000                                 # ennél több szemet a videokártya sem kap
 VEILS = 6
+FIRST, WHOLE = .02, 1.05                       # a darabok idejében: üres kép, illetve kiment az utolsó szem is
+MOVES = GONE + FLIGHT * 1.65                    # ennél korábban egyetlen szem sincs még úton
 THREADS, STEPS = 36, 32                        # egy fátyol szálai és azok töréspontjai
 DRAWN = 2600                                   # a processzorral rajzolt szemek száma
 
@@ -46,25 +48,23 @@ def _vec(color):
 class _Resz:
     """Egy darab a Kezdőlapból: a képe, a helye valódi képpontban, és hogy mikor, merről érkezik."""
 
-    def __init__(self, n, count, rect, pix, size, dpr, rnd):
+    def __init__(self, n, last, rect, pix, size, dpr, rnd):
         self.pix = pix
         self.x, self.y = round(rect.x() * dpr), round(rect.y() * dpr)
         self.w, self.h = max(1, pix.width()), max(1, pix.height())
         wide, high = size.width(), size.height()
         self.down = n == 1                                   # a bal sáv felülről lefelé épül
+        self.length = .573 if n < 2 else .59
         if n == 0:                                           # fejléc
-            self.start, self.length, self.road, self.span = -.107, .573, .75 * wide, .36 * high
+            self.start, self.road, self.span = -.08, .75 * wide, .36 * high
         elif self.down:
-            self.start, self.length, self.road, self.span = -.087, .573, .95 * high, .1 * wide
-        else:
-            self.start = -.05 + .44 * (n - 2) / max(1, count - 3)
-            self.length = .59
-            self.road = max(.3 * wide, min(.65 * wide, 1.6 * self.w))
+            self.start, self.road, self.span = -.087, .3 * wide, self.h
+        else:                                                # last: a jobb szélső kártya helye
+            self.start = -.07 + .44 * min(1, max(0, self.x) / last) + .02 * self.y / high
+            self.road = max(.3 * wide, self.x + .12 * wide)
             self.span = max(self.h, .34 * high)
-        along, across = (self.h, self.w) if self.down else (self.w, self.h)
-        self.begin, self.long = (self.y if self.down else self.x), along
-        self.side = (self.x if self.down else self.y) + across / 2 - self.span / 2
-        self.thin = self.span > 2 * across
+        self.side = self.y + self.h / 2 - self.span / 2
+        self.thin = self.span > 2 * self.h
         self.color = main_color(pix) if not pix.isNull() else QColor(SAND)
         self.veils = []
         colors = [self.color.lighter(125)] + rnd.sample(SILK, VEILS - 1)
@@ -80,8 +80,19 @@ class _Resz:
                          i * .12 + rnd.uniform(0, .05)) for i in range(2)]
 
     def u(self, k):
-        """A törlés ideje visszafelé: 1-nél még sehol semmi, START alatt a darab már kész."""
-        return 1 - (k - self.start) / self.length
+        """A törlés ideje visszafelé: 1 fölött még csak úton a homok, START alatt a darab már kész."""
+        return 1 - (FIRST + k * (WHOLE - FIRST) - self.start) / self.length
+
+
+def _split(parts, size, dpr, rnd):
+    last = max([size.width() / 2] + [rect.x() * dpr for rect, _pix in parts[2:]])
+    parts = [_Resz(n, last, rect, pix, size, dpr, rnd) for n, (rect, pix) in enumerate(parts)]
+    return [part for part in parts if not part.pix.isNull()]
+
+
+def leaving(k):
+    """A legvégén elhalványulnak a még átszálló szemek."""
+    return max(0.0, min(1.0, (1 - k) * (WHOLE - FIRST) / .03))
 
 
 COMMON = """#version 120
@@ -113,10 +124,7 @@ float veil(int n, float s, float f) {
     y += c.x * 1.5 * grow * sin(6.283 * c.y * s - c.z * 2.2 * u + c.w + T[n].z * f * (.4 + s));
     return y;
 }
-vec4 place(float along, float across) {
-    vec2 at = down > .5 ? vec2(across, along) : vec2(along, across);
-    return vec4(at / screen * 2. - 1., 0., 1.);
-}
+vec4 place(float along, float across) { return vec4(vec2(along, across) / screen * 2. - 1., 0., 1.); }
 """ % (START, GONE, FLIGHT)
 
 BODY = (COMMON + """
@@ -136,7 +144,7 @@ void main() {
 GRAIN = (COMMON + """
 attribute float a;
 uniform sampler2D image;
-uniform float cols, step, thin;
+uniform float cols, step, thin, leave;
 uniform vec3 sand;
 varying vec4 color;
 void main() {
@@ -147,13 +155,13 @@ void main() {
     vec2 cell = vec2(a - row * cols, row);
     vec2 local = floor((cell + vec2(hash(cell, 4.), hash(cell, 5.))) * step) + .5;
     if (local.x > size.x || local.y > size.y) return;
-    float t = (u - when(local)) / FLIGHT;
-    if (t <= 0. || t >= 1.) return;
+    vec2 home = origin + local;
+    float at = when(local);           // t: 1-nél indul, 0-nál ér a helyére, alatta már túlszállt rajta
+    float t = u > at ? (u - at) / (FLIGHT * (.35 + 1.3 * home.x / screen.x)) : (u - at) / FLIGHT;
+    if (t >= 1. || (t <= 0. && mod(cell.x + cell.y, 2.) < .5)) return;
     vec4 own = texture2DLod(image, local / size, 0.);
     if (own.a < .06) return;
-    float along = down > .5 ? origin.y + local.y : origin.x + local.x;
-    float across = down > .5 ? origin.x + local.x : origin.y + local.y;
-    float v = (across - side) / span, best = 9.;
+    float v = (home.y - side) / span, best = 9.;
     int n = 0;
     for (int i = 0; i < 6; i++) {
         float d = abs((V[i].x + V[i].y) * .5 - v) + hash(cell, 6. + float(i)) * .25;
@@ -161,12 +169,12 @@ void main() {
     }
     float f = clamp((v - V[n].x) / (V[n].y - V[n].x), -.1, 1.1);
     f += thin * (hash(cell, 12.) + hash(cell, 13.) - 1.) * .85;
-    float far = (.45 + .7 * hash(cell, 14.)) * (.25 * t + .75 * pow(t, 1.7));
-    float calm = smoothstep(0., .55, t);
-    float y = veil(n, min(1., far), f) + (hash(cell, 15.) - .5) * .36 * t;
-    gl_Position = place(along - road * far, mix(across, side + span * y, calm));
+    float past = abs(t), gone = .25 * past + .75 * pow(past, 1.7), spread = hash(cell, 14.);
+    float moved = t > 0. ? -gone * (home.x + screen.x * (.01 + .1 * spread)) : gone * screen.x * (.25 + .2 * spread);
+    float y = veil(n, min(1.4, abs(moved) / road), f) + (hash(cell, 15.) - .5) * .36 * min(past, 1.5);
+    gl_Position = place(home.x + moved, mix(home.y, side + span * y, smoothstep(0., .55, past)));
     float mixed = .35 + .5 * hash(cell, 16.);
-    float light = .94 * (1. - .8 * smoothstep(.45, 1., t));
+    float light = .94 * (1. - .35 * smoothstep(.3, 1., past)) * leave;
     color = vec4(mix(own.rgb, sand, mixed) * light, light);
 }
 """, """#version 120
@@ -264,9 +272,7 @@ class Homok:
             raise
 
     def _split(self, parts):
-        rnd = random.Random(self.seed)                       # újramérés után is ugyanaz a szél fúj tovább
-        parts = [_Resz(n, len(parts), rect, pix, self.size, self.dpr, rnd) for n, (rect, pix) in enumerate(parts)]
-        self.parts = [part for part in parts if not part.pix.isNull()]
+        self.parts = _split(parts, self.size, self.dpr, random.Random(self.seed))   # újramérés után is ugyanaz a szél
 
     def move(self, parts):
         """Közben átrendeződtek a kártyák: új képek és helyek, a többi marad."""
@@ -417,8 +423,8 @@ class Homok:
     def _silk(self, part, u):
         """A törlés fátylai (szelfujas._paint_veil): ugyanazok a szélek, erősség és redők."""
         front = 1 - (u - START) / (GONE - START)
-        wide, reach = part.long, part.road
-        x, now = part.begin, []
+        wide, reach = part.w, part.road
+        x, now = part.x, []
         for veil in part.veils:
             age = (u - START - veil.late) / (1 - START)
             power = smooth(age / .25) * (1 - smooth((u - .62) / .32)) if age > 0 else 0
@@ -448,8 +454,8 @@ class Homok:
                 continue
             if program is None:
                 program = self._use("streak", part, u)
-                self._set(program, "left", float(part.begin - part.road))
-                self._set(program, "wide", float(part.road + 1.6 * part.long))
+                self._set(program, "left", float(part.x - part.road))
+                self._set(program, "wide", float(part.road + 1.6 * part.w))
                 self._set(program, "thick", 9.0 * self.dpr)
             self._set(program, "line", QVector4D(level, slope, turns, phase))
             self._set(program, "from", max(0.0, t * 1.5 - .5))
@@ -473,7 +479,7 @@ class Homok:
             gl.glViewport(0, 0, self.soft.width(), self.soft.height())
             gl.glClear(0x4000)
             for part, u, _texture in live:
-                if START < u < 1:
+                if START < u < 1 and not part.down:
                     self._silk(part, u)
             self.frame.bind()
             gl.glViewport(0, 0, self.size.width(), self.size.height())
@@ -490,13 +496,15 @@ class Homok:
             for part, u, _texture in live[2:]:
                 if START < u < 1:
                     self._streaks(part, u)
+            leave = leaving(k)
             for (part, u, texture), (cols, rows) in zip(live, self.counts):
-                if START < u < GONE + FLIGHT:
+                if u < MOVES and leave > 0:
                     texture.bind()
                     program = self._use("grain", part, u)
                     self._set(program, "cols", float(cols))
                     self._set(program, "step", float(self.step))
                     self._set(program, "thin", float(part.thin))
+                    self._set(program, "leave", leave)
                     self._set(program, "sand", _vec(SAND))
                     self._draw(program, "grains", cols * rows)
             image = self.frame.toImage(False)                                   # fejjel lefelé rajzoltuk: így áll jól
@@ -532,8 +540,7 @@ class RajzoltHomok:
         self.size = pixels(size, dpr)
         self.dpr = dpr
         rnd = random.Random()
-        self.parts = [_Resz(n, len(parts), rect, pix, self.size, dpr, rnd) for n, (rect, pix) in enumerate(parts)]
-        self.parts = [part for part in self.parts if not part.pix.isNull()]
+        self.parts = _split(parts, self.size, dpr, rnd)
         area = sum(part.w * part.h for part in self.parts)
         self.cell = max(4, round(math.sqrt(area / 24000)))
         self.grain = max(3.0, self.cell * .5)
@@ -565,10 +572,9 @@ class RajzoltHomok:
             tone = tuple(min(255, round((a * (1 - mix) + b * mix) / 40) * 40) for a, b in
                          zip((color.red(), color.green(), color.blue()), (SAND.red(), SAND.green(), SAND.blue())))
             veil = rnd.choice(part.veils)
-            across = part.x + x if part.down else part.y + y
+            across = part.y + y
             f = max(-.1, min(1.1, ((across - part.side) / part.span - veil.top) / (veil.low - veil.top)))
-            part.grains.append((when, part.y + y if part.down else part.x + x, across, veil, f,
-                                rnd.uniform(.45, 1.15), tone))
+            part.grains.append((when, part.x + x, across, veil, f, rnd.random(), tone, len(part.grains) % 2))
         part.born, part.landed = None, 0
 
     def _body(self, p, part, u):
@@ -603,25 +609,28 @@ class RajzoltHomok:
         image = QImage(self.size, QImage.Format.Format_ARGB32_Premultiplied)
         image.fill(Qt.GlobalColor.transparent)
         p = QPainter(image)
-        layers = {}
+        layers, wide = {}, self.size.width()
+        shade = leaving(k)
         for part in sorted(self.parts, key=lambda one: one.down):               # a bal sáv a kártyák fölött van
             u = part.u(k)
             if u < GONE:
                 self._body(p, part, u)
-            if not START < u < GONE + FLIGHT:
+            if u >= MOVES or not shade:
                 continue
-            for when, along, across, veil, f, speed, tone in part.grains:
-                t = (u - when) / FLIGHT
-                if not 0 < t < 1:
+            for when, along, across, veil, f, spread, tone, on in part.grains:
+                t = (u - when) / (FLIGHT * (.35 + 1.3 * along / wide) if u > when else FLIGHT)
+                if t >= 1 or (t <= 0 and not on):
                     continue
-                far = speed * (.25 * t + .75 * t ** 1.7)
-                calm = smooth(t / .55)
-                across = across * (1 - calm) + (part.side + part.span * veil.y(min(1.0, far), f, u)) * calm
-                along -= part.road * far
-                layers.setdefault((tone, t < .6), []).append(QPointF(across, along) if part.down
-                                                             else QPointF(along, across))
+                past = abs(t)
+                gone, calm = .25 * past + .75 * past ** 1.7, smooth(past / .55)
+                moved = -gone * (along + wide * (.01 + .1 * spread)) if t > 0 else gone * wide * (.25 + .2 * spread)
+                if along + moved > wide:
+                    continue
+                y = part.side + part.span * veil.y(min(1.4, abs(moved) / part.road), f, u)
+                layers.setdefault((tone, past < .6), []).append(QPointF(along + moved, across * (1 - calm) + y * calm))
         for (tone, near), points in layers.items():
-            p.setPen(QPen(QColor(*tone, 240 if near else 130), self.grain, cap=Qt.PenCapStyle.RoundCap))
+            p.setPen(QPen(QColor(*tone, round((240 if near else 160) * shade)), self.grain,
+                          cap=Qt.PenCapStyle.RoundCap))
             p.drawPoints(points)
         p.end()
         image.setDevicePixelRatio(self.dpr)
