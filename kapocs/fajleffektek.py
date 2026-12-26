@@ -17,7 +17,7 @@ from PyQt6.QtWidgets import QListView, QTreeView, QWidget
 from . import extra_uveg, felulet
 from .common import on_dark
 from .fajljelenetek import Scenes
-from .lathatosag import on_screen
+from .lathatosag import on_screen, visible_rows
 
 GLIDE = .45                                    # törlés után a többi fájl ennyi idő alatt csúszik a helyére
 AMBER = QColor("#FFA348")
@@ -497,25 +497,7 @@ class GlassFx(QWidget):
         self.net_due = 0.0
         self.wake()
 
-    @staticmethod
-    def _visible_rows(view):
-        """A nézetben éppen látható elemek; nagy mappában sem járja végig az összeset."""
-        port = view.viewport().rect()
-        if isinstance(view, QTreeView):
-            index = view.indexAt(QPoint(4, 1))
-            while index.isValid() and view.visualRect(index).top() < port.bottom():
-                yield index.siblingAtColumn(0)
-                index = view.indexBelow(index)
-            return
-        grid, seen = view.gridSize(), set()
-        if grid.width() < 8 or grid.height() < 8:
-            return
-        for y in range(grid.height() // 4, port.height() + grid.height() // 2, grid.height() // 2):
-            for x in range(grid.width() // 4, port.width() + grid.width() // 2, grid.width() // 2):
-                index = view.indexAt(QPoint(x, y))
-                if index.isValid() and index.row() not in seen:
-                    seen.add(index.row())
-                    yield index
+    _visible_rows = staticmethod(visible_rows)
 
     def _find_nets(self) -> list:
         """Panelenként a látható kijelölt ikonok helye, a legrövidebb összekötő szálak és a rajz határa."""

@@ -12,9 +12,11 @@ import subprocess
 import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
-from PyQt6.QtCore import QObject, QSize, QTimer, QUrl, pyqtSignal
+from PyQt6 import sip
+from PyQt6.QtCore import QObject, QSize, Qt, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QIcon, QImage, QImageReader, QPixmap, QPainter, QColor, QPen
 
+from .lathatosag import visible_rows
 from .sajat_fajlok import separate_files
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".heic", ".heif", ".avif", ".svg"}
@@ -162,6 +164,11 @@ class ThumbLoader(QObject):
         self.icons = OrderedDict()                 # útvonal → QIcon (vagy None: nem készíthető)
         self.limit, self.kept_bytes = limit, kept_bytes
         self.sizes, self.shown = {}, {}            # útvonal → a kép helye bájtban; mikor kérték utoljára
+        self.used_bytes = 0                        # a sizes összege; csak a _put és a _drop írja
+        self.views = []                            # az előképeket mutató nézetek: ami bennük látszik, nem eshet ki
+        self.looked, self.looking_round = 0.0, False
+        self.late = QTimer(self, singleShot=True)  # a korlát fölött maradt képek utólagos ellenőrzése
+        self.late.timeout.connect(self._late_check)
         self.queue = []                            # várólista – a legutóbb kért kerül sorra először
         self.queued = set()
         self.active = set()                        # épp készülők (a háttérszálakon)
@@ -180,7 +187,10 @@ class ThumbLoader(QObject):
         if path in self.icons:
             self.icons.move_to_end(path)
             self.shown[path] = time.monotonic()
+            self._arm()
             return self.icons[path]
+        if self.looking_round:
+            return None
         if path not in self.queued and path not in self.active:
             self.queued.add(path)
             self.queue.append(path)
@@ -192,10 +202,10 @@ class ThumbLoader(QObject):
         self.queue.clear()
         self.queued.clear()
         for path in self.watched:                  # félbehagyott figyelés: visszatéréskor elölről kezdi
-            self.icons.pop(path, None)
+            self._drop(path)
         self.watched.clear()
         self.timer.stop()
-        self._make_room()
+        self._arm()
 
     def _pump(self):
         while len(self.active) < self.workers and self.queue:
@@ -230,10 +240,7 @@ class ThumbLoader(QObject):
         self.active.discard(path)
         self._pump()
         if img is not None or self.icons.get(path) is None:      # a meglévő képet a sikertelen újabb próba nem veszi el
-            self.icons[path] = QIcon(QPixmap.fromImage(img)) if img is not None else None
-            self.icons.move_to_end(path)
-            self.sizes[path] = img.sizeInBytes() if img is not None else 0
-            self.shown[path] = time.monotonic()
+            self._put(path, img)
         if stamp is not None and (img is None or abs(time.time() - stamp[2] / 1e9) < FRESH):
             self.watched[path] = [stamp, False, RECHECK, time.monotonic() + RECHECK]
             if not self.timer.isActive():
@@ -242,21 +249,57 @@ class ThumbLoader(QObject):
         if img is not None:
             self.ready.emit(path)
 
+    def _put(self, path, img):
+        self._drop(path)
+        self.icons[path] = QIcon(QPixmap.fromImage(img)) if img is not None else None
+        self.sizes[path] = img.sizeInBytes() if img is not None else 0
+        self.used_bytes += self.sizes[path]
+        self.shown[path] = time.monotonic()
+
+    def _drop(self, path):
+        self.icons.pop(path, None)
+        self.used_bytes -= self.sizes.pop(path, 0)
+        self.shown.pop(path, None)
+
+    def _wait(self) -> float:
+        """Ennyi mp múlva járhat le a legrégebben látott kép védelme; 0 vagy kevesebb: már lejárt."""
+        return self.shown[next(iter(self.icons))] + IN_USE - time.monotonic()
+
     def _make_room(self):
         """A legrégebben látott előképek kiesnek. A most láthatók akkor sem, ha együtt túllépik a korlátot:
         különben egy nagy képernyőnyi mappa előképei folyton egymást szorítanák ki, és újra meg újra készülnének."""
-        for known in (self.sizes, self.shown):
-            for path in [p for p in known if p not in self.icons]:
-                del known[path]
-        used, now = sum(self.sizes.values()), time.monotonic()
-        while self.icons:
-            path = next(iter(self.icons))
-            over = used > self.kept_bytes and now - self.shown.get(path, 0) > IN_USE
-            if not over and len(self.icons) <= self.limit:
-                break
-            del self.icons[path]
-            used -= self.sizes.pop(path, 0)
-            self.shown.pop(path, None)
+        if self.used_bytes > self.kept_bytes and self._wait() < 0 and time.monotonic() - self.looked > 1:
+            self._look_round()
+        while self.icons and (len(self.icons) > self.limit
+                              or self.used_bytes > self.kept_bytes and self._wait() < 0):
+            self._drop(next(iter(self.icons)))
+        self._arm()
+
+    def _look_round(self):
+        """A nézetekben most látható előképek számítsanak frissnek: a mozdulatlan mappát a Qt nem rajzolja újra,
+        így magától senki nem kérné őket. Ami még nem készült el, azt itt nem kezdi el."""
+        self.looked, self.looking_round = time.monotonic(), True
+        try:
+            for view in self.views:
+                if not sip.isdeleted(view) and view.isVisible():
+                    for index in visible_rows(view):
+                        index.data(Qt.ItemDataRole.DecorationRole)       # a modell a get() hívással kéri el
+        finally:
+            self.looking_round = False
+
+    def _arm(self):
+        """A korlát fölött egyszer, a legkorábbi védelmi idő lejártakor újra ránéz. A korláton belül nem jár időzítő."""
+        if self.used_bytes <= self.kept_bytes:
+            self.late.stop()
+        elif not self.late.isActive() and not self.looking_round:
+            self.late.start(max(250, int(self._wait() * 1000) + 50))
+
+    def _late_check(self):
+        start = time.monotonic()
+        self._look_round()
+        self._make_room()
+        if self.icons and self.shown[next(iter(self.icons))] >= start:
+            self.late.stop()                       # mind látszik: a következő görgetés vagy mappaváltás indítja újra
 
     def _recheck(self):
         """A figyelt fájlok közül a soron következők bélyegét háttérszálon kérdezi le: egy NAS lassan is válaszolhat."""
@@ -297,11 +340,12 @@ class ThumbLoader(QObject):
             self.watched[path] = [stamp, False, wait * 2, time.monotonic() + wait * 2]
 
     def forget(self, path: str):
-        self.icons.pop(path, None)
+        self._drop(path)
         self.watched.pop(path, None)
 
     def shutdown(self):
         self.timer.stop()
+        self.late.stop()
         self.pool.shutdown(wait=False, cancel_futures=True)
 
 

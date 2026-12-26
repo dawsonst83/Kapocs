@@ -555,6 +555,7 @@ def test_szunetnel_is_jar_az_ora(ctrl_home, tmp_path):
     import time
     from kapocs.desktop import add_pause_button
     page, app = ctrl_home
+    icons = page._hdr_icons
     button = add_pause_button(page, tmp_path / "futas", live_page=True)
     try:
         button.click()
@@ -570,6 +571,7 @@ def test_szunetnel_is_jar_az_ora(ctrl_home, tmp_path):
         button.click()
         assert page.timer.isActive()
     finally:
+        page._hdr_icons = icons                                 # a Kezdőlap közös: ne maradjon benne a törölt gomb
         button.parentWidget() and button.hide()
         button.deleteLater()
 

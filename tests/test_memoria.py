@@ -3,9 +3,10 @@ import time
 
 import pytest
 from PyQt6.QtCore import QRectF
-from PyQt6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap
+from PyQt6.QtGui import QColor, QFileSystemModel, QIcon, QImage, QPainter, QPixmap
 from PyQt6.QtTest import QTest
 
+PATH = QFileSystemModel.Roles.FilePathRole.value
 
 def _image(w, h, color=0):
     image = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
@@ -52,6 +53,120 @@ def test_elokepek_helye_korlatos(app, monkeypatch):
         assert "/k/6.jpg" not in loader.sizes and loader.known("/k/rossz.jpg")
     finally:
         loader.shutdown()
+
+
+def _counted(loader):
+    assert loader.used_bytes == sum(loader.sizes.values()) >= 0
+    assert set(loader.icons) == set(loader.sizes) == set(loader.shown)
+    return loader.used_bytes
+
+
+def test_elokepek_utolagos_ellenorzese(app, monkeypatch):
+    """Görgetés után, új előkép nélkül is visszaáll a korlátra, és utána nem jár időzítő."""
+    from kapocs import elokep
+    now = [1000.0]
+    monkeypatch.setattr(elokep.time, "monotonic", lambda: now[0])
+    size = 256 * 160 * 4
+    loader = elokep.ThumbLoader(kept_bytes=4 * size)
+    try:
+        for n in range(4):
+            loader._finish(f"/k/{n}.jpg", _image(256, 160))
+        assert not loader.late.isActive()                        # a korláton belül nincs mire várni
+        for n in range(4, 8):                                    # a korlát kétszerese
+            loader._finish(f"/k/{n}.jpg", _image(256, 160))
+        assert _counted(loader) == 8 * size
+        assert loader.late.isActive() and loader.late.isSingleShot()
+        assert 9000 <= loader.late.interval() <= 11000           # az első lejáró védelmi időhöz igazodik
+        now[0] += elokep.IN_USE + 0.1
+        loader.late.timeout.emit()
+        assert _counted(loader) == 4 * size and list(loader.icons) == [f"/k/{n}.jpg" for n in range(4, 8)]
+        assert not loader.late.isActive()
+        for n in range(8, 16):
+            loader._finish(f"/k/{n}.jpg", _image(256, 160))
+        assert loader.late.isActive()
+        loader.shutdown()
+        assert not loader.late.isActive()
+    finally:
+        loader.shutdown()
+
+
+def test_elokepek_szamlaloja(app):
+    from kapocs import elokep
+    loader = elokep.ThumbLoader()
+    try:
+        loader._finish("/k/a.jpg", _image(256, 160))
+        assert _counted(loader) == 256 * 160 * 4
+        loader._finish("/k/a.jpg", _image(100, 100))             # csere: nem számolja kétszer
+        assert _counted(loader) == 100 * 100 * 4
+        loader._finish("/k/a.jpg", None)                         # a sikertelen újabb próba nem veszi el a képet
+        assert _counted(loader) == 100 * 100 * 4 and loader.get("/k/a.jpg") is not None
+        loader._finish("/k/rossz.jpg", None)
+        assert _counted(loader) == 100 * 100 * 4 and loader.known("/k/rossz.jpg")
+        for path in ("/k/a.jpg", "/k/a.jpg", "/k/rossz.jpg", "/k/soha.jpg"):
+            loader.forget(path)
+            _counted(loader)
+        assert loader.used_bytes == 0 and not loader.icons
+        loader._finish("/k/iras.jpg", _image(50, 50), (1, 1, time.time_ns()))
+        assert loader.watched
+        loader.clear_pending()                                   # a még íródó fájl képe mappaváltáskor kiesik
+        assert _counted(loader) == 0
+    finally:
+        loader.shutdown()
+
+
+@pytest.mark.parametrize("mode", ["icons", "tree"])
+def test_a_lathato_elokepek_megmaradnak(shared_ctrl, app, tmp_path, monkeypatch, mode):
+    """Mozdulatlan mappában a Qt nem kéri újra a képeket: a láthatók ettől még nem eshetnek ki, a többi igen."""
+    from kapocs import elokep
+    from kapocs.lathatosag import visible_rows
+    for n in range(400):
+        _image(60, 40, 0xff336699).save(str(tmp_path / f"kep{n:03}.bmp"))
+    window = shared_ctrl.window
+    window.select(window.files_index)
+    page = window.files_page
+    loader, view = page.thumb_loader, getattr(page, mode)
+    before, kept = page.views.currentWidget(), loader.kept_bytes
+    try:
+        page.views.setCurrentWidget(view)
+        page.go(str(tmp_path))
+        end = time.monotonic() + 30
+        paths = []
+        while time.monotonic() < end:
+            QTest.qWait(50)
+            rows = list(visible_rows(view))                      # a szélén a következő, még ki nem rajzolt sor is lehet köztük
+            near = {index.data(PATH) for index in rows}
+            paths = [index.data(PATH) for index in rows if view.visualRect(index).intersects(view.viewport().rect())]
+            if paths and all(loader.icons.get(path) for path in paths):
+                break
+        assert paths and all(loader.icons.get(path) for path in paths)
+        for n in range(400):                                     # végiggörgetett, már nem látszó képek
+            path = str(tmp_path / f"kep{n:03}.bmp")
+            if path not in paths:
+                loader._put(path, _image(60, 40))
+        now = [time.monotonic() + elokep.IN_USE + 5]
+        monkeypatch.setattr(elokep.time, "monotonic", lambda: now[0])
+        made = []
+        monkeypatch.setattr(loader.pool, "submit", lambda *a: made.append(a))
+        loader.kept_bytes = 1                                    # a láthatók együtt is túllépik
+        loader._arm()
+        assert loader.late.isActive()
+        loader._late_check()
+        assert set(paths) <= set(loader.icons) <= near and all(loader.icons.values())
+        _counted(loader)
+        assert not loader.late.isActive() and not made           # nem jár fölöslegesen, és semmit nem készít újra
+        now[0] += elokep.IN_USE + 5
+        loader._make_room()                                      # egy új előkép elkészültekor sem esnek ki
+        assert set(paths) <= set(loader.icons) <= near
+        loader.late.stop()
+        loader.get(paths[0])                                     # görgetéskor, újrarajzoláskor újra figyel
+        assert loader.late.isActive()
+    finally:
+        for path in list(loader.icons):                          # a próba előretolt órája ne maradjon a közös tárban
+            loader.forget(path)
+        loader.kept_bytes = kept
+        loader.late.stop()
+        page.views.setCurrentWidget(before)
+        window.select(window.home_index)
 
 
 @pytest.mark.parametrize("inner", [False, True])

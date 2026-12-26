@@ -783,7 +783,7 @@ def _solaar_devices():
     if not shutil.which("solaar"):
         return []
     try:
-        r = subprocess.run(["solaar", "show"], capture_output=True, text=True, timeout=50)
+        r = subprocess.run(["solaar", "show"], capture_output=True, encoding="utf-8", errors="replace", timeout=50)
         devs = parse_solaar(r.stdout, every=True) if r.returncode == 0 else None
         if "No supported device found" in r.stderr:              # kihúzták a vevőt
             devs = []

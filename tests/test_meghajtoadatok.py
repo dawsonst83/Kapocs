@@ -160,3 +160,27 @@ def test_solaar_lekerdezes(app, monkeypatch, tmp_path):
         assert answer("hiba\n", 1) == both
     finally:
         QSettings(APP_ID, APP_ID).remove(rendszer.SOLAAR_KEY)
+
+
+def test_solaar_hibas_valasz(app, monkeypatch, tmp_path):
+    """Olvashatatlan betűk, kihúzott vevő, hiányzó program: egyik sem okozhat hibát."""
+    from kapocs.common import APP_ID, QSettings
+    script = tmp_path / "solaar"
+    monkeypatch.setenv("PATH", str(tmp_path))
+    settings = QSettings(APP_ID, APP_ID)
+
+    def answer(body):
+        script.write_bytes(b"#!/bin/sh\n" + body)
+        script.chmod(0o755)
+        return [(d["name"], d["pct"], d.get("asleep", False)) for d in rendszer._solaar_devices()]
+    try:
+        settings.setValue(rendszer.SOLAAR_KEY, '{"MX Keys S": {"kind": "keyboard", "pct": 75, "at": %d}}' % time.time())
+        settings.sync()
+        broken = b"printf '  1: MX Keys S\\n     Kind : keyboard\\n     Serial: \\377\\376\\n     Battery: 60%%, BatteryStatus.DISCHARGING.\\n'\n"
+        assert answer(broken) == [("MX Keys S", 60, False)]
+        assert answer(b"exit 3\n") == [("MX Keys S", 60, True)]
+        assert answer(b"echo 'No supported device found.' >&2\nexit 1\n") == []
+        script.unlink()
+        assert rendszer._solaar_devices() == []
+    finally:
+        settings.remove(rendszer.SOLAAR_KEY)

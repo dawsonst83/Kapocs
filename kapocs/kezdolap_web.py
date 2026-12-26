@@ -832,8 +832,8 @@ class WebCard(HCard):
         self._reset_video()
 
     def _video_pace(self):
-        """A videókeresés csak a látható weblapnál jár."""
-        if self.private_profile is None and self.web_options["detect"] and not self.closing and self.isVisible():
+        """A videókeresés csak a látható weblapnál jár; minimalizált vagy tálcára rejtett ablaknál sem."""
+        if self.private_profile is None and self.web_options["detect"] and not self.closing and on_screen(self):
             self.video_timer.start()
         else:
             self.video_timer.stop()

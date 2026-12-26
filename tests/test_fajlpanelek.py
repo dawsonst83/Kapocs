@@ -266,16 +266,16 @@ def test_hosszu_nev_nem_szelesiti_az_ablakot(page):
     page.ops.sig_progress.emit(f"Kibontás… 45% – {name}")
     page.ops.sig_percent.emit(45)
     page.preview_info.setText(name)
-    QTest.qWait(50)
+    parts = (page.status, page.bar, page.preview_info)
+    assert wait(lambda: all(part.width() >= 200 for part in parts))        # lassú gépen az elrendezés később készül el
     assert page.status.text().endswith(name) and page.bar.isVisible()
     assert page.minimumSizeHint().width() == before and page.width() == width
     row = page.status_bar.rect()
-    for part in (page.status, page.bar, page.preview_info):
+    for part in parts:
         assert part.width() >= 200 and row.contains(part.geometry())
     assert abs(page.status.width() - page.preview_info.width()) <= 2       # egyik sem szorítja ki a másikat
     page.status.setText("1 elem")                                          # rövid állapotnál a név kapja a helyet
-    QTest.qWait(50)
-    assert page.preview_info.width() > 2 * page.status.width() > 0
+    assert wait(lambda: page.preview_info.width() > 2 * page.status.width() > 0)
     shot(page, "6_hosszu_nev")
 
 

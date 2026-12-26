@@ -1018,6 +1018,8 @@ class HomePage(QWidget):
     def screen_changed(self, *_):
         """A főablak eltűnt vagy előkerült (minimalizálás, tálca, másik asztal)."""
         self.run()
+        for card in self.web_cards.values():
+            card._video_pace()
         if on_screen(self.date):
             self.show_time()
         else:

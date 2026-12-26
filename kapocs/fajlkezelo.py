@@ -1674,6 +1674,7 @@ class FilesPage(QWidget):
         self.results.icons.viewport().installEventFilter(self)       # Ctrl + görgő: ikonméret
         self.results.set_icon_size(self.icons.iconSize(), self.icons.gridSize())
         self.thumb_loader.ready.connect(self.results.model.thumb_ready)
+        self.thumb_loader.views = [self.tree, self.icons, self.results.tree, self.results.icons]
         inside.addWidget(self.results, 1)
         for v in (self.results.icons, self.results.tree):
             v.installEventFilter(self)

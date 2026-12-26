@@ -336,6 +336,56 @@ def test_rejtett_webkartya_nem_keres_videot(app, tmp_path, monkeypatch):
         card.deleteLater()
 
 
+def test_minimalizalva_a_webkartyak_nem_keresnek_videot(shared_ctrl, app, monkeypatch, seen):
+    """A minimalizált ablak kártyái a Qt szerint látszanak: az időzítőjüknek ekkor is állnia kell."""
+    from kapocs.kezdolap_web import WebCard, new_webcard
+    window = shared_ctrl.window
+    home = window.home_page
+    window.select(window.home_index)
+    monkeypatch.setattr(WebCard, "_load_pending", lambda *a: None)
+    monkeypatch.setattr(WebCard, "_scan_video", lambda *a: None)
+    cards = []
+    try:
+        for n in range(8):
+            card = home._attach_webcard(dict(new_webcard("https://example.org", f"video{n}"), url="about:blank"))
+            cards.append(card)
+        app.processEvents()
+        assert wait(lambda: all(card.video_timer.isActive() for card in cards))
+        for _ in range(20):
+            seen(False)
+            assert all(card.isVisible() and not card.video_timer.isActive() for card in cards)
+            seen(True)
+            assert all(card.video_timer.isActive() for card in cards)
+        window.select(window.files_index)
+
+        def only_split():                                      # más oldalnál csak az osztott nézetben látszó kártya jár
+            active = [card for card in cards if card.video_timer.isActive()]
+            return active == [card for card in cards if card.in_panel] and len(active) <= 1
+        assert wait(only_split)                                # az oldalváltás átmenete után
+        seen(False)
+        assert not any(card.video_timer.isActive() for card in cards)
+        seen(True)
+        assert only_split()
+        window.select(window.home_index)
+        assert wait(lambda: all(card.video_timer.isActive() for card in cards))
+        cards[0].shutdown()
+        assert not cards[0].video_timer.isActive()
+        cards[0]._video_pace()                                 # a bezárt kártya többé nem indul el
+        assert not cards[0].video_timer.isActive()
+        cards[1].web_options["detect"] = False
+        cards[1]._video_pace()
+        seen(False)
+        seen(True)
+        assert not cards[1].video_timer.isActive() and cards[2].video_timer.isActive()
+    finally:
+        for card in cards:
+            home.web_cards.pop(card.data["id"], None)
+            home.dash.remove_card(card.data["id"])
+            card.shutdown()
+            card.hide()
+            card.deleteLater()
+
+
 def test_terminal_kilepese_kerdezgetes_nelkul(app, tmp_path, monkeypatch):
     from kapocs.terminal_pty import TerminalSession
     monkeypatch.setenv("SHELL", "/bin/sh")

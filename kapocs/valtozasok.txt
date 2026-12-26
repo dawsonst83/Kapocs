@@ -1,5 +1,13 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.4.14
+Görgetés után magától felszabadul az előképek memóriája, és az alvó egér töltöttsége sem tűnik el
+
+- A fájlok előképei nagy mappák végiggörgetése után maguktól is visszaállnak a 64 MB-os korlátra (az FTP / NAS oldalon a 32 MB-osra). Eddig ez a következő új előképig elmaradhatott.
+- Az éppen látható előképek akkor is megmaradnak, ha a mappát hosszabb ideig mozdulatlanul nézed.
+- Minimalizálva vagy a tálcára rejtve a webkártyák videókeresője is leáll. A zene, a videó és a letöltés közben tovább megy.
+- Javítva: egy hibás betű a Solaar válaszában eltüntethette a Logitech egér és billentyűzet töltöttségét a felső sávból.
+
 ## 3.4.13
 A Kapocs csak induláskor keres frissítést, és magától nem telepít semmit
 
