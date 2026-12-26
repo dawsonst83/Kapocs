@@ -69,6 +69,9 @@ def shared_ctrl(app, request):
     guard = pytest.MonkeyPatch()
     Controller.real_notify = Controller._notify
     guard.setattr(Controller, "_notify", lambda *args, **kwargs: None)
+    # A Kezdőlap percenként futtatná a valódi `solaar show`-t, ami a gép saját egerét és billentyűzetét kérdezi.
+    from kapocs import kezdolap
+    guard.setattr(kezdolap, "peripheral_batteries", lambda: [])
     request.addfinalizer(guard.undo)
     c = Controller(app)
     c.window.resize(1200, 800)

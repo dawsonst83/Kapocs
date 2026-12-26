@@ -1,4 +1,5 @@
 """A Meghajtók lap soraiban látható lemezadatok, és az alvó Logitech-eszközök töltöttsége."""
+import json
 import os
 import time
 
@@ -142,6 +143,36 @@ def test_alvo_eger_kint_marad():
     assert remember(wrong, known, 3000)[0][0]["pct"] == 75                      # állapot nélküli, téves érték
 
 
+def test_solaar_olvashatatlan_nev():
+    """A Solaar néha nem tudja kiolvasni egy eszköz nevét, vagy kihagyja a listából: név nélküli jelző sem jelenhet meg,
+    és a valódi eszköz sem tűnhet el."""
+    parse, remember = rendszer.parse_solaar, rendszer.remember_solaar
+    head = "Bolt Receiver\n  Has 2 paired device(s) out of a maximum of 6.\n"
+    keys = "  1: %s\n     Kind         : keyboard\n     Battery: 75%%, BatteryStatus.DISCHARGING.\n"
+    mouse = "  2: %s\n     Kind         : mouse\n     Battery: 55%%, BatteryStatus.DISCHARGING.\n"
+    good = head + keys % "MX Keys S" + mouse % "MX Master 3S"
+    both = [("MX Keys S", 75), ("MX Master 3S", 55)]
+    shown, known = remember(parse(good, every=True), {}, 1000)
+    assert [(d["name"], d["pct"]) for d in shown] == both
+    for bad in ("\0\0\0", "MX\0\0", "", "None", "Device not found", "MX\ufffd", "MX KEYS S"):
+        assert [d["name"] for d in parse(head + keys % bad + mouse % "MX Master 3S")] == (
+            ["MX KEYS S"] if bad == "MX KEYS S" else []) + ["MX Master 3S"]
+        shown, after = remember(parse(head + keys % bad + mouse % "MX Master 3S", every=True), known, 2000)
+        assert [(d["name"], d["pct"]) for d in shown] == both, repr(bad)
+        assert set(after) == {"MX Keys S", "MX Master 3S"}
+        assert remember(parse(head + keys % bad, every=True), {}, 2000)[0] == [] or bad == "MX KEYS S"
+    shown, _known = remember(parse(head + keys % "\0" + mouse % "\0", every=True), known, 2000)
+    assert [(d["name"], d["kind"]) for d in shown] == [("MX Keys S", "keyboard"), ("MX Master 3S", "mouse")]
+    shown, _known = remember(parse(head + mouse % "MX Master 3S", every=True), known, 2000)     # kimaradt a listából
+    assert sorted((d["name"], d["pct"]) for d in shown) == both
+    empty = parse(good.replace("55%", "0%"), every=True)                                        # üres válasz a töltöttségre
+    shown, after = remember(empty, known, 2000)
+    assert [(d["name"], d["pct"], d.get("asleep", False)) for d in shown] == [
+        ("MX Keys S", 75, False), ("MX Master 3S", 55, True)] and after["MX Master 3S"]["pct"] == 55
+    alone = head.replace("2 paired", "1 paired") + keys % "MX Keys S"                           # az egeret leválasztották
+    assert [d["name"] for d in remember(parse(alone, every=True), known, 2000)[0]] == ["MX Keys S"]
+
+
 def test_solaar_lekerdezes(app, monkeypatch, tmp_path):
     """Valódi folyamattal: egy ál-solaar válaszol, aztán hibázik, a töltöttség végig kint marad."""
     from kapocs.common import APP_ID, QSettings
@@ -158,6 +189,13 @@ def test_solaar_lekerdezes(app, monkeypatch, tmp_path):
                                            % time.time())
         assert answer(SLEEPING) == both                                         # az újraindítás előtti érték is megvan
         assert answer("hiba\n", 1) == both
+        assert answer("Bolt Receiver\n  Has 0 paired device(s) out of a maximum of 6.\n") == both     # sikertelen olvasás
+        st = QSettings(APP_ID, APP_ID)
+        known = json.loads(st.value(rendszer.SOLAAR_KEY))
+        st.setValue(rendszer.SOLAAR_KEY, json.dumps({**known, "\0\0\0": dict(known["MX Keys S"]),
+                                                       "Üres": dict(known["MX Keys S"], pct=0)}))      # régi, hibás bejegyzések
+        assert answer("hiba\n", 1) == both
+        assert answer(SLEEPING) == both and "\0" not in "".join(json.loads(st.value(rendszer.SOLAAR_KEY)))
     finally:
         QSettings(APP_ID, APP_ID).remove(rendszer.SOLAAR_KEY)
 

@@ -58,6 +58,8 @@ from kapocs.common import QSettings, APP_ID
 QSettings(APP_ID, APP_ID).setValue("opt/show_nearby", False)
 from kapocs.main import Controller
 Controller._notify = lambda *a, **k: None
+from kapocs import kezdolap
+kezdolap.peripheral_batteries = lambda: []                                  # a valódi egeret ne kérdezze
 c = Controller(app)
 w = c.window
 w.show()

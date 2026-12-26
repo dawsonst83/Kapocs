@@ -649,6 +649,8 @@ for key, value in {"glass/icon_style": sys.argv[1], "look/mode": sys.argv[2], "g
     st.setValue(key, value)
 st.sync()
 from kapocs.main import Controller
+from kapocs import kezdolap
+kezdolap.peripheral_batteries = lambda: []                                  # a valódi egeret ne kérdezze
 ctrl = Controller(app, sys.argv[3] or None)
 ctrl.desktop_configured = True               # a próbagépen nincs Wayland-asztal
 ctrl.refresh_counts()

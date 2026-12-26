@@ -720,15 +720,28 @@ SOLAAR_KIND = {"keyboard": "keyboard", "mouse": "mouse", "trackball": "mouse", "
                "headset": "headphones", "gamepad": "gamepad-2"}
 
 
+def _solaar_name(raw: str) -> str:
+    """Az eszköz neve, vagy üres szöveg, ha a Solaar épp nem tudta kiolvasni (ilyenkor nulla karakterek, „None”
+    vagy „Device not found” áll a helyén)."""
+    name = raw.strip()
+    return name if name.isprintable() and "\ufffd" not in name and name not in ("None", "Device not found") else ""
+
+
 def parse_solaar(text: str, every: bool = False) -> list:
     """A `solaar show` kimenete → eszközök akkuja. Eszközsor: „  1: MX Keys S”, alatta
     „     Kind : keyboard” és „     Battery: 45%, BatteryStatus.DISCHARGING.” Az alvó eszköznél csak
-    „     Device is offline.” áll; every: ezek is kellenek, pct=None értékkel."""
-    out, dev = [], None
-    for ln in text.splitlines():
-        m = re.match(r"^  (\d+): (\S.*?)\s*$", ln)
+    „     Device is offline.” áll; every: ezek is kellenek, pct=None értékkel, és üres névvel azok is, amelyeknek
+    a nevét most nem lehetett kiolvasni, vagy a párosítottak számához képest kimaradtak a listából."""
+    out, dev, paired = [], None, 0
+    for ln in text.split("\n"):
+        m = re.match(r"^  Has (\d+) paired device", ln)
         if m:
-            dev = dict(name=m.group(2), kind=guess_kind(m.group(2)), pct=None, charging=False, full=False)
+            paired += int(m.group(1))
+            continue
+        m = re.match(r"^  (\d+):(.*)$", ln)
+        if m:
+            name = _solaar_name(m.group(2))
+            dev = dict(name=name, kind=guess_kind(name), pct=None, charging=False, full=False)
             out.append(dev)
             continue
         if dev is None:
@@ -738,11 +751,13 @@ def parse_solaar(text: str, every: bool = False) -> list:
             dev["kind"] = SOLAAR_KIND.get(m.group(1).lower(), dev["kind"])
             continue
         m = re.match(r"^     Battery:\s*(\d+)%(?:,\s*BatteryStatus\.(\w+))?", ln)
-        if m:
+        if m and int(m.group(1)):                    # 0%: üres válasz; a tényleg lemerült eszköz már nem felel
             st = (m.group(2) or "").upper()
             dev.update(pct=int(m.group(1)), charging=st in ("RECHARGING", "SLOW_RECHARGE", "ALMOST_FULL"),
                        full=st == "FULL", sure=bool(st))
-    return [d for d in out if every or d["pct"] is not None]
+    if every:
+        return out + [dict(name="", kind="", pct=None) for _ in range(paired - len(out))]
+    return [d for d in out if d["name"] and d["pct"] is not None]
 
 
 SOLAAR_KEY = "home/solaar_known"             # {név: a legutóbb mért adat és ideje}
@@ -752,11 +767,22 @@ SOLAAR_KEEP = 7 * 86400                       # ennyi ideig marad kint egy páro
 def remember_solaar(devs, known: dict, now: float) -> tuple:
     """(kirakandó eszközök, az új emlékezet). Az egér és a billentyűzet pár perc után elalszik, és olyankor nem
     árulja el a töltöttségét: ilyenkor a legutóbb mért érték marad kint („asleep”). devs: a párosított eszközök;
-    None: most nem sikerült a lekérdezés, így mindegyik a régi értékével marad."""
+    None: most nem sikerült a lekérdezés, így mindegyik a régi értékével marad. Akinek a neve most nem volt
+    olvasható, az a legutóbb látott, a listából hiányzó eszköz (lehetőleg ugyanolyan fajta)."""
     out, fresh = [], {name: old for name, old in known.items() if 0 <= now - old["at"] < SOLAAR_KEEP}
     if devs is None:
         devs = [dict(name=name, pct=None) for name in known]
+    same = {name.casefold(): name for name in fresh}
+    devs = [dict(d, name=same.get(d["name"].casefold(), d["name"])) for d in devs]   # „MX KEYS S” = „MX Keys S”
+    listed = {d["name"] for d in devs}
+    lost = sorted((n for n in fresh if n not in listed), key=lambda n: -fresh[n]["at"])
     for d in devs:
+        if not d["name"]:
+            if not lost:
+                continue
+            name = next((n for n in lost if fresh[n]["kind"] == d.get("kind")), lost[0])
+            lost.remove(name)
+            d = dict(name=name, pct=None)
         old = fresh.get(d["name"])
         if d["pct"] is None or not d.get("sure", True) and old:    # állapot nélkül a százalék is téves (pl. 1%)
             if old:
@@ -772,7 +798,8 @@ def remember_solaar(devs, known: dict, now: float) -> tuple:
 def _solaar_known(settings) -> dict:
     try:
         data = json.loads(str(settings.value(SOLAAR_KEY, "{}") or "{}"))
-        return {str(k): dict(kind=str(v["kind"]), pct=int(v["pct"]), at=float(v["at"])) for k, v in data.items()}
+        return {str(k): dict(kind=str(v["kind"]), pct=int(v["pct"]), at=float(v["at"])) for k, v in data.items()
+                if _solaar_name(str(k)) and int(v["pct"]) > 0}    # régebben hibásan kiolvasott adat is bekerülhetett
     except (ValueError, TypeError, KeyError, AttributeError):
         return {}
 
@@ -785,6 +812,7 @@ def _solaar_devices():
     try:
         r = subprocess.run(["solaar", "show"], capture_output=True, encoding="utf-8", errors="replace", timeout=50)
         devs = parse_solaar(r.stdout, every=True) if r.returncode == 0 else None
+        devs = devs or None                                      # van vevő, de egy eszközt sem ad: most nem olvasható
         if "No supported device found" in r.stderr:              # kihúzták a vevőt
             devs = []
     except (OSError, subprocess.SubprocessError):

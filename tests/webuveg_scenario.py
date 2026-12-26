@@ -31,6 +31,7 @@ def test_asztali_mod(app, tmp_path, monkeypatch):
     apply_desktop_widgets("szabad")
     from kapocs.main import Controller
     monkeypatch.setattr(Controller, "_notify", lambda *a, **k: None)
+    monkeypatch.setattr("kapocs.kezdolap.peripheral_batteries", lambda: [])     # a valódi egeret ne kérdezze
     monkeypatch.setattr(QGuiApplication, "platformName", staticmethod(lambda: "wayland"))
     st.setValue(QUICK_WIDTH_KEY, 53)                                            # a kártya az oldal mellett, nem külön lapon
     ctrl = Controller(app, "szabad", Path(tmp_path), lambda *a: True)

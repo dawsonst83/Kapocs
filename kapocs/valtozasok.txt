@@ -33,6 +33,7 @@ Kapocs polc, médiaeszköztár, mindent megtaláló kereső és lebegő jegyzete
 - A Dolphinból húzott fájlokat akkor is átveszi, ha a rendszer fájlmegosztó szolgáltatása nem válaszol.
 - Az asztalra tett kis mérő az asztal üres részén is reagál az egérre.
 - Lassan válaszoló lejátszónál sem marad kint a szám címe, miután megállítottad.
+- A Logitech egér és billentyűzet töltöttsége nem tűnik el, és nem jelenik meg név nélkül, ha a Solaar épp nem tudja kiolvasni.
 
 ## 3.4.14
 Görgetés után magától felszabadul az előképek memóriája, és az alvó egér töltöttsége sem tűnik el
