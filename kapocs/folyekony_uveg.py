@@ -367,8 +367,10 @@ def install_controls(app):
                           or (isinstance(widget, (QPlainTextEdit, QTextEdit)) and widget.isReadOnly())):
                 return
             current = widget.styleSheet()
-            if current == getattr(widget, "_glass_result", None):
-                original = widget._glass_original
+            # Qt-tulajdonságban, mert a Qt saját belső gombjainál (pl. a lapfülek görgetőnyilai) a Python-objektum
+            # két esemény között megszűnik: onnan elveszne, és a stílus minden oldalváltáskor újra hozzáfűződne.
+            if current == widget.property("glassResult"):
+                original = widget.property("glassOriginal")
             else:
                 original = current
             result = original
@@ -390,8 +392,8 @@ def install_controls(app):
                 else:
                     result += button_style(on_dark(), False, local=True)
             if result != current:
-                widget._glass_original = original
-                widget._glass_result = result
+                widget.setProperty("glassOriginal", original)
+                widget.setProperty("glassResult", result)
                 widget._setting_glass = True
                 try:
                     widget.setStyleSheet(result)

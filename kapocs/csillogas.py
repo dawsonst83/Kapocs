@@ -3,13 +3,16 @@
 Minél átlátszóbb az üveg, annál kevesebb rajta a fehér réteg, és annál erősebb a fényes, fehér perem.
 A feliratok azért maradnak olvashatók, mert a betű színe a háttérhez igazodik: sötét vagy élénk háttérkép előtt
 fehér (és egy leheletnyi füst kerül alá), világos előtt sötét. A choose() dönt, a paint() rajzol."""
+import json
+import math
 import os
 import threading
-from collections import OrderedDict
 
 from PyQt6.QtCore import QFileSystemWatcher, QObject, QPointF, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QImage, QImageReader, QLinearGradient, QPainter, QPainterPath, QPen, \
     QPixmap
+
+from .memoria import MB, PictureCache
 
 LIGHT_INK, DARK_INK = "#F6F9FC", "#1F2933"
 SMOKE, MILK = (0, 0, 0), (255, 255, 255)         # tiszta fekete füst: csak sötétít, nem színez
@@ -76,6 +79,41 @@ def choose(samples, clear: int, own_ink: str = "", full: int = 163) -> tuple:
     return False, QColor(*MILK, round(full + (least - full) * k))
 
 
+def _samples_file():
+    return os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "kapocs", "hatterszinek.json")
+
+
+def _picture_id(path):
+    stat = os.stat(path)
+    return [path, stat.st_size, stat.st_mtime_ns]
+
+
+def load_samples() -> list:
+    """A háttérkép legutóbb kiszámolt színei. Így az ablak induláskor rögtön a végleges színeivel jelenik meg."""
+    try:
+        with open(_samples_file(), encoding="utf-8") as f:
+            data = json.load(f)
+        if data["id"] != _picture_id(data["id"][0]):
+            return []
+        return [(float(r), float(g), float(b)) for r, g, b in data["samples"]]
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return []
+
+
+def save_samples(path, samples):
+    """A háttérszál hívja; a hiánya csak lassabb indulást jelent."""
+    if not samples or samples == load_samples():
+        return
+    target = _samples_file()
+    try:
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target + ".uj", "w", encoding="utf-8") as f:
+            json.dump({"id": _picture_id(path), "samples": samples}, f)
+        os.replace(target + ".uj", target)
+    except OSError:
+        pass
+
+
 class Backdrop(QObject):
     """Az asztal háttérképének színei. Külön szál olvassa be, mert a Plasma válasza késhet."""
     changed = pyqtSignal()
@@ -93,6 +131,8 @@ class Backdrop(QObject):
 
     def get(self) -> list:
         if self.path is None:
+            if not self.samples:
+                self.samples = load_samples()    # a legutóbbi háttérképé; a look_up ellenőrzi, hogy még az-e
             self.look_up()
         return self.samples
 
@@ -113,6 +153,7 @@ class Backdrop(QObject):
                     if size.isValid():
                         reader.setScaledSize(size.scaled(192, 108, Qt.AspectRatioMode.KeepAspectRatioByExpanding))
                     samples = samples_of(reader.read())
+                    save_samples(path, samples)
             finally:
                 try:
                     self._found.emit(path, samples)
@@ -131,7 +172,7 @@ class Backdrop(QObject):
 # ---------------------------------------------------------------- rajzolás
 RAINBOW = ((0, "#ffffff"), (1, "#ffffff"))      # a perem tiszta fehér, nincs rajta szín
 RIM = 0.5                       # a fénylő fehér perem erőssége (1: teljes)
-_cache, CACHE_BYTES = OrderedDict(), 48 * 1024 * 1024
+_cache = PictureCache(32 * MB)
 
 
 def _soft(image, k):
@@ -206,20 +247,49 @@ def _pane(w, h, radius, light, inner) -> QPixmap:
     return QPixmap.fromImage(out)
 
 
+def _corner(radius) -> int:
+    """Ekkora sarokban fér el minden, ami nem ismétlődik: a lekerekítés, a tükröződés és a perem derengése."""
+    return math.ceil((max(2 * radius, radius + 20) + 4) / 10) * 10
+
+
+def _paint_frame(painter, left, top, w, h, radius, light, inner):
+    """A lap közepe üres, a széle végig egyforma: elég egy kis kép, abból a négy sarok és a négy megnyújtott él."""
+    m = _corner(radius)
+    side = 2 * m + 20
+    key = ("keret", radius, light, inner)
+    picture = _cache.get(key)
+    if picture is None:
+        picture = _cache[key] = _pane(side, side, radius, light, inner)
+    for x, wide, sx, sw in ((0, m, 0, m), (m, w - 2 * m, m, 20), (w - m, m, side - m, m)):
+        for y, high, sy, sh in ((0, m, 0, m), (m, h - 2 * m, m, 20), (h - m, m, side - m, m)):
+            if (sx, sy) != (m, m) and wide > 0 and high > 0:
+                painter.drawPixmap(QRectF(left + x, top + y, wide, high), picture, QRectF(sx, sy, sw, sh))
+
+
 def paint(painter: QPainter, rect: QRectF, radius: float, strength: float, light: bool, inner=False):
-    """Egy üveglap fényei a rect helyére. Méretenként egyszer készül el, utána csak a kész képet teszi ki."""
+    """Egy üveglap fényei a rect helyére. A nagy lapok közös, kis képből rajzolódnak; a kicsik méretenként egyszer
+    készülnek el, utána csak a kész kép kerül ki."""
     ratio = painter.device().devicePixelRatioF()
     w, h = round(rect.width() * ratio), round(rect.height() * ratio)
     if w < 8 or h < 8 or strength <= 0:
         return
+    move = painter.transform()
+    straight = (move.m11(), move.m22(), move.m12(), move.m21()) == (1, 1, 0, 0) and move.isAffine()      # csak eltolás
+    if ratio == 1 and straight and min(w, h) >= 2 * _corner(radius):
+        # egész képpontra, ahogyan a Qt az egyben lévő képet is teszi: különben az élek elmosódnának
+        left = math.floor(rect.x() + move.dx() + 0.5) - move.dx()
+        top = math.floor(rect.y() + move.dy() + 0.5) - move.dy()
+        painter.save()
+        painter.setOpacity(min(1.0, strength))
+        _paint_frame(painter, left, top, w, h, radius, light, inner)
+        painter.restore()
+        return
     key = (w, h, round(radius * ratio), light, inner)
-    picture = _cache.pop(key, None)
+    picture = _cache.get(key)
     if picture is None:
         picture = _pane(w, h, min(radius * ratio, w / 2, h / 2), light, inner)
         picture.setDevicePixelRatio(ratio)
-    _cache[key] = picture                                    # a legutóbb használt a végére kerül
-    while len(_cache) > 1 and sum(a[0] * a[1] * 4 for a in _cache) > CACHE_BYTES:
-        _cache.popitem(last=False)
+        _cache[key] = picture
     painter.save()
     painter.setOpacity(min(1.0, strength))
     painter.drawPixmap(rect.topLeft(), picture)

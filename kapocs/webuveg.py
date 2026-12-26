@@ -153,7 +153,10 @@ class WebGlass(QObject):
         self.dress(page)
 
     def _run(self, page, code):
-        """A háttérben lévő, befagyasztott lapon a szkript nem futna le: az majd ébredéskor kapja meg."""
+        """A háttérben lévő, befagyasztott lapon a szkript nem futna le: az majd ébredéskor kapja meg.
+        A még meg nem nyitott lap a betöltésekor úgyis megkapja (dress); addig ne induljon miatta webes folyamat."""
+        if page.url().isEmpty():
+            return
         if page.lifecycleState() == page.LifecycleState.Active:
             page.setProperty("glassLater", None)
             page.runJavaScript(code, WORLD.value)

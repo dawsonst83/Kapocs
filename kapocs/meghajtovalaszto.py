@@ -339,11 +339,15 @@ class DrivePicker(QWidget):
 
     def showEvent(self, event):
         super().showEvent(event)
+        if not self.timer.isActive():
+            self._ticks = 0
+            self.timer.start()
         self._clip_panes()
         self._tell()
 
     def hideEvent(self, event):
         super().hideEvent(event)
+        self.timer.stop()                                    # más oldalon vagy a tálcán ne kérdezgesse a lemezeket
         self._clip_panes()
         self._tell()
 
@@ -382,7 +386,6 @@ class DrivePicker(QWidget):
         self._on_top()
         self._ticks = 0
         self.ask_facts()
-        self.timer.start()
         here = next((card for card in self.cards if card.here), self.cards[0] if self.cards else self)
         here.setFocus()
 
@@ -396,7 +399,6 @@ class DrivePicker(QWidget):
             pane.view.viewport().update()
 
     def dismiss(self):
-        self.timer.stop()
         self.hide()
 
     def _tick(self):

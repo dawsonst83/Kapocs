@@ -14,6 +14,7 @@ from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen, Q
 
 from . import felulet
 from .common import on_dark
+from .lathatosag import on_screen
 
 WAVE = 1.16                                    # az utolsó gyűrű is ennyi másodperc alatt fut ki
 SHAKE = .95                                    # a megkoccant szomszéd ennyi ideig rezeg
@@ -111,9 +112,8 @@ class GlassMotion:
         self.rest.timeout.connect(self.tune)
         self.recall = QTimer(glass, singleShot=True, interval=140)      # a tegnapi név előbukkanása
         self.recall.timeout.connect(self._old_name)
-        self.clock = QTimer(glass, interval=GUST)
+        self.clock = QTimer(glass, interval=GUST)                       # az ikonnézet megjelenése indítja
         self.clock.timeout.connect(self.blow)
-        self.clock.start()
 
     def on(self, key) -> bool:
         return self.glass.on(key) and not felulet.quiet_motion()
@@ -226,7 +226,10 @@ class GlassMotion:
     # --- széllökés
     def blow(self):
         from PyQt6.QtWidgets import QApplication
-        if (not (self.on("fBrz") or self.on("fWsh")) or not self.view.isVisible() or self.view.window().isMinimized()
+        if not self.view.isVisible():
+            self.clock.stop()
+            return
+        if (not (self.on("fBrz") or self.on("fWsh")) or not on_screen(self.view)
                 or QApplication.mouseButtons() != Qt.MouseButton.NoButton
                 or time.monotonic() - self.glass.material.moved > AWAKE):
             return

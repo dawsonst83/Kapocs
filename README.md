@@ -1,4 +1,4 @@
-# Kapocs 3.4.12
+# Kapocs 3.4.13
 
 [Magyar](README.md) · [English](docs/README-en.md) · [Deutsch](docs/README-de.md)
 
@@ -82,7 +82,7 @@ A **Beállítások → Névjegy** lapon kattints a Kapocs logójára. A gyors el
 - **🧲 Torrent** – magnet link és .torrent fájl a Letöltések között ([libtorrent](https://libtorrent.org/)): előbb megkérdezi, hova töltse le, több fájlnál kiválaszthatod, mi kell; seedek, peerek, le- és feltöltési sebesség, és beállítható, meddig töltsön fel.
 - **▶ Videó letöltése** – a Letöltések oldal videómezőjébe a YouTube, a Vimeo, a TikTok vagy más támogatott oldal videólinkje illeszthető. A videó MP4 videóként vagy MP3 hangként töltődik le ([yt-dlp](https://github.com/yt-dlp/yt-dlp) és ffmpeg), szünettel és folytatással.
 - **☁ Google Drive** – választhatóan a bal sávban és az FTP / NAS oldalon is (KDE Online fiókok vagy rclone).
-- **🔄 Frissítés** – a Kapocs jelzi, ha új verzió érhető el. A telepítés a Kezdőlapról vagy a Beállításokból indítható, és az Általános beállításokban kilépésre is időzíthető. A frissítéshez sikeres GitHub Actions-próbák kellenek. Az előző verzió visszaállítható.
+- **🔄 Frissítés** – a Kapocs induláskor egyszer megnézi, van-e új verzió, és ha van, felajánlja a telepítését. Magától nem telepít semmit. A telepítés később a Kezdőlapról vagy a Beállításokból is indítható. A frissítéshez sikeres GitHub Actions-próbák kellenek. Az előző verzió visszaállítható.
 
 ## Telepítés és pótlás CachyOS-en
 

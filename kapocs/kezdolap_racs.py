@@ -419,6 +419,9 @@ class DashWidget(QWidget):
         self.placed = []
         self.placed_full = []
         self._auto_min_h = {}
+        for widget, _title in cards.values():      # szülő nélkül a megjelenítéskor egy pillanatra külön ablak lenne
+            if widget.parentWidget() is None:
+                widget.setParent(self)
         self.setAcceptDrops(True)
 
     # --- lekérdezők

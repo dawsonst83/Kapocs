@@ -1849,6 +1849,13 @@ class FilesPage(QWidget):
         elif main._active.drive is not None:
             main.title.setText(f"<b>{html.escape(main._active.drive.label)}</b>")
 
+    def screen_changed(self, seen):
+        """A főablak előkerült: a minimalizáláskor megállt üveghatások folytatják."""
+        if seen:
+            self.fx.recheck()
+            for page in self.panes():
+                page.glass.wake()
+
     def drives_toggled(self):
         """Kinyílt vagy becsukódott a Meghajtók lap."""
         self._sync_title()

@@ -42,8 +42,9 @@ class TerminalSession(QObject):
         self.writer = None
         self.write_buffer = bytearray()
         self.cols, self.rows = 80, 24
-        self.poll = QTimer(self, interval=200)
+        self.poll = QTimer(self, interval=200)            # csak a kilépett shell maradék kimenetéig jár
         self.poll.timeout.connect(self._check_child)
+        self.exit_fd = self.exited = None                 # a shell kilépését a rendszer jelzi, nem kell kérdezgetni
 
     @property
     def running(self):
@@ -73,7 +74,13 @@ class TerminalSession(QObject):
         self.writer = QSocketNotifier(master, QSocketNotifier.Type.Write, self)
         self.writer.setEnabled(False)
         self.writer.activated.connect(self._write)
-        self.poll.start()
+        try:
+            self.exit_fd = os.pidfd_open(process.pid)
+        except (AttributeError, OSError):                 # régi rendszermag
+            self.poll.start()
+        else:
+            self.exited = QSocketNotifier(self.exit_fd, QSocketNotifier.Type.Read, self)
+            self.exited.activated.connect(self._child_exited)
 
     @pyqtSlot(int, int)
     def resize(self, cols, rows):
@@ -137,6 +144,17 @@ class TerminalSession(QObject):
         else:
             self.stop()
 
+    def _forget_exit(self):
+        if self.exited is not None:
+            self.exited.setEnabled(False)
+            self.exited.deleteLater()
+            os.close(self.exit_fd)
+            self.exit_fd = self.exited = None
+
+    def _child_exited(self, *_):
+        self._forget_exit()
+        self.poll.start()
+
     def _check_child(self):
         if self.process is not None and self.process.poll() is not None:
             # A már kilépett shell utolsó sorait is adjuk át a megjelenítőnek.
@@ -148,6 +166,7 @@ class TerminalSession(QObject):
             return
         process, self.process = self.process, None
         self.poll.stop()
+        self._forget_exit()
         for notifier in (self.reader, self.writer):
             notifier.setEnabled(False)
             notifier.deleteLater()

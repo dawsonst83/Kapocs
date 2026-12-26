@@ -210,8 +210,9 @@ def _controls(box, light):
         for child in box.findChildren(kind):
             inside = isinstance(child.parentWidget(), (QComboBox, QAbstractSpinBox))
             child.setProperty("keepColor", True)
-            own = getattr(child, "_glass_original", child.styleSheet())
-            child._glass_result = None                       # a közös gombstílus ne higgye a sajátjának, és ne vegye le
+            own = child.property("glassOriginal")
+            own = child.styleSheet() if own is None else own
+            child.setProperty("glassResult", None)           # a közös gombstílus ne higgye a sajátjának, és ne vegye le
             if kind in (QComboBox, QAbstractSpinBox):
                 child.setProperty("kapocsGlass", True)
                 child.setStyleSheet(own + field_style(kind.__name__, light, False))

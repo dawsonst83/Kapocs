@@ -22,6 +22,7 @@ from .letoltes_vezerlok import DownloadGrid, DownloadTools, category, folded_wid
 from .tarhely_nev import provider
 from . import felulet
 from .letoltes_uveg import CardGlass, paint_card, shine_band
+from .lathatosag import on_screen
 from .letoltes_statisztika import DownloadSpeedChart, DownloadStatistics, download_status
 from .uveguzenet import dress
 from PyQt6.QtNetwork import (QNetworkAccessManager, QNetworkRequest, QNetworkReply,  # noqa: E402
@@ -827,7 +828,7 @@ class DownloadManager(QObject):
         self._save_timer.timeout.connect(self.save)
         self._tick = QTimer(self, interval=5000)        # futás közben 5 mp-enként menti a helyzetet
         self._tick.timeout.connect(self._autosave)
-        self._tick.start()
+        self.item_changed.connect(self._keep_saving)
         self._hash_done.connect(self._on_hash_done)
         self.load()
         if autostart:
@@ -997,6 +998,12 @@ class DownloadManager(QObject):
     def _autosave(self):
         if self.running():
             self.save()
+        else:
+            self._tick.stop()
+
+    def _keep_saving(self, item):
+        if item.state == "running" and not self.closing and not self._tick.isActive():
+            self._tick.start()
 
     # --- nevek
     def reserve_path(self, folder: str, name: str) -> str:
@@ -2083,6 +2090,11 @@ def _shutil_free(folder: str) -> int:
     return _sh.disk_usage(folder).free
 
 
+def moving(item) -> bool:
+    """Tölt-e le vagy fel épp most."""
+    return item.state == "running" or getattr(item, "up_speed", 0) > 0
+
+
 class DownloadsPage(QWidget):
     def __init__(self, ctrl, mgr: DownloadManager, parent=None):
         super().__init__(parent)
@@ -2108,7 +2120,7 @@ class DownloadsPage(QWidget):
         self.total_label = QLabel()
         header.addWidget(self.total_label)
         self.card_glass = CardGlass(self, getattr(ctrl, "settings", None) or QSettings(APP_ID, APP_ID))
-        self.glass_toggle = QPushButton("Kártyák")
+        self.glass_toggle = QPushButton("Kártyák", self)
         self.glass_toggle.setToolTip("Az üveg színe, fedése és homályosítása")
         self.glass_toggle.setCheckable(True)
         self.glass_toggle.toggled.connect(self.card_glass.setVisible)
@@ -2207,10 +2219,9 @@ class DownloadsPage(QWidget):
         mgr.removed.connect(self._removed)
         mgr.item_changed.connect(self._changed)
         self._update_summary()
-        self._sample_speed()
         self.speed_timer = QTimer(self, interval=1000)
-        self.speed_timer.timeout.connect(self._sample_speed)
-        self.speed_timer.start()
+        self.speed_timer.timeout.connect(self._speed_step)
+        self._sample_speed()
 
     def _needed_width(self, side_by_side: bool) -> int:
         return folded_width(self.layout(), (self.overview, self.input_panels), side_by_side)
@@ -2234,6 +2245,31 @@ class DownloadsPage(QWidget):
     def _filter_downloads(self, status):
         self.selected_status = status
         self._update_summary()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.pace()
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self.pace()
+
+    def _speed_step(self):
+        self._sample_speed()
+        self.pace(sample=False)
+
+    def pace(self, *_, sample=True):
+        """Forgalomnál, és amíg a kirajzolt csúcs ki nem fut a grafikonból, másodpercenként mér. Nyugalomban csak az
+        időtengely halad, ritkán; rejtett oldalnál semmi."""
+        busy, seen = any(moving(d) for d in self.mgr.items), on_screen(self)
+        if not busy and not seen:
+            self.speed_timer.stop()
+            return
+        pace = 1000 if busy or self.chart.busy() else 10000
+        if not self.speed_timer.isActive() or self.speed_timer.interval() != pace:
+            if sample:
+                self._sample_speed()
+            self.speed_timer.start(pace)
 
     def _sample_speed(self):
         speed = sum(d.speed for d in self.mgr.running())
@@ -2509,6 +2545,8 @@ class DownloadsPage(QWidget):
         if card is not None and not sip.isdeleted(card):
             card.refresh()
         self._update_summary()
+        if moving(item) and not (self.speed_timer.isActive() and self.speed_timer.interval() == 1000):
+            self.pace()
 
     def _update_summary(self):
         items = self.mgr.items

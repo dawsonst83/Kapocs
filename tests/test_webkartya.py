@@ -126,6 +126,7 @@ def test_webkartya_kiirja_a_nagyitast(app):
     """A Ctrl + görgő a lap nagyítását állítja, nem a kártya mentett értékét: a tényleges szám látsszon."""
     import pytest
     from PyQt6 import sip
+    from PyQt6.QtCore import QUrl
     from PyQt6.QtWebEngineCore import QWebEnginePage
     from kapocs.kezdolap_web import WebCard, new_webcard
 
@@ -140,6 +141,7 @@ def test_webkartya_kiirja_a_nagyitast(app):
     try:
         assert card.zoom_btn.text() == "90%" and checked() == ["90%"]
         first = card.view
+        first.setUrl(QUrl("about:blank"))                     # görgetni csak megnyitott lapon lehet
         first.setZoomFactor(1.1)                              # ezt teszi a Ctrl + görgő is
         assert card.zoom_btn.text() == "110%" and checked() == ["110%"]
         assert card.data["zoom"] == 90

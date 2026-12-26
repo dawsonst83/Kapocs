@@ -14,6 +14,7 @@ from .biztonsag import display_address, display_host, event, unencrypted
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .kezdolap_elemek import HCard
+from .lathatosag import on_screen
 from .letoltes import web_download_name
 from .nyelv import tr
 from .router import default_gateway
@@ -771,7 +772,7 @@ class WebCard(HCard):
             menu.deleteLater()
 
     def _navigation_button(self, icon, label, action):
-        button = QToolButton()
+        button = QToolButton(self)
         button.setIcon(lucide_icon(icon, _icon_color(), 40))
         self._line_icons.append((button, icon))
         button.setIconSize(QSize(NAV_ICON, NAV_ICON))
@@ -821,16 +822,21 @@ class WebCard(HCard):
                             for key, _ in WEB_OPTIONS}
         normal = self.private_profile is None
         self.video_btn.setVisible(normal and not self.firefox_mode and self.web_options["download"])
-        self.video_timer.stop()
         if normal:
             for index in range(self.tabs.count()):
                 page = self.tabs.widget(index).page()
                 self._apply_popups(page)
                 if old.get("ads") != self.web_options["ads"]:
                     page.ad_blocker.sync()
-            if self.web_options["detect"]:
-                self.video_timer.start()
+        self._video_pace()
         self._reset_video()
+
+    def _video_pace(self):
+        """A videókeresés csak a látható weblapnál jár."""
+        if self.private_profile is None and self.web_options["detect"] and not self.closing and self.isVisible():
+            self.video_timer.start()
+        else:
+            self.video_timer.stop()
 
     def _reset_video(self):
         self.scan_id += 1
@@ -842,7 +848,7 @@ class WebCard(HCard):
 
     def _scan_video(self):
         view = self.view
-        if self.closing or not self.video_timer.isActive() or view is None or not view.isVisible():
+        if self.closing or not self.video_timer.isActive() or view is None or not on_screen(view):
             return
         if view.url().scheme() not in ("http", "https"):
             return
@@ -996,8 +1002,10 @@ class WebCard(HCard):
 
     def _sync_history_buttons(self):
         view = self.view
-        self.back_btn.setEnabled(view is not None and view.history().canGoBack())
-        self.forward_btn.setEnabled(view is not None and view.history().canGoForward())
+        # Üres lapnál nem kérdezzük: már a history() is elindítaná a lap webes folyamatát, a rejtett kártyákét is.
+        opened = view is not None and not view.url().isEmpty()
+        self.back_btn.setEnabled(opened and view.history().canGoBack())
+        self.forward_btn.setEnabled(opened and view.history().canGoForward())
 
     def _update_address(self, view):
         self._tabs_changed()
@@ -1138,8 +1146,13 @@ class WebCard(HCard):
         self.changed.emit(dict(self.data))
 
     # --- betöltés: csak ha először látszik (a rejtett kártya nem tölt)
+    def hideEvent(self, e):
+        super().hideEvent(e)
+        self.video_timer.stop()
+
     def showEvent(self, e):
         super().showEvent(e)
+        self._video_pace()
         if self.firefox_mode:
             return
         if not self.loaded:

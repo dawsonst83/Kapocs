@@ -1,4 +1,4 @@
-"""GitHub-frissítés: a Kapocs jelzi az új verziót, majd kérésre vagy kilépéskor telepíti.
+"""GitHub-frissítés: a Kapocs jelzi az új verziót, és csak kérésre telepíti.
 A telepített példány frissül (~/.local/lib/kapocs-app), és az előző verzió visszaállítható."""
 from .common import *  # noqa: F401,F403
 
@@ -243,29 +243,12 @@ class Updater(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.busy = False
-        self._swap = threading.Lock()
-        self._cancelled = self._installing = False
 
     def check(self, install: bool):
         if self.busy:
             return
         self.busy = True
-        self._cancelled = self._installing = False
         threading.Thread(target=self._work, args=(install,), daemon=True).start()
-
-    def cancel(self) -> bool:
-        """A letöltés eldobása. Hamis, ha már a programfájlok cseréje tart: azt meg kell várni, mert félbehagyva
-        a Kapocs nem indulna el."""
-        with self._swap:
-            if self._installing:
-                return False
-            self._cancelled = True
-            return True
-
-    def _begin_swap(self) -> bool:
-        with self._swap:
-            self._installing = not self._cancelled
-            return self._installing
 
     def _emit(self, *a):
         try:
@@ -287,9 +270,9 @@ class Updater(QObject):
                     # a feltöltés utáni pár másodpercben a GitHub még nem hozta létre a próbákat:
                     # próba nélkül nem telepítünk (csak zöld próbák után)
                     self._emit("waiting", rv, "Az új verzió próbái még nem indultak el a GitHubon – "
-                                              "később újra megnézem.")
+                                              "próbáld újra pár perc múlva.")
                 elif ci == "fut":
-                    self._emit("waiting", rv, "Az új verzió próbái még futnak a GitHubon – később újra megnézem.")
+                    self._emit("waiting", rv, "Az új verzió próbái még futnak a GitHubon – próbáld újra pár perc múlva.")
                 elif ci == "piros":
                     self._emit("blocked", rv, "Az új verzió nem ment át az automatikus próbákon, "
                                               "ezért nem telepítem. A mostani változat marad.")
@@ -297,15 +280,13 @@ class Updater(QObject):
                     self._emit("available", rv, "")
                 else:
                     data = _signed_release(rv)
-                    if not self._begin_swap():
-                        return                       # közben letelt a várakozás, a gép már leáll
                     v = _install_from_tarball(data, expected_version=rv)
                     self._emit("installed", v, "")
         except _py_compile.PyCompileError:
             self._emit("error", "", "A letöltött új verzió hibás, ezért nem telepítettem. "
                                     "A mostani változat marad.")
         except _uerr.HTTPError as e:
-            msg = ("A GitHub óránkénti lekérdezési korlátja most betelt – később újra megnézem."
+            msg = ("A GitHub óránkénti lekérdezési korlátja most betelt – próbáld újra egy óra múlva."
                    if e.code in (403, 429) else f"A GitHub hibát adott (HTTP {e.code}).")
             self._emit("error", "", msg)
         except (OSError, ValueError, KeyError, _tarfile.TarError) as e:

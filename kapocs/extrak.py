@@ -13,7 +13,7 @@ from PyQt6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QGro
 
 from . import biztonsag as security
 from . import extra_adatok as data
-from .common import save_dir
+from .common import built_page, save_dir
 
 GROUPS = (
     ("Megjelenés", (
@@ -217,8 +217,9 @@ class Extras(QObject):
             shortcut.setEnabled(enabled(self.st, key))
         home = self.w.home_page
         eco = enabled(self.st, "eco")
-        home.timer.setInterval(10000 if eco else 2000)
-        home.clock_timer.setInterval(10000 if eco else 2000)
+        for part in (home, getattr(home, "minis", None)):          # a gépadatok és a kis mérők üteme
+            if hasattr(part, "set_pace"):
+                part.set_pace()
         self.clear_button()
         self.clear_glow()
         self.clear_glow(compact=True)
@@ -393,7 +394,9 @@ class Extras(QObject):
         self.w.remote_page.chat.stop()
         for card in self.w.remote_page.cards.cards():
             card.abort()
-        self.w.phone_page.screen_card.stop(wait=False)
+        phone = built_page(self.w, "phone_page")
+        if phone is not None:
+            phone.screen_card.stop(wait=False)
         security.event("Vészlezárás – a webes párosítások törölve")
 
     def center(self):

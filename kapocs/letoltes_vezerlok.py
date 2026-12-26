@@ -161,9 +161,17 @@ class DownloadTools(QFrame):
             layout.addLayout(line)
             self.lines.append(line)
         self.disk_timer = QTimer(self, interval=15000)
-        self.disk_timer.timeout.connect(self.update_disk)
-        self.disk_timer.start()
+        self.disk_timer.timeout.connect(self.update_disk)            # csak amíg az oldal látszik (showEvent)
         self.update_disk()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.update_disk()
+        self.disk_timer.start()
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self.disk_timer.stop()
 
     @staticmethod
     def _button(group, text, n):
@@ -267,6 +275,5 @@ class DownloadTools(QFrame):
         if success and not getattr(self.page.ctrl, "locked", False):
             if confirm(self.window(), "A letöltések elkészültek. Leállítod a számítógépet? A visszaosztás is leáll."):
                 from .rendszer import power_action
-                power = getattr(self.page.ctrl, "power", power_action)      # a vezérlő előbb frissíti a Kapocsot, ha kell
-                if not mgr.active() and not mgr.closing and not power("shutdown"):
+                if not mgr.active() and not mgr.closing and not power_action("shutdown"):
                     QMessageBox.warning(self, APP_NAME, "A leállítás nem sikerült.")

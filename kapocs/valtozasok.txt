@@ -1,5 +1,24 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.4.13
+A Kapocs csak induláskor keres frissítést, és magától nem telepít semmit
+
+- A Kapocs induláskor egyszer megnézi, van-e új verzió. Eddig futás közben is, tízpercenként kérdezte a GitHubot.
+- Ha van új verzió, rákérdez, hogy telepítse-e. Nem válasznál semmi nem változik: a Kezdőlap „Frissítés” gombjával később is telepíthető, és a következő induláskor újra felajánlja.
+- Kikerült a Beállításokból a kilépéskori, illetve a gép újraindítása és leállítása előtti automatikus telepítés.
+- Gyorsabb indulás, főleg asztali módban. A Telefon, a Programok, a Tisztítás és az FTP / NAS oldal csak az első megnyitáskor készül el, és a gép újraindítása után nem kell újra lefordítani az asztali réteget.
+- Induláskor az ablak rögtön a végleges színeivel jelenik meg, nem színeződik át utólag.
+- Javítva: asztali módban a Kezdőlap és a többi oldal közti váltás egyre lassabb lett, és minden váltás néhány MB memóriát bent hagyott.
+- Kevesebb memóriát foglal, főleg sok webkártyánál: a még meg nem nyitott webkártyák és lapok nem indítanak webes folyamatot.
+- A fájlok előképei legfeljebb 64 MB-ot foglalnak, oldalanként az FTP / NAS oldalon 32 MB-ot; a legrégebben látottak esnek ki.
+- Az üveglapok fényei kis képből rajzolódnak, a háttérkép eredetije használat után kikerül a memóriából, a felszabadult memóriát pedig a Kapocs visszaadja a rendszernek.
+- Javítva: a tálcaikon menüjéből megnyitott Beállítások hibaüzenetet adott.
+- Kevesebb háttérmunka: minimalizálva vagy a tálcára rejtve a Kapocs nem méri a gépet, és nem animál. A figyelmeztetések és az emlékeztetők ilyenkor is működnek.
+- A pendrive bedugását a rendszer jelzi, ezért nem indul többé hárommásodpercenként külön program a lemezek lekérdezésére.
+- A letöltések grafikonja, a szabad hely és a weblapok videókeresője csak akkor frissül, ha van mit mutatni. Az óra percváltáskor lép.
+- Szüneteltetett vagy várakozó letöltésnél a fájl jele nyugodtan áll; csak az éppen érkező fájlé mozog.
+- Javítva: az Energiatakarékos mód a kis mérőkre is rögtön érvényes, és asztali módban a háttér szüneteltetése után is megmarad.
+
 ## 3.4.12
 Kicsomagoláskor nem csúszik el a felső sáv; minden kicsomagolt videónak lesz előképe
 

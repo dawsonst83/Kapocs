@@ -139,7 +139,7 @@ def test_uj_verzio_a_kezdolapon(ctrl, app, monkeypatch):
     assert not notices and not h.app_upd.isVisibleTo(h)
     ctrl.update_peek = True
     ctrl.on_update_result("available", "99.0.0", "")
-    assert len(notices) == 1
+    assert not notices and not ctrl.update_offer     # a projektmappából futó példány nem frissíthető: csak a gomb jelzi
     assert h.app_upd.isVisibleTo(h) and h.app_upd.text() == "Frissítés · 99.0.0"
     assert not h.upd.isVisibleTo(h)              # a „naprakész” helyén
     h._updates_done(["firefox 1 -> 2"], "")      # ha rendszerfrissítés is van: mindkettő látszik

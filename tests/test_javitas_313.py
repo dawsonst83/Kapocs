@@ -100,3 +100,21 @@ def test_megosztott_memoria(tmp_path, monkeypatch):
     monkeypatch.setattr(sampler, "_scan", lambda: rows)
     entry, = sampler.sample()
     assert entry["rss"] == 8388608 and entry["mem"] == 3145728
+
+
+def test_beallitasok_a_talca_menujebol(shared_ctrl, app):
+    """A menüpont lapnév helyett a jelölt állapotát (False) adja át; ettől hiba jött, ha még nem volt nyitva."""
+    from PyQt6.QtGui import QAction
+    w = shared_ctrl.window
+    w.select(w.home_index)
+    if w.settings_form is not None:
+        w.settings_form.reject()
+        app.processEvents()
+    action = QAction("Beállítások…")
+    action.triggered.connect(shared_ctrl.show_settings)
+    action.trigger()
+    app.processEvents()                                    # a showEvent hibáját a conftest is elkapja
+    assert w.settings_form.isVisible() and w.stack.currentIndex() == w.settings_index
+    w.settings_form.reject()
+    app.processEvents()
+    assert w.settings_form is None and w.stack.currentIndex() == w.home_index

@@ -142,13 +142,19 @@ def paint_cold(q, w, h):
 
 
 class SyncPulse(QObject):
-    """Mi vár, mi érkezik és mi lett kész: a Kapocs saját letöltései; a két panel közös."""
+    """Mi vár, mi érkezik és mi lett kész: a Kapocs saját letöltései; a két panel közös.
+
+    Időzítő csak addig jár, amíg egy épp érkező fájl jele tényleg kirajzolódik: a rajzolás indítja, és magától megáll,
+    ha a jel már nem látszik (más mappa, elgörgetve, rejtett vagy minimalizált ablak). A várakozó és a kész jel áll."""
     def __init__(self, page, light):
         super().__init__(page)
         self.page, self.light = page, light
         self.states, self.ready = {}, {}                      # útvonal → állapot; útvonal → a „kész” vége
         self.timer = QTimer(self, interval=66)
         self.timer.timeout.connect(self.step)
+        self.drawn = False                                    # az utolsó lépés óta kirajzolódott-e mozgó jel
+        self.expiry = QTimer(self, singleShot=True)           # a „kész” jel eltűnése
+        self.expiry.timeout.connect(self.refresh)
         self.downloads = getattr(page.ctrl, "downloads", None)
         if self.downloads is not None:
             self.downloads.item_changed.connect(self._downloaded)
@@ -186,16 +192,19 @@ class SyncPulse(QObject):
             self.ready.clear()
         self.states = new
         self._repaint({path for path in old.keys() | new.keys() if old.get(path) != new.get(path)})
-        if new and not self.timer.isActive():
-            self.timer.start()
+        if self.ready:
+            self.expiry.start(max(1, math.ceil((min(self.ready.values()) - now) * 1000)))
+        else:
+            self.expiry.stop()
+        if "move" not in new.values():
+            self.timer.stop()
 
     def step(self):
-        if any(end <= time.monotonic() for end in self.ready.values()) or not self.light.on("fSync"):
-            self.refresh()
-        if not self.states:
+        if not self.drawn or felulet.quiet_motion():
             self.timer.stop()
-        elif not felulet.quiet_motion():
-            self._repaint(self.states)
+            return
+        self.drawn = False
+        self._repaint({path for path, state in self.states.items() if state == "move"})
 
     def _repaint(self, paths):
         for page in self.page.panes():
@@ -209,19 +218,22 @@ class SyncPulse(QObject):
                     view.viewport().update(view.visualRect(index).adjusted(-4, -4, 4, 4))
 
     def paint(self, p, path, rect, radius):
-        """A felirat körül lüktető gyűrű, a sarkában kis jel: pontok (vár), forgó ív (érkezik) vagy pipa (kész)."""
+        """A felirat körül gyűrű (érkezéskor hullámzik), a sarkában kis jel: pontok (vár), forgó ív (érkezik) vagy pipa (kész)."""
         state = self.states.get(path) or self.states.get(item_name(path))
         if state is None:
             return
         color, t, still = COLORS[state], time.monotonic(), felulet.quiet_motion()
+        if state == "move" and not still:
+            self.drawn = True
+            if not self.timer.isActive():
+                self.timer.start()
 
         def ink(alpha):
             return QColor(*color, max(0, min(255, round(alpha))))
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setBrush(Qt.BrushStyle.NoBrush)
-        beat = 1.0 if still else .6 + .4 * math.sin(t * 1.9)
-        p.setPen(QPen(ink(235 * beat if state == "wait" else 235), 1.7))
+        p.setPen(QPen(ink(235), 1.7))
         p.drawRoundedRect(rect, radius, radius)
         if state == "move" and not still:                    # két táguló hullám
             for late in (0, .5):

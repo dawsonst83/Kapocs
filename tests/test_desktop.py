@@ -42,8 +42,13 @@ def test_desktop_layout_migrates_width_but_preserves_position(app, tmp_path, mon
         kezdolap.COLS, kezdolap_racs.COLS, kezdolap_racs.SIZES, kezdolap_racs.SNAP = old_values
 
 
-def test_update_check_runs_every_ten_minutes(shared_ctrl):
-    assert shared_ctrl.peek_timer.interval() == 10 * 60 * 1000
+def test_update_check_runs_only_at_startup(shared_ctrl):
+    """Futás közben semmi nem kérdezi a GitHubot: nincs ismétlődő időzítő, csak az indításkori egyszeri."""
+    import inspect
+    from kapocs import main
+    source = inspect.getsource(main)
+    assert not hasattr(shared_ctrl, "peek_timer")
+    assert source.count("self.peek_update") == 1 and "QTimer.singleShot(10000, self.peek_update)" in source
 
 
 def test_saved_desktop_area_preferred_over_full(monkeypatch, tmp_path):
@@ -554,12 +559,14 @@ def test_szunetnel_is_jar_az_ora(ctrl_home, tmp_path):
     try:
         button.click()
         assert not page.timer.isActive()
+        assert page.clock_timer.isActive() and page.clock_timer.remainingTime() <= 60020
         page.date.setText("régi")
+        page.clock_timer.start(1)                               # percváltás
         end = time.monotonic() + 4
         while page.date.text() == "régi" and time.monotonic() < end:
             app.processEvents()
             time.sleep(0.01)
-        assert "hét" in page.date.text()
+        assert "hét" in page.date.text() and page.clock_timer.isActive()
         button.click()
         assert page.timer.isActive()
     finally:

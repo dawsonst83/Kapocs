@@ -17,6 +17,7 @@ from .common import human_size, icon_style
 from .fajlanyag import GlassMaterial, survey
 from .fajlmozgas import GlassMotion
 from .fajlnaplo import paint_cold, paint_heat
+from .lathatosag import on_screen
 
 DAY = 86400
 GHOST = 9.0                                    # az üveg-emlékezet ennyi másodperc alatt halványul el
@@ -201,6 +202,8 @@ class GlassDetails(QObject):
         elif kind == QEvent.Type.MouseMove:
             self.material.pointer(event.position().toPoint())
             self.point(None if event.buttons() else event.position().toPoint())
+        elif kind == QEvent.Type.Show:
+            self.motion.clock.start()
         elif kind in (QEvent.Type.Leave, QEvent.Type.Hide, QEvent.Type.MouseButtonPress):
             self.point(None)
             if kind != QEvent.Type.MouseButtonPress:
@@ -266,6 +269,9 @@ class GlassDetails(QObject):
             self.view.viewport().update(self.view.visualRect(index).adjusted(-3, -3, 3, 3))
 
     def step(self):
+        if self.view.isVisible() and not on_screen(self.view):       # minimalizálva; visszatéréskor a wake folytatja
+            self.timer.stop()
+            return
         now = time.monotonic()
         gone, self.last = min(.1, now - self.last), now
         quiet, moving = felulet.quiet_motion(), False

@@ -254,7 +254,7 @@ def fuse_cloud_drives() -> list:
     return out
 
 
-_FUSE = {"drives": [], "busy": False, "at": 0.0}
+_FUSE = {"drives": [], "busy": False, "at": 0.0, "scan": None, "begun": 0.0}
 
 
 def _fuse_scan():
@@ -268,19 +268,25 @@ def _fuse_scan():
             _FUSE.update(drives=drives, busy=False, at=time.monotonic())
 
 
-def _fuse_latest() -> list:
+def _fuse_latest(wait=True) -> list:
     """A legutóbb látott felhő-csatolások; háttérszál frissíti, mert a lekérdezésük a hálózatra várhat."""
-    th = None
     with _GD_LOCK:
         first = not _FUSE["at"]
         if not _FUSE["busy"] and (first or time.monotonic() - _FUSE["at"] > 10):
-            _FUSE["busy"] = True
             th = threading.Thread(target=_fuse_scan, name="kapocs-felho", daemon=True)
+            _FUSE.update(busy=True, scan=th, begun=time.monotonic())
             th.start()
-    if th is not None and first:
-        th.join(0.3)                             # induláskor rövid ideig megvárja, hogy az ikon azonnal meglegyen
+        scan, left = _FUSE["scan"], _FUSE["begun"] + 0.3 - time.monotonic()
+    if wait and first and left > 0:
+        scan.join(left)                          # induláskor rövid ideig megvárja, hogy az ikon azonnal meglegyen
     with _GD_LOCK:
         return list(_FUSE["drives"])
+
+
+def look_up_clouds():
+    """Induláskor, még az ablak előtt: a felhő-csatolások lekérdezése elkezdődik, senki nem vár rá."""
+    if gdrive_enabled():
+        _fuse_latest(wait=False)
 
 
 def cloud_drives(wait: float = 0) -> list:

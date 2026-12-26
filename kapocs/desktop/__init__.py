@@ -3,20 +3,28 @@
 import ctypes
 import hashlib
 import json
+import os
 from pathlib import Path
 import shlex
 import subprocess
 import tempfile
+import weakref
+
+from PyQt6.QtCore import QEvent, QObject, QTimer
 
 AREAS = ("teljes", "bal", "jobb", "alul", "szabad")
 DEFAULT_AREA = "szabad"
 
+
+def layer_cache():
+    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "kapocs" / "asztali-reteg"
+
+
 def add_pause_button(page, runtime, *, live_page=False):
-    from PyQt6.QtCore import QTimer
     from PyQt6.QtWidgets import QToolButton
     from ..common import header_icon
     from ..kezdolap import _hdr_icon_color
-    from .szunet import is_paused, set_paused
+    from .szunet import is_paused, set_paused, watch_paused
 
     power_row = page.header_right.itemAt(0).layout()
     power_button = power_row.itemAt(power_row.count() - 1).widget()
@@ -26,16 +34,22 @@ def add_pause_button(page, runtime, *, live_page=False):
     button.setCursor(power_button.cursor())
     button.setStyleSheet(power_button.styleSheet())
 
-    def update_button():
+    shown = None
+
+    def update_button(*_):
+        nonlocal shown
         paused = is_paused(runtime)
+        if paused == shown:
+            return
+        shown = paused
         label = "Háttér folytatása" if paused else "Háttér szüneteltetése"
-        if live_page and page.isVisible():
-            if paused:
-                page.timer.stop()
-            elif not page.timer.isActive():
-                page.tick()
-                page.timer.start(2000)
-        button.setIcon(header_icon("play" if paused else "pause", _hdr_icon_color(), 40))   # mint a többi fejlécikon
+        if live_page:
+            page.paused = paused
+            page.run()
+        icon = "play" if paused else "pause"
+        button.setIcon(header_icon(icon, _hdr_icon_color(), 40))                 # mint a többi fejlécikon
+        if hasattr(page, "_hdr_icons"):                                          # témaváltáskor azokkal együtt színeződik
+            page._hdr_icons = [entry for entry in page._hdr_icons if entry[0] is not button] + [(button, icon)]
         button.setToolTip(label)
         button.setAccessibleName(label)
 
@@ -45,11 +59,45 @@ def add_pause_button(page, runtime, *, live_page=False):
 
     button.clicked.connect(toggle)
     power_row.insertWidget(max(1, power_row.count() - 5), button)
-    timer = QTimer(button, interval=2000)
-    timer.timeout.connect(update_button)
-    timer.start()
+    watch_paused(runtime, button, update_button)
     update_button()
     return button
+
+
+class InputWatcher(QObject):
+    """update, ha egy figyelt elem elmozdult, átméreteződött, megjelent vagy eltűnt; sok változás után együtt, egyszer."""
+    KINDS = (QEvent.Type.Move, QEvent.Type.Resize, QEvent.Type.Show, QEvent.Type.Hide, QEvent.Type.StyleChange)
+
+    def __init__(self, window, update):
+        super().__init__(window)
+        self.soon = QTimer(self, singleShot=True, interval=40)
+        self.soon.timeout.connect(update)
+        self.timer = QTimer(self, interval=2000)
+        self.timer.timeout.connect(update)
+        self.timer.start()
+        self.watched = weakref.WeakSet()
+
+    def watch(self, *widgets):
+        for widget in widgets:
+            if widget is not None and widget not in self.watched:
+                self.watched.add(widget)
+                widget.installEventFilter(self)
+
+    def later(self):
+        if not self.soon.isActive():
+            self.soon.start()
+
+    def pace(self, seen):
+        if seen:
+            self.later()
+            self.timer.start()
+        else:
+            self.timer.stop()
+
+    def eventFilter(self, _obj, event):
+        if event.type() in self.KINDS:
+            self.later()
+        return False
 
 
 def widen_messenger(page):
@@ -66,14 +114,31 @@ def widen_messenger(page):
         page.runJavaScript(source, script.worldId())
 
 
+def _layer_key(source):
+    """A forrás és a hozzá való könyvtárak: rendszerfrissítés után a rétegkezelőt újra kell fordítani."""
+    from PyQt6.QtCore import QLibraryInfo, qVersion
+
+    parts = [source.read_bytes(), qVersion().encode()]
+    folder = Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.LibrariesPath))
+    for library in sorted(folder.glob("libLayerShellQtInterface.so*")):
+        stat = library.stat()
+        parts.append(f"{library.name} {stat.st_size} {stat.st_mtime_ns}".encode())
+    return hashlib.sha256(b"\0".join(parts)).hexdigest()[:16]
+
+
 def _layer_library(runtime):
     source = Path(__file__).with_name("plasma-layer.cpp")
     runtime.mkdir(mode=0o700, exist_ok=True)
-    digest = hashlib.sha256(source.read_bytes()).hexdigest()[:16]
-    library_path = runtime / f"plasma-layer-{digest}.so"
+    # A lefordított réteg a saját gyorsítótárban marad: a runtime a gép minden indításakor kiürül,
+    # és a fordítás majdnem egy másodperc.
+    cache = layer_cache()
+    cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+    library_path = cache / f"plasma-layer-{_layer_key(source)}.so"
     if not library_path.exists():
+        for old in cache.glob("plasma-layer-*.so"):
+            old.unlink(missing_ok=True)
         flags = subprocess.check_output(["pkg-config", "--cflags", "--libs", "Qt6Gui"], text=True)
-        with tempfile.TemporaryDirectory(dir=runtime) as build:
+        with tempfile.TemporaryDirectory(dir=cache) as build:
             library = Path(build) / library_path.name
             subprocess.run(
                 ["g++", "-shared", "-fPIC", str(source), *shlex.split(flags),
@@ -191,7 +256,8 @@ def configure_desktop_presentation(window, handle, area):
     page = window.home_page
     central = window.central
     outer = central.layout()
-    outer.removeWidget(window.stack)
+    host = getattr(window, "page_host", None)       # az oldalak kerete már az ablakkal elkészült
+    outer.removeWidget(host or window.stack)
     web_panel = getattr(window, "web_panel", None)
     if web_panel is not None:
         outer.removeWidget(web_panel)
@@ -217,14 +283,16 @@ def configure_desktop_presentation(window, handle, area):
     content_row.setSpacing(0)
     right_space = QWidget(central)
     right_space.setFixedWidth(0)
-    frame = GlassFrame(central)
-    frame.setObjectName("desktopPageFrame")
+    frame = host
+    if frame is None:
+        frame = GlassFrame(central)
+        frame.setObjectName("desktopPageFrame")
+        QVBoxLayout(frame).addWidget(window.stack)
     # Az oldal tartalma nem szélesítheti az ablakot: a jobb oldali hely az ablak szélességéből jön ki (update_input),
     # így egy túl széles sor negyedmásodpercenként tovább tolná jobbra a fejlécet.
     frame.setMinimumWidth(1)
-    frame_layout = QVBoxLayout(frame)
+    frame_layout = frame.layout()
     frame_layout.setContentsMargins(0, 0, 0, 0)
-    frame_layout.addWidget(window.stack)
     content_row.addWidget(frame, 1)
     if web_panel is not None:
         content_row.addWidget(web_panel, 1)
@@ -236,7 +304,7 @@ def configure_desktop_presentation(window, handle, area):
     column.addLayout(content_row, 1)
     window.side.raise_()
     current_mask = None
-    current_frame_style = None
+    current_frame_style = ""             # a keretnek még nincs stílusa; az üres beállítása is mindent újraszámolna
     current_sidebar_mask = None
 
     def shows_through():
@@ -327,6 +395,8 @@ def configure_desktop_presentation(window, handle, area):
             if bar.isVisible():
                 mask = mask.united(QRegion(widget_region(bar)))
         split = getattr(getattr(window, "_quick_windows", None), "split", None)
+        if split is not None and hasattr(window, "desktop_input"):
+            window.desktop_input.watch(split)
         if not mask.isEmpty() and split is not None and split.isVisible():      # az osztóvonal is megfogható
             mask = mask.united(QRegion(widget_region(split)))
         sync_sidebar_overlay()
@@ -354,11 +424,24 @@ def configure_desktop_presentation(window, handle, area):
 
         window.stack.currentChanged.connect(even_out)
         even_out()
-    timer = QTimer(window, interval=250)
-    timer.timeout.connect(update_input)
-    timer.start()
+    # A kattintható terület az érintett elemek mozgását követi; a ritka lekérdezés csak biztonsági tartalék.
+    watcher = window.desktop_input = InputWatcher(window, update_input)
+    editing = getattr(page, "edit_bar", None)
+    watcher.watch(window, central, header, frame, window.stack, window.side, web_panel, right_space, page.home_scroll,
+                  page.home_scroll.viewport(), page.home_scroll.verticalScrollBar(), editing,
+                  getattr(window, "lock_screen", None))
+    if hasattr(page, "dash"):
+        def watch_cards(*_):
+            watcher.watch(*(card for card, *_rest in page.dash.cards.values()))
+            watcher.later()
+
+        page.dash.changed.connect(watch_cards)
+        watch_cards()
+    seen = getattr(window, "seen", None)
+    if seen is not None:
+        seen.changed.connect(watcher.pace)
     update_input()
-    return timer
+    return watcher.timer
 
 
 def configure_desktop(controller, runtime, attach, area):

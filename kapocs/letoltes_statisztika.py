@@ -45,6 +45,10 @@ class DownloadSpeedChart(QWidget):
             self.uploads.popleft()
         self.update()
 
+    def busy(self) -> bool:
+        """Van-e még forgalom a grafikon két percében."""
+        return any(speed for _, speed in self.samples) or any(self.uploads)
+
     def _plot(self):
         return QRectF(90, 8, max(1, self.width() - 117), max(1, self.height() - 32))
 

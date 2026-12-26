@@ -19,7 +19,7 @@ from PyQt6.QtWidgets import (QApplication, QHBoxLayout, QInputDialog, QMenu,
 
 from .. import webikonok
 from ..atvitel import HEADER_TAB_QSS, TAB_HEIGHT, TAB_MIN_WIDTH, TAB_WIDTH
-from ..common import FRAME, GAP, icon_style, one_color_icon, paint_glass_tab, tab_ink
+from ..common import FRAME, GAP, built_page, icon_style, one_color_icon, paint_glass_tab, tab_ink
 from ..kezdolap_web import PANEL_PCT_PRESETS, PANEL_PCT_RANGE, clamp_panel_pct
 from ..webpanel import split_line
 from .lejatszo import PlayerWatcher
@@ -698,6 +698,7 @@ class SplitBar(QWidget):
             self.applied = self.pct
             window = self.manager.window
             window.ctrl.settings.setValue(QUICK_WIDTH_KEY, self.pct)
+            sync_desktop_input(window)
             pane = _quick_pane(window)
             if pane is not None:
                 self.manager.resize_windows(pane)
@@ -774,7 +775,7 @@ class QuickWindows(QObject):
             self.sync_web()
         # a másolás / áthelyezés füle ugyanakkora legyen, mint a többi
         self.transfer_tabs = [tab for tab in (getattr(window, "transfer_tab", None),
-                                              getattr(window, "ftp_transfer_tab", None)) if tab is not None]
+                                              built_page(window, "ftp_transfer_tab")) if tab is not None]
         for tab in self.transfer_tabs:
             tab.appeared.connect(self.fit_tabs)
         self.fit_tabs()
@@ -1156,6 +1157,7 @@ for (const window of Array.from(workspace.windowList())) {{
         at = self.window.central.mapFromGlobal(place.topLeft())
         self.split.setGeometry(at.x() - GAP, at.y(), GAP + FRAME, place.height())
         self.split.show()
+        sync_desktop_input(self.window)
 
     def follow_shape(self):
         """Húzás közben sűrűn jön az új méret: a keret és a kártyák legfeljebb 25 ms-onként igazodnak."""
@@ -1218,6 +1220,12 @@ for (const window of Array.from(workspace.windowList())) {{
 
     def header_button(self, label, icon, on_close=None):
         return HeaderTab(label, icon, self.panel, on_close)
+
+    def add_transfer_tab(self, tab):
+        """Az FTP / NAS oldal füle: az oldallal együtt, az első megnyitáskor készül."""
+        self.transfer_tabs.append(tab)
+        tab.appeared.connect(self.fit_tabs)
+        self.fit_tabs()
 
     def fit_tabs(self):
         """Sok fülnél vagy keskeny ablaknál keskenyebbek, hogy a fejléc többi része is elférjen."""
@@ -1516,8 +1524,16 @@ def panel_resized(window, pct):
         manager.resize_windows(pane)
 
 
+def sync_desktop_input(window):
+    """Új leosztásnál a Kapocs oldala és a kattintható terület is rögtön igazodjon."""
+    watcher = getattr(window, "desktop_input", None)
+    if watcher is not None:
+        watcher.later()
+
+
 def set_quick_width(window, pct):
     window.ctrl.settings.setValue(QUICK_WIDTH_KEY, int(pct))
+    sync_desktop_input(window)
     card = window.home_page.current_webcard() if hasattr(window.home_page, "current_webcard") else None
     if pct and card is not None and card.data.get("panel_pct") != pct:
         card._set(panel_pct=int(pct))          # a többi oldal mellett a webkártya is ugyanilyen széles

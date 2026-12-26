@@ -14,6 +14,9 @@ class TransparentDesktopCentral(ablak.GlassCentral):
     transparent_home = False
     page_boundary = None
 
+    def _shows_background(self):
+        return self.enabled and not self.transparent_home
+
     def paintEvent(self, event):
         if self.transparent_home:
             # Az áttetsző kártyák alól magunk töröljük az előző képet. Ha ezt a rendszerre bízzuk,

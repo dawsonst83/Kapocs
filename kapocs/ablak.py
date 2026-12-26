@@ -10,10 +10,11 @@ from .beallitasok import *  # noqa: F401,F403
 from .rendszer import *  # noqa: F401,F403
 from .idojaras import *  # noqa: F401,F403
 from .kezdolap import *  # noqa: F401,F403
-from .kezdolap_elemek import home_style
+from .kezdolap_elemek import GlassFrame, home_style
 from .csevego_uveg import ChatGlass
 from .atvitel_stilus import _GLASS, restyle, send_style, themed, translate
-from .kulso_meghajtok import ExternalVolumes, sidebar_drives
+from .kulso_meghajtok import DiskEvents, ExternalVolumes, sidebar_drives
+from .lathatosag import Lathatosag
 from .meghajtovalaszto import DrivesButton
 from .kezdolap_web import WebCard
 from .utkozes import transfer
@@ -36,7 +37,8 @@ from PyQt6.QtCore import QVariantAnimation, QEasingCurve, QEvent
 from PyQt6.QtGui import QImageReader, QPalette
 from weakref import WeakSet
 
-from . import csillogas, webikonok
+from . import csillogas, elokeszites, webikonok
+from .memoria import Tidy
 
 from PyQt6 import sip
 
@@ -117,28 +119,52 @@ def background_blur(settings, mode: str) -> bool:
 class GlassCentral(QWidget):
     """A főablak háttere üveg módban: a háttérkép élesen vagy erősen elmosva, vékony fátyollal.
     Kép nélkül lágy színfoltok. Kikapcsolva a rendszer szokásos háttere látszik."""
+    KEEP = 15000                             # ezredmásodperc: az utolsó használat után ennyi ideig marad bent az eredeti
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.enabled = False
-        self.source = None
+        self.path, self._source = "", None
         self.blur = True
         self.cache = None
+        self.drop = QTimer(self, singleShot=True, interval=self.KEEP)
+        self.drop.timeout.connect(self._drop_source)
+
+    @property
+    def source(self):
+        """Az eredeti kép; None, ha nincs. Csak újrarajzoláskor kell, ezért használat után elengedi, és ha megint
+        szükség van rá, újra beolvassa: egy képernyőnyi kép kb. 20 MB."""
+        if self._source is None and self.path:
+            reader = QImageReader(self.path)
+            reader.setAutoTransform(True)                    # a telefonos fotó ne feküdjön az oldalán
+            picture = QPixmap.fromImage(reader.read())
+            if picture.isNull():
+                self.path = ""
+            else:
+                self._source = picture
+        if self._source is not None:
+            self.drop.start()
+        return self._source
+
+    def _drop_source(self):
+        self._source = None
+        if not self._shows_background():
+            self.cache = None
+
+    def _shows_background(self) -> bool:
+        """Látszik-e a kész háttér. Átlátszó asztali Kezdőlapon nem (asztali_uveg.py)."""
+        return self.enabled
 
     def configure(self, enabled: bool, mode: str = "theme", theme: str = DEFAULT_THEME, image: str = "",
                   blur: bool = True):
         self.enabled = enabled
         self.blur = blur
-        self.source = None
+        self.path, self._source = "", None
         self.theme = theme if theme in BG_THEMES else DEFAULT_THEME
         if enabled and mode in ("wallpaper", "image"):
-            path = image if mode == "image" else kde_wallpaper()
+            path = image if mode == "image" else elokeszites.take("hatterkep", kde_wallpaper)
             if path and os.path.isfile(path):
-                reader = QImageReader(path)
-                reader.setAutoTransform(True)                # a telefonos fotó ne feküdjön az oldalán
-                pm = QPixmap.fromImage(reader.read())
-                if not pm.isNull():
-                    self.source = pm
+                self.path = path
         self.cache = None
         self.update()
 
@@ -304,6 +330,38 @@ class PageStack(QStackedWidget):
     """Osztott nézetben a látható oldal helyigénye számít."""
     split = False
 
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._later = {}                         # oldalszám -> az oldal elkészítője
+
+    def add_later(self, make) -> int:
+        """Egy oldal helye. Maga az oldal az első megnyitáskor készül el, ugyanezen a számon."""
+        index = self.addWidget(QWidget())
+        self._later[index] = make
+        return index
+
+    def build(self, index):
+        make = self._later.pop(index, None)
+        if make is None:
+            return
+        try:
+            page = make()
+        except BaseException:
+            self._later[index] = make            # a következő megnyitás újra megpróbálja
+            raise
+        holder = super().widget(index)
+        self.insertWidget(index, page)           # a helytartó elé, majd az kikerül: a többi szám marad
+        self.removeWidget(holder)
+        holder.deleteLater()
+
+    def widget(self, index):
+        self.build(index)
+        return super().widget(index)
+
+    def setCurrentIndex(self, index):
+        self.build(index)
+        super().setCurrentIndex(index)
+
     def minimumSizeHint(self):
         size = super().minimumSizeHint()
         if self.split and self.currentWidget() is not None:
@@ -312,10 +370,30 @@ class PageStack(QStackedWidget):
         return size
 
 
+def _on_demand(name):
+    """Egy ritkábban használt oldal: az első hozzáféréskor készül el (MainWindow._make_…)."""
+    def get(self):
+        if name not in self._pages:
+            self.stack.build(self._page_index[name])
+        return self._pages[name]
+    return property(get)
+
+
 class MainWindow(QMainWindow):
+    # Ezek nem induláskor, hanem az első megnyitáskor készülnek el. Ami csak a már kész oldallal
+    # foglalkozna (stílus, frissítés, leállítás), az a built() függvénnyel kérje el, különben elkészítené.
+    phone_page, vacuum_page = _on_demand("phone_page"), _on_demand("vacuum_page")
+    programs_page, clean_page = _on_demand("programs_page"), _on_demand("clean_page")
+    ftp_page, ftp_transfer_tab = _on_demand("ftp_page"), _on_demand("ftp_transfer_tab")
+
     def __init__(self, ctrl):
         super().__init__()
         self.ctrl = ctrl
+        self._pages, self._page_index = {}, {}
+        desktop = bool(getattr(ctrl, "desktop_area", None))
+        if desktop:                              # még üresen: később az egész ablakot újra kellene stílusozni
+            self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
+            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.settings = QSettings(APP_ID, APP_ID)
         self._backdrop = None                    # az asztal háttérképének színei (csillogó üveghez)
         self._theme_palette = None
@@ -356,7 +434,15 @@ class MainWindow(QMainWindow):
         side_inner.setAutoFillBackground(False)
         side_outer.addWidget(self.side_scroll, 1)
 
-        self.stack = PageStack(central)
+        self.page_host = None                    # asztali módban az oldalak eleve az üvegkeretükben készülnek
+        if desktop:
+            self.page_host = GlassFrame(central)
+            self.page_host.setObjectName("desktopPageFrame")
+            host_layout = QVBoxLayout(self.page_host)
+            host_layout.setContentsMargins(0, 0, 0, 0)
+        self.stack = PageStack(self.page_host or central)
+        if desktop:
+            host_layout.addWidget(self.stack)
         self.group = QButtonGroup(self)
         self.group.setExclusive(True)
         self.home_btn = SideButton(ctrl.home_icon, "Kezdőlap  (Alt+Home)", parent=side)
@@ -479,16 +565,14 @@ class MainWindow(QMainWindow):
             "Leállítás folyamatban", f"{label}: a hátralévő adatok kiírása még tart. Még ne húzd ki."))
 
         # telefon / tablet (KDE Connect + webes társoldal)
-        self.phone_page = PhonePage(ctrl)
-        self.phone_index = self.stack.addWidget(self.phone_page)
+        self.phone_index = self._add_later(self._make_phone, "phone_page", "vacuum_page")
         self.phone_btn = SideButton(ctrl.phone_icon, "Telefon és tablet – KDE Connect, Kapocs a böngészőben",
                                     on_drop=self._drop_on_phone, parent=side)
         self.group.addButton(self.phone_btn, self.phone_index)
         self.drive_col.addWidget(self.phone_btn)
 
         # programok (telepítés / eltávolítás kategóriánként)
-        self.programs_page = ProgramsPage(ctrl)
-        self.programs_index = self.stack.addWidget(self.programs_page)
+        self.programs_index = self._add_later(self._make_programs, "programs_page")
         self.programs_btn = SideButton(mac_tile_icon("layout-grid", "#3B82F6"),
                                        "Programok – telepítés és eltávolítás kategóriánként", parent=side)
         self.group.addButton(self.programs_btn, self.programs_index)
@@ -496,10 +580,7 @@ class MainWindow(QMainWindow):
 
         # tisztítás (saját mappa + rendszer)
         self.cleaner = Cleaner(self)
-        self.clean_page = CleanPage(ctrl, self.cleaner)
-        self.clean_index = self.stack.addWidget(self.clean_page)
-        self.vacuum_page = VacuumPage(ctrl)
-        self.phone_page.lay.insertWidget(self.phone_page.lay.count() - 1, self.vacuum_page)
+        self.clean_index = self._add_later(self._make_clean, "clean_page")
         self.clean_btn = SideButton(mac_tile_icon("trash-2", "#14B8A6"),
                                     "Tisztítás – gyorsítótár, Kuka és régi csomagok", parent=side)
         self.group.addButton(self.clean_btn, self.clean_index)
@@ -528,20 +609,15 @@ class MainWindow(QMainWindow):
             order.apply([button.order_key for button in order.buttons()])
         col.addStretch(1)
 
-        self.home_page = HomePage(ctrl)
+        self.home_page = HomePage(ctrl, self.stack, styled=False)      # a stílusát lent, az apply_glass adja
         self.home_index = self.stack.addWidget(self.home_page)
         self.home_page.attach_cleaner(self.cleaner)
-        self.ftp_page = FtpPage(ctrl)
         # a másolás / áthelyezés füle a fejlécben, a programok és a webkártyák fülei mellett
         self.transfer_tab = TransferTab(self.files_page.transfer)
         head = self.home_page.header_layout
         head.insertWidget(head.count() - 1, self.transfer_tab)
-        self.ftp_transfer_tab = TransferTab(self.ftp_page.transfer_panel)
-        head.insertWidget(head.count() - 1, self.ftp_transfer_tab)
-        self.ftp_index = self.stack.addWidget(self.ftp_page)
+        self.ftp_index = self._add_later(self._make_ftp, "ftp_page", "ftp_transfer_tab")
         self.group.addButton(self.ftp_btn, self.ftp_index)
-        self.ftp_page.changed.connect(lambda: self.rebuild_drives(force=True))
-        self.external_volumes.changed.connect(self.ftp_page.drives_changed)
         QTimer.singleShot(15000, self.cleaner.measure)          # induláskor (kicsit később) mér
         self.clean_timer = QTimer(self)
         self.clean_timer.timeout.connect(self.cleaner.measure)
@@ -551,7 +627,8 @@ class MainWindow(QMainWindow):
         # A régi Porszívó-oldalszám most a Telefon oldal megfelelő szakaszára mutat.
         self.vacuum_index = self.stack.addWidget(QWidget())
 
-        # A routernek nincs gombja a sávban; az oldal száma a mentett helyek miatt megmarad.
+        # A routernek nincs gombja a sávban; az oldal száma a mentett helyek miatt megmarad. Induláskor készül:
+        # gyors, és amíg van webnézet az ablakban, egy később megnyitott weblaptól nem villan az egész ablak.
         self.router_page = RouterPage(ctrl)
         self.router_index = self.stack.addWidget(self.router_page)
 
@@ -563,6 +640,8 @@ class MainWindow(QMainWindow):
         self.settings_layout.addWidget(QLabel("<h1>Beállítások</h1>"))
         self.settings_form = None
         self.stack.currentChanged.connect(self._place_chat)
+        self.tidy = Tidy(self)
+        self.stack.currentChanged.connect(self.tidy.later)
         self.home_page.dash.changed.connect(self._place_chat)
         self._place_chat()
         self.gear_btn.setIconSize(QSize(26, 26))
@@ -579,7 +658,7 @@ class MainWindow(QMainWindow):
         self.side, self.side_line, self.side_space = side, line, side_space
         row.addWidget(side_space)
         row.addWidget(line)
-        row.addWidget(self.stack, 1)
+        row.addWidget(self.page_host or self.stack, 1)
         from .webpanel import WebPanel
         self.web_panel = WebPanel(self)
         self.home_page.dash.changed.connect(self._sync_web_actions)
@@ -618,11 +697,18 @@ class MainWindow(QMainWindow):
                 last = self.home_index
                 QTimer.singleShot(0, lambda: self._reopen_drive(key))
         self.select(last, self._restored_folder(self.drive_ids[last]) if last in self.drive_ids else "")
+        # pendrive be/ki, csatolás: a rendszer jelzésére azonnal; a NAS-ok elérhetősége csak lekérdezéssel derül ki
+        self.disk_events = DiskEvents(self)
+        self.disk_events.changed.connect(self.external_volumes.refresh)
+        self.disk_events.changed.connect(self.rebuild_drives)
         self.drive_timer = QTimer(self)
-        self.drive_timer.timeout.connect(self.rebuild_drives)
-        self.drive_timer.timeout.connect(self.external_volumes.refresh)
+        self.drive_timer.timeout.connect(self._poll_drives)
         self.external_volumes.refresh()
-        self.drive_timer.start(3000)      # pendrive be/ki: pár mp-en belül megjelenik/eltűnik
+        self.drive_timer.start(3000)
+        self.seen = Lathatosag(self)
+        for slot in (self.home_page.screen_changed, self.downloads_page.pace, self._drive_pace,
+                     self.files_page.screen_changed):
+            self.seen.changed.connect(slot)
 
         geo = self.settings.value("geometry")
         if geo is not None:
@@ -649,6 +735,45 @@ class MainWindow(QMainWindow):
             sc([f"Ctrl+{i + 1}"], lambda i=i: self.select(i))
 
         self._init_mouse_nav()
+
+    # --- az első megnyitáskor elkészülő oldalak
+    def _add_later(self, make, *names):
+        index = self.stack.add_later(make)
+        self._page_index.update(dict.fromkeys(names, index))
+        return index
+
+    def built(self, name):
+        """Az oldal, ha már elkészült; különben None. Nem készíti el."""
+        return self._pages.get(name)
+
+    def _make_phone(self):
+        page = self._pages["phone_page"] = PhonePage(self.ctrl)
+        vacuum = self._pages["vacuum_page"] = VacuumPage(self.ctrl)
+        page.lay.insertWidget(page.lay.count() - 1, vacuum)
+        vacuum.setVisible(self.ctrl.opt("show_vacuum", True))
+        return page
+
+    def _make_programs(self):
+        page = self._pages["programs_page"] = ProgramsPage(self.ctrl)
+        return page
+
+    def _make_clean(self):
+        page = self._pages["clean_page"] = CleanPage(self.ctrl, self.cleaner)
+        if self.cleaner.items:                             # az induláskori mérés már megvan
+            page.fill(self.cleaner.items)
+        return page
+
+    def _make_ftp(self):
+        page = self._pages["ftp_page"] = FtpPage(self.ctrl)
+        tab = self._pages["ftp_transfer_tab"] = TransferTab(page.transfer_panel)
+        head = self.home_page.header_layout
+        head.insertWidget(head.indexOf(self.transfer_tab) + 1, tab)
+        manager = getattr(self, "_quick_windows", None)
+        if manager is not None:                            # asztali módban ugyanakkora, mint a többi fül
+            manager.add_transfer_tab(tab)
+        page.changed.connect(lambda: self.rebuild_drives(force=True))
+        self.external_volumes.changed.connect(page.drives_changed)
+        return page
 
     def _side_order(self, layout, name):
         key = "side/order_" + name
@@ -816,7 +941,7 @@ class MainWindow(QMainWindow):
             elif not self.files_page.pane().mouse_back():      # a meghajtók listájáról: az előző oldal
                 self._nav_back()
             return True
-        if cur is getattr(self, "ftp_page", None):
+        if cur is not None and cur is self.built("ftp_page"):
             panel = self.ftp_page.panel_at(obj)
             if panel is not None:
                 if panel is not self.ftp_page.active:
@@ -858,7 +983,8 @@ class MainWindow(QMainWindow):
         self.send_btn.setAcceptDrops(want_remote)
         self.downloads_btn.setVisible(want_dl)
         self.viber_btn.setVisible(self.ctrl.opt("viber", False))
-        self.vacuum_page.setVisible(self.ctrl.opt("show_vacuum", True))
+        if self.built("vacuum_page") is not None:
+            self.vacuum_page.setVisible(self.ctrl.opt("show_vacuum", True))
         # A sáv mindig látszik: alul ott a fogaskerék (beállítások).
         self.sep.setVisible(want_remote or want_nearby or want_dl)
         self.rebuild_drives(force=True)
@@ -965,7 +1091,7 @@ class MainWindow(QMainWindow):
                     fill = QColor(prism_stops()[1][1])
                     fill.setAlpha(felulet.alpha("cards", fill.alpha()))
                     set_prism_ink(light_ink(samples, fill))
-            set_crystal(.26, False, prism_stops()[1][1], framed=hasattr(self, "desktop_page_frame"))
+            set_crystal(.26, False, prism_stops()[1][1], framed=self.page_host is not None)
             return
         if not on or page_pane() or not glass_clear():
             set_crystal()
@@ -982,7 +1108,7 @@ class MainWindow(QMainWindow):
             samples = []                                 # a Kapocs saját, világos háttere
         light, fill = csillogas.choose(samples, glass_clear(), own_ink() or (csillogas.LIGHT_INK if is_dark() else ""),
                                        LIGHT_GLASS_MIN)
-        set_crystal(glass_clear() / 100, light and not is_dark(), fill, framed=hasattr(self, "desktop_page_frame"))
+        set_crystal(glass_clear() / 100, light and not is_dark(), fill, framed=self.page_host is not None)
 
     def apply_glass(self):
         on = self.ctrl.opt("glass", True)
@@ -1019,10 +1145,11 @@ class MainWindow(QMainWindow):
         self.web_panel.apply_style(on)
         if getattr(self, "_quick_windows", None) is not None:
             self._quick_windows.show_frame()
-        self.phone_page.apply_style(on)
         self.files_page.restyle()
-        self.clean_page.apply_style(on)
-        self.ftp_page.apply_style()
+        for name in ("phone_page", "clean_page", "ftp_page"):      # a még el nem készült oldal már a mostani stílussal indul
+            page = self.built(name)
+            if page is not None:
+                page.apply_style(on)
         transfer_style = home_style(on, theme=str(st.value("glass/theme", DEFAULT_THEME) or DEFAULT_THEME),
                                     inner=True)
         restyle(on)
@@ -1134,6 +1261,18 @@ class MainWindow(QMainWindow):
             self.reconnect_drive(drive)
         else:
             self._open_in_pane(drive, folder)
+
+    def _poll_drives(self):
+        """Jelzések nélkül mindent sűrűn; jelzésekkel a külső programot csak percenként, biztonságból."""
+        self.rebuild_drives()
+        if not self.disk_events.works or time.monotonic() - self.external_volumes.asked > 60:
+            self.external_volumes.refresh()
+
+    def _drive_pace(self, seen):
+        """Rejtett ablaknál a jelzések elegek; a lekérdezés csak ritkán néz körül."""
+        if seen:
+            self._poll_drives()
+        self.drive_timer.start(3000 if seen or not self.disk_events.works else 30000)
 
     def rebuild_drives(self, force=False):
         """A kiválasztott és éppen csatolt meghajtók gombjai a sávban."""
@@ -1268,16 +1407,19 @@ class MainWindow(QMainWindow):
         self.home_page.rebuild_disks(force=True)
 
     def _volume_completed(self, dev, action, error):
+        ftp = self.built("ftp_page")
         if error:
             self.picker_mounts.discard(dev)
-            self.ftp_page.drive_mounted(dev, ok=False)
+            if ftp is not None:
+                ftp.drive_mounted(dev, ok=False)
             title = "Nem sikerült leválasztani" if action == "unmount" else "Nem sikerült csatolni"
             QMessageBox.warning(self, APP_NAME, f"{title} ({dev}).\n{error[-400:]}")
             return
         self.rebuild_drives(force=True)
         self.home_page.rebuild_disks(force=True)
-        self.ftp_page.drives_changed()
-        if action == "mount" and self.ftp_page.drive_mounted(dev):
+        if ftp is not None:
+            ftp.drives_changed()
+        if action == "mount" and ftp is not None and ftp.drive_mounted(dev):
             return                                  # a NAS oldalon kérték: ott nyílt meg
         if action == "mount" and dev in self.picker_mounts:
             self.picker_mounts.discard(dev)

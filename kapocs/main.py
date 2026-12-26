@@ -227,14 +227,10 @@ class Controller:
         self.update_manual = False
         self.update_peek = False
         self.restart_pending = False
-        self.update_on_exit = False
+        self.update_offer = ""                      # ezt a talált új verziót kell még felajánlani
         self.mode_changed = False                   # a Beállításokban másik megjelenési módot választottak
-        self.power_after = ""                       # frissítés után ez következik: reboot / shutdown
-        # Induláskor és futás közben csak ellenőrizzük, hogy van-e új verzió.
+        # Indulásonként egyszer nézi meg, van-e új verzió; telepíteni csak rákérdezés után telepít.
         QTimer.singleShot(10000, self.peek_update)
-        self.peek_timer = QTimer()
-        self.peek_timer.timeout.connect(self.peek_update)
-        self.peek_timer.start(10 * 60 * 1000)
 
     def _update_tray_menu(self):
         self.tray_restart.setEnabled(not self.locked and not self.quitting)
@@ -896,6 +892,8 @@ class Controller:
                 self.window.windowState() & ~Qt.WindowState.WindowMinimized)
             self.window.raise_()
             self.window.activateWindow()
+        if self.update_offer:
+            QTimer.singleShot(1200, self._until_exit(self.offer_update))
         if opening:
             if self.locked:
                 self._intro_pending = True
@@ -933,7 +931,7 @@ class Controller:
 
     def _file_ops_busy(self) -> bool:
         """Fut vagy sorban áll-e másolás a fájlkezelőben vagy az FTP / NAS oldalon."""
-        return any(page.ops.busy or page.ops.queued for page in (self.window.files_page, self.window.ftp_page))
+        return any(page.ops.busy or page.ops.queued for page in (self.window.files_page, built_page(self.window, "ftp_page")) if page is not None)
 
     # --- világos / sötét mód
     def system_is_dark(self) -> bool:
@@ -1038,6 +1036,7 @@ class Controller:
             QTimer.singleShot(300, lambda: self.handle_command(*pc))
         from .virusvizsgalat import ask_waiting
         QTimer.singleShot(400, lambda: ask_waiting(self))
+        QTimer.singleShot(1200, self._until_exit(self.offer_update))
         pending, self.pending_texts = self.pending_texts, []
         for snd, txt in pending:                          # zárolás alatt érkezett üzenetek
             QTimer.singleShot(800, lambda snd=snd, txt=txt: self.on_ls_text(snd, txt))
@@ -1053,13 +1052,14 @@ class Controller:
         if self.updater.busy or self.restart_pending:
             return False
         self.update_confirmed = confirmed
+        self.update_offer = ""
         self.update_manual = True
         self.update_peek = False
         self.updater.check(install=True)
         return True
 
     def peek_update(self):
-        """Csak megnézi, van-e új verzió (nem telepít); a Kezdőlap jelzi."""
+        """Csak megnézi, van-e új verzió (nem telepít); ha van, a Kapocs felajánlja, és a Kezdőlap is jelzi."""
         if self.updater.busy or self.restart_pending:
             return
         self.update_peek = True
@@ -1073,27 +1073,16 @@ class Controller:
             state = "latest"
         manual, self.update_manual = self.update_manual, False
         peek, self.update_peek = self.update_peek, False
-        if self.power_after:
-            self._power_after_update(state, version, msg)
-            return
-        if self.update_on_exit:
-            self.update_on_exit = False
-            if state == "installed":
-                self._notify("Kapocs frissítve", f"A következő indításkor a {version} verzió nyílik meg.",
-                             self.app_icon, 6000)
-            elif state != "latest":
-                self._notify("A frissítés nem fejeződött be", msg or "Újra megpróbálhatod a Kezdőlapról.",
-                             self.app_icon, 7000)
-            self._finish_quit()
-            return
         home = self.window.home_page
         if state == "available":
             home.set_app_update(version)
-            if not manual and self.settings.value("update/notified_version") != version:
-                self.settings.setValue("update/notified_version", version)
-                self._notify("Új Kapocs-verzió érhető el",
-                             f"Verzió: {version}. A frissítés a Kezdőlapról indítható.",
-                             self.app_icon, 7000, page=self.window.home_index)
+            if peek and is_installed_copy():
+                self.update_offer = version
+                if not self.window.isVisible():     # a tálcán indult: a kérdés az ablak megnyitásakor jön
+                    self._notify("Új Kapocs-verzió érhető el",
+                                 f"Verzió: {version}. A frissítés a Kezdőlapról indítható.",
+                                 self.app_icon, 7000, page=self.window.home_index)
+                self.offer_update()
         elif state in ("latest", "installed"):
             home.set_app_update(None)
         if peek:
@@ -1136,6 +1125,17 @@ class Controller:
             text = (f"A Kapocs naprakész ({APP_VERSION})." if state == "latest"
                     else f"A frissítés nem sikerült: {msg}")
             QMessageBox.information(parent, APP_NAME, text)
+
+    def offer_update(self):
+        """Rákérdez az induláskor talált új verzió telepítésére, indulásonként egyszer. Zárolva és elrejtett
+        ablaknál nem zavar: a feloldás és az ablak megnyitása újra meghívja."""
+        if not self.update_offer or self.quitting or self.locked or not self.window.isVisible():
+            return
+        if self.app.activeModalWidget() is not None or self.app.activePopupWidget() is not None:
+            QTimer.singleShot(3000, self._until_exit(self.offer_update))      # előbb a nyitott kérdés vagy menü
+            return
+        self.update_offer = ""
+        self.window.home_page.install_app_update()
 
     def show_changes_if_updated(self):
         """Frissítés utáni első megnyitáskor: „Mi változott?”"""
@@ -1206,7 +1206,7 @@ class Controller:
         scan = getattr(self, "manual_scan", None)
         scanning = scan is not None and not sip.isdeleted(scan) and scan.running
         busy = self._other_work_active() if warned else self._busy()
-        if scanning or self.updater.busy or self.restart_pending or self.update_on_exit or self.power_after or busy:
+        if scanning or self.updater.busy or self.restart_pending or busy:
             self._notify("A Kapocs most nem indítható újra",
                          "Folyamatban lévő művelet vagy nyitott VPN-ablak miatt próbáld meg később.",
                          self.app_icon, 6000)
@@ -1236,13 +1236,12 @@ class Controller:
         if err:
             QMessageBox.warning(self._dialog_parent(), APP_NAME, err)
             return
-        self.settings.setValue("opt/update_on_exit", False)
         QMessageBox.information(self._dialog_parent(), APP_NAME,
-                                "Visszaállítva. A Kapocs újraindul. A kilépéskori frissítés kikapcsolva.")
+                                "Visszaállítva. A Kapocs újraindul.")
         self._restart_if_idle()
 
     def quit(self):
-        if self.quitting or self.update_on_exit or self.power_after or (self.updater.busy and self.update_manual):
+        if self.quitting or (self.updater.busy and self.update_manual):
             return
         if getattr(self.window, "vpn_process", None) and not confirm(
                 self._dialog_parent(), "A VPN-ablak is bezárul, és az ott futó letöltések megszakadnak. Kilépsz?"):
@@ -1253,60 +1252,7 @@ class Controller:
             return
         if self._unsaved_text() and not self.window.files_page.preview.may_leave():
             return
-        if (self.opt("update_on_exit", False) and self.window.home_page.app_version
-                and not self.updater.busy and not self.restart_pending and not self._busy()
-                and is_installed_copy()):
-            self.update_on_exit = True
-            self.update_confirmed = False
-            self._notify("Kapocs frissítése kilépéskor", "Telepítés után a Kapocs bezárul.",
-                         self.app_icon, 5000)
-            self.updater.check(install=True)
-            return
         self._finish_quit()
-
-    # --- a gép újraindítása / leállítása, előtte a Kapocs frissítése
-    POWER_WAIT_MS = 90_000                           # ennyit vár legfeljebb a letöltésre, aztán frissítés nélkül megy tovább
-
-    def power_update(self, action) -> str:
-        """Melyik Kapocs-verzió települne előbb; "" ha nem kell vagy nem lehet frissíteni."""
-        if (action in ("reboot", "shutdown") and self.opt("update_on_exit", False) and is_installed_copy()
-                and not self.updater.busy and not self.restart_pending and not self.update_on_exit):
-            return self.window.home_page.app_version or ""
-        return ""
-
-    def power(self, action) -> bool:
-        """A Kezdőlap gombjai és a „Leállítás kész után”. Hamis, ha nem sikerült végrehajtani."""
-        if self.power_after:
-            return True                              # már fut a frissítés, utána jön a korábbi kérés
-        version = self.power_update(action)
-        if not version:
-            return power_action(action)
-        self.power_after, self.update_confirmed = action, False
-        self._notify(f"A Kapocs {version} telepítése", "Utána a gép magától "
-                     + ("újraindul." if action == "reboot" else "leáll."), self.app_icon, 10000)
-        self.power_timer = QTimer(self.window, singleShot=True, interval=self.POWER_WAIT_MS)
-        self.power_timer.timeout.connect(self._power_wait_over)
-        self.power_timer.start()
-        self.updater.check(install=True)
-        return True
-
-    def _power_wait_over(self):
-        if self.power_after and self.updater.cancel():   # ha már a fájlcsere tart, az eredmény indítja a leállást
-            self._power_after_update("error", "", "A letöltés túl sokáig tartott.")
-
-    def _power_after_update(self, state, version, msg):
-        action, self.power_after = self.power_after, ""
-        self.power_timer.stop()
-        if state == "installed":
-            self.window.home_page.set_app_update(None)
-            self.restart_pending = True              # kilépéskor ne telepítse még egyszer
-            # ha a leállítást egy másik program megakasztja, a Kapocs akkor is az új verzióval menjen tovább
-            QTimer.singleShot(3 * 60_000, self._restart_if_idle)
-        elif state != "latest":
-            self._notify("A Kapocs frissítése most elmaradt", msg or "Legközelebb újra megpróbálja.",
-                         self.app_icon, 7000)
-        if not power_action(action):
-            QMessageBox.warning(self._dialog_parent(), APP_NAME, "Ezt most nem sikerült végrehajtani.")
 
     def _finish_quit(self):
         self.quitting = True
@@ -1333,7 +1279,9 @@ class Controller:
         if vpn is not None:
             vpn.terminate()
             vpn.waitForFinished(1500)
-        self.window.phone_page.screen_card.stop(wait=True)      # a felvétel is rendben lezárul
+        phone = built_page(self.window, "phone_page")
+        if phone is not None:
+            phone.screen_card.stop(wait=True)      # a felvétel is rendben lezárul
         self.downloads.shutdown()             # a félbemaradt letöltések a következő induláskor folytatódnak
         self.web.stop()
         self.window.remote_page.chat.stop()
@@ -1470,6 +1418,12 @@ def main():
     if not instance_lock.tryLock():
         print("A Kapocs már indul vagy fut.", file=sys.stderr)
         return 1
+    from . import elokeszites
+    look_up_clouds()
+    elokeszites.start("gpu", GpuMeter)                  # külső programok: addig fussanak, amíg a többi töltődik
+    settings = QSettings(APP_ID, APP_ID)
+    if settings.value("opt/glass", True, type=bool) and settings.value("glass/mode", "theme") == "wallpaper":
+        elokeszites.start("hatterkep", kde_wallpaper)
     desktop_runtime = desktop_attach = None
     desktop_error = ""
     if desktop_area:

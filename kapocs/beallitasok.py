@@ -88,6 +88,7 @@ class SettingsDialog(QDialog):
     TABS = ("general", "home", "messaging", "send", "drives", "glass", "effects", "security", "extras", "about")
     TAB_ALIASES = {"messenger": "messaging", "remote": "send", "nearby": "send",      # régi nevek
                    "vpn": "send"}                          # a Fájlküldés lap egyik része (show_tab odagörget)
+    _vpn_pending = False                                   # lapnév nélkül is megnyitható (a tálca menüjéből)
 
     def __init__(self, ctrl, parent=None, tab: str = None):
         super().__init__(parent)
@@ -443,12 +444,11 @@ class SettingsDialog(QDialog):
 
         box = QGroupBox(f"Frissítés – jelenlegi verzió: {APP_VERSION}")
         v = QVBoxLayout(box)
-        self.update_on_exit = QCheckBox("Telepítse az elérhető frissítést kilépéskor, és a gép újraindítása vagy leállítása előtt")
-        self.update_on_exit.setChecked(ctrl.opt("update_on_exit", False))
-        self.update_on_exit.setToolTip("Kilépéskor akkor fut, ha a Kapocs ténylegesen kilép, és nincs folyamatban átvitel vagy letöltés.\n"
-                                       "Újraindításnál és leállításnál a Kezdőlap gombjaira vonatkozik. Ha a frissítés nem sikerül\n"
-                                       "vagy másfél percnél tovább tart a letöltése, a gép nélküle indul újra vagy áll le.")
-        v.addWidget(self.update_on_exit)
+        hint = QLabel("A Kapocs induláskor egyszer megnézi, van-e új verzió, és ha van, felajánlja a telepítését. "
+                      "Magától nem telepít semmit.")
+        hint.setWordWrap(True)
+        hint.setStyleSheet("color: palette(placeholder-text);")
+        v.addWidget(hint)
         row = QHBoxLayout()
         b = QPushButton("Frissítés most")
         b.clicked.connect(ctrl.check_update_now)
@@ -1812,7 +1812,6 @@ class SettingsDialog(QDialog):
         st.setValue("look/mode", self.look.currentData())
         st.setValue("opt/lock_hide", self.lock_hide.isChecked())
         st.setValue("lock/idle", self.lock_idle.value())
-        st.setValue("opt/update_on_exit", self.update_on_exit.isChecked())
         m, n = self.bg_combo.currentData()
         if m == "image" and not self.glass_image.text().strip():
             m, n = "theme", DEFAULT_THEME                 # kép nélkül marad a téma

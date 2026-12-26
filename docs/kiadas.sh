@@ -46,7 +46,7 @@ CIMKE="v$VERZIO"
 KIADAS_CIME="$CIMKE"
 CSOMAG="Kapocs-$VERZIO.tar.gz"
 LETOLTES="${KAPOCS_LETOLTES:-https://github.com/$TAROLO/releases/download}/$CIMKE"
-API="${KAPOCS_API:-https://api.github.com}/repos/$TAROLO"
+API="${KAPOCS_API:-https://api.github.com}"
 echo "Mappa:  $PROJEKT"
 echo "Verzió: $VERZIO"
 
@@ -64,15 +64,39 @@ letolt_ellenoriz() {
         ellenoriz "$TMP/le" "$TMP/le.sig"
 }
 
+GH=0                                             # 1: a gh be van jelentkezve, a kérdések a saját fiók nagyobb keretéből mennek
+kerdez() {                                       # a GitHub válasza egy kérdésre; hibánál semmi
+    if [[ $GH == 1 ]]; then gh api "$1" 2>/dev/null; else curl -fsSL "$API/$1" 2>/dev/null; fi
+}
+betelt() {                                       # ha elfogyott az óránkénti keret: mikor indul újra (ez a kérdés nem fogyaszt)
+    kerdez rate_limit | python3 -c '
+import json, sys
+try: core = json.load(sys.stdin)["resources"]["core"]
+except (ValueError, KeyError): sys.exit()
+if core["remaining"] == 0: print(int(core["reset"]))'
+}
+
 probak() {                                       # megvárja a GitHub automatikus próbáit; 0: mind sikeres
-    local all i
+    local all i valasz mikor var szunet=0
+    if [[ -z "${KAPOCS_API:-}" ]] && command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then GH=1; fi
     for ((i = 0; i < ${KAPOCS_KOROK:-55}; i++)); do
-        all=$(curl -fsSL "$API/commits/$1/check-runs" 2>/dev/null | python3 -c '
+        valasz=$(kerdez "repos/$TAROLO/commits/$1/check-runs") || valasz=""
+        if [[ -z "$valasz" && $szunet -lt 3 ]] && mikor=$(betelt) && [[ -n "$mikor" ]]; then
+            var=$((mikor - $(date +%s) + 5))
+            ((var < 5)) && var=5
+            ((var > 3700)) && var=3700
+            printf '\nA GitHub óránkénti kerete betelt. %s-kor magától folytatom, addig hagyd nyitva a terminált.\n' \
+                "$(date -d "+$var seconds" +%H:%M)"
+            sleep "$var"
+            szunet=$((szunet + 1)) i=$((i - 1))
+            continue
+        fi
+        all=$(python3 -c '
 import json, sys
 try: r = json.load(sys.stdin).get("check_runs") or []
 except ValueError: r = []
 print("var" if not r or any(x["status"] != "completed" for x in r) else
-      "jo" if all(x["conclusion"] in ("success", "neutral", "skipped") for x in r) else "rossz")')
+      "jo" if all(x["conclusion"] in ("success", "neutral", "skipped") for x in r) else "rossz")' <<<"$valasz")
         case "$all" in
             jo) printf '\nMinden próba sikeres.\n'; return 0 ;;
             rossz) hiba "A GitHub próbái között van sikertelen, ezért nem adok ki semmit. A többi gépen marad a mostani változat.
@@ -242,4 +266,4 @@ echo "Rendben."
 
 lepes "A main ág frissítése"
 git push -q "$TAVOLI" "$SHA:refs/heads/main" || hiba "A main ág nem frissült. Ha a hiba elhárult, futtasd újra ezt a parancsot: innen folytatja."
-printf '\nKész, a %s kint van. A többi gép nagyjából 10 perc múlva kaphatja meg: a GitHub előbb még egyszer lefuttatja a próbákat.\n' "$VERZIO"
+printf '\nKész, a %s kint van. A többi gép a Kapocs következő indulásakor ajánlja fel, legkorábban nagyjából 10 perc múlva: a GitHub előbb még egyszer lefuttatja a próbákat.\n' "$VERZIO"

@@ -352,8 +352,16 @@ class KisMerok(QObject):
             QTimer.singleShot(700, self.tick)                         # a terheléshez két mérés kell
         if self.windows and not self.timer.isActive():
             self.tick()
-        eco = self.settings.value("extra/eco", False, type=bool)
-        self.timer.start(10000 if eco else 2000) if self.windows or self.saved else self.timer.stop()
+        self.set_pace()
+
+    def set_pace(self):
+        """Indításkor és az Energiatakarékos mód átállítása után."""
+        if not self.saved:
+            self.timer.stop()
+            return
+        pace = 10000 if self.settings.value("extra/eco", False, type=bool) else 2000
+        if not self.timer.isActive() or self.timer.interval() != pace:
+            self.timer.start(pace)
 
     def _host(self, screen):
         """Ha a Kapocs maga a teljes asztal, az asztalra tett mérő az ő ablakába kerül: így kattintásra sem takarja el."""

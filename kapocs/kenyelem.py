@@ -135,6 +135,7 @@ class Comfort:
         self.last = None
         self.timer = QTimer(ctrl.window, interval=1000)
         self.timer.timeout.connect(self.tick)
+        ctrl.downloads.item_changed.connect(lambda item: self.wake() if item.state == "running" else None)
         QApplication.clipboard().dataChanged.connect(self.capture)
         self.shortcut = QShortcut(QKeySequence("Ctrl+Shift+V"), ctrl.window, activated=self.history)
         self.apply()
@@ -144,15 +145,21 @@ class Comfort:
         self.shortcut.setEnabled(c.opt("clip_history", True))
         if not self.shortcut.isEnabled():
             self.clear()
-        if c.tray and c.opt("tray_progress", True):
-            self.timer.start()
-        else:
-            self.timer.stop()
+        self.timer.stop()
+        self.wake()
         c.window.files_page.tools.apply()
         c.refresh_counts()
 
+    def wake(self):
+        """A tálcaikon haladásjelzője csak letöltés közben számol."""
+        c = self.ctrl
+        if not self.timer.isActive() and c.tray and not getattr(c, "closing", False) and c.opt("tray_progress", True):
+            self.timer.start()
+
     def tick(self):
         active = self.ctrl.downloads.running()
+        if not active:
+            self.timer.stop()
         state = tuple((d.done, d.total) for d in active)
         if state != self.last:
             self.last = state

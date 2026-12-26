@@ -23,6 +23,7 @@ from .kezdolap_racs import *  # noqa: F401,F403
 from .desktop.szabad_racs import WindowDashboard as DashWidget
 from .kezdolap_web import *  # noqa: F401,F403
 from .common import header_icon
+from .lathatosag import on_screen
 from .turbo import TurboButton
 from .ertesitesek import NoticeButton
 from .kezdolap_hutes import *  # noqa: F401,F403
@@ -31,11 +32,14 @@ from .kezdolap_konsole import KonsoleCard
 from .kezdolap_halozat import NetworkCard
 from .kuldes_valaszto import pick
 from .kezdolap_gpu import GpuDetails, HardwareDetails
-from .rendszer import fmt_uptime, system_uptime
+from .rendszer import fmt_uptime, power_action, system_uptime
 from .kezdolap_mentes import BackupStatusCard
-from . import frissitesablak
+from . import elokeszites, frissitesablak
 from .folyamatok import ProcessSampler, LoadWatcher  # noqa: F401
 from PyQt6.QtWidgets import QBoxLayout  # noqa: E402
+
+PACE_MS = (2000, 10000)                      # a gépadatok üteme: (rendes, Energiatakarékos mód)
+WEATHER_MS = (30 * 60 * 1000, 60 * 60 * 1000)
 
 MID_SIDE_BY_SIDE = 1150          # ennél szélesebb ablakban a Programok a meghajtók mellett van
 DISK_SPAN = 4                    # egy külön meghajtókártya alapértelmezett szélessége (⅓)
@@ -106,11 +110,12 @@ class HomePage(QWidget):
     web_title_changed = pyqtSignal()
     web_page_changed = pyqtSignal()              # egy webkártyán másik lap címe látszik
 
-    def __init__(self, ctrl, parent=None):
+    def __init__(self, ctrl, parent=None, styled=True):
+        """styled=False: a hívó állítja be a stílust (apply_style), így nem kell kétszer végigszámolni."""
         super().__init__(parent)
         self.ctrl = ctrl
         set_fancy_charts(ctrl.opt("fancy_charts", True))
-        self.cpu, self.net, self.gpu = CpuMeter(include_cores=True), NetMeter(), GpuMeter()
+        self.cpu, self.net, self.gpu = CpuMeter(include_cores=True), NetMeter(), elokeszites.take("gpu", GpuMeter)
         self.alerted = set()
         self.health = {}                 # NVMe-egészség: {'nvme0': {...}} (félóránként, háttérben)
         self.disk_sig = None
@@ -476,7 +481,8 @@ class HomePage(QWidget):
         self.c_cpu.has_chart = self.c_gpu.has_chart = self.c_mem.has_chart = True
         self.c_cpu.has_mini = self.c_gpu.has_mini = self.c_mem.has_mini = True
         self.hw_cards = [self.c_cpu] + ([self.c_gpu] if self.gpu.vendor else []) + [self.c_mem, self.c_net]
-        self.c_gpu.setVisible(bool(self.gpu.vendor))
+        if not self.gpu.vendor:                   # különben a rács jeleníti meg, a helyén
+            self.c_gpu.hide()
 
         # --- programok (mint a Mission Center „Alkalmazások” listája)
         self.proc_feed = ProcFeed(gpu=bool(self.gpu.vendor), parent=self)
@@ -654,13 +660,16 @@ class HomePage(QWidget):
         lay.addWidget(self.dash)
         lay.addStretch(1)
 
-        self.setStyleSheet(home_style(ctrl.opt("glass", True), theme=self._glass_theme()))
+        if styled:
+            self.setStyleSheet(home_style(ctrl.opt("glass", True), theme=self._glass_theme()))
 
-        # időzítők: gépadatok 2 mp-enként, de csak amíg a Kezdőlap látszik
+        # időzítők: gépadatok 2 mp-enként, de csak amíg a Kezdőlap látszik (run)
+        self.paused = False                          # asztali mód: „Háttér szüneteltetése”
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
-        # az óra addig jár, amíg látszik: asztali módban a fejléc minden oldalon ott van, és a háttér szünetelhet
-        self.clock_timer = QTimer(self, interval=2000)
+        # az óra addig jár, amíg látszik: asztali módban a fejléc minden oldalon ott van, és a háttér szünetelhet.
+        # Csak percváltáskor szól; pontos időzítő kell, a szokásos 3 mp-et is tévedhetne.
+        self.clock_timer = QTimer(self, singleShot=True, timerType=Qt.TimerType.PreciseTimer)
         self.clock_timer.timeout.connect(self.show_time)
         self.date.installEventFilter(self)
         self.alert_timer = QTimer(self)               # figyelmeztetések a háttérben is (1 perc)
@@ -669,8 +678,9 @@ class HomePage(QWidget):
         self.fetcher = WeatherFetcher(ctrl.settings, self)
         self.fetcher.done.connect(self._weather_done)
         self.w_timer = QTimer(self)
-        self.w_timer.timeout.connect(self.refresh_weather)
-        self.w_timer.start(30 * 60 * 1000)
+        self.w_timer.timeout.connect(self._weather_due)
+        self.w_timer.start(WEATHER_MS[self._eco()])
+        self._weather_late = self._calendar_late = False       # rejtve lejárt: megjelenéskor frissül (tick)
         self.updates, self.upd_err, self.upd_busy = None, "", False
         self.upd_bridge = _UpdBridge()
         self.upd_bridge.done.connect(self._updates_done)
@@ -849,7 +859,6 @@ class HomePage(QWidget):
         if watched is self.date:
             if event.type() == event.Type.Show:
                 self.show_time()
-                self.clock_timer.start()
             elif event.type() == event.Type.Hide:
                 self.clock_timer.stop()
         elif watched is self.home_scroll.viewport() and event.type() == event.Type.Resize:
@@ -980,14 +989,51 @@ class HomePage(QWidget):
 
     def showEvent(self, e):
         super().showEvent(e)
-        self.tick()
-        self.timer.start(10000 if self.ctrl.settings.value("extra/eco", False, type=bool) else 2000)
-        if not self.fetcher.cached() or time.time() - (self.fetcher.cached() or {}).get("fetched", 0) > 1800:
+        self.run()
+        if self.paused:
+            self.tick()                              # szünetelő háttérnél is friss adatokkal jelenjen meg
+        if (not self.fetcher.cached() or time.time() - (self.fetcher.cached() or {}).get("fetched", 0)
+                > WEATHER_MS[self._eco()] / 1000):
             self.refresh_weather()
 
     def hideEvent(self, e):
         super().hideEvent(e)
         self.timer.stop()
+
+    def _eco(self) -> bool:
+        return self.ctrl.settings.value("extra/eco", False, type=bool)
+
+    def run(self, *_):
+        """A gépadatok mérése csak addig jár, amíg a Kezdőlap tényleg látszik, és nincs szüneteltetve."""
+        if self.paused or not on_screen(self):
+            self.timer.stop()
+            return
+        pace = PACE_MS[self._eco()]
+        if not self.timer.isActive():
+            self.tick()
+            self.timer.start(pace)
+        elif self.timer.interval() != pace:
+            self.timer.setInterval(pace)
+
+    def screen_changed(self, *_):
+        """A főablak eltűnt vagy előkerült (minimalizálás, tálca, másik asztal)."""
+        self.run()
+        if on_screen(self.date):
+            self.show_time()
+        else:
+            self.clock_timer.stop()
+
+    def set_pace(self):
+        """Az Energiatakarékos mód átállítása után."""
+        self.run()
+        if self.w_timer.interval() != WEATHER_MS[self._eco()]:
+            self.w_timer.start(WEATHER_MS[self._eco()])
+
+    def _weather_due(self):
+        if on_screen(self):
+            self.refresh_weather()
+        else:
+            self._weather_late = True
 
     # --- frissítés
     def _nvme_latest(self):
@@ -1022,8 +1068,10 @@ class HomePage(QWidget):
             ("load", "temp", "vram_used", "vram_total", "fan_rpm", "fan_pct"))
 
     def show_time(self):
-        """A köszöntés, a dátum és az óra."""
+        """A köszöntés, a dátum és az óra; amíg látszik, a következő percváltáskor újra szól."""
         now = datetime.now()
+        if on_screen(self.date):
+            self.clock_timer.start(60020 - now.second * 1000 - now.microsecond // 1000)
         name = str(self.ctrl.settings.value("home/name", "") or "") or user_first_name()
         from . import nyelv
         self.hello.setText(f"{nyelv.tr(greeting(now.hour))}{', ' + name if name else ''}!")
@@ -1105,6 +1153,11 @@ class HomePage(QWidget):
         self.refresh_history()                  # a folyamatban lévő átvitelek és letöltések állása
         self.refresh_devices()
         self.proc_feed.request()
+        if self._calendar_late:
+            self.refresh_calendar_list()
+        if self._weather_late:
+            self._weather_late = False
+            self.refresh_weather()
 
     def rebuild_disks(self, force=False):
         drives = [d for d in mounted_drives() if d.key != HOME_KEY]
@@ -1370,6 +1423,7 @@ class HomePage(QWidget):
         self.refresh_calendar_list()
 
     def refresh_calendar_list(self):
+        self._calendar_late = False
         sel = self.month.selected
         today = _dt_date.today()
         start = sel if sel != today else today
@@ -1530,7 +1584,10 @@ class HomePage(QWidget):
                 self.cal_notified.add(key)
                 title = e["title"] if not self.ctrl.locked else "Esemény"
                 self.ctrl._notify(f"🔔 {title}", body, self.ctrl.app_icon, 10000)
-        self.refresh_calendar_list()
+        if on_screen(self):
+            self.refresh_calendar_list()
+        else:
+            self._calendar_late = True                      # a listát rejtve fölösleges újraépíteni
 
     # --- időjárás
     def refresh_weather(self):
@@ -1681,11 +1738,9 @@ class HomePage(QWidget):
     }
 
     def _power(self, action):
-        version = self.ctrl.power_update(action)
-        first = f"\n\nElőbb feltelepül a Kapocs új verziója ({version})." if version else ""
-        if not confirm(self.window(), self.POWER_ASK[action] + first):
+        if not confirm(self.window(), self.POWER_ASK[action]):
             return
-        if not self.ctrl.power(action):
+        if not power_action(action):
             QMessageBox.warning(self.window(), APP_NAME, "Ezt most nem sikerült végrehajtani.")
 
     # --- tisztítás kártya
@@ -1700,7 +1755,7 @@ class HomePage(QWidget):
             self.clean_big.setText("–")
             self.clean_info.setText("A mérés nem sikerült. Próbáld újra.")
             return
-        page = getattr(self.ctrl.window, "clean_page", None)
+        page = built_page(self.ctrl.window, "clean_page")
         keys = page.keys() if page is not None and page.checks else {i["key"] for i in items if i["default"]}
         self.clean_big.setText(human_size(self.cleaner.total(keys)))
         top = sorted((i for i in items if i["key"] in keys and i["size"]), key=lambda i: -i["size"])[:3]

@@ -1074,7 +1074,7 @@ class FtpPage(QWidget):
         for key, panel in (("left", self.local), ("right", self.remote)):
             panel.page = self
             if thumbs:
-                panel.model.set_thumbs(PhotoLoader(workers=2, limit=1500, parent=panel))
+                panel.model.set_thumbs(PhotoLoader(workers=2, limit=1500, parent=panel, kept_bytes=32 * 1024 * 1024))
             panel.set_view(str(self.settings.value(f"ftp/view_{key}", "rows") or "rows"))
             panel.view_chosen.connect(lambda mode, p=panel, k=key: self._set_view(p, k, mode))
             panel.phone_wanted.connect(lambda did, p=panel: self.mount_phone(p, did))

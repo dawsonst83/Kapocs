@@ -303,8 +303,8 @@ def pill(text: str) -> QLabel:
 
 
 class AppCard(QFrame):
-    def __init__(self, page, app: App):
-        super().__init__()
+    def __init__(self, page, app: App, parent):
+        super().__init__(parent)                     # szülő nélkül a megjelenítéskor külön ablak lenne egy pillanatra
         self.setProperty("kapocsCard", True)
         card_frame(self)
         self.page, self.app = page, app
@@ -463,7 +463,7 @@ class ProgramsPage(QWidget):
         self.lay.addWidget(self.note)
 
         # a CachyOS saját csomagtelepítője: teljes kínálat, ajánlások, frissítések, AUR
-        self.store_panel = QFrame()
+        self.store_panel = QFrame(body)
         card_frame(self.store_panel)
         store = QHBoxLayout(self.store_panel)
         store.setContentsMargins(14, 10, 14, 10)
@@ -508,7 +508,7 @@ class ProgramsPage(QWidget):
             grid = QGridLayout(grid_w)
             grid.setContentsMargins(0, 0, 0, 0)
             grid.setSpacing(10)
-            cards = [AppCard(self, a) for a in apps]
+            cards = [AppCard(self, a, grid_w) for a in apps]
             self.cards += cards
             self.sections.append((hw, grid_w, grid, cards))
             self.lay.addWidget(hw)
@@ -604,7 +604,7 @@ class ProgramsPage(QWidget):
         self.found_for = text
         known = {a.pkg for _c, _i, apps in CATALOG for a in apps}
         self.installed |= {name for name, _d, here in results if here}
-        self.found_cards = [AppCard(self, FoundApp(name, desc)) for name, desc, _h in results if name not in known]
+        self.found_cards = [AppCard(self, FoundApp(name, desc), self.found_grid.parentWidget()) for name, desc, _h in results if name not in known]
         self._sync_found()
 
     def _sync_found(self):

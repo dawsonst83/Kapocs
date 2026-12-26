@@ -2,12 +2,12 @@
 
 Ugyanaz a forrás, amelyből a Plasma médiavezérlője dolgozik: a Firefox, a Spotify, a VLC stb. is ide
 jelenti a lejátszott címet. Minden kérés a háttérben fut, így egy lefagyott lejátszó sem akasztja meg a Kapocsot."""
-from PyQt6.QtCore import QObject, QTimer, pyqtSignal
+from PyQt6.QtCore import QObject, QTimer, pyqtSignal, pyqtSlot
 from PyQt6.QtDBus import QDBusConnection, QDBusMessage, QDBusPendingCallWatcher, QDBusPendingReply
 
 PREFIX = "org.mpris.MediaPlayer2."
 PLAYER = "org.mpris.MediaPlayer2.Player"
-INTERVAL_MS, TIMEOUT_MS = 2000, 1500
+INTERVAL_MS, TIMEOUT_MS = 10000, 1500       # ritkán: a lejátszók többsége magától is jelez (PropertiesChanged)
 
 
 def _value(v):
@@ -46,6 +46,23 @@ class PlayerWatcher(QObject):
         self.waiting = set()
         self.timer = QTimer(self, interval=INTERVAL_MS)
         self.timer.timeout.connect(self.poll)
+        self.soon = QTimer(self, singleShot=True, interval=150)       # egy számváltás több jelzés: együtt elég egyszer
+        self.soon.timeout.connect(self.poll)
+        if self.bus.isConnected():
+            self.bus.connect("", "/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                             self._signalled)
+            self.bus.connect("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                             "NameOwnerChanged", self._owner_changed)
+
+    @pyqtSlot(QDBusMessage)
+    def _signalled(self, _message):
+        if self.timer.isActive() and not self.soon.isActive():
+            self.soon.start()
+
+    @pyqtSlot(str, str, str)
+    def _owner_changed(self, name, _old, _new):
+        if name.startswith(PREFIX):
+            self._signalled(None)
 
     def set_active(self, on):
         """Csak addig kérdez, amíg van megnyitott program, amelyhez kiírná."""
@@ -54,6 +71,7 @@ class PlayerWatcher(QObject):
             QTimer.singleShot(0, self.poll)
         elif not on:
             self.timer.stop()
+            self.soon.stop()
 
     def text_for(self, app_ids) -> str:
         ids = set(app_ids)

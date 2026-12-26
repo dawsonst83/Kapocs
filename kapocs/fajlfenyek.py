@@ -167,9 +167,8 @@ class IconLight(QObject):
         self.t, self.until, self.last = 3.0, 0.0, 0.0
         self.parts, self.parts_key = [], None
         self.sun, self.days = None, {}
-        self.clock = QTimer(self, interval=60000)            # a napszak fénye percenként néz az órára
+        self.clock = QTimer(self, interval=60000)            # a napszak fénye percenként néz az órára, amíg látszik
         self.clock.timeout.connect(self._clock)
-        self.clock.start()
         self._clock()
         self.timer = QTimer(self, interval=80)
         self.timer.timeout.connect(self.step)
@@ -195,6 +194,8 @@ class IconLight(QObject):
 
     # --- a napszak fénye
     def _clock(self):
+        if not any(view.isVisible() for view in self.views):
+            self.clock.stop()
         now = datetime.now()
         sun = daylight((now.hour * 60 + now.minute) // 5 / 12)           # ötpercenként változik
         if sun != self.sun:
@@ -374,6 +375,9 @@ class IconLight(QObject):
 
     # --- mozgás
     def eventFilter(self, _obj, event):
+        if event.type() == QEvent.Type.Show and not self.clock.isActive():
+            self.clock.start()
+            self._clock()
         if event.type() in (QEvent.Type.MouseMove, QEvent.Type.Enter, QEvent.Type.Wheel, QEvent.Type.Show):
             self.wake()
         return False

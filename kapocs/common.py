@@ -1,6 +1,7 @@
 """Közös alapok: importok, beállítás-konstansok, segédfüggvények, ikonok."""
 
 from . import folyekony_uveg as _liquid
+from . import memoria as _memoria
 import hashlib
 import html as _html_mod
 import http.client
@@ -53,7 +54,7 @@ except ImportError:
 
 APP_ID = "kapocs"
 APP_NAME = "Kapocs"
-APP_VERSION = "3.4.12"
+APP_VERSION = "3.4.13"
 APP_AUTHORS = "Pezo"
 APP_PLATFORM = "CachyOS + KDE Plasma"          # erre a rendszerre készült (Kezdőlap fejléce, Névjegy)
 AUTOSTART_FILE = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
@@ -438,6 +439,12 @@ def on_dark() -> bool:
 _CRYSTAL = {"strength": 0.0, "light": False, "fill": None, "framed": False}
 
 
+def built_page(window, name):
+    """A főablak egy oldala, ha már elkészült, különben None (a ritkábbak az első megnyitáskor készülnek)."""
+    built = getattr(window, "built", None)
+    return built(name) if built is not None else getattr(window, name, None)
+
+
 def set_crystal(strength=0.0, light=False, fill=None, framed=False):
     _CRYSTAL.update(strength=strength, light=bool(light), fill=fill, framed=bool(framed))
 
@@ -807,7 +814,7 @@ try:
     from PyQt6.QtSvg import QSvgRenderer
 except ImportError:                       # qt6-svg nélkül: a régi, rajzolt ikonok maradnak
     QSvgRenderer = None
-_svg_cache = {}
+_svg_cache = _memoria.PictureCache(16 * _memoria.MB)
 
 
 def lucide_pixmap(name: str, px: int, color: str = "#232629", width: float = 2.0, *, raw=False):

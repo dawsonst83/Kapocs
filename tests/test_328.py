@@ -35,7 +35,7 @@ def test_csillogo_uveg_a_foablakban(shared_ctrl, app, monkeypatch):
     picture = QPixmap(320, 180)
     picture.fill(QColor("#22348f"))
     monkeypatch.setattr(w.central, "configure", lambda *a, **k: None)
-    monkeypatch.setattr(w.central, "source", picture, raising=False)
+    monkeypatch.setattr(w.central, "_source", picture)
     monkeypatch.setattr(w.central, "blur", False)
     dark, clear = c.is_dark(), c.glass_clear()
     try:

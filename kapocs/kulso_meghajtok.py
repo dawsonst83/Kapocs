@@ -2,11 +2,12 @@
 import json
 import os
 import shutil
+import socket
 import subprocess
 import threading
 import time
 
-from PyQt6.QtCore import QObject, QProcess, QTimer, pyqtSignal
+from PyQt6.QtCore import QObject, QProcess, QSocketNotifier, QTimer, pyqtSignal
 
 from .meghajtok import Drive
 
@@ -113,6 +114,64 @@ def sidebar_drives(mounted, wanted, volumes):
     return drives
 
 
+class DiskEvents(QObject):
+    """A rendszer jelzése, ha meghajtót dugtak be, húztak ki, csatoltak vagy leválasztottak (changed). Így nem kell
+    pár másodpercenként külön programmal lekérdezni. works: mindkét jelzés él; ha nem, marad a sűrű lekérdezés."""
+    changed = pyqtSignal()
+    UDEV = 15, 2                                 # NETLINK_KOBJECT_UEVENT, az udev már feldolgozott eseményei
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.soon = QTimer(self, singleShot=True, interval=250)      # egy bedugás több jelzés: együtt elég egyszer
+        self.soon.timeout.connect(self.changed)
+        self.sock = self.mounts = None
+        self.notifiers = []
+        try:
+            self.sock = socket.socket(socket.AF_NETLINK, socket.SOCK_DGRAM | socket.SOCK_NONBLOCK | socket.SOCK_CLOEXEC,
+                                      self.UDEV[0])
+            self.sock.bind((0, self.UDEV[1]))
+            self.mounts = open("/proc/self/mounts", "rb")            # változáskor a rendszer kivételt jelez rajta
+        except (OSError, AttributeError):
+            self.stop()
+            return
+        for fd, kind, slot in ((self.sock.fileno(), QSocketNotifier.Type.Read, self._device),
+                               (self.mounts.fileno(), QSocketNotifier.Type.Exception, self._mounted)):
+            notifier = QSocketNotifier(fd, kind, self)
+            notifier.activated.connect(slot)
+            self.notifiers.append(notifier)
+
+    @property
+    def works(self) -> bool:
+        return self.sock is not None
+
+    def _device(self, *_):
+        block = False
+        while self.sock is not None:
+            try:
+                block |= b"SUBSYSTEM=block\0" in self.sock.recv(65536)
+            except BlockingIOError:
+                break
+            except OSError:                                          # megtelt a sor: valami biztosan változott
+                block = True
+                break
+        if block:
+            self._mounted()
+
+    def _mounted(self, *_):
+        if not self.soon.isActive():
+            self.soon.start()
+
+    def stop(self):
+        for notifier in self.notifiers:
+            notifier.setEnabled(False)
+        self.notifiers.clear()
+        self.soon.stop()
+        for source in (self.sock, self.mounts):
+            if source is not None:
+                source.close()
+        self.sock = self.mounts = None
+
+
 class ExternalVolumes(QObject):
     changed = pyqtSignal()
     completed = pyqtSignal(str, str, str)
@@ -131,15 +190,22 @@ class ExternalVolumes(QObject):
         self._stop_done.connect(self._stop_finished)
         self.scan = QProcess(self)
         self.scan.finished.connect(self._scanned)
+        self.asked = 0.0                             # az utolsó felderítés kezdete
+        self.missed = False                          # felderítés közben jött újabb jelzés: a végén még egyszer
 
     def refresh(self):
-        if self.scan.state() == QProcess.ProcessState.NotRunning and shutil.which("lsblk"):
+        if self.scan.state() != QProcess.ProcessState.NotRunning:
+            self.missed = True
+        elif shutil.which("lsblk"):
+            self.asked, self.missed = time.monotonic(), False
             self.scan.start("lsblk", ["--json", "--tree", "--output",
                                      "NAME,PATH,TYPE,TRAN,RM,FSTYPE,LABEL,MOUNTPOINTS,UUID"])
 
     def _scanned(self, code, status):
         raw = bytes(self.scan.readAllStandardOutput())
         self.scan.readAllStandardError()
+        if self.missed:
+            self.refresh()
         if code or status != QProcess.ExitStatus.NormalExit:
             return
         try:

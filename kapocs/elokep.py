@@ -23,6 +23,8 @@ VIDEO_EXT = {".mp4", ".mkv", ".avi", ".mov", ".webm", ".m4v", ".wmv", ".flv", ".
 SIZE = 256                       # ekkora előképet készít (a „large” mérete a közös tárban)
 MAX_IMAGE_BYTES = 80 * 1024 * 1024
 RECHECK, RECHECK_LIMIT = 2.0, 60.0      # mp: ennyi idő múlva nézi meg újra a még íródó fájlt; változás nélkül egyre ritkábban
+KEPT_BYTES = 64 * 1024 * 1024     # ennyi helyet foglalhatnak a kész előképek a memóriában (kb. 400 kép)
+IN_USE = 10.0                    # mp: az ennél frissebben kirajzolt előkép a korláton felül is megmarad
 FRESH = 30.0                     # mp: ennél frissebben módosult fájl még íródhat
 
 
@@ -152,13 +154,14 @@ class ThumbLoader(QObject):
     _done = pyqtSignal(str, object, object)
     _seen = pyqtSignal(str, object)
 
-    def __init__(self, workers=3, limit=3000, parent=None):
+    def __init__(self, workers=3, limit=3000, parent=None, kept_bytes=KEPT_BYTES):
         super().__init__(parent)
         self.workers = workers
         self.pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="kapocs-elokep",
                                        initializer=separate_files)
         self.icons = OrderedDict()                 # útvonal → QIcon (vagy None: nem készíthető)
-        self.limit = limit
+        self.limit, self.kept_bytes = limit, kept_bytes
+        self.sizes, self.shown = {}, {}            # útvonal → a kép helye bájtban; mikor kérték utoljára
         self.queue = []                            # várólista – a legutóbb kért kerül sorra először
         self.queued = set()
         self.active = set()                        # épp készülők (a háttérszálakon)
@@ -176,6 +179,7 @@ class ThumbLoader(QObject):
     def get(self, path: str):
         if path in self.icons:
             self.icons.move_to_end(path)
+            self.shown[path] = time.monotonic()
             return self.icons[path]
         if path not in self.queued and path not in self.active:
             self.queued.add(path)
@@ -191,6 +195,7 @@ class ThumbLoader(QObject):
             self.icons.pop(path, None)
         self.watched.clear()
         self.timer.stop()
+        self._make_room()
 
     def _pump(self):
         while len(self.active) < self.workers and self.queue:
@@ -226,14 +231,32 @@ class ThumbLoader(QObject):
         self._pump()
         if img is not None or self.icons.get(path) is None:      # a meglévő képet a sikertelen újabb próba nem veszi el
             self.icons[path] = QIcon(QPixmap.fromImage(img)) if img is not None else None
+            self.icons.move_to_end(path)
+            self.sizes[path] = img.sizeInBytes() if img is not None else 0
+            self.shown[path] = time.monotonic()
         if stamp is not None and (img is None or abs(time.time() - stamp[2] / 1e9) < FRESH):
             self.watched[path] = [stamp, False, RECHECK, time.monotonic() + RECHECK]
             if not self.timer.isActive():
                 self.timer.start()
-        while len(self.icons) > self.limit:
-            self.icons.popitem(last=False)
+        self._make_room()
         if img is not None:
             self.ready.emit(path)
+
+    def _make_room(self):
+        """A legrégebben látott előképek kiesnek. A most láthatók akkor sem, ha együtt túllépik a korlátot:
+        különben egy nagy képernyőnyi mappa előképei folyton egymást szorítanák ki, és újra meg újra készülnének."""
+        for known in (self.sizes, self.shown):
+            for path in [p for p in known if p not in self.icons]:
+                del known[path]
+        used, now = sum(self.sizes.values()), time.monotonic()
+        while self.icons:
+            path = next(iter(self.icons))
+            over = used > self.kept_bytes and now - self.shown.get(path, 0) > IN_USE
+            if not over and len(self.icons) <= self.limit:
+                break
+            del self.icons[path]
+            used -= self.sizes.pop(path, 0)
+            self.shown.pop(path, None)
 
     def _recheck(self):
         """A figyelt fájlok közül a soron következők bélyegét háttérszálon kérdezi le: egy NAS lassan is válaszolhat."""

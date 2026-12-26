@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import QListView, QTreeView, QWidget
 from . import extra_uveg, felulet
 from .common import on_dark
 from .fajljelenetek import Scenes
+from .lathatosag import on_screen
 
 GLIDE = .45                                    # törlés után a többi fájl ennyi idő alatt csúszik a helyére
 AMBER = QColor("#FFA348")
@@ -712,7 +713,13 @@ class GlassFx(QWidget):
         p.restore()
 
     # --- működés
+    def _covered(self) -> bool:
+        """Minimalizált ablakban nincs kinek rajzolni; visszatéréskor a recheck folytatja."""
+        return self.page.isVisible() and not on_screen(self.page)
+
     def wake(self):
+        if self._covered():
+            return
         if self.timer.isActive():
             if self.timer.interval() != 16:                  # a nyugvó szálak ritkán néznek körül
                 self.timer.setInterval(16)
@@ -725,6 +732,9 @@ class GlassFx(QWidget):
             self.timer.start(16)
 
     def step(self):
+        if self._covered():
+            self.timer.stop()
+            return
         now = time.monotonic()
         want = self.goal[3] if self.goal else 0.0
         self.k += (want - self.k) * .24
