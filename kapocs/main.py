@@ -1379,6 +1379,7 @@ def install_error_handlers(log_path: str = ERROR_LOG):
     tovább. Ha mégis összeomlik (pl. a Qt-ban), a faulthandler a naplóba írja, hol tartott."""
     import faulthandler
     import traceback
+    from . import fagyasor
     try:
         os.makedirs(os.path.dirname(log_path), exist_ok=True)
         fh = open(log_path, "a", encoding="utf-8")            # nyitva marad: a faulthandler ide ír
@@ -1394,6 +1395,7 @@ def install_error_handlers(log_path: str = ERROR_LOG):
                 fh.flush()
             except OSError:
                 pass
+            fagyasor.trim(log_path)
         sys.__stderr__.write(text)
         if issubclass(etype, KeyboardInterrupt):
             return
@@ -1454,7 +1456,8 @@ def main():
     if not instance_lock.tryLock():
         print("A Kapocs már indul vagy fut.", file=sys.stderr)
         return 1
-    from . import elokeszites
+    from . import elokeszites, fagyasor
+    guard = fagyasor.start(ERROR_LOG, str(QSettings(APP_ID, APP_ID).value("app/last_version", "") or ""))
     look_up_clouds()
     elokeszites.start("gpu", GpuMeter)                  # külső programok: addig fussanak, amíg a többi töltődik
     settings = QSettings(APP_ID, APP_ID)
@@ -1481,6 +1484,8 @@ def main():
             apply_desktop_widgets(desktop_area)
 
     ctrl = Controller(app, desktop_area, desktop_runtime, desktop_attach)
+    if guard is not None:
+        guard.window = ctrl.window
 
     if desktop_error:
         QTimer.singleShot(1500, lambda: QMessageBox.warning(
@@ -1505,6 +1510,8 @@ def main():
     ctrl.comfort.restore(cmd == "show")
 
     code = app.exec()
+    if guard is not None:
+        guard.stop()                      # a leállás tovább is tarthat, az nem fagyás
     ctrl.shutdown()
     pending = getattr(ctrl, "_manual_restart", None)
     if pending:
