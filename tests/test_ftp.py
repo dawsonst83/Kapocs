@@ -391,16 +391,21 @@ def _two_servers(app, tmp, monkeypatch, bad=(), names=("NAS", "Router")):
 
 def test_also_gombok_egyforma_szelesek(app, tmp, monkeypatch):
     page, _mounts, _warnings = _two_servers(app, tmp, monkeypatch)
-    for width in (1500, 1190, 1000, 700):
+    for width in (1500, 1190, 1100, 1000, 700, 1500):
         page.resize(width, 800)
         app.processEvents()
+        app.processEvents()  # A lábléc új magasságát a szülő elrendezése is átveszi.
         keys = list(page.fkeys.values())
-        assert len({b.width() for b in keys}) == 1, width
-        assert all(b.width() >= b.fontMetrics().horizontalAdvance(b.text()) + 8 for b in keys), width     # a leghosszabb is kifér
-        assert keys[-1].mapTo(page, keys[-1].rect().topRight()).x() <= page.width(), width
-        if width >= 1190:
-            assert keys[2].text() == "F4 Szerkesztés"
-    assert keys[2].text() == "F4"
+        assert [b.text() for b in keys] == [
+            "F2 Átnevezés", "F3 Nézet", "F4 Szerkesztés", "F5 Másolás", "F6 Áthelyezés",
+            "F7 Új mappa", "F8 Törlés", "F9 Terminál", "F10 Főoldal",
+        ]
+        assert {b.width() for b in keys} == {max(b.sizeHint().width() for b in keys)}, width
+        for button in keys:
+            assert button.width() >= button.fontMetrics().horizontalAdvance(button.text()) + 8, width
+            assert page.rect().contains(button.mapTo(page, button.rect().bottomRight())), width
+        if width == 700:
+            assert keys[-1].y() > keys[0].y()
     page.hide()
 
 

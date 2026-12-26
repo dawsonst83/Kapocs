@@ -24,7 +24,7 @@ from .ftp_nezet import (Crumbs, PhotoLoader, Preview, QuickAccess, RowDelegate, 
 from .ftp_feltoltes import Feltoltesek  # noqa: E402
 from .ftp_fotok import photo_roots, plan_backup, scan_photos, server_url  # noqa: E402
 
-from PyQt6.QtWidgets import QSplitter, QComboBox, QStackedWidget, QBoxLayout, QSizePolicy  # noqa: E402
+from PyQt6.QtWidgets import QSplitter, QComboBox, QStackedWidget, QBoxLayout, QGridLayout, QSizePolicy  # noqa: E402
 from PyQt6.QtCore import QDir, QEvent, QItemSelectionModel  # noqa: E402
 from PyQt6.QtGui import QKeyEvent  # noqa: E402
 
@@ -1091,8 +1091,9 @@ class FtpPage(QWidget):
         self.totals = QLabel()
         self.totals.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.foot.addWidget(self.totals, 1)
-        keys = QHBoxLayout()
-        keys.setSpacing(6)
+        self.key_grid = QGridLayout()
+        self.key_grid.setSpacing(6)
+        self.key_columns = 0
         self.fkeys = {}
         for key, label, fn in (("F2", "Átnevezés", self.rename_selected), ("F3", "Nézet", self.view_file),
                                ("F4", "Szerkesztés", self.edit_file),
@@ -1105,12 +1106,11 @@ class FtpPage(QWidget):
             b.setToolTip(label)
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)                  # a fókusz a panelen marad
             b.clicked.connect(fn)
-            keys.addWidget(b)
             self.fkeys[key] = b
             sc = QShortcut(QKeySequence(key), self)
             sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             sc.activated.connect(fn)
-        self.foot.addLayout(keys)
+        self.foot.addLayout(self.key_grid)
         sc = QShortcut(QKeySequence("Shift+F6"), self)  # tömeges átnevezés az aktív panelen
         sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         sc.activated.connect(self.bulk_rename)
@@ -1161,13 +1161,7 @@ class FtpPage(QWidget):
         self.del_btn.setVisible(w >= 760)
         for b in (self.up_btn, self.down_btn):
             b.setText(" Másolás" if w >= 900 else "")
-        for key, b in self.fkeys.items():
-            b.setText(b.property("full"))
-        wide = self._even_keys()
-        if wide > w - 40:                              # a feliratok nem férnek ki: csak a billentyűk neve
-            for key, b in self.fkeys.items():
-                b.setText(key)
-            wide = self._even_keys()
+        wide = self._even_keys(w - 40)
         self.foot.setDirection(QBoxLayout.Direction.LeftToRight if w >= max(1180, wide + 300)
                                else QBoxLayout.Direction.TopToBottom)
         if self.dual:                                  # az előnézet a jobb panel helyéből ne vegyen el túl sokat
@@ -1178,17 +1172,24 @@ class FtpPage(QWidget):
                 free = max(200, self.split.width() - self.middle.sizeHint().width() - side)
                 self.split.setSizes([free // 2, self.middle.sizeHint().width(), free // 2 + side])
 
-    def _even_keys(self) -> int:
-        """Az F2–F10 gombok egyforma szélesek, a leghosszabb feliratúhoz igazítva; → a gombsor szélessége."""
+    def _even_keys(self, available: int) -> int:
+        """Az F2–F10 gombok a legszélesebb teljes felirathoz igazodnak, szükség esetén több sorban."""
         keys = list(self.fkeys.values())
-        for b in keys:
-            b.setMinimumWidth(0)
-            b.setMaximumWidth(16777215)
-            b.ensurePolished()
-        wide = max(b.sizeHint().width() for b in keys)
-        for b in keys:
-            b.setFixedWidth(wide)
-        return len(keys) * (wide + 6)
+        for button in keys:
+            button.ensurePolished()
+        width = max(button.sizeHint().width() for button in keys)
+        for button in keys:
+            button.setFixedWidth(width)
+        gap = self.key_grid.horizontalSpacing()
+        capacity = max(1, (available + gap) // (width + gap))
+        rows = (len(keys) + capacity - 1) // capacity
+        columns = (len(keys) + rows - 1) // rows
+        if columns != self.key_columns:
+            for index, button in enumerate(keys):
+                self.key_grid.removeWidget(button)
+                self.key_grid.addWidget(button, *divmod(index, columns))
+            self.key_columns = columns
+        return len(keys) * (width + gap) - gap
 
     def set_dual(self, on: bool, save=True):
         """Kétpaneles vagy egyszerű (egy panel, másik oldal nélkül) nézet."""
