@@ -7,6 +7,7 @@ panel látszik. A megjelenés elemei (útvonalsáv, bélyegképes lista, gyors e
 ftp_nezet.py-ban, a telefonos fotók mentésének logikája az ftp_fotok.py-ban van.
 """
 import html
+from .ftp_proba import TransferWatch, probe
 from itertools import combinations
 
 from .common import *  # noqa: F401,F403
@@ -174,10 +175,15 @@ class FilePanel(QFrame):
     server_wanted = pyqtSignal(str)       # egy nem csatlakoztatott szervert választottak (azonosító)
     changed = pyqtSignal()                # más mappa, más kijelölés vagy más tartalom
     view_chosen = pyqtSignal(str)
+    checked = pyqtSignal(object, object)
+    failed = pyqtSignal(str)
     space_ready = pyqtSignal(int, object)  # háttérszálból: (kérés sorszáma, disk_space eredménye)
 
     def __init__(self, title: str, send_label: str, parent=None, themed=None, icon="folder"):
         super().__init__(parent)
+        self.server_of = lambda path: None
+        self._pending = None
+        self.checked.connect(self._checked)
         card_frame(self)
         self.themed = themed or Themed()
         self.root, self.root_name = "", ""   # ennél feljebb nem lehet lépni (a szerver gyökere)
@@ -534,8 +540,7 @@ class FilePanel(QFrame):
         self.places.blockSignals(False)
 
     def open_place(self, path: str, root: str = ""):
-        self.set_root(root)
-        self.go(path)
+        return self.go(path, root=root)
 
     def _place_chosen(self, i):
         if 0 <= i < len(self._place_list):
@@ -566,6 +571,7 @@ class FilePanel(QFrame):
         return self.stack.currentWidget() is not self.empty and bool(self.current())
 
     def show_message(self, text: str):
+        self._pending = None
         self.empty.setText(text)
         self.stack.setCurrentWidget(self.empty)
         self.path.setEnabled(False)
@@ -573,17 +579,75 @@ class FilePanel(QFrame):
         self.update_space()
         self._notify.start()
 
-    def go(self, path: str, remember: bool = True):
+    def _check(self, path, action, callback, browse=True):
+        if self._pending and self._pending[2:] == (path, action):
+            return
+        token = object()
+        self._pending = (token, callback, path, action)
+
+        def work():
+            result = probe(path, action, browse)
+            try:
+                self.checked.emit(token, result)
+            except RuntimeError:
+                pass  # a panelt közben bezárták
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _checked(self, token, result):
+        if self._pending and self._pending[0] is token:
+            _, callback, path, _ = self._pending
+            self._pending = None
+            if result is None:
+                self.failed.emit(path)
+            else:
+                callback(result)
+
+    def verify_current(self):
+        if not self.showing() or self._pending:
+            return
+        path = self.current()
+        if self.server_of(path):
+            self._check(path, "oldal frissítése", lambda ok: None if ok else self.failed.emit(path), False)
+        elif not os.path.isdir(path):
+            self.open_place(os.path.expanduser("~"))
+
+    def go(self, path: str, remember: bool = True, root=None, activate=False, refresh=False):
+        root = self.root if root is None else os.path.normpath(root) if root else ""
         path = os.path.normpath(path or "")
-        if not os.path.isdir(path):
-            return False
-        if self.root and not (path == self.root or path.startswith(self.root + os.sep)):
-            path = self.root
+        if root and not (path == root or path.startswith(root + os.sep)):
+            path = root
+        if self._pending and self._pending[2:] == (path, "megnyitás"):
+            return True
+        self._pending = None
+
+        def finish(directory):
+            if not directory:
+                if activate:
+                    open_file(path)
+                else:
+                    self.failed.emit(path)
+                return False
+            previous_root = self.root
+            self.set_root(root)
+            if refresh:
+                self.model.setRootPath("")
+            self._enter(path, remember, refresh, previous_root)
+            if self.server_of(path):
+                self.changed.emit()
+            return True
+
+        if self.server_of(path):
+            self._check(path, "mappafrissítés" if refresh else "megnyitás", finish)
+            return True
+        return finish(os.path.isdir(path))
+
+    def _enter(self, path, remember, refresh, previous_root):
         prev = self.current() if self.showing() else ""
         if remember and prev and path != prev:
-            self.history.append((prev, self.root))
+            self.history.append((prev, previous_root))
             self.future.clear()
-        if path != prev:                               # a keresés csak a mostani mappára szólt
+        if not refresh and path != prev:                               # a keresés csak a mostani mappára szólt
             self.search.clear()
             self.tree.selectionModel().clear()
             if getattr(self.model, "thumbs", None) is not None:
@@ -613,8 +677,7 @@ class FilePanel(QFrame):
         if self.showing():
             self.future.append((self.current(), self.root))
         path, root = self.history.pop()
-        self.set_root(root)
-        return self.go(path, remember=False)
+        return self.go(path, remember=False, root=root)
 
     def forward(self):
         if not self.future:
@@ -622,8 +685,7 @@ class FilePanel(QFrame):
         if self.showing():
             self.history.append((self.current(), self.root))
         path, root = self.future.pop()
-        self.set_root(root)
-        return self.go(path, remember=False)
+        return self.go(path, remember=False, root=root)
 
     def up(self):
         cur = self.current()
@@ -636,7 +698,7 @@ class FilePanel(QFrame):
         if not cur or cur == (self.root or "/"):
             return False
         future = self.future + [(cur, self.root)]
-        self.up()
+        self.go(os.path.dirname(cur), remember=False)
         self.future = future
         self._notify.start()
         return True
@@ -644,17 +706,12 @@ class FilePanel(QFrame):
     def refresh(self):
         cur = self.current()
         if cur and self.showing():
-            text = self.search.text()
-            self.model.setRootPath("")
-            self.go(cur)
-            self.search.setText(text)
+            if not self._pending or self._pending[3] == "oldal frissítése":
+                self.go(cur, refresh=True)
 
     def _activated(self, idx):
         p = self.model.filePath(idx)
-        if os.path.isdir(p):
-            self.go(p)
-        else:
-            open_file(p)
+        self.go(p, activate=True)
 
     def selected(self) -> list:
         if not self.showing():
@@ -940,6 +997,7 @@ class FtpPage(QWidget):
         if hasattr(ctrl, "notify"):
             self.transfer_panel.finished_hidden.connect(lambda text: ctrl.notify("FTP / NAS", text))
         self.transfer_panel.open_dest.connect(self._open_dest)
+        self._transfer_watch = None
         self._goes_up = False              # a futó másolás egy csatolt szerverre megy-e, amelyiknek követhető a feltöltése
         self.ops.sig_launch.connect(self._launched)
         self.uploads = Feltoltesek(self, servers_file, mount_root)       # ami a másolás után még a szerver felé úton van
@@ -1046,6 +1104,9 @@ class FtpPage(QWidget):
             ml.addWidget(b)
         ml.addStretch(1)
         self.remote = FilePanel("Jobb oldal", "← Másolás a bal oldalra", themed=self.themed, icon="server")
+        for panel in (self.local, self.remote):
+            panel.server_of = self._server_of
+            panel.failed.connect(lambda path: self.status.setText(f"Ez a mappa nem érhető el: {path}"))
         for w in (self.local, mid, self.remote):
             split.addWidget(w)
         split.setStretchFactor(0, 1)
@@ -1335,10 +1396,8 @@ class FtpPage(QWidget):
     def _show(self, side, path, root=""):
         """Megnyitás a megfelelő oldalon (egyszerű nézetben abban az egy panelben)."""
         panel = side if self.dual else self.remote
-        if not os.path.isdir(path):
-            self.status.setText(f"Ez a mappa nem érhető el: {path}")
+        if not panel.open_place(path, root):
             return
-        panel.open_place(path, root)
         self.set_active(panel)
         panel.view().setFocus()
 
@@ -1665,7 +1724,7 @@ class FtpPage(QWidget):
         return [(SERVER_MARK + s["id"] if n else "nas", s) for n, s in enumerate(self.servers)]
 
     def _mounted(self, s) -> bool:
-        return bool(s) and is_mounted(s, root=self.mount_root)
+        return bool(s) and is_mounted(s, root=self.mount_root, check_stale=False)
 
     def open_server(self, s, panel, then=None):
         """Egy szerver megnyitása a megadott panelen; ha nincs kapcsolat, előbb csatlakozik. A másik panelhez
@@ -1711,9 +1770,8 @@ class FtpPage(QWidget):
         self.beside_btn.setEnabled(not self.busy)
         self.refresh_places()
         for panel in (self.local, self.remote):              # egy már nem elérhető szerver mappája
-            if panel.showing() and not os.path.isdir(panel.current()):
-                panel.open_place(os.path.expanduser("~"))
-        if not self.remote.showing():
+            panel.verify_current()
+        if not self.remote.showing() and not self.remote._pending:
             if not has:
                 self.remote.show_message("Még nincs szerver. Kattints az „＋ Új szerver…” gombra, és add meg a "
                                          "NAS címét, a felhasználónevet és a jelszót – vagy válassz fent "
@@ -2022,6 +2080,8 @@ class FtpPage(QWidget):
             return
         mp = os.path.normpath(mount_point(s, self.mount_root))
         for panel in (self.local, self.remote):              # ne a lecsatolt mappában álljon
+            if panel._pending and (panel._pending[2] + os.sep).startswith(mp + os.sep):
+                panel._pending = None
             cur = panel.current()
             if cur and (cur == mp or cur.startswith(mp + os.sep)):
                 panel.set_root("")
@@ -2238,7 +2298,16 @@ class FtpPage(QWidget):
     def _launched(self, _paths, dest, _move):
         self._goes_up = self.uploads.server_at(dest) is not None
 
+        if self._transfer_watch:
+            self._transfer_watch.finish(False)
+        incoming = any(self._server_of(path) for path in _paths)
+        outgoing = bool(self._server_of(dest))
+        action = "szerverek között" if incoming and outgoing else "letöltés" if incoming else "feltöltés"
+        self._transfer_watch = TransferWatch(action) if incoming or outgoing else None
+
     def _transfer_stats(self, st):
+        if self._transfer_watch:
+            self._transfer_watch.progress(int(st.get("done") or 0))
         if not self.transfer_panel.active and st.get("done", 0) >= st.get("total", 0):
             return
         self.transfer_panel.update_stats(st)
@@ -2269,7 +2338,7 @@ class FtpPage(QWidget):
 
     def _open_dest(self, folder):
         """A Hova hivatkozás: abban a panelben nyitja meg, amelyikbe a másolás megy."""
-        if not folder or not os.path.isdir(folder):
+        if not folder:
             return
         root = self.remote.root
         inside = bool(root) and (folder + os.sep).startswith(root.rstrip(os.sep) + os.sep)
@@ -2314,6 +2383,9 @@ class FtpPage(QWidget):
             self.ctrl.notify("FTP / NAS", text)
 
     def _done(self, text):
+        if self._transfer_watch:
+            self._transfer_watch.finish(text.startswith("✅"))
+            self._transfer_watch = None
         up, self._goes_up = self._goes_up, False
         if up and text.startswith("✅"):                # az átmeneti tárban már megvan, a szerveren még nincs
             text = "✅ Beolvasva, a feltöltés a háttérben megy tovább"

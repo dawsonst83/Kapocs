@@ -1,6 +1,8 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
 ## 3.4.16
+- A Fájlküldés oldal a háttérben ellenőrzi a szerver mappáit. A hibanapló jelzi a 3 másodpercnél lassabb lekérdezéseket, a hibákat és a legalább 8 másodpercig változatlan hálózati másolási számlálót. Az új bejegyzések nem tartalmaznak fájlnevet vagy szervercímet.
+
 Ha a Kapocs lefagy, utólag is kiderül, hol akadt el
 
 - Ha a felület kb. 8 másodpercig nem válaszol, a Kapocs magától beírja a hibanaplóba, hol akadt el. A program közben fut tovább, és ha magához tér, a fagyás hossza is a naplóba kerül.

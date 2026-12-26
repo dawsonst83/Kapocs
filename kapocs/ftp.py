@@ -344,7 +344,8 @@ def parse_proc_mounts(text: str) -> dict:
     return out
 
 
-def is_mounted(server: dict, mounts_text: str = None, root: str = None) -> bool:
+def is_mounted(server: dict, mounts_text: str = None, root: str = None, *, check_stale=True) -> bool:
+    """A felület frissítésekor csak a csatolási táblát olvassuk, a stat hálózatra várhat."""
     if mounts_text is None:
         try:
             with open("/proc/mounts", encoding="utf-8", errors="replace") as f:
@@ -354,7 +355,7 @@ def is_mounted(server: dict, mounts_text: str = None, root: str = None) -> bool:
     mp = mount_point(server, root)
     if not parse_proc_mounts(mounts_text).get(mp, "").startswith("fuse.rclone"):
         return False
-    return not is_stale(mp)                       # leszakadt (alvás, hálózatvesztés): nincs csatolva
+    return not check_stale or not is_stale(mp)                       # leszakadt (alvás, hálózatvesztés): nincs csatolva
 
 
 def is_stale(mp: str) -> bool:

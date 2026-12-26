@@ -122,10 +122,10 @@ def test_ketpaneles_oldal_masolas_ket_mappa_kozott(app, tmp, monkeypatch):
     # „csatlakoztatott” szerver: megjelenik a helyek között, és a jobb oldalra kerül
     mp = mount_point(s, root)
     os.makedirs(mp)
-    monkeypatch.setattr(ftp_oldal, "is_mounted", lambda srv, text=None, root=None: True)
+    monkeypatch.setattr(ftp_oldal, "is_mounted", lambda srv, text=None, root=None, **kw: True)
     page.remote.show_message("")
     page._server_changed()
-    assert page.remote.current() == mp and page.disconnect_btn.isEnabled()
+    assert _wait(app, lambda: page.remote.current() == mp) and page.disconnect_btn.isEnabled()
     assert any("NAS" in page.remote.places.itemText(i) for i in range(page.remote.places.count()))
     page.remote.go(os.path.dirname(mp))                                  # a szerver gyökerénél feljebb nem
     assert page.remote.current() == mp
@@ -375,7 +375,7 @@ def _two_servers(app, tmp, monkeypatch, bad=(), names=("NAS", "Router")):
         online.discard(s["id"])
         os.rmdir(mount_point(s, root))
         return ""
-    monkeypatch.setattr(ftp_oldal, "is_mounted", lambda s, text=None, root=None: s["id"] in online)
+    monkeypatch.setattr(ftp_oldal, "is_mounted", lambda s, text=None, root=None, **kw: s["id"] in online)
     monkeypatch.setattr(ftp_oldal, "mount", mount)
     monkeypatch.setattr(ftp_oldal, "unmount", unmount)
     monkeypatch.setattr(ftp_oldal, "ftp_available", lambda: True)
@@ -487,3 +487,68 @@ def test_harom_szervernel_kerdez_es_a_sorok_kovetik_a_listat(app, tmp, monkeypat
     assert page.quick.extra == [] and "srv:sz1" not in page.quick.buttons and page.beside_btn.isHidden()
     page.apply_style()                                                   # a törölt sorokat már nem színezi
     page.hide()
+
+
+def test_lassu_router(app, tmp, monkeypatch):
+    import threading
+    from PyQt6.QtCore import QTimer
+    from kapocs import ftp_proba
+    page, (_, router), _ = _two_servers(app, tmp, monkeypatch)
+    panel = page.remote
+    sub = os.path.join(router, "titkos-nev")
+    os.makedirs(sub)
+    log = os.path.join(tmp, "log")
+    monkeypatch.setattr(ftp_proba, "LOG", log)
+    monkeypatch.setattr(ftp_proba, "SLOW", 0.05)
+    original = os.stat
+    gate = threading.Event()
+    entered = threading.Event()
+
+    def delayed(path, *args, **kwargs):
+        if path == sub:
+            entered.set()
+            gate.wait(2)
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", delayed)
+    for action in (lambda: panel.open_place(sub, router), page._server_changed):
+        gate.clear()
+        entered.clear()
+        pulse = []
+        QTimer.singleShot(100, lambda: pulse.append(True))
+        start = time.monotonic()
+        try:
+            action()
+            assert _wait(app, lambda: pulse and entered.is_set(), 1)
+            assert time.monotonic() - start < 1.5
+            if panel.current() == sub:
+                panel.open_place(tmp)
+        finally:
+            gate.set()
+        assert _wait(app, lambda: panel._pending is None)
+        if action == page._server_changed:
+            assert panel.current() == tmp
+        else:
+            assert panel.current() == sub
+    assert _wait(app, lambda: os.path.exists(log) and open(log).read().count("– mappa") >= 2)
+    with open(log) as f:
+        text = f.read()
+    assert "megnyitás" in text and "oldal frissítése" in text and "titkos-nev" not in text
+    page.hide()
+
+
+def test_halozati_naplo(app, tmp, monkeypatch):
+    from pathlib import Path
+    from kapocs import ftp_proba
+    log = Path(tmp) / "hibanaplo.txt"
+    monkeypatch.setattr(ftp_proba, "LOG", str(log))
+    assert ftp_proba.probe(os.path.join(tmp, "titkos-nev"), "megnyitás", True) is None
+    assert "errno=" in log.read_text() and "titkos-nev" not in log.read_text()
+    watch = ftp_proba.TransferWatch("letöltés", delay=0.1)
+    try:
+        assert _wait(app, lambda: "nem érkezett" in log.read_text())
+        watch.progress(1024)
+        assert _wait(app, lambda: "újra halad, 1024 bájt" in log.read_text())
+    finally:
+        watch.finish(False)
+    assert _wait(app, lambda: "megszakítva vagy hibás" in log.read_text())
