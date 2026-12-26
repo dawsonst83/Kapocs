@@ -28,13 +28,14 @@ def _ink(image, rect):
                for y in range(rect.top(), rect.bottom(), 3))
 
 
+@pytest.mark.parametrize("way", [porszallas.Szallo, porszallas.CsoSzallo])
 @pytest.mark.parametrize("kind", ["move", "back", "copy", "born"])
-def test_egy_ikon_utja(app, kind):
+def test_egy_ikon_utja(app, kind, way):
     a, b = QRect(80, 110, 96, 96), QRect(720, 110, 96, 96)
     if kind == "back":
         a, b = b, a
     pix = Kep.from_icon(document_icon("pdf"), a, 1.0).pix
-    item = porszallas.Szallo(pix, None if kind == "born" else a, b, random.Random(4), keep=kind == "copy")
+    item = way(pix, None if kind == "born" else a, b, random.Random(4), keep=kind == "copy")
     full = _ink(_shot(porszallas.Szallo(pix, a, b, random.Random(4)), 0.0), a)
     start, end = _shot(item, 0.0), _shot(item, 1.0)
     assert _ink(start, b) == 0 and _ink(end, b) > .97 * full                       # a végén ép ikon áll a célban
@@ -53,6 +54,9 @@ def panels(app, shared_ctrl, monkeypatch, tmp_path):
     """Két panel két mappával: (első, második, bal mappa, jobb mappa, hangok)."""
     sounds = []
     monkeypatch.setattr(porszallas, "play_sound", sounds.append)
+    # videokártya nélkül is ugyanúgy kell működnie; a videokártyás kép próbái a test_homokcso.py-ban vannak
+    monkeypatch.setattr(porszallas.CsoKep, "__init__",
+                        lambda self, _on: self.__dict__.update(on=False, engine=None, picture=None))
     monkeypatch.setattr(porszallas, "LONG", .7)
     monkeypatch.setattr(porszallas, "SHORT", .6)
     monkeypatch.setattr(porszallas, "BORN", .5)
@@ -78,6 +82,7 @@ def panels(app, shared_ctrl, monkeypatch, tmp_path):
     for one in (page, page.second):
         one.set_mode("icons")
     shared_ctrl.settings.remove("opt/move_dust")
+    shared_ctrl.settings.remove(porszallas.STYLE_KEY)
 
 
 def _clean(page):
@@ -85,9 +90,11 @@ def _clean(page):
                                       for one in (page, page.second) for v in (one.icons, one.tree))
 
 
-@pytest.mark.parametrize("look", ["icons", "details", "rows"])
-def test_athelyezes(app, panels, look):
+@pytest.mark.parametrize("look", ["icons", "details", "rows", "wind"])
+def test_athelyezes(app, panels, look, shared_ctrl):
     page, other, left, right, sounds = panels
+    if look == "wind":                                                              # a régi, szeles út
+        shared_ctrl.settings.setValue(porszallas.STYLE_KEY, "wind")
     if look == "details":
         for one in (page, other):
             one.set_mode("details")
@@ -98,6 +105,7 @@ def test_athelyezes(app, panels, look):
         assert _wait(app, lambda: page.dust.runs)
         run, = page.dust.runs
         item, = run.items
+        assert type(item) is (porszallas.Szallo if look == "wind" else porszallas.CsoSzallo)
         assert os.path.exists(f"{right}/b.txt") and not os.path.exists(f"{left}/b.txt")      # a fájl már ott van
         assert other.view.unborn == {f"{right}/b.txt"}
         assert _wait(app, lambda: item.landed > 0)
@@ -396,3 +404,119 @@ def test_mas_latvany_nincs(app, panels, shared_ctrl, monkeypatch, dust):
         assert not page.sync.states and not page.fill.loads
     finally:
         shared_ctrl.settings.remove("opt/glass_break")
+
+
+def _hues(image):
+    """A jól látható, élénk képpontok színárnyalatai (0–359)."""
+    out = []
+    for x in range(200, 700, 2):
+        for y in range(0, image.height(), 2):
+            c = image.pixelColor(x, y)
+            if c.alpha() > 120 and c.hsvSaturation() > 110:
+                out.append(c.hsvHue())
+    return out
+
+
+def test_a_homok_szinei(app):
+    """Az alap képpontra a régi, az ismeretlen szín is az; a többinél a szemek a választott árnyalatúak."""
+    a, b = QRect(80, 110, 96, 96), QRect(720, 110, 96, 96)
+    pix = Kep.from_icon(document_icon("pdf"), a, 1.0).pix
+
+    def shot(shades):
+        return _shot(porszallas.Szallo(pix, a, b, random.Random(4), shades=shades), .45)
+    keys = [key for key, _label, _shades in porszallas.COLORS]
+    assert keys[0] == "sand" and len(set(keys)) == 8 and porszallas.tones("sand") == porszallas.tones("nincs ilyen") == ()
+    assert shot(()) == _shot(porszallas.Szallo(pix, a, b, random.Random(4)), .45)
+    for key, low, high in (("gold", 25, 60), ("turquoise", 165, 200), ("emerald", 135, 170), ("purple", 250, 285)):
+        hues = _hues(shot(porszallas.tones(key)))
+        assert len(hues) > 100 and sum(low <= h <= high for h in hues) > .95 * len(hues), key
+    rainbow = _hues(shot(porszallas.tones("rainbow")))
+    assert len({h // 60 for h in rainbow}) >= 5
+
+
+def test_a_valasztott_szin_a_valodi_muveleteknel(app, panels, shared_ctrl, monkeypatch):
+    page, other, left, right, _sounds = panels
+    monkeypatch.setattr(porszallas, "WAIT", 0)
+    gold = list(porszallas.tones("gold"))
+    source, target = f"{left}/a.txt", f"{right}/uj.iso"
+    stats = dict(item=target, src=source, item_start=0, item_total=100, done=50)
+    with open(target, "w"):
+        pass
+    assert _wait(app, lambda: other.model.index(target).isValid())
+
+    def stream():
+        page.dust.launched([source], right, False)
+        page.dust.progress(stats)
+        assert _wait(app, lambda: page.dust.stream.isVisible() and page.dust.stream.born.laid)
+        inks = {c.name() for c in page.dust.stream.inks}
+        assert not page.dust.stream.grab().isNull()
+        page.dust.finished()
+        return inks
+    try:
+        assert not stream() & set(gold)                                             # alapból homokszín
+        shared_ctrl.settings.setValue(porszallas.COLOR_KEY, "gold")
+        assert stream() == set(gold)
+        page._transfer_to([f"{left}/b.txt"], right, True)
+        assert _wait(app, lambda: page.dust.runs)
+        assert [c.name() for c in page.dust.runs[0].items[0].shades] == gold
+        assert _wait(app, lambda: _clean(page))
+    finally:
+        shared_ctrl.settings.remove(porszallas.COLOR_KEY)
+
+
+@pytest.mark.parametrize("down", [False, True])
+def test_hosszu_muvelet_fatyla(app, down):
+    """A fátyol a két ikon közt végig látszik, a választott színben, elfér a rajzterületen, és mozog."""
+    from types import SimpleNamespace
+    from PyQt6.QtWidgets import QWidget
+    page = QWidget()
+    page.ctrl = SimpleNamespace(settings=SimpleNamespace(value=lambda key, default="": "gold"))
+    stream = porszallas.Folyam(SimpleNamespace(page=page), "a", "b")
+    stream.timer.stop()
+    stream.src = QRect(200, 100, 80, 80)
+    stream.dst = QRect(200, 700, 80, 80) if down else QRect(800, 100, 80, 80)
+    assert len(stream.grains) == 1500
+
+    def veil(t):
+        stream.t = t
+        image = QImage(1100, 900, QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(Qt.GlobalColor.transparent)
+        p = QPainter(image)
+        stream._veil(p)
+        p.end()
+        return image
+    first = veil(3.0)
+    seen = [(x, y) for x in range(0, 1100, 4) for y in range(0, 900, 4) if first.pixelColor(x, y).alpha() > 25]
+    zone = QRect(stream.src).united(stream.dst).adjusted(-94, -94, 94, 94)          # ekkora a homok rajzterülete (step)
+    assert seen and all(zone.contains(x, y) for x, y in seen)
+    along = {(y if down else x) // 50 for x, y in seen}
+    assert along >= set(range(7, 13)) | ({14} if down else {15})                    # nem szakad meg félúton
+    assert all(25 <= first.pixelColor(x, y).hsvHue() <= 60 for x, y in seen[::7] if first.pixelColor(x, y).alpha() > 60)
+    assert veil(3.0) == first and veil(3.4) != first
+    # A stream az owneren át a szülőre is hivatkozik. A szülő bontsa le
+    # a gyerekét, különben a gyerek törlése közben a szülő is felszabadulhat.
+    page.deleteLater()
+
+
+def test_homokszin_a_beallitasokban(app, shared_ctrl):
+    shared_ctrl.settings.remove(porszallas.COLOR_KEY)
+    shared_ctrl.show_settings("glass")
+    form = shared_ctrl.window.settings_form
+    app.processEvents()
+    box = form.dust_color
+    assert box.count() == 8 and box.currentData() == "sand"
+    form.move_dust.setChecked(False)
+    assert not box.isEnabled()
+    form.move_dust.setChecked(True)
+    box.setCurrentIndex(box.findData("ember"))
+    form.copy_try.click()                                                           # mentés előtt is az új szín
+    effect = shared_ctrl.window.findChild(porszallas.Proba)
+    assert [c.name() for c in effect.items[0].shades] == list(porszallas.tones("ember"))
+    assert not shared_ctrl.settings.value(porszallas.COLOR_KEY, "")
+    effect.stop()
+    form.accept()
+    try:
+        assert porszallas.chosen(shared_ctrl) == porszallas.tones("ember")
+    finally:
+        for key in (porszallas.COLOR_KEY, "opt/move_dust", "opt/glass_break", "opt/glass_break_sound"):
+            shared_ctrl.settings.remove(key)

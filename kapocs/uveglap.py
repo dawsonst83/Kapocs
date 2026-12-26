@@ -1,6 +1,6 @@
 """Fájlműveletek ikonjai és az üvegfelületek közös rajzolása."""
 from PyQt6.QtCore import QObject, QPointF, QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
+from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PyQt6.QtWidgets import QWidget
 
 TEXT_KEY, ICON_KEY = "glass/text_color", "glass/icon_color"
@@ -20,7 +20,6 @@ TINTS = {                       # {név: (árnyalat, telítettség, fényerő)};
     "Menta": (160, 20, 1.0), "Zöld": (140, 17, 0.95), "Homok": (42, 26, 1.0), "Sárga": (47, 30, 0.95),
     "Narancs": (22, 28, 0.96), "Rózsa": (345, 24, 0.98), "Lila": (265, 20, 0.96)}
 TINT_DEFAULT = "Fekete"
-PAD = 12                        # ennyi hely kell a lap köré az árnyékának
 
 
 class _Bus(QObject):
@@ -232,121 +231,11 @@ def paint_glass(p, w, h, radius, alpha=255):
     paint_sparkle(p, QRectF(0, 0, w, h), radius)
 
 
-def _sheet_icon(x, y, a, b):
-    """Lap behajtott sarokkal: (körvonal, belső vonalak)."""
-    r, f = b * 0.07, a * 0.32
-    out, inner = QPainterPath(QPointF(x + r, y)), QPainterPath()
-    out.lineTo(x + a - f, y)
-    out.lineTo(x + a, y + f)
-    out.lineTo(x + a, y + b - r)
-    out.quadTo(x + a, y + b, x + a - r, y + b)
-    out.lineTo(x + r, y + b)
-    out.quadTo(x, y + b, x, y + b - r)
-    out.lineTo(x, y + r)
-    out.quadTo(x, y, x + r, y)
-    out.closeSubpath()
-    inner.moveTo(x + a - f, y)
-    inner.lineTo(x + a - f, y + f)
-    inner.lineTo(x + a, y + f)
-    for down, to in ((0.48, 0.78), (0.63, 0.78), (0.78, 0.58)):
-        inner.moveTo(x + a * 0.22, y + b * down)
-        inner.lineTo(x + a * to, y + b * down)
-    return out, inner
-
-
-def _folder_icon(x, y, a, b):
-    r = b * 0.07
-    out, inner = QPainterPath(QPointF(x + r, y)), QPainterPath()
-    out.lineTo(x + a * 0.36, y)
-    out.lineTo(x + a * 0.47, y + b * 0.16)
-    out.lineTo(x + a - r, y + b * 0.16)
-    out.quadTo(x + a, y + b * 0.16, x + a, y + b * 0.16 + r)
-    out.lineTo(x + a, y + b - r)
-    out.quadTo(x + a, y + b, x + a - r, y + b)
-    out.lineTo(x + r, y + b)
-    out.quadTo(x, y + b, x, y + b - r)
-    out.lineTo(x, y + r)
-    out.quadTo(x, y, x + r, y)
-    out.closeSubpath()
-    inner.moveTo(x, y + b * 0.36)
-    inner.lineTo(x + a, y + b * 0.36)
-    return out, inner
-
-
-def paint_label(p, w, h, name, folder=False, text=None, icon=None):
-    """Az ikon és alatta a név, a beállított színekkel."""
-    text, icon = text or text_ink(), icon or icon_ink()
-    b = h * 0.5
-    a = b * 1.25 if folder else b * 0.78
-    out, inner = (_folder_icon if folder else _sheet_icon)((w - a) / 2, h * 0.13, a, b)
-    width = max(1.6, h * 0.02)
-    dim = 120 if QColor(icon).lightness() > 120 else 0             # sötét jel alá nem kell árnyék
-    p.setBrush(Qt.BrushStyle.NoBrush)
-    for color, w_pen, off in ((QColor(30, 45, 55, dim // 2), width + 2, 1.2), (QColor(30, 45, 55, dim), width, 1),
-                              (QColor(icon), width, 0)):
-        p.setPen(QPen(color, w_pen, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-        p.drawPath(out.translated(0, off))
-        p.drawPath(inner.translated(0, off))
-    p.fillPath(out, faded(icon, 50))
-    font = QFont(p.font())
-    font.setPixelSize(max(11, round(h * 0.11)))
-    font.setWeight(QFont.Weight.DemiBold)
-    p.setFont(font)
-    name = p.fontMetrics().elidedText(name, Qt.TextElideMode.ElideMiddle, round(w - 24))
-    box = QRectF(8, h * 0.71, w - 16, h * 0.2)
-    if QColor(text).lightness() > 120:
-        p.setPen(QColor(30, 45, 55, 130))
-        p.drawText(box.translated(0, 1), Qt.AlignmentFlag.AlignCenter, name)
-    p.setPen(QColor(text))
-    p.drawText(box, Qt.AlignmentFlag.AlignCenter, name)
-
-
 def blank(w, h, dpr) -> QPixmap:
     pix = QPixmap(max(1, round(w * dpr)), max(1, round(h * dpr)))
     pix.setDevicePixelRatio(dpr)
     pix.fill(Qt.GlobalColor.transparent)
     return pix
-
-
-def pane_pixmap(w, h, dpr, name, folder=False, pad=PAD, text=None, icon=None) -> QPixmap:
-    """Kész üveglap ikonnal és névvel; pad: üres hely körben, benne az árnyék."""
-    pix = blank(w + 2 * pad, h + 2 * pad, dpr)
-    p = QPainter(pix)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    p.translate(pad, pad)
-    radius = min(18.0, w * 0.055)
-    if pad:
-        _shadow(p, QRectF(1, 1, w - 2, h - 2), radius, pad - 5, 8, 2)
-    paint_glass(p, w, h, radius)
-    paint_label(p, w, h, name, folder, text, icon)
-    p.end()
-    return pix
-
-
-def sample_pane(w, h, dpr, name, text, icon, glass, strength, clear=0) -> QPixmap:
-    """Minta a még el nem mentett színekkel; a nyitott üvegablakokat nem változtatja meg."""
-    saved, saved_clear = dict(_TINT), _CLEAR["value"]
-    _TINT.update(_valid_tint(glass, strength))
-    _CLEAR["value"] = _valid_clear(clear)
-    try:
-        pane = pane_pixmap(w, h, dpr, name, text=text, icon=icon)
-    finally:
-        _TINT.update(saved)
-        _CLEAR["value"] = saved_clear
-    if not _valid_clear(clear):
-        return pane
-    out = blank(w + 2 * PAD, h + 2 * PAD, dpr)       # színes háttér előtt látszik, mennyire átlátszó
-    p = QPainter(out)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    back = QLinearGradient(0, 0, w + 2 * PAD, h + 2 * PAD)
-    for at, color in ((0, "#e8503a"), (0.45, "#8a3f96"), (1, "#2a5fc0")):
-        back.setColorAt(at, QColor(color))
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(back)
-    p.drawRoundedRect(QRectF(0, 0, w + 2 * PAD, h + 2 * PAD), 10, 10)
-    p.drawPixmap(0, 0, pane)
-    p.end()
-    return out
 
 
 def glass_swatch(name, w, h) -> QPixmap:

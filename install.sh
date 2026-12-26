@@ -72,7 +72,7 @@ warn_video() {
 if command -v pacman >/dev/null; then          # CachyOS, Arch, Manjaro, EndeavourOS
     [[ -x /usr/bin/python3 ]] || sudo pacman -S --needed python
     /usr/bin/python3 -I kapocs/fuggosegek.py --repair
-elif command -v apt-get >/dev/null; then       # Ubuntu, Linux Mint, Debian, Pop!_OS
+elif command -v apt-get >/dev/null; then       # Linux Mint, Debian, Pop!_OS
     sudo apt-get update
     sudo apt-get install -y python3-pyqt6 python3-pyqt6.qtwebengine python3-pyqt6.qtsvg openssl iw
     sudo apt-get install -y magic-wormhole || warn_wormhole

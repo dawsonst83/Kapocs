@@ -7,6 +7,7 @@ panel látszik. A megjelenés elemei (útvonalsáv, bélyegképes lista, gyors e
 ftp_nezet.py-ban, a telefonos fotók mentésének logikája az ftp_fotok.py-ban van.
 """
 import html
+from itertools import combinations
 
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
@@ -20,6 +21,7 @@ from .halozati import reachable  # noqa: E402
 from .ebresztes import learn as learn_mac, mac_for, wake as wake_host  # noqa: E402
 from .ftp_nezet import (Crumbs, PhotoLoader, Preview, QuickAccess, RowDelegate, Themed, crumb_nodes,  # noqa: E402
                         folder_totals, line, page_qss, wildcard)
+from .ftp_feltoltes import Feltoltesek  # noqa: E402
 from .ftp_fotok import photo_roots, plan_backup, scan_photos, server_url  # noqa: E402
 
 from PyQt6.QtWidgets import QSplitter, QComboBox, QStackedWidget, QBoxLayout, QSizePolicy  # noqa: E402
@@ -98,6 +100,7 @@ def place_text(name: str) -> str:
 PHONE_MARK = "kdc:"                       # a helylistában: még nem csatolt telefon
 PHONE_WAIT_S = 20
 USB_MARK = "usb:"                         # a helylistában: bedugott, de még nem csatolt meghajtó
+SERVER_MARK = "srv:"                      # a helylistában: mentett, de most nem csatlakoztatott szerver
 UNKNOWN_SIZE = 1 << 50                    # az rclone ennyit ír, ha a szerver nem árulja el a méretét
 MOVE_KEYS = {Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_PageUp, Qt.Key.Key_PageDown, Qt.Key.Key_Home, Qt.Key.Key_End}
 
@@ -125,6 +128,7 @@ class FilePanel(QFrame):
     send = pyqtSignal(list)               # a kijelöltek másolása a másik oldalra
     phone_wanted = pyqtSignal(str)        # egy még nem csatolt telefont választottak (KDE Connect)
     drive_wanted = pyqtSignal(str)        # egy még nem csatolt külső meghajtót választottak (eszközfájl)
+    server_wanted = pyqtSignal(str)       # egy nem csatlakoztatott szervert választottak (azonosító)
     changed = pyqtSignal()                # más mappa, más kijelölés vagy más tartalom
     view_chosen = pyqtSignal(str)
     space_ready = pyqtSignal(int, object)  # háttérszálból: (kérés sorszáma, disk_space eredménye)
@@ -501,6 +505,10 @@ class FilePanel(QFrame):
                 self._sync_place()
                 self.drive_wanted.emit(path[len(USB_MARK):])
                 return
+            if path.startswith(SERVER_MARK):            # a szerverhez is előbb csatlakozni kell
+                self._sync_place()
+                self.server_wanted.emit(path[len(SERVER_MARK):])
+                return
             self.open_place(path, root)
 
     # --- navigáció
@@ -843,6 +851,7 @@ class FtpPage(QWidget):
         self.servers = load_servers(servers_file)
         self.busy = False
         self.phones = []                   # az elérhető telefonok: [(azonosító, név)]
+        self._goal = (None, None)          # a futó kapcsolódás: (melyik panelen nyíljon, mi jöjjön utána)
         self._mounting = {}                # innen csatolt külső meghajtók: {eszközfájl: melyik panelen nyíljon}
         self.dual = True
         self.themed = Themed()
@@ -888,6 +897,11 @@ class FtpPage(QWidget):
         if hasattr(ctrl, "notify"):
             self.transfer_panel.finished_hidden.connect(lambda text: ctrl.notify("FTP / NAS", text))
         self.transfer_panel.open_dest.connect(self._open_dest)
+        self._goes_up = False              # a futó másolás egy csatolt szerverre megy-e, amelyiknek követhető a feltöltése
+        self.ops.sig_launch.connect(self._launched)
+        self.uploads = Feltoltesek(self, servers_file, mount_root)       # ami a másolás után még a szerver felé úton van
+        self.uploads.changed.connect(self._show_uploads)
+        self.uploads.finished.connect(self._uploaded)
         self._scan_stop = threading.Event()
         self.stop_btn.clicked.connect(self._stop)
         for side in (self.local, self.remote):
@@ -946,6 +960,9 @@ class FtpPage(QWidget):
         self.connect_btn = button("Csatlakozás", self.connect_server)
         self.connect_btn.setProperty("primary", True)
         self.disconnect_btn = button("Bontás", self.disconnect_server)
+        self.beside_btn = button(" Egymás mellett", self.show_beside, "columns-2")
+        self.beside_btn.setToolTip("Két szerver egyszerre: az egyik a bal, a másik a jobb oldalon (pl. NAS és router).\n"
+                                   "Amelyikkel nincs kapcsolat, ahhoz csatlakozik.")
         top.addWidget(line(vertical=True))
         self.new_btn = button("Új szerver…", self.add_server, "plus")
         self.edit_btn = button("Szerkesztés…", self.edit_server)
@@ -1016,6 +1033,7 @@ class FtpPage(QWidget):
             panel.view_chosen.connect(lambda mode, p=panel, k=key: self._set_view(p, k, mode))
             panel.phone_wanted.connect(lambda did, p=panel: self.mount_phone(p, did))
             panel.drive_wanted.connect(lambda dev, p=panel: self.mount_drive(p, dev))
+            panel.server_wanted.connect(lambda sid, p=panel: self.open_server(self._server_by_id(sid), p))
             panel.activated.connect(self.set_active)
             panel.changed.connect(lambda p=panel: self._panel_changed(p))
             for view in (panel.tree, panel.grid):      # Tab: a másik panelre (mint a Total Commanderben)
@@ -1107,6 +1125,8 @@ class FtpPage(QWidget):
             panel.refresh_look()
             panel.set_active(panel is self.active)
         self.preview.refresh_look(self.active.selected(), self.active.model)
+        if self.isVisible():
+            self._arrange()                            # más stílussal más széles lehet a gombok felirata
 
     def minimumSizeHint(self):
         """Keskeny ablakban az oldalsáv, az előnézet és a feliratok egy része elbújik, ezért kevés is elég."""
@@ -1136,13 +1156,20 @@ class FtpPage(QWidget):
         for b in (self.one_btn, self.two_btn):
             b.setToolTip("Egyszerű nézet: egy panel" if b is self.one_btn else "Kétpaneles nézet")
         self.new_btn.setText(" Új szerver…" if w >= 820 else "")
+        self.beside_btn.setText(" Egymás mellett" if w >= 1400 else "")
         self.edit_btn.setVisible(w >= 760)
         self.del_btn.setVisible(w >= 760)
         for b in (self.up_btn, self.down_btn):
             b.setText(" Másolás" if w >= 900 else "")
         for key, b in self.fkeys.items():
-            b.setText(b.property("full") if w >= 980 else key)
-        self.foot.setDirection(QBoxLayout.Direction.LeftToRight if w >= 1180 else QBoxLayout.Direction.TopToBottom)
+            b.setText(b.property("full"))
+        wide = self._even_keys()
+        if wide > w - 40:                              # a feliratok nem férnek ki: csak a billentyűk neve
+            for key, b in self.fkeys.items():
+                b.setText(key)
+            wide = self._even_keys()
+        self.foot.setDirection(QBoxLayout.Direction.LeftToRight if w >= max(1180, wide + 300)
+                               else QBoxLayout.Direction.TopToBottom)
         if self.dual:                                  # az előnézet a jobb panel helyéből ne vegyen el túl sokat
             side = 224 if not self.preview.isHidden() else 0
             key = (w, side, quick)
@@ -1150,6 +1177,18 @@ class FtpPage(QWidget):
                 self._split_for = key
                 free = max(200, self.split.width() - self.middle.sizeHint().width() - side)
                 self.split.setSizes([free // 2, self.middle.sizeHint().width(), free // 2 + side])
+
+    def _even_keys(self) -> int:
+        """Az F2–F10 gombok egyforma szélesek, a leghosszabb feliratúhoz igazítva; → a gombsor szélessége."""
+        keys = list(self.fkeys.values())
+        for b in keys:
+            b.setMinimumWidth(0)
+            b.setMaximumWidth(16777215)
+            b.ensurePolished()
+        wide = max(b.sizeHint().width() for b in keys)
+        for b in keys:
+            b.setFixedWidth(wide)
+        return len(keys) * (wide + 6)
 
     def set_dual(self, on: bool, save=True):
         """Kétpaneles vagy egyszerű (egy panel, másik oldal nélkül) nézet."""
@@ -1221,9 +1260,8 @@ class FtpPage(QWidget):
             path = QStandardPaths.writableLocation(loc)
             if path and os.path.normpath(path) != out["home"]:
                 out[key] = path
-        s = self.server()
-        if s is not None:
-            out["nas"] = mount_point(s, self.mount_root)
+        for key, s in self._server_keys():
+            out[key] = mount_point(s, self.mount_root)
         if self.photo_dest():
             out["backup"] = self.photo_dest()
         for _name, path, root in self.local._place_list:
@@ -1262,15 +1300,9 @@ class FtpPage(QWidget):
 
     def open_quick(self, key: str):
         """A gépen lévő mappák a bal, a szerver, a telefon és a pendrive a jobb oldalon nyílnak meg."""
-        if key == "nas":
-            s = self.server()
-            if s is None:
-                self.add_server()
-            elif self._mounted(s):
-                mp = mount_point(s, self.mount_root)
-                self._show(self.remote, mp, mp)
-            else:
-                self.connect_server()
+        if key == "nas" or key.startswith(SERVER_MARK):
+            s = dict(self._server_keys()).get(key)
+            self.open_server(s, self.remote) if s else self.add_server()
         elif key == "phone":
             self.refresh_places()
             found = [(n, p, r) for n, p, r in self.remote._place_list if n.startswith("📱")]
@@ -1566,8 +1598,47 @@ class FtpPage(QWidget):
         sid = self.combo.currentData()
         return next((s for s in self.servers if s["id"] == sid), None)
 
+    def _server_by_id(self, sid):
+        return next((s for s in self.servers if s["id"] == sid), None)
+
+    def _server_keys(self) -> list:
+        """[(a gyors elérés sorának kulcsa, szerver)]"""
+        return [(SERVER_MARK + s["id"] if n else "nas", s) for n, s in enumerate(self.servers)]
+
     def _mounted(self, s) -> bool:
         return bool(s) and is_mounted(s, root=self.mount_root)
+
+    def open_server(self, s, panel, then=None):
+        """Egy szerver megnyitása a megadott panelen; ha nincs kapcsolat, előbb csatlakozik. A másik panelhez
+        nem nyúl, így két szerver (pl. a NAS és a router) egyszerre látszhat. then: utána ezt hívja."""
+        if s is None or self.busy:
+            return
+        if not self._mounted(s):
+            self.connect_server(server=s, panel=panel, then=then)
+            return
+        mp = mount_point(s, self.mount_root)
+        self._show(panel, mp, mp)
+        if then is not None:
+            then()
+
+    def show_beside(self, *_):
+        """Két szerver egymás mellett; kettőnél több mentett szervernél megkérdezi, melyik kettő legyen."""
+        pairs = list(combinations(self.servers, 2))
+        if len(pairs) == 1:
+            self._beside(*pairs[0])
+        elif pairs:
+            menu = QMenu(self)
+            for a, b in pairs:
+                menu.addAction(f"{a['name']}  |  {b['name']}".replace("&", "&&"), lambda a=a, b=b: self._beside(a, b))
+            menu.exec(self.beside_btn.mapToGlobal(QPoint(0, self.beside_btn.height())))
+            menu.deleteLater()
+
+    def _beside(self, left, right):
+        if self.busy:
+            return
+        self.set_dual(True)
+        self.combo.setCurrentIndex(self.combo.findData(right["id"]))      # a jobb oldal már ezé, ha nem válaszol, akkor is
+        self.open_server(left, self.local, then=lambda: self.open_server(right, self.remote))
 
     def _server_changed(self, *_):
         s = self.server()
@@ -1577,6 +1648,8 @@ class FtpPage(QWidget):
             b.setEnabled(has and not self.busy)
         self.connect_btn.setEnabled(has and not on and not self.busy)
         self.disconnect_btn.setEnabled(on and not self.busy)
+        self.beside_btn.setVisible(len(self.servers) > 1)
+        self.beside_btn.setEnabled(not self.busy)
         self.refresh_places()
         for panel in (self.local, self.remote):              # egy már nem elérhető szerver mappája
             if panel.showing() and not os.path.isdir(panel.current()):
@@ -1595,13 +1668,14 @@ class FtpPage(QWidget):
         both = self.local.showing() and self.remote.showing()
         self.up_btn.setEnabled(both)
         self.down_btn.setEnabled(both)
-        self.quick.set_text("nas", s["name"] if has else "Otthoni NAS",
-                            f"{s['name']} ({s['host']})" if has else "Még nincs szerver: kattints a felvételéhez")
+        self.quick.set_servers([(key, x["name"], f"{x['name']} ({x['host']})", self._mounted(x))
+                                for key, x in self._server_keys()]
+                               or [("nas", "Otthoni NAS", "Még nincs szerver: kattints a felvételéhez", False)])
         self.photo_btn.setEnabled(not self.busy)
         self._sync_side()
 
     def places(self) -> list:
-        """A választható helyek: saját mappa, a csatolt meghajtók, a csatlakoztatott szerverek."""
+        """A választható helyek: saját mappa, a csatolt meghajtók és a mentett szerverek (kiválasztáskor csatlakozik)."""
         home = os.path.expanduser("~")
         out = [("💻 Saját mappa", home, "")]
         try:
@@ -1620,6 +1694,8 @@ class FtpPage(QWidget):
             if self._mounted(s):
                 mp = mount_point(s, self.mount_root)
                 out.append((f"🗄 {s['name']} ({s['proto'].upper()})", mp, mp))
+            else:
+                out.append((f"🗄 {s['name']} – csatlakozás…", SERVER_MARK + s["id"], ""))
         out += self.phone_places()
         return out
 
@@ -1724,7 +1800,8 @@ class FtpPage(QWidget):
         if dlg.exec() == QDialog.DialogCode.Accepted:
             s = self._apply_dialog(dlg)
             if s is not None:
-                self.connect_server(password=dlg.password or None)
+                # a megjegyzett jelszót már a tárcából veszi, ahogy később is (lásd: ftp._same_secret)
+                self.connect_server(password=None if s.get("secret") else dlg.password or None)
 
     def edit_server(self):
         old = self.server()
@@ -1753,8 +1830,9 @@ class FtpPage(QWidget):
         self.changed.emit()
 
     # --- kapcsolat
-    def connect_server(self, *_args, password=None):
-        s = self.server()
+    def connect_server(self, *_args, password=None, server=None, panel=None, then=None):
+        """server: alapból a fent kiválasztott; panel: hol nyíljon meg (alapból a jobb oldalon); then: ezután mi jöjjön."""
+        s = server or self.server()
         if s is None or self.busy:
             return
         if not ftp_available():
@@ -1774,6 +1852,9 @@ class FtpPage(QWidget):
             if not ok:
                 return
             password = pw
+        self._goal = (panel or self.remote, then)
+        if self._goal[0] is self.remote and self.combo.currentData() != s["id"]:
+            self.combo.setCurrentIndex(self.combo.findData(s["id"]))
         self._start_mount(s, password)
 
     def _start_mount(self, s, password=None, wake=False):
@@ -1813,6 +1894,7 @@ class FtpPage(QWidget):
                 self._start_mount(s, password)
             else:
                 self._server_changed()
+                self._after_connect()
             return
         if err:
             self._log(f"⚠ {s['name']}: {err}")
@@ -1820,9 +1902,17 @@ class FtpPage(QWidget):
         else:
             self._log(f"✅ Kapcsolódva: {s['name']} ({s['proto'].upper()} · {s['host']})")
             mp = mount_point(s, self.mount_root)
-            self.remote.open_place(mp, mp)
+            panel = self._goal[0] if self.dual and self._goal[0] else self.remote
+            panel.open_place(mp, mp)
         self._server_changed()
         self.changed.emit()
+        self._after_connect()
+
+    def _after_connect(self):
+        """A kapcsolódás után következő lépés (siker és hiba után is: a másik szerver attól még megnyílhat)."""
+        then, self._goal = self._goal[1], (None, None)
+        if then is not None:
+            then()
 
     def _accept_new_key(self, s) -> bool:
         """Más azonosítójú szerver válaszol: csak kifejezett jóváhagyásra kapcsolódunk hozzá."""
@@ -1845,6 +1935,8 @@ class FtpPage(QWidget):
         s = self.server()
         if s is None or self.busy:
             return
+        if s["id"] in self.uploads.active and not self._break_upload(self.uploads.active[s["id"]]):
+            return
         mp = os.path.normpath(mount_point(s, self.mount_root))
         for panel in (self.local, self.remote):              # ne a lecsatolt mappában álljon
             cur = panel.current()
@@ -1852,12 +1944,27 @@ class FtpPage(QWidget):
                 panel.set_root("")
                 panel.show_message("")
                 panel.model.setRootPath("")
+                if panel is self.local:                      # a jobb oldal üzenetét a _server_changed írja ki
+                    panel.open_place(os.path.expanduser("~"))
         # a háttérben: egy lekapcsolt NAS-nál vagy ürülő írási puffernél a fusermount sokáig tarthat
         self._set_busy(True, f"Kapcsolat bontása: {s['name']}…")
         job = _MountJob(self)
         job.done.connect(lambda err, s=s, job=job: self._disconnected(s, err, job))
         root = self.mount_root
         job.start(lambda: unmount(s, root))
+
+    def _break_upload(self, state) -> bool:
+        """Bontás feltöltés közben: ami még nem ért fel, az nincs a szerveren."""
+        box = QMessageBox(QMessageBox.Icon.Warning, APP_NAME, "", parent=self.window())
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText(f"Még tart a feltöltés ide: {state.name}.")
+        box.setInformativeText(
+            f"{state.left} fájl még nem ért fel egészen. Ha most bontod a kapcsolatot, ezek nem lesznek a szerveren. "
+            "A gépen, az átmeneti tárban megmaradnak, és a következő csatlakozás után elölről kezdi a feltöltésüket.")
+        yes = box.addButton("Bontás most", QMessageBox.ButtonRole.DestructiveRole)
+        box.setDefaultButton(box.addButton("Megvárom", QMessageBox.ButtonRole.RejectRole))
+        box.exec()
+        return box.clickedButton() is yes
 
     def _disconnected(self, s, err, job):
         job.deleteLater()
@@ -2041,6 +2148,9 @@ class FtpPage(QWidget):
         self._can_cancel = bool(on)
         self.stop_btn.setVisible(self._can_cancel)
 
+    def _launched(self, _paths, dest, _move):
+        self._goes_up = self.uploads.server_at(dest) is not None
+
     def _transfer_stats(self, st):
         if not self.transfer_panel.active and st.get("done", 0) >= st.get("total", 0):
             return
@@ -2052,11 +2162,13 @@ class FtpPage(QWidget):
             if panel.root and os.path.normpath(st.get("dest") or "/") == panel.root:
                 dest = place_text(panel.places.currentText()) or dest
         parts = [f"{pct}%"]
+        up = self._goes_up
         if st.get("speed", 0) > 0:
             parts.append(human_size(st["speed"]) + "/s")
-            if st.get("eta", -1) >= 0:
+            if st.get("eta", -1) >= 0 and not up:      # a szerverre ezután még fel is kell érnie: ez az idő félrevezetne
                 parts.append(("hátralévő idő: " if self.width() >= 1180 else "még ") + human_time(st["eta"]))
-        self.status.setText(f"<b>{st.get('verb', 'Másolás')} folyamatban:</b> {st.get('count', 0)} elem ide: "
+        lead = "Beolvasás a gépre, utána feltöltés:" if up else f"{st.get('verb', 'Másolás')} folyamatban:"
+        self.status.setText(f"<b>{lead}</b> {st.get('count', 0)} elem ide: "
                             f"{html.escape(dest)} ({' – '.join(parts)})")
         self.bar.setRange(0, 100)
         self.bar.setValue(pct)
@@ -2090,7 +2202,35 @@ class FtpPage(QWidget):
         self.bar.setValue(pct)
         self.bar.show()
 
+    def _show_uploads(self):
+        """A szerver felé tartó fájlok valódi állása; futó másolás vagy kapcsolódás közben az látszik helyette."""
+        states = list(self.uploads.active.values())
+        if not states or self.busy or self.transfer_panel.active or self.ops.busy:
+            return
+        wide = self.width() >= 1180
+        self.status.setText("; ".join(f"<b>Feltöltés ide: {html.escape(one.name)}</b> ({html.escape(one.text(wide))})"
+                                      for one in states))
+        total = sum(one.total for one in states)
+        self.bar.setRange(0, 100)
+        self.bar.setValue(min(99, int(sum(one.done for one in states) * 100 / total)) if total else 0)
+        self.bar.show()
+
+    def _uploaded(self, name, count, size):
+        text = f"✅ Feltöltés kész: {name} ({count} fájl, {human_size(size)})"
+        self._log(text)
+        if self.busy or self.transfer_panel.active or self.ops.busy:
+            return
+        if not self.uploads.active:
+            self.status.setText(html.escape(text))
+            self.bar.hide()
+        if not self.isVisible() and hasattr(self.ctrl, "notify"):
+            self.ctrl.notify("FTP / NAS", text)
+
     def _done(self, text):
+        up, self._goes_up = self._goes_up, False
+        if up and text.startswith("✅"):                # az átmeneti tárban már megvan, a szerveren még nincs
+            text = "✅ Beolvasva, a feltöltés a háttérben megy tovább"
+            self.uploads.watch(True)
         self.transfer_panel.finish(text)
         self.status.setText(text)
         self.bar.hide()
@@ -2108,6 +2248,11 @@ class FtpPage(QWidget):
         super().showEvent(e)
         self._server_changed()
         self._arrange()
+        self.uploads.watch(True)
+
+    def hideEvent(self, e):
+        self.uploads.watch(False)
+        super().hideEvent(e)
 
 
 __all__ = [n for n in list(globals()) if not n.startswith("_")]

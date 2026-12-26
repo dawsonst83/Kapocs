@@ -1,10 +1,11 @@
 """Ugyanannak a videónak a másképp vágott példányai (más az eleje vagy a vége).
 
 Ha a vágás újratömörítés nélkül történt, a közös rész tömörített képadatai bájtra pontosan megegyeznek, csak
-máshol vannak a fájlban. Minden videó közepéből (legfeljebb REGION másodperc) kiolvassa az adatcsomagok
-ellenőrzőösszegét, ezekből a tartalom alapján kiválaszt egy részt (így két példányból ugyanazok maradnak meg),
-és azokat a párokat keresi, ahol ezek végig ugyanakkora időeltolással egyeznek. Az újratömörített videót nem
-ismeri fel. Az ujjlenyomatok a gyorsítótárba kerülnek, így a következő keresés gyors. Qt nélküli modul.
+máshol vannak a fájlban. Minden videó közepéből (legfeljebb REGION másodperc), és a hosszabbaknál STEP
+másodpercenként egy-egy rövid mintából kiolvassa az adatcsomagok ellenőrzőösszegét, ezekből a tartalom alapján
+kiválaszt egy részt (így két példányból ugyanazok maradnak meg), és azokat a párokat keresi, ahol ezek végig
+ugyanakkora időeltolással egyeznek. A minták miatt a film bármelyik részéből kivágott, néhány perces darabot is
+megtalálja. Az újratömörített videót nem ismeri fel. Az ujjlenyomatok a gyorsítótárba kerülnek, így a következő keresés gyors. Qt nélküli modul.
 """
 import hashlib
 import json
@@ -13,16 +14,21 @@ import shutil
 import subprocess
 import threading
 from array import array
+from bisect import bisect_right
 from collections import Counter
 
 REGION = 600                     # ennyi másodpercet olvas a közepéből (a rövidebbet végig)
+STEP, SAMPLE = 120, 15           # a középső részen kívül ennyi másodpercenként ennyi másodperces minta
 MIN_PACKET = 200                 # ennél kisebb csomag (pl. fekete kép) két különböző filmben is egyforma lehet
 MIN_MATCHES = 8                  # legalább ennyi egyező csomag kell
 MIN_SPAN = 10                    # és ennyi másodpercen át
-MIN_RATIO = 0.5                  # a közös szakasz csomagjainak legalább ekkora része egyezzen
+MIN_RATIO = 0.5                  # a mindkettőből beolvasott közös szakasz csomagjainak legalább ekkora része egyezzen
+MIN_COMMON = 0.1                 # és a rövidebb videónak legalább ekkora része legyen közös (egy főcím még nem az)
+GAP = 5                          # ennél nagyobb ugrás az időben: ott új beolvasott szakasz kezdődik
 MAX_FILES = 40                   # ennél több fájlban is meglévő csomag nem jellemző egyik filmre sem
 SAME = 0.6                       # ennyi másodperc eltérés még nem különbség
-CACHE_VERSION = 2
+CACHE_VERSION = 3
+MIDDLE_ONLY = 2                  # ilyen változatú a régi gyorsítótár: abban csak a középső rész van
 
 
 def available() -> bool:
@@ -55,9 +61,10 @@ def _probe(args, path, stop=None) -> str:
         done.set()
 
 
-def parse_packets(text, start=0.0) -> dict:
-    """{ellenőrzőösszeg: idő} a kiválasztott csomagokról; ami egy fájlon belül ismétlődik, kimarad."""
-    out, repeated = {}, set()
+def parse_packets(text, start=0.0, spans=None) -> dict:
+    """{ellenőrzőösszeg: idő} a kiválasztott csomagokról; ami egy fájlon belül ismétlődik, kimarad.
+    spans: ebbe a listába kerülnek a beolvasott szakaszok [eleje, vége] párjai."""
+    out, repeated, times = {}, set(), []
     for line in text.splitlines():
         f = line.split(",")
         # az ffmpeg változataitól függően a sor végén még más (üres) mezők is állhatnak
@@ -70,26 +77,48 @@ def parse_packets(text, start=0.0) -> dict:
             number = int(digest[:16], 16)
         except ValueError:
             continue
+        times.append(t)
         # minden kulcskocka, a többiből a tartalma szerint kb. minden 16.
         if size < MIN_PACKET or not ("K" in f[3] or digest[0] == "0"):
             continue
-        if number in out:
+        if abs(out.setdefault(number, t) - t) > 0.01:        # ugyanaz a csomag két mintában is benne lehet
             repeated.add(number)
-        out[number] = t
     for number in repeated:
         del out[number]
+    if spans is not None:
+        spans[:] = join_spans([[t, t] for t in times])
     return out
 
 
-def fingerprint(path, stop=None):
-    """dict(path, size, duration, width, height, marks={ellenőrzőösszeg: idő}) vagy None, ha nem olvasható."""
-    try:
-        st = os.stat(path)
-    except OSError:
-        return None
-    key = hashlib.blake2b(f"{CACHE_VERSION}|{path}|{st.st_mtime_ns}|{st.st_size}".encode("utf-8", "surrogateescape"),
+def join_spans(spans) -> list:
+    """A beolvasott szakaszok sorban, az összeérők egyben."""
+    out = []
+    for lo, hi in sorted(spans):
+        if out and lo - out[-1][1] <= GAP:
+            out[-1][1] = max(out[-1][1], hi)
+        else:
+            out.append([lo, hi])
+    return out
+
+
+def sample_starts(duration) -> list:
+    """Hol kezdődnek a rövid minták a középső részen kívül. A rövid videót végig olvassa, abból nem kell minta."""
+    if duration <= REGION * 1.2:
+        return []
+    first = (duration - REGION) / 2
+    after = first + REGION + STEP - SAMPLE
+    return ([float(t) for t in range(0, int(first - SAMPLE) + 1, STEP)]
+            + [after + t for t in range(0, max(0, int(duration - SAMPLE - after) + 1), STEP)])
+
+
+def _cache_path(path, st, version=CACHE_VERSION) -> str:
+    key = hashlib.blake2b(f"{version}|{path}|{st.st_mtime_ns}|{st.st_size}".encode("utf-8", "surrogateescape"),
                           digest_size=16).hexdigest()
-    cached = os.path.join(cache_dir(), key)
+    return os.path.join(cache_dir(), key)
+
+
+def _load(cached):
+    """(leírás, {ellenőrzőösszeg: idő}) a gyorsítótárból, vagy None."""
     try:
         with open(cached, "rb") as f:
             info = json.loads(f.readline())
@@ -97,39 +126,99 @@ def fingerprint(path, stop=None):
             numbers.frombytes(f.read(8 * info["n"]))
             times.frombytes(f.read(4 * info["n"]))
         if len(numbers) == len(times) == info["n"]:
-            return dict(path=path, size=st.st_size, duration=info["duration"], width=info["width"],
-                        height=info["height"], marks=dict(zip(numbers, times)))
+            return ({k: info[k] for k in ("duration", "width", "height", "spans") if k in info},
+                    dict(zip(numbers, times)))
     except (OSError, ValueError, KeyError, TypeError, EOFError):
         pass
-    try:
-        data = json.loads(_probe(["-select_streams", "V:0", "-show_entries",
-                                  "format=duration,start_time:stream=width,height", "-of", "json"], path, stop))
-        stream = data["streams"][0]
-        duration = float(data["format"]["duration"])
-        start = float(data["format"].get("start_time") or 0)
-    except (ValueError, KeyError, IndexError, TypeError, OSError):
-        return None
-    region = []
-    if duration > REGION * 1.2:
-        region = ["-read_intervals", f"{start + (duration - REGION) / 2:.3f}%+{REGION}"]
-    try:
-        text = _probe(["-select_streams", "V:0", *region, "-show_packets", "-show_data_hash", "MD5", "-show_entries",
-                       "packet=pts_time,dts_time,size,flags,data_hash", "-of", "csv=p=0"], path, stop)
-    except OSError:
-        return None
-    if stop is not None and stop.is_set():
-        return None                                  # félbehagyott olvasás: ne kerüljön a gyorsítótárba
-    marks = parse_packets(text, start)
-    info = dict(duration=duration, width=int(stream.get("width") or 0), height=int(stream.get("height") or 0))
+    return None
+
+
+def _save(cached, info, marks):
     try:
         tmp = f"{cached}.{os.getpid()}.tmp"
         with open(tmp, "wb") as f:
             f.write(json.dumps(dict(info, n=len(marks))).encode() + b"\n")
             f.write(array("Q", marks.keys()).tobytes() + array("f", marks.values()).tobytes())
         os.replace(tmp, cached)
+        return True
     except OSError:
-        pass
+        return False
+
+
+def known(path) -> bool:
+    """Megvan-e már a gyorsítótárban, vagyis nem kell újra beolvasni."""
+    try:
+        return os.path.exists(_cache_path(path, os.stat(path)))
+    except OSError:
+        return False
+
+
+def fingerprint(path, stop=None):
+    """dict(path, size, duration, width, height, spans=[[eleje, vége], …], marks={ellenőrzőösszeg: idő}) vagy
+    None, ha nem olvasható."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    cached = _cache_path(path, st)
+    ready = _load(cached)
+    if ready:
+        return dict(ready[0], path=path, size=st.st_size, marks=ready[1])
+    earlier = _cache_path(path, st, MIDDLE_ONLY)
+    old = _load(earlier)                             # a középső rész már megvan: csak a mintákat kell hozzáolvasni
+    if old and not old[1]:
+        old = None
+    if old and not sample_starts(old[0]["duration"]):
+        info, marks = old
+        info["spans"] = [[min(marks.values()), max(marks.values())]]
+    else:
+        try:
+            data = json.loads(_probe(["-select_streams", "V:0", "-show_entries",
+                                      "format=duration,start_time:stream=width,height", "-of", "json"], path, stop))
+            stream = data["streams"][0]
+            duration = float(data["format"]["duration"])
+            start = float(data["format"].get("start_time") or 0)
+        except (ValueError, KeyError, IndexError, TypeError, OSError):
+            return None
+        starts = sample_starts(duration)
+        where = [f"{start + t:.3f}%+{SAMPLE}" for t in starts]
+        if starts and not old:
+            where.insert(0, f"{start + (duration - REGION) / 2:.3f}%+{REGION}")
+        try:
+            text = _probe(["-select_streams", "V:0", *(["-read_intervals", ",".join(where)] if where else []),
+                           "-show_packets", "-show_data_hash", "MD5", "-show_entries",
+                           "packet=pts_time,dts_time,size,flags,data_hash", "-of", "csv=p=0"], path, stop)
+        except OSError:
+            return None
+        if stop is not None and stop.is_set():
+            return None                              # félbehagyott olvasás: ne kerüljön a gyorsítótárba
+        spans = []
+        marks = parse_packets(text, start, spans)
+        if old:
+            middle = old[1]
+            twice = {n for n in marks.keys() & middle.keys() if abs(marks[n] - middle[n]) > 0.01}
+            marks = {n: t for n, t in {**middle, **marks}.items() if n not in twice}
+            spans = join_spans(spans + [[min(middle.values()), max(middle.values())]])
+        info = dict(duration=duration, width=int(stream.get("width") or 0), height=int(stream.get("height") or 0),
+                    spans=[[round(lo, 3), round(hi, 3)] for lo, hi in spans])
+    if _save(cached, info, marks) and old:
+        try:
+            os.remove(earlier)                       # minden benne van az újban
+        except OSError:
+            pass
     return dict(info, path=path, size=st.st_size, marks=marks)
+
+
+def _covered(marks, off, other) -> int:
+    """Hány csomag esik (off másodperccel eltolva) a másik videó beolvasott szakaszaiba."""
+    theirs = other["marks"].values()
+    spans = other.get("spans") or [[min(theirs), max(theirs)]]
+    begins = [lo for lo, _hi in spans]
+    count = 0
+    for t in marks.values():
+        n = bisect_right(begins, t + off + 0.05) - 1
+        count += n >= 0 and t + off <= spans[n][1] + 0.05
+    return count
 
 
 def offset_of(a, b, shared=None):
@@ -144,14 +233,15 @@ def offset_of(a, b, shared=None):
     good = [ta for ta, tb in pairs if abs(tb - ta - off) <= 0.3]
     if len(good) < MIN_MATCHES or max(good) - min(good) < MIN_SPAN:
         return None
-    lo = max(min(ma.values()), min(mb.values()) - off)
-    hi = min(max(ma.values()), max(mb.values()) - off)
-    inside = min(sum(lo <= t <= hi for t in ma.values()), sum(lo <= t - off <= hi for t in mb.values()))
+    common = min(a["duration"], b["duration"] - off) - max(0, -off)
+    if common < MIN_COMMON * min(a["duration"], b["duration"]):
+        return None
+    inside = min(_covered(ma, off, b), _covered(mb, -off, a))         # csak ami mindkettőből be van olvasva
     return off if len(good) >= MIN_RATIO * max(1, inside) else None
 
 
 def identical(a, b, off) -> bool:
-    """Teljes másolat: azt a tartalom szerinti keresés találja meg, itt nem érdekes."""
+    """Ugyanakkora és ugyanaddig tart: vagy pontos másolat, vagy csak pár bájt más benne."""
     return a["size"] == b["size"] and abs(off) < 0.05 and abs(a["duration"] - b["duration"]) < 0.05
 
 
@@ -177,11 +267,16 @@ def difference(longest, other, off) -> str:
     if abs(end) >= SAME:
         parts.append(f"{span_text(abs(end))}-cel {'hamarabb' if end > 0 else 'később'} ér véget")
     text = ", ".join(parts).replace("perc-cel", "perccel")
+    if not text and identical(longest, other, off):
+        return "ugyanakkora és ugyanaddig tart, de nem bájtra egyforma"
     return text or "ugyanaddig tart, más fájlban"
 
 
-def group_cuts(prints):
-    """[[(ujjlenyomat, leírás), …], …] – csoportonként a leghosszabb elöl."""
+def group_cuts(prints, exact=None):
+    """[[(ujjlenyomat, leírás), …], …] – csoportonként a leghosszabb elöl. exact: a tartalom szerinti keresés
+    csoportjai; a pontos másolatokat az jelzi, ezért itt kimaradnak. Ami csak majdnem egyforma, az itt marad.
+    Ha nincs megadva, minden ugyanakkora és ugyanolyan hosszú példány pontos másolatnak számít."""
+    home = {p: n for n, group in enumerate(exact or []) for p in group}
     where = {}
     for i, p in enumerate(prints):
         for number in p["marks"]:
@@ -207,7 +302,8 @@ def group_cuts(prints):
         if off is None:
             continue
         parent[find(j)] = find(i)
-        if identical(prints[i], prints[j], off):
+        twins = exact is None or home.get(prints[i]["path"], -1) == home.get(prints[j]["path"], -2)
+        if twins and identical(prints[i], prints[j], off):
             copies.add(j)
     groups = {}
     for i in range(len(prints)):
@@ -229,8 +325,8 @@ def group_cuts(prints):
     return out
 
 
-def find_cuts(paths, progress=None, stop=None):
-    """(csoportok útvonalai, {útvonal: leírás}, hány videót nem tudott elolvasni)."""
+def find_cuts(paths, progress=None, stop=None, exact=None):
+    """(csoportok útvonalai, {útvonal: leírás}, hány videót nem tudott elolvasni). exact: lásd group_cuts."""
     prints, unread = [], 0
     for n, path in enumerate(paths):
         if stop is not None and stop.is_set():
@@ -242,6 +338,6 @@ def find_cuts(paths, progress=None, stop=None):
             unread += 1
         else:
             prints.append(p)
-    groups = group_cuts(prints)
+    groups = group_cuts(prints, exact)
     return ([[p["path"] for p, _ in rows] for rows in groups],
             {p["path"]: note for rows in groups for p, note in rows}, unread)

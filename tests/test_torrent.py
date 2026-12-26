@@ -8,10 +8,10 @@ import pytest
 
 def test_magnet_felismerese_es_adatai():
     from kapocs.torrent import is_magnet, magnet_name, magnet_hash
-    m = "magnet:?xt=urn:btih:9F3C0E1D2A4B5C6D7E8F9A0B1C2D3E4F5A6B7C8D&dn=ubuntu-24.04+desktop%2Fiso&tr=udp://x"
+    m = "magnet:?xt=urn:btih:9F3C0E1D2A4B5C6D7E8F9A0B1C2D3E4F5A6B7C8D&dn=demo-24.04+desktop%2Fiso&tr=udp://x"
     assert is_magnet(m) and is_magnet("  " + m.upper())
     assert not is_magnet("https://example.com/a.torrent") and not is_magnet("magnet:?dn=semmi")
-    assert magnet_name(m) == "ubuntu-24.04 desktop_iso"
+    assert magnet_name(m) == "demo-24.04 desktop_iso"
     assert magnet_hash(m) == "9f3c0e1d2a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d"
 
 

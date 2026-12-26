@@ -353,3 +353,132 @@ def test_megvaltozott_szerverre_rakerdez(app, tmp, monkeypatch):
     assert not page._accept_new_key(s) and ftp.known_keys(s) and "SHA256:" in shown[0]
     monkeypatch.setattr(QMessageBox, "exec", lambda box: choose("Új azonosító elfogadása")(box))
     assert page._accept_new_key(s) and not ftp.known_keys(s)
+
+
+def _two_servers(app, tmp, monkeypatch, bad=(), names=("NAS", "Router")):
+    """Oldal több mentett szerverrel; a csatolás csak egy mappát hoz létre (hálózat és rclone nélkül)."""
+    from kapocs import ftp_oldal
+    from kapocs.ftp import save_servers, mount_point
+    sf, root = os.path.join(tmp, "sz.json"), os.path.join(tmp, "ftp")
+    servers = [_srv(id=f"sz{n}", name=name, host=f"10.0.0.{n + 1}", user="") for n, name in enumerate(names)]
+    save_servers(servers, sf)
+    online, warnings = set(), []
+
+    def mount(s, password=None, root=None):
+        if s["name"] in bad:
+            return "A szerver nem válaszol"
+        os.makedirs(mount_point(s, root), exist_ok=True)
+        online.add(s["id"])
+        return ""
+
+    def unmount(s, root=None):
+        online.discard(s["id"])
+        os.rmdir(mount_point(s, root))
+        return ""
+    monkeypatch.setattr(ftp_oldal, "is_mounted", lambda s, text=None, root=None: s["id"] in online)
+    monkeypatch.setattr(ftp_oldal, "mount", mount)
+    monkeypatch.setattr(ftp_oldal, "unmount", unmount)
+    monkeypatch.setattr(ftp_oldal, "ftp_available", lambda: True)
+    monkeypatch.setattr(ftp_oldal, "learn_mac", lambda host: None)
+    monkeypatch.setattr(ftp_oldal, "mac_for", lambda host: "")
+    monkeypatch.setattr(ftp_oldal.QMessageBox, "warning", lambda *a, **k: warnings.append(a[-1]))
+    page = ftp_oldal.FtpPage(None, servers_file=sf, mount_root=root)
+    page.resize(1500, 800)
+    page.show()
+    app.processEvents()
+    return page, [mount_point(s, root) for s in servers], warnings
+
+
+def test_also_gombok_egyforma_szelesek(app, tmp, monkeypatch):
+    page, _mounts, _warnings = _two_servers(app, tmp, monkeypatch)
+    for width in (1500, 1190, 1000, 700):
+        page.resize(width, 800)
+        app.processEvents()
+        keys = list(page.fkeys.values())
+        assert len({b.width() for b in keys}) == 1, width
+        assert all(b.width() >= b.fontMetrics().horizontalAdvance(b.text()) + 8 for b in keys), width     # a leghosszabb is kifér
+        assert keys[-1].mapTo(page, keys[-1].rect().topRight()).x() <= page.width(), width
+        if width >= 1190:
+            assert keys[2].text() == "F4 Szerkesztés"
+    assert keys[2].text() == "F4"
+    page.hide()
+
+
+def test_nas_es_router_egymas_mellett(app, tmp, monkeypatch):
+    page, (nas, router), warnings = _two_servers(app, tmp, monkeypatch)
+    page.set_dual(False)
+    assert not page.beside_btn.isHidden()
+    page.beside_btn.click()
+    assert _wait(app, lambda: not page.busy and page.remote.showing() and page.remote.current() == router)
+    assert page.dual and page.local.current() == nas and not warnings
+    assert page.up_btn.isEnabled() and page.down_btn.isEnabled()
+    # a gyors elérésben mindkettőnek saját sora és pontja van
+    assert page.quick.buttons["nas"].text().strip() == "NAS"
+    assert page.quick.buttons["srv:sz1"].text().strip() == "Router"
+    assert not page.quick.dots["nas"].isHidden() and not page.quick.dots["srv:sz1"].isHidden()
+    # közvetlenül egyikről a másikra
+    with open(os.path.join(nas, "film.txt"), "w") as f:
+        f.write("adat")
+    page.upload([os.path.join(nas, "film.txt")])
+    assert _wait(app, lambda: os.path.exists(os.path.join(router, "film.txt")))
+    assert _wait(app, lambda: not page.ops.busy)
+    # a bal oldali szerver bontása után a bal oldal a saját mappa, a jobb marad
+    os.remove(os.path.join(nas, "film.txt"))
+    page.combo.setCurrentIndex(page.combo.findData("sz0"))
+    page.disconnect_server()
+    assert _wait(app, lambda: not page.busy)
+    assert page.local.showing() and page.local.current() == os.path.expanduser("~")
+    assert page.remote.current() == router and page.quick.dots["nas"].isHidden()
+    page.hide()
+
+
+def test_nem_elerheto_nas_mellett_a_router_megnyilik(app, tmp, monkeypatch):
+    page, (nas, router), warnings = _two_servers(app, tmp, monkeypatch, bad=("NAS",))
+    page.show_beside()
+    assert _wait(app, lambda: not page.busy and page.remote.showing() and page.remote.current() == router)
+    assert len(warnings) == 1 and "NAS" in warnings[0]
+    assert page.local.current() == os.path.expanduser("~")
+    page.hide()
+
+
+def test_nem_elerheto_router_nem_kettozi_a_nast(app, tmp, monkeypatch):
+    page, (nas, router), warnings = _two_servers(app, tmp, monkeypatch, bad=("Router",))
+    page.show_beside()
+    assert _wait(app, lambda: bool(warnings) and not page.busy)
+    assert page.local.current() == nas and not page.remote.showing()
+    page.hide()
+
+
+def test_szerver_a_panel_lenyilojabol(app, tmp, monkeypatch):
+    page, (nas, router), _warnings = _two_servers(app, tmp, monkeypatch)
+    labels = [page.local.places.itemText(i) for i in range(page.local.places.count())]
+    row = next(i for i, text in enumerate(labels) if "Router" in text)
+    assert labels[row].endswith("– csatlakozás…")
+    page.local._place_chosen(row)                                        # a bal oldalon kérték, ott nyílik meg
+    assert _wait(app, lambda: not page.busy and page.local.current() == router)
+    assert not page.remote.showing()
+    page.open_quick("nas")
+    assert _wait(app, lambda: not page.busy and page.remote.showing() and page.remote.current() == nas)
+    assert page.local.current() == router
+    page.hide()
+
+
+def test_harom_szervernel_kerdez_es_a_sorok_kovetik_a_listat(app, tmp, monkeypatch):
+    from kapocs import ftp_oldal
+    page, points, _warnings = _two_servers(app, tmp, monkeypatch, names=("NAS", "Router", "Pi & VPS"))
+    shown = []
+
+    def choose(menu, *_):
+        shown.extend(a.text() for a in menu.actions())
+        menu.actions()[2].trigger()
+    monkeypatch.setattr(ftp_oldal.QMenu, "exec", choose)
+    page.show_beside()
+    assert shown == ["NAS  |  Router", "NAS  |  Pi && VPS", "Router  |  Pi && VPS"]
+    assert _wait(app, lambda: not page.busy and page.remote.showing() and page.remote.current() == points[2])
+    assert page.local.current() == points[1]
+    assert page.quick.extra == ["srv:sz1", "srv:sz2"]
+    del page.servers[1:]
+    page._fill_combo()
+    assert page.quick.extra == [] and "srv:sz1" not in page.quick.buttons and page.beside_btn.isHidden()
+    page.apply_style()                                                   # a törölt sorokat már nem színezi
+    page.hide()

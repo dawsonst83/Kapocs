@@ -319,6 +319,8 @@ FTP / NAS – KÉTPANELES NÉZET (ÚJ A 2.1.1-BEN)
  - 3.2.6-tól: törlés után kiírja a felszabadult helyet. A törlés üvegtörés-effektje és a hangja
    a Beállításokban külön kikapcsolható. A másolás és az áthelyezés üvegablakban látszik; az üveg,
    a szöveg és az ikonok színe a Beállítások → Üveghatás lapon választható.
+ - 3.4.11-től: az „Egymás mellett” gomb két mentett szervert (pl. a NAS-t és a routert) egyszerre nyit
+   meg, a bal és a jobb oldalon, és ha kell, csatlakozik is hozzájuk. Így köztük is lehet másolni.
  - A csatlakoztatott szerver a bal sávban meghajtóként is megjelenik (a Kapocs fájlkezelőjében).
  - A ROUTER USB-S MEGHAJTÓJA (2.1.4-től): a routeren kapcsold be a Samba (Windows) megosztást
    (ASUS: USB alkalmazás → Kiszolgálóközpont → Hálózati hely (Samba) megosztás; ugyanott az FTP is).

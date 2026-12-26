@@ -141,6 +141,10 @@ class Themed:
         widget.setIcon(icon)
         widget.setIconSize(QSize(px, px))
 
+    def forget(self, widget):
+        """Egy eltávolított gombot ne színezzen újra."""
+        self._items = [item for item in self._items if item[0] is not widget]
+
     def refresh(self):
         for item in self._items:
             self._paint(*item)
@@ -384,7 +388,8 @@ def wildcard(text: str) -> list:
 
 # ---------------------------------------------------------------- gyors elérés
 class QuickAccess(QFrame):
-    """Bal oldali lista. chosen(kulcs): mit választottak; a mostani helyet a set_current jelöli."""
+    """Bal oldali lista. chosen(kulcs): mit választottak; a mostani helyet a set_current jelöli.
+    Az első szerver a „nas” sor, a többi közvetlenül alatta kap egyet-egyet (set_servers)."""
     chosen = pyqtSignal(str)
     ITEMS = (("home", "laptop", "Saját gép"), ("nas", "server", "Otthoni NAS"),
              ("phone", "smartphone", "Telefon (KDE Connect)"), ("usb", "usb", "USB meghajtó"), None,
@@ -394,6 +399,7 @@ class QuickAccess(QFrame):
 
     def __init__(self, themed: Themed, parent=None):
         super().__init__(parent)
+        self.themed = themed
         self.setObjectName("ftpSide")
         self.setFixedWidth(204)
         outer = QVBoxLayout(self)
@@ -419,22 +425,55 @@ class QuickAccess(QFrame):
                 lay.addSpacing(6)
                 continue
             key, icon, text = item
-            b = QPushButton("  " + text)
-            b.setProperty("side", True)
-            b.setCheckable(True)
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
-            themed.icon(b, icon)
-            b.clicked.connect(lambda _=False, k=key: self._clicked(k))
-            lay.addWidget(b)
-            self.buttons[key] = b
+            lay.addWidget(self._row(key, icon, text))
         lay.addStretch(1)
         scroll.setWidget(inner)
         outer.addWidget(scroll)
-        self.dot = QLabel(self.buttons["phone"])      # zöldes pont: elérhető telefon
-        self.dot.setFixedSize(8, 8)
-        self.dot.setStyleSheet("background: #19B5A5; border-radius: 4px;")
-        self.dot.hide()
+        self.rows = lay
+        self.extra = []                               # a második szervertől a sorok kulcsai
+        self.dots = {}                                # zöldes pont: elérhető telefon, csatlakoztatott szerver
+        self.dot = self._dot("phone")
         self.current = ""
+
+    def _row(self, key, icon, text):
+        b = QPushButton("  " + text)
+        b.setProperty("side", True)
+        b.setCheckable(True)
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.themed.icon(b, icon)
+        b.clicked.connect(lambda _=False, k=key: self._clicked(k))
+        self.buttons[key] = b
+        return b
+
+    def _dot(self, key):
+        dot = self.dots.get(key)
+        if dot is None:
+            dot = self.dots[key] = QLabel(self.buttons[key])
+            dot.setFixedSize(8, 8)
+            dot.setStyleSheet("background: #19B5A5; border-radius: 4px;")
+            dot.hide()
+        return dot
+
+    def set_servers(self, rows: list):
+        """[(kulcs, név, súgó, csatlakozva)] – az első kulcsa mindig „nas”."""
+        keys = [r[0] for r in rows[1:]]
+        if keys != self.extra:
+            for key in self.extra:
+                b = self.buttons.pop(key)
+                self.dots.pop(key, None)
+                self.themed.forget(b)
+                self.rows.removeWidget(b)
+                b.hide()
+                b.deleteLater()
+            at = self.rows.indexOf(self.buttons["nas"]) + 1
+            for n, key in enumerate(keys):
+                self.rows.insertWidget(at + n, self._row(key, "server", ""))
+            self.extra = keys
+        for key, name, tip, online in rows:
+            self.set_text(key, name, tip)
+            self._dot(key).setVisible(online)
+        self.set_current(self.current)
+        QTimer.singleShot(0, self._place_dots)
 
     def _clicked(self, key):
         self.set_current(self.current)                # a kijelölés a helyet mutatja, nem a kattintást
@@ -454,19 +493,20 @@ class QuickAccess(QFrame):
         self.dot.setVisible(bool(names))
         self.set_text("phone", names[0] if len(names) == 1 else "Telefon (KDE Connect)",
                       "Elérhető: " + ", ".join(names) if names else "Nincs elérhető telefon (KDE Connect)")
-        self._place_dot()
+        self._place_dots()
 
-    def _place_dot(self):
-        b = self.buttons["phone"]
-        self.dot.move(b.width() - 14, (b.height() - 8) // 2)
+    def _place_dots(self):
+        for key, dot in self.dots.items():
+            b = self.buttons[key]
+            dot.move(b.width() - 14, (b.height() - 8) // 2)
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        QTimer.singleShot(0, self._place_dot)
+        QTimer.singleShot(0, self._place_dots)
 
     def showEvent(self, e):
         super().showEvent(e)
-        QTimer.singleShot(0, self._place_dot)
+        QTimer.singleShot(0, self._place_dots)
 
 
 # ---------------------------------------------------------------- gyors előnézet

@@ -1,5 +1,33 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.4.11
+A NAS és a router egyszerre is látszik; választható homokszín másoláskor
+
+### FTP / NAS
+
+- Új gomb: Egymás mellett. Két mentett szervert egyszerre nyit meg, az egyiket a bal, a másikat a jobb oldalon, és ha kell, csatlakozik is hozzájuk. Így a NAS és a router között közvetlenül lehet másolni. Kettőnél több szervernél megkérdezi, melyik kettő legyen. A gomb akkor látszik, ha legalább két szerver van elmentve.
+- A panelek lenyílójában a nem csatlakoztatott szerverek is ott vannak: kiválasztáskor a Kapocs csatlakozik, és azon az oldalon nyitja meg őket. Eddig a szerver mindig a jobb oldalra került.
+- A gyors elérésben minden mentett szervernek saját sora van, és zöld pont jelzi, melyikkel van kapcsolat.
+- A kapcsolat bontása után a bal oldal a saját mappára vált, nem marad üresen.
+- Az alsó sáv a szerverre (NAS, router) feltöltés valódi állását mutatja: százalék, sebesség, hátralévő idő, és csak akkor ír készet, amikor minden fájl felért. Eddig a másolás végét jelezte, pedig a fájl akkor még csak a gép átmeneti tárában volt, és a feltöltés a háttérben folytatódott. A már csatlakoztatott szervert ehhez egyszer bontani kell, és újra csatlakozni; 1.68-as vagy újabb rclone kell hozzá.
+- Ha feltöltés közben bontod a kapcsolatot, előbb rákérdez, és megmondja, hány fájl nem ért még fel.
+- Javítva: a félbeszakadt feltöltés az első csatlakozás után is folytatódik a következő csatlakozáskor. Eddig ilyenkor a fájl a gép átmeneti tárában maradhatott.
+- Az alsó F2–F10 gombok egyforma szélesek.
+
+### Fájlkezelő
+
+- Új út a homoknak másoláskor és áthelyezéskor: a fájl finom porrá mállik, a por egy láthatatlan, ívelt csőben örvénylik át a másik oldalra, és ott szemcsénként összeáll. Hosszú másolás közben a cső végig tele van, és az új ikon annyira áll össze, amennyi már kész. Ez az új alap; a korábbi, széllel és fátyollal szálló homok visszakapcsolható: Beállítások → Üveghatás → A homok útja.
+- Választható a homok színe másoláskor, áthelyezéskor, be- és kicsomagoláskor: homokszín, arany, türkiz, smaragdzöld, lila, rózsaszín, parázs vagy szivárvány. Az alap a megszokott homokszín. Világos háttéren az élénkebb színek jobban látszanak. Beállítások → Üveghatás; a Kipróbálás gombjai mentés előtt is megmutatják.
+- Hosszú másolás és áthelyezés közben a homok mellett széles, áttetsző fátyol is hullámzik a két fájl között, a választott homokszínben. Így világos háttéren is jól látszik, merre megy a fájl.
+- Javítva: a Szinkronpulzus jele (a kis kör a feliratnál) a beépített böngészővel töltött fájlokon is megjelenik. Eddig ott csak a százalék látszott.
+- Az Üveghatás lapról kikerült a „minta.mp4” kép. A mellette lévő színbeállítások maradtak: a másolás ablakára és a törlés kérdésére vonatkoznak.
+
+### Tisztítás
+
+- A Duplikált fájlok videókeresése a hosszú filmből kivágott részletet is megtalálja, akárhonnan való. Eddig csak a filmek középső tíz percét nézte, most az egészből vesz mintát.
+- Azt a két videót is jelzi, amelyik ugyanakkora és ugyanolyan hosszú, de pár bájtban eltér, például mert az egyik másolat megsérült. Ezekből törlésre semmi nincs kijelölve.
+- A keresés végén kiírja, hány videót ismert már egy korábbi keresésből. A változatlan videókat nem olvassa be újra, ezért gyors a második keresés. A frissítés utáni első keresés hosszabb, mert a már ismert videókhoz is hozzáolvassa az új mintákat.
+
 ## 3.4.10
 Nem fagy le, ha a router vagy a NAS nem válaszol; fájlküldés NAS-ról és pendrive-ról; választható homok a képernyővédőben
 
@@ -422,7 +450,7 @@ Homokfúvás induláskor és képernyővédőként, Meghajtók egy helyen, bizto
 - A Saját kép háttérnek választva élesen látszik, nem elmosott színfoltként. Az elmosás a Beállítások → Megjelenés alatt kapcsolható, az asztali háttérképnél is.
 - Állítható az üveg átlátszósága: Beállítások → Megjelenés → Üveg átlátszósága. 100%-nál csak a kártyák kerete és tartalma marad, szabad asztali módban a Kezdőlapon a háttérkép élesen átlátszik.
 - A Kapocshoz CachyOS és KDE Plasma 6 kell, Wayland munkamenettel. Ez a Kezdőlap fejlécében és a Névjegyben is olvasható.
-- A Programok oldalról kikerült az Ubuntu kínálata: csak a CachyOS/Arch tárolóiból telepít.
+- A Programok oldalról már csak a CachyOS/Arch tárolóiból lehet telepíteni.
 - Az „Átvitelek és letöltések” kártya csatlakozott telefon mellett is látszik a Kezdőlapon. A telefon saját, külön mozgatható és elrejthető kártyát kapott, amely csak csatlakozott telefonnál jelenik meg.
 - A csevegők értesítési engedélye bejelentkezés után is megmarad. Eddig elveszett, ha az oldal közben más címre lépett (például a Gmail belépésekor).
 - A Messenger, a Gmail és a többi csevegő új üzeneteiről asztali értesítés jön, ha a Beállítások → Üzenetküldés fülön be van kapcsolva. Az engedélyt a Kapocs minden induláskor megadja; ha az oldal maga nem szól, az olvasatlanok számának növekedésekor értesít. A kamerához, a mikrofonhoz és a képernyőmegosztáshoz továbbra is külön engedélyt kér.
@@ -683,7 +711,7 @@ Homokfúvás induláskor és képernyővédőként, Meghajtók egy helyen, bizto
 ## 2.1.1
 - Új: FTP / NAS a bal sávban (szürke szerver-ikon) – kétpaneles nézet, mint a FileZillában: bal oldalt a géped, jobb oldalt a szerver. SFTP-t (a legtöbb NAS, Raspberry Pi, VPS), FTP-t és FTPS-t is tud. „＋ Új szerver…”: cím, felhasználó, jelszó (megjegyezhető), kezdő mappa. Másolás áthúzással, a középső nyilakkal vagy jobb klikkre; százalék, sebesség, Mégse, és alul a napló. A csatlakoztatott szerver a bal sávban meghajtóként is megjelenik.
 - A panelek fölötti listából bármelyik meghajtó választható, így két meghajtó (pl. a gép és egy pendrive) között is lehet kétpaneles nézetben másolni.
-- Kell hozzá az rclone és a fuse3 (a telepítő felteszi): sudo pacman -S rclone fuse3 (Ubuntu / Mint: sudo apt install rclone fuse3).
+- Kell hozzá az rclone és a fuse3 (a telepítő felteszi): sudo pacman -S rclone fuse3 (Linux Mint: sudo apt install rclone fuse3).
 - Javítva: FTP-re vagy FAT-os pendrive-ra másoláskor a fájl nem számít hibásnak csak azért, mert a dátumát / jogait nem lehet átvinni.
 
 ## 2.1.0
@@ -716,7 +744,7 @@ Homokfúvás induláskor és képernyővédőként, Meghajtók egy helyen, bizto
 
 ## 2.0.3
 - Torrent: magnet link és .torrent fájl a Letöltések között. A Kapocs előbb megkérdezi, hova töltse le; több fájlnál kipipálhatod, mi kell (később a „Fájlok” gombbal is). A kártyán százalék, le- és feltöltési sebesség, hátralévő idő, seedek és peerek. Letöltés után alapból annyit tölt fel, amennyit letöltött, de legfeljebb 1 óráig – Beállítások → Fájlküldés → Torrent. Kell hozzá a libtorrent (a telepítő felteszi).
-- Új: Programok a bal sávban (a Telefon és a Tisztítás között). Kategóriákba rendezett programok (Média, Internet, Iroda, Grafika, Eszközök, Játék) Telepítés / Eltávolítás gombbal; látszik, mi van már fent. Fent átválthatsz a CachyOS és az Ubuntu kínálata között, de telepíteni csak a gépen futó rendszerre lehet.
+- Új: Programok a bal sávban (a Telefon és a Tisztítás között). Kategóriákba rendezett programok (Média, Internet, Iroda, Grafika, Eszközök, Játék) Telepítés / Eltávolítás gombbal; látszik, mi van már fent. Telepíteni csak a gépen futó rendszerre lehet.
 - Átnevezve: Fájlküldés neten (régen Távoli küldés) és Fájlküldés wifin (régen Közeli eszközök).
 - Kezdőlap: „Átvitelek és letöltések” – a folyamatban lévők is látszanak (↓/↑, százalék, idő 00:03:20 formában), a wifis átvitelek lila ikonnal; a kártya kétszer olyan széles. A lista törölhető (jobb klikk, vagy a „Törlés” a kártya fejlécében), egy-egy tétel is kivehető.
 - Kezdőlap: ha nincs negyedik meghajtó, a Tisztítás a meghajtók mellé kerül; a meghajtókártyák egyforma magasak, a Programok kártya hozzájuk igazodik.
@@ -771,7 +799,7 @@ Homokfúvás induláskor és képernyővédőként, Meghajtók egy helyen, bizto
 - Beállítások → Üzenetküldés (a Messenger fül helyett): kiválaszthatod, melyik csevegő kerüljön a bal sávba – Messenger, WhatsApp, Telegram, Google Üzenetek (a telefon SMS-ei), Discord, Instagram, Teams, Slack. A Viber gombja a gépre telepített Vibert indítja (webes változata nincs).
 - Beállítások → Fájlküldés: a Távoli küldés és a Közeli eszközök beállításai egy fülön.
 - Tisztítás → Duplikált fájlok: egy megadott mappában vagy egész meghajtón megkeresi az azonos képeket, videókat (vagy bármilyen fájlt) tartalom szerint – az átnevezett másolatokat is. Mindegyikből a legrégebbi marad meg; a többi a Kukába tehető (vagy véglegesen törölhető). A találatok után rögtön megjelenik minden példány előnézete egymás mellett (videóknál egy kocka); kattintással átállítható, mi maradjon.
-- Ubuntu / Linux Mint: a Tisztításban a nem használt csomagok (apt autoremove) is; Cinnamonon is működik a zárolás és a kijelentkezés.
+- Linux Mint: a Tisztításban a nem használt csomagok (apt autoremove) is; Cinnamonon is működik a zárolás és a kijelentkezés.
 - Kezdőlap felső sora: a csatlakozott egér, billentyűzet, fejhallgató, kontroller akkuja (pl. MX Keys S 45%) színes csíkkal; 15% alatt értesít. Ugyanonnan olvas, mint a KDE akkujelzője (UPower).
 - Kezdőlap, jobb felső sarok: Zárolás, Kijelentkezés, Újraindítás és Leállítás ikon – mindegyik rákérdez, mielőtt bármit csinálna. A kérdőablakok gombjai magyarul: Igen / Nem.
 - Új 🧹 Tisztítás: a bal sávban saját oldal, a Kezdőlapon kártya. Megméri, mennyi hely szabadítható fel, és egy kattintással takarít: programok gyorsítótára, bélyegképek, Kuka, régi letöltések (alapból nincs bejelölve), valamint a rendszerben régi csomagverziók, árva csomagok (alapból nincs bejelölve) és régi naplók – ehhez egyszer jelszót kér.

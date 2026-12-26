@@ -303,7 +303,7 @@ def test_ellenorzoosszeg_ertelmezese():
     h = "A" * 64
     assert parse_checksum(h) == "sha256:" + "a" * 64
     assert parse_checksum(f"sha256:{h}") == "sha256:" + "a" * 64
-    assert parse_checksum(f"{h.lower()}  ubuntu-24.04.iso") == "sha256:" + "a" * 64
+    assert parse_checksum(f"{h.lower()}  demo-24.04.iso") == "sha256:" + "a" * 64
     assert parse_checksum("d41d8cd98f00b204e9800998ecf8427e") == "md5:d41d8cd98f00b204e9800998ecf8427e"
     assert parse_checksum("b" * 128).startswith("sha512:")
     assert parse_checksum("nem hash") == "" and parse_checksum("abc123") == ""

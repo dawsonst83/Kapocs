@@ -1,4 +1,4 @@
-# Kapocs 3.4.10
+# Kapocs 3.4.11
 
 [Magyar](README.md) · [English](docs/README-en.md) · [Deutsch](docs/README-de.md)
 
@@ -60,7 +60,7 @@ A **Beállítások → Névjegy** lapon kattints a Kapocs logójára. A gyors el
 
 - **🏠 Kezdőlap** – időjárás 7 napra, processzor-, videókártya-, memória- és hálózati terhelés élő grafikonokkal, a meghajtók foglaltsága és hőfoka, elérhető rendszerfrissítések, átvitelek és letöltések (a folyamatban lévők is). A processzor, a videókártya, a memória, a hálózat és a meghajtók 2,5 × 2,5 cm-es kis mérőként is kitehetők, minden ablak fölé.
 - **💬 Üzenetküldés** – Messenger, WhatsApp, Telegram, Google Üzenetek (SMS), Discord, Instagram, Teams, Slack: amelyiket kiválasztod, saját ikont kap, tartós bejelentkezéssel, asztali értesítésekkel és olvasatlan-számlálóval. A Viber gombja a telepített Vibert indítja.
-- **🗄 FTP / NAS** – kétpaneles, FileZilla-szerű nézet: bal oldalt a gép, jobb oldalt a szerver (SFTP, FTP, FTPS – [rclone](https://rclone.org/)), vagy két meghajtó egymás mellett; másolás áthúzással vagy gombokkal. Gyors elérés, bélyegképes lista, előnézet, és a telefon új fotóinak mentése a NAS-ra (KDE Connect). Kijelölés szóközzel, átnevezés másolás közben, a meghajtók szabad helye a fejlécben.
+- **🗄 FTP / NAS** – kétpaneles, FileZilla-szerű nézet: bal oldalt a gép, jobb oldalt a szerver (SFTP, FTP, FTPS – [rclone](https://rclone.org/)), vagy két meghajtó egymás mellett. Két szerver (pl. a NAS és a router) egyszerre is látszhat, és közvetlenül lehet köztük másolni. Másolás áthúzással vagy gombokkal. Gyors elérés, bélyegképes lista, előnézet, és a telefon új fotóinak mentése a NAS-ra (KDE Connect). Kijelölés szóközzel, átnevezés másolás közben, a meghajtók szabad helye a fejlécben.
 - **✉ Gmail** – a leveleid a bal sávban, saját ikonnal: olvasás, írás, válasz, olvasatlan-számláló, tartós bejelentkezés.
 - **Webkártyák** – a Kezdőlapra felvett webkártyán címet írhatsz be vagy kereshetsz. Van Vissza és Előre gomb, és több lapot is megnyithatsz ugyanabban a kártyában. Felül a lapfülek és a könyvjelzők, alattuk a gombok és a címsor. A webkártyáról indított HTTP- és HTTPS-letöltések a Kapocs Letöltések listájába kerülnek. Beépített hirdetésszűrő, kártyánként kikapcsolható.
 - **Gyorsműveletek** – a Beállítások Kezdőlap fülén felvett mappák, alkalmazások és OpenRGB-profilok saját ikont kapnak a bal oldali sávban.

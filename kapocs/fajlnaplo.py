@@ -15,6 +15,7 @@ from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPen, QRadialGradient
 
 from . import extra_uveg, felulet
 from .common import DATA_DIR
+from .fajltoltes import disk_names, item_name
 
 STORE = os.path.join(DATA_DIR, "fajlnyomok.json")
 HALF = 10 * 86400                              # ennyi idő alatt feleződik egy megnyitás súlya
@@ -202,14 +203,14 @@ class SyncPulse(QObject):
             if not view.isVisible():
                 continue
             shown = os.path.normpath(page.current())
-            for path in paths:
-                index = page.model.index(path) if os.path.dirname(path) == shown else None
-                if index is not None and index.isValid():
+            for name in [name for path in paths if os.path.dirname(path) == shown for name in disk_names(path)]:
+                index = page.model.index(name)
+                if index.isValid():
                     view.viewport().update(view.visualRect(index).adjusted(-4, -4, 4, 4))
 
     def paint(self, p, path, rect, radius):
         """A felirat körül lüktető gyűrű, a sarkában kis jel: pontok (vár), forgó ív (érkezik) vagy pipa (kész)."""
-        state = self.states.get(path)
+        state = self.states.get(path) or self.states.get(item_name(path))
         if state is None:
             return
         color, t, still = COLORS[state], time.monotonic(), felulet.quiet_motion()

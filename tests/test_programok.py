@@ -10,7 +10,7 @@ def test_rendszer_felismerese(tmp):
     osr = read_os_release(p)
     assert osr["ID"] == "cachyos" and system_family(osr) == "arch" and system_label(osr) == "CachyOS"
     assert system_label({"ID": "arch", "NAME": "Arch Linux"}) == "Arch"
-    assert system_family({"ID": "linuxmint", "ID_LIKE": "ubuntu debian"}) == ""
+    assert system_family({"ID": "linuxmint", "ID_LIKE": "debian"}) == ""
     assert system_family({"ID": "fedora"}) == "" and read_os_release(os.path.join(tmp, "nincs")) == {}
 
 
@@ -56,7 +56,7 @@ def test_programok_oldal_kartyai(app):
 
 def test_mas_rendszeren_csak_nezelodni_lehet(app):
     from kapocs.programok import ProgramsPage
-    page = ProgramsPage(None, osr={"ID": "ubuntu", "ID_LIKE": "debian", "NAME": "Ubuntu"})
+    page = ProgramsPage(None, osr={"ID": "linuxmint", "ID_LIKE": "debian", "NAME": "Linux Mint"})
     mpv = {c.app.key: c for c in page.cards}["mpv"]
     assert not mpv.btn.isEnabled() and "csak CachyOS/Arch" in mpv.btn.toolTip()
     assert "nem tud programot telepíteni" in page.note.text() and page.store_panel.isHidden()

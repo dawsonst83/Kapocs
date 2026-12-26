@@ -93,6 +93,11 @@ def _takaritas():
     és egy későbbi, véletlen pillanatban, rossz sorrendben törlődne: ettől a Qt néha összeomlott."""
     yield
     import gc
+    from PyQt6.QtCore import QCoreApplication, QEvent
+    # A processEvents önmagában nem dolgozza fel a deleteLater kéréseket.
+    # Ne a következő próba modális ablakában semmisüljenek meg a régi vezérlők.
+    if QCoreApplication.instance() is not None:
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     gc.collect()
 
 

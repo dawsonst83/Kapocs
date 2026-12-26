@@ -1,6 +1,6 @@
 """Torrent letöltés (libtorrent): magnet linkek és .torrent fájlok a Letöltések között.
 
-A libtorrent választható csomag (Arch: libtorrent-rasterbar, Debian/Ubuntu: python3-libtorrent).
+A libtorrent választható csomag (Arch: libtorrent-rasterbar, Debian: python3-libtorrent).
 Ha nincs fent, a Kapocs ugyanúgy működik, csak torrentet nem tölt.
 
 Egy torrent állapotai: running (adatok lekérése, ellenőrzés, letöltés), paused, seeding (kész,

@@ -25,7 +25,7 @@ from .fajlkezelo import *  # noqa: F401,F403
 from PyQt6.QtWidgets import QGridLayout
 from .csevego_uveg import clear_enabled, clear_key, ensure_style
 from .uveglap import (CLEAR_DEFAULT, CLEAR_KEY, ICON_KEY, INK_DEFAULT, PAIRS, STRENGTH_DEFAULT, STRENGTH_KEY, TEXT_KEY, TINT_DEFAULT, TINT_KEY,
-                      TINTS, glass_swatch, icon_ink, pane_clear, sample_pane, set_ink, set_pane_clear, set_tint, text_ink,
+                      TINTS, glass_swatch, icon_ink, pane_clear, set_ink, set_pane_clear, set_tint, text_ink,
                       tint)
 from PyQt6.QtWidgets import QDoubleSpinBox, QMenu, QToolButton, QWidgetAction  # noqa: E402
 from .torrent import (torrent_available, torrent_install_hint, seed_settings, SEED_MODE_TEXT,  # noqa: E402
@@ -1084,11 +1084,15 @@ class SettingsDialog(QDialog):
         self.move_dust = QCheckBox("Másoláskor, áthelyezéskor, be- és kicsomagoláskor a fájl porból áll össze")
         self.move_dust.setChecked(ctrl.opt("move_dust", True))
         v.addWidget(self.move_dust)
+        v.addLayout(self._dust_styles())
+        v.addLayout(self._dust_colors())
         self.glass_break_sound = QCheckBox("   Szél hangja hozzá")
         self.glass_break_sound.setChecked(ctrl.opt("glass_break_sound", True))
 
         def sound_on(_on=False):
             self.glass_break_sound.setEnabled(self.glass_break.isChecked() or self.move_dust.isChecked())
+            self.dust_color.setEnabled(self.move_dust.isChecked())
+            self.dust_style.setEnabled(self.move_dust.isChecked())
         for check in (self.glass_break, self.move_dust):
             check.toggled.connect(sound_on)
         sound_on()
@@ -1287,9 +1291,9 @@ class SettingsDialog(QDialog):
         self.page_sample.refresh(self.glass.isChecked())
 
     def _ink_rows(self):
-        """Az üvegablakok (másolás, áthelyezés, törlés) üvegének, szövegének és ikonjainak színe, kis mintával."""
+        """Az üvegablakok (másolás, áthelyezés, törlés) üvegének, szövegének és ikonjainak színe."""
         self.ink = {"text": text_ink(), "icon": icon_ink()}
-        outer, side = QHBoxLayout(), QVBoxLayout()
+        side = QVBoxLayout()
         row = QHBoxLayout()
         row.addWidget(QLabel("Üveg:"))
         self.tint_combo = QComboBox()
@@ -1320,7 +1324,7 @@ class SettingsDialog(QDialog):
         self.pane_clear.setPageStep(10)
         self.pane_clear.setValue(pane_clear())
         self.pane_clear.setAccessibleName("A másolás, az áthelyezés és a törlés üvegének átlátszósága százalékban")
-        self.pane_clear.setToolTip("A mintán azonnal látszik, a lenti Kipróbálás gombokkal élesben is megnézheted")
+        self.pane_clear.setToolTip("Mentés után a másolás ablakán és a törlés kérdésén látszik")
         row.addWidget(self.pane_clear, 1)
         percent = QLabel(f"{self.pane_clear.value()}%")
         percent.setMinimumWidth(44)
@@ -1354,13 +1358,8 @@ class SettingsDialog(QDialog):
         b.clicked.connect(self._reset_ink)
         row.addWidget(b)
         side.addLayout(row)
-        side.addStretch(1)
-        outer.addLayout(side, 1)
-        self.ink_sample = QLabel()
-        self.ink_sample.setAccessibleName("Minta az üvegen lévő színekről")
-        outer.addWidget(self.ink_sample)
         self._set_ink(**self.ink)
-        return outer
+        return side
 
     @staticmethod
     def _swatch(left, right, size=20, height=0):
@@ -1375,15 +1374,13 @@ class SettingsDialog(QDialog):
         return pix
 
     def _set_ink(self, text, icon):
-        """Csak a mintán látszik; a többi üvegre a Mentés viszi át."""
+        """Az üvegablakokra csak a Mentés viszi át."""
         self.ink = {"text": text, "icon": icon}
         if self.page_pane.isChecked():                   # az oldalakon is azonnal látszik
             self._show_page()
             self._shade_timer.start()
         for key, color in self.ink.items():
             self.ink_buttons[key].setIcon(QIcon(self._swatch(color, color)))
-        self.ink_sample.setPixmap(sample_pane(260, 140, self.devicePixelRatioF(), "minta.mp4", text, icon,
-                                               self.own_tint, self.tint_strength.value(), self.pane_clear.value()))
 
     def _show_tint(self):
         """A lenyíló a választott színre áll; saját színnél az utolsó sorra."""
@@ -1509,12 +1506,54 @@ class SettingsDialog(QDialog):
         for b in (self.copy_try, self.move_try, self.pack_try, self.break_try):
             b.setEnabled(True)
 
+    def _dust_styles(self):
+        """Milyen úton megy a homok a két fájl között."""
+        from .porszallas import STYLES, tubed
+        row = QHBoxLayout()
+        row.setContentsMargins(24, 0, 0, 0)
+        row.addWidget(QLabel("A homok útja:"))
+        box = self.dust_style = QComboBox()
+        box.setAccessibleName("A homok útja")
+        box.setToolTip("A Kipróbálás gombjai mentés előtt is ezt mutatják")
+        for key, label in STYLES:
+            box.addItem(label, key)
+        box.setCurrentIndex(box.findData("tube" if tubed(self.ctrl) else "wind"))
+        row.addWidget(box)
+        row.addStretch(1)
+        return row
+
+    def _dust_colors(self):
+        """A másolás, áthelyezés és csomagolás homokjának színe; a Kipróbálás mentés előtt is ezt mutatja."""
+        from .porszallas import COLOR_KEY, COLORS, SAND
+        row = QHBoxLayout()
+        row.setContentsMargins(24, 0, 0, 0)
+        row.addWidget(QLabel("A homok színe:"))
+        box = self.dust_color = QComboBox()
+        box.setAccessibleName("A homok színe")
+        box.setToolTip("A Kipróbálás gombjai mentés előtt is ezzel a színnel mutatják")
+        box.setIconSize(QSize(48, 16))
+        for key, label, shades in COLORS:
+            shades = shades or (SAND.name(),)
+            pix = QPixmap(96, 32)
+            pix.fill(Qt.GlobalColor.transparent)
+            p = QPainter(pix)
+            for n, shade in enumerate(shades):
+                left = 96 * n // len(shades)
+                p.fillRect(left, 0, 96 * (n + 1) // len(shades) - left, 32, QColor(shade))
+            p.end()
+            box.addItem(QIcon(pix), label, key)
+        box.setCurrentIndex(max(0, box.findData(str(self.ctrl.settings.value(COLOR_KEY, "") or "sand"))))
+        row.addWidget(box)
+        row.addStretch(1)
+        return row
+
     def _try_dust(self, how):
-        from .porszallas import Proba
+        from .porszallas import Proba, tones
         window = self.window()
         self._start_demo()
         self._demo_effect = Proba.play(window, self.mapTo(window, self.rect().center()), how,
-                                       self.glass_break_sound.isChecked())
+                                       self.glass_break_sound.isChecked(), tones(self.dust_color.currentData()),
+                                       self.dust_style.currentData() == "tube")
         self._demo_effect.finished.connect(self._end_demo)
 
     def _try_glass_break(self):
@@ -1757,6 +1796,9 @@ class SettingsDialog(QDialog):
         kepernyovedo.save(self, st)
         st.setValue("opt/glass_break", self.glass_break.isChecked())
         st.setValue("opt/move_dust", self.move_dust.isChecked())
+        from .porszallas import COLOR_KEY, STYLE_KEY
+        st.setValue(COLOR_KEY, self.dust_color.currentData())
+        st.setValue(STYLE_KEY, self.dust_style.currentData())
         st.setValue("opt/glass_break_sound", self.glass_break_sound.isChecked())
         st.setValue(TEXT_KEY, self.ink["text"])
         st.setValue(ICON_KEY, self.ink["icon"])

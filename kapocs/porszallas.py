@@ -1,5 +1,6 @@
 """Áthelyezéskor a fájl ikonja a helyén porrá válik, a szél átviszi a másik panelbe, és ott a porból újra összeáll.
 
+Kétféle úton mehet (STYLES): láthatatlan csőben (homokcso.py) vagy széllel, fátyolokkal; a színe is választható.
 Ugyanez az összeállás jó a másoláshoz (keep: az eredeti ikon a helyén marad), a be- és a kicsomagoláshoz (nincs
 forrás: a por a semmiből, körbe gyűlik össze). Minden helyzet az eltelt időből számolódik. Amíg az új ikon nem állt össze, a nézet
 nem rajzolja ki (unborn); ha az effekt bármiért abbamarad, a fájl azonnal látszik."""
@@ -24,21 +25,52 @@ FAINT = .3                                     # ennyire látszik a készülő m
 FIND = 1.5                                     # ennyi ideig várja, hogy az új fájl megjelenjen a másik panelben
 PART = ".resz"                                 # a készülő archívum végződése (archivum.make_archive)
 WAIT = .5                                      # ennél rövidebb műveletnél nem indul el a folyamatos homok
+STYLE_KEY, COLOR_KEY = "opt/dust_style", "opt/dust_color"
+STYLES = (("tube", "Láthatatlan csőben (alap)"), ("wind", "Széllel, fátyollal"))      # a homok útja
+# A homok választható színei: (kulcs, név, árnyalatok). Árnyalat nélkül az ikon színeiből és homokszínből kever.
+COLORS = (("sand", "Homokszín (alap)", ()),
+          ("gold", "Arany", ("#ffb300", "#ffd24a", "#e08a00")),
+          ("turquoise", "Türkiz", ("#00b8c4", "#22e0dc", "#00838f")),
+          ("emerald", "Smaragdzöld", ("#12b76a", "#4be08f", "#067a45")),
+          ("purple", "Lila", ("#8b3dff", "#b98aff", "#5b16c9")),
+          ("pink", "Rózsaszín", ("#ff2f92", "#ff86c0", "#c2136a")),
+          ("ember", "Parázs", ("#ff3b1f", "#ff8a1f", "#c21807")),
+          ("rainbow", "Szivárvány", ("#ff3b30", "#ff9500", "#ffd60a", "#30c759", "#00b8d9", "#2f6bff", "#8b3dff", "#ff2f92")))
 SETTLE = .4                                    # az új fájl előbb a lista végére kerül, ennyi idő alatt rendeződik a helyére
+
+
+def tones(key) -> tuple:
+    """Egy választható szín árnyalatai; ismeretlen vagy üres kulcsnál az alap (üres)."""
+    return next((shades for name, _label, shades in COLORS if name == key), ())
+
+
+def chosen(ctrl) -> tuple:
+    """A Beállításokban választott homokszín árnyalatai."""
+    settings = getattr(ctrl, "settings", None)
+    return tones(str(settings.value(COLOR_KEY, "") or "")) if settings is not None else ()
+
+
+def tubed(ctrl) -> bool:
+    """A homok a láthatatlan csőben megy-e; csak a másikat kell külön kiválasztani."""
+    settings = getattr(ctrl, "settings", None)
+    return settings is None or str(settings.value(STYLE_KEY, "") or "") != "wind"
 
 
 class Szallo:
     """Egy ikon útja. src: honnan (None: a semmiből), dst: hová. land: ott össze is áll (False: a cél nem látszik,
     a por a panel széléig száll). keep: másolás, az eredeti ép marad. ghost: a halvány készülő másolat helyén áll össze.
-    fade: nincs ott a fájl, amely átvenné a helyét, ezért a végén elhalványul."""
+    fade: nincs ott a fájl, amely átvenné a helyét, ezért a végén elhalványul. shades: a homok és a fátyol választott
+    árnyalatai (üres: az ikon színe és homokszín)."""
 
-    def __init__(self, pix, src, dst, rnd, delay=0.0, light=False, keep=False):
+    def __init__(self, pix, src, dst, rnd, delay=0.0, light=False, keep=False, shades=()):
+        self.shades = [QColor(c) for c in shades]
         self.pix, self.src, self.dst, self.delay, self.keep = pix, src, dst, delay, keep
         self.u, self.land, self.ghost, self.fade = 0.0, True, False, False
         home = src or dst
         self.unit = max(.6, min(2.0, home.height() / 110))
         self.back = src is not None and dst.center().x() < src.center().x() - 20
-        colors = [main_color(pix).lighter(125)] + rnd.sample(SILK, 3 if light else 5)
+        silk = (tuple(shades) * 8)[:8] or SILK
+        colors = [self.shades[0] if shades else main_color(pix).lighter(125)] + rnd.sample(silk, 3 if light else 5)
         u = rnd.uniform
         self.silks = [(QColor(c), -.42 + .84 * (i + .5) / len(colors) + u(-.08, .08), u(.16, .34), u(0, 6.3), u(.8, 1.5),
                        u(0, .06), u(0, 6.3)) for i, c in enumerate(colors)]
@@ -73,6 +105,8 @@ class Szallo:
             mix, tint = rnd.uniform(.25, .7), self.silks[silk][0] if rnd.random() < .35 else SAND
             key = tuple(round((a * (1 - mix) + b * mix) / 24) * 24 for a, b in
                         zip((color.red(), color.green(), color.blue()), (tint.red(), tint.green(), tint.blue())))
+            if self.shades:
+                key = rnd.choice(self.shades).getRgb()[:3]
             if self.src is None:                             # a semmiből: körben, távolabbról gyűlik össze
                 angle, far = rnd.uniform(0, 6.283), rnd.uniform(1.0, 2.4)
                 start = (math.cos(angle) * far, math.sin(angle) * far * .8)
@@ -106,10 +140,7 @@ class Szallo:
                 self.erased = end
             if end < len(self.going):
                 p.drawPixmap(QPointF(self.src.topLeft()), self.left)
-        if self.ghost and u < .35:
-            p.setOpacity(FAINT * (1 - smooth(u / .35)))
-            p.drawPixmap(self.dst, self.pix)
-            p.setOpacity(1.0)
+        self.shade(p, u)
         if not self.land:
             return
         end = self.landed
@@ -126,6 +157,13 @@ class Szallo:
         if end:
             p.setOpacity(1 - smooth((u - .95) / .05) if self.fade else 1.0)
             p.drawPixmap(self.dst, self.born)
+            p.setOpacity(1.0)
+
+    def shade(self, p, u):
+        """Az eddig halványan látszó, készülő másolat elhalványul."""
+        if self.ghost and u < .35:
+            p.setOpacity(FAINT * (1 - smooth(u / .35)))
+            p.drawPixmap(self.dst, self.pix)
             p.setOpacity(1.0)
 
     # --- az út a két ikon közt
@@ -257,6 +295,107 @@ class Szallo:
             self._wind(p, self.u)
 
 
+class CsoSzallo(Szallo):
+    """Ugyanez a láthatatlan csőben. A képét a videokártya rajzolja (homokcso.Cso); ha az nem megy, a paint() kevesebb
+    szemmel, ugyanazon az úton. Ezért a szemei csak akkor készülnek el, ha tényleg ő rajzol."""
+
+    def __init__(self, pix, src, dst, rnd, delay=0.0, light=False, keep=False, shades=()):
+        self.seed, self.grains, self.landed = rnd.random(), None, 0
+        super().__init__(pix, src, dst, rnd, delay, light, keep, shades)
+        self.grown, self._wish = None, (random.Random(rnd.random()), 900 if light else 4200, 6000 if light else 14000)
+
+    def _sand(self, rnd, most, fine):
+        pass
+
+    @property
+    def tau(self):
+        from .homokcso import END, WHOLE
+        return self.u / END * WHOLE
+
+    @property
+    def glow(self):
+        return 1 - smooth((self.u - .95) / .05) if self.fade else 1.0
+
+    @property
+    def bodies(self):
+        return self.src is not None and not self.keep, self.land
+
+    def paint(self, p):
+        if self.grains is None:
+            super()._sand(*self._wish)
+        self._bodies(p, self.u)
+        if 0 < self.u < 1:
+            self._grains(p, self.u)
+
+    def _grains(self, p, u):
+        if self.src is None:
+            super()._grains(p, u)
+            return
+        from .homokcso import DUNE, Palya
+        road, tones = Palya(self.src, self.dst), self.shades or [QColor(c) for c in DUNE]
+        size, layers = max(1.2, 1.3 * self.unit ** .5), {}
+        for grains in self.grains.values():
+            for off, on, k, v, silk, stray, pace, big, _start in grains:
+                t = (u - off) / (on - off)
+                if 0 < t < 1:
+                    here = QPointF(self.src.x() + k * self.src.width(), self.src.y() + v * self.src.height())
+                    there = QPointF(self.dst.x() + k * self.dst.width(), self.dst.y() + v * self.dst.height())
+                    at, shade = in_tube(road, here, there, t, 9 * k + 17 * v + stray, 26 * u)
+                    level = 2 if t > .12 or not self.keep else 0
+                    if not self.land and t > .7:             # nincs hol összeállnia: a végén elfogy
+                        level = 1 if t < .85 else 0
+                    layers.setdefault((int(silk + 5 * pace + 3 * stray) % len(tones), shade, level, big), []).append(at)
+        draw_grains(p, layers, tones, size)
+
+
+def in_tube(road, here, there, t, turn, now):
+    """(hely, árnyék) egy szemnek a csőben: t: hol tart az útján (0..1), turn: hol van a cső falán, now: az örvénylés."""
+    into, out = min(1.0, t / .28), max(0.0, (t - .72) / .28)
+    middle, side = road.at((t - .2) / .6)
+    level = math.sin(turn * 6.283 - 5 * t + now)
+    at = middle + side * (road.wide * level)
+    if into < 1:
+        at = here + (at - here) * into ** 2.1
+    if out > 0:
+        at = there + (at - there) * (1 - out) ** 2.1
+    return at, 1 if abs(level) > .8 and into == 1 and not out else 0
+
+
+def draw_grains(p, layers, tones, size):
+    """layers: (hányadik szín, árnyékos-e, erősség, nagy-e) → a szemek helye."""
+    for (tone, shade, level, big), points in layers.items():
+        color = tones[tone].darker(150) if shade else QColor(tones[tone])
+        color.setAlpha((70, 150, 235)[level])
+        p.setPen(QPen(color, size * (1.4 if big else 1), cap=Qt.PenCapStyle.RoundCap))
+        p.drawPoints(points)
+
+
+class CsoKep:
+    """Egy fedőréteg csöve: a videokártya képe, amíg az megy; utána (vagy nélküle) a réteg maga rajzol."""
+
+    def __init__(self, on):
+        self.on, self.engine, self.picture = on, None, None
+
+    def draw(self, zone, dpr, items) -> bool:
+        """Elkészíti a zone képét; False, ha a rétegnek magának kell rajzolnia."""
+        if not self.on:
+            return False
+        try:
+            if self.engine is None:
+                from .homokcso import Cso
+                self.engine = Cso(dpr)
+            self.picture = self.engine.image(zone, items)
+        except Exception:                                    # noqa: BLE001 – régi kártya, hiányzó csomag, frissült meghajtó
+            self.close()
+            self.on = False
+        return self.on
+
+    def close(self):
+        engine, self.engine, self.picture = self.engine, None, None
+        if engine is not None:
+            engine.close()
+
+
 class Szemcses:
     """Egy ikon, amely szemcsénként épül fel (alulról) vagy bomlik le (felülről); part: ennyi van meg az útból (0..1)."""
 
@@ -309,7 +448,8 @@ class Folyam(QWidget):
     """Hosszú művelet közben végig pereg a homok a forrás ikonjáról, és alulról fölfelé felépíti belőle az újat: annyi áll
     belőle, amennyi már kész. Áthelyezéskor (move) a forrás ikonja ugyanennyit fogy, felülről lefelé. A helyeket minden képkockánál újra megkeresi, így görgetéskor és mappaváltáskor is jó
     helyen van; ha a cél nem látszik, nem rajzol. Ha a forrás nem látszik, a homok körbe gyűlik össze."""
-    GRAINS, THREADS = 1500, 6
+    GRAINS = 1500
+    BANDS, LINES, STEPS, ZOOM = 5, 8, 22, .4             # a fátyol szalagjai, szálai, törései; kicsiben rajzolva lágy és gyors
 
     def __init__(self, owner, source, target, move=False):
         super().__init__(owner.page)
@@ -320,6 +460,7 @@ class Folyam(QWidget):
         self.part, self.shown = 0.0, 0.0                     # ennyi van kész, és ennyi látszik belőle (0..1)
         self.src = self.dst = None
         self.born, self.left = Szemcses(False), Szemcses(True) if move else None
+        self.ending = False                                  # kész: a csőben maradt homok még elhalványul
         self.seen = self.whole = False                       # látszik-e a cél, illetve a forrás ikonja
         self.view = None                                     # ez a nézet rajzolja halványan a fogyó ikont
         self.t, self.fade = 0.0, 0.0                         # a pergés ideje (szünetben áll), és a beúszása
@@ -327,11 +468,17 @@ class Folyam(QWidget):
         u = rnd.uniform
         self.grains = [(u(0, 1), u(2.3, 4.2), u(0, 1), u(0, 1), rnd.gauss(0, .42), u(0, 6.283), u(0, 6.283), u(1.0, 2.3),
                         rnd.random() < .3, rnd.randrange(8)) for _ in range(self.GRAINS)]
-        self.threads = [(u(-.5, .5), u(.7, 1.3), u(0, 6.283), u(.7, 1.5)) for _ in range(self.THREADS)]
-        self.inks = [SAND] * 8
+        ctrl = getattr(owner.page, "ctrl", None)
+        self.tubed = tubed(ctrl)
+        self.tube, self.seed = CsoKep(self.tubed), rnd.random()
+        self.shades = [QColor(c) for c in chosen(ctrl)]
+        self.inks = [self.shades[i % len(self.shades)] if self.shades else SAND for i in range(8)]
+        silk = self.shades or [QColor(c) for c in SILK]
+        self.bands = [(silk[i % len(silk)], -.42 + .84 * (i + .5) / self.BANDS + u(-.08, .08), u(.16, .34), u(0, 6.283),
+                       u(.8, 1.5), u(0, 6.283)) for i in range(self.BANDS)]
         self.clock = QElapsedTimer()
         self.clock.start()
-        self.timer = QTimer(self, interval=33)
+        self.timer = QTimer(self, interval=16 if self.tubed else 33)
         self.timer.timeout.connect(self.step)
         self.timer.start()
         self.hide()
@@ -359,7 +506,7 @@ class Folyam(QWidget):
                               max(port.top(), min(port.bottom(), middle.y()))))
         if body is not None and isinstance(picture, QIcon):
             colors = body.fit(picture, box.size(), self.devicePixelRatioF())
-            if colors and body is self.born:                 # a homok az új ikon színeiből és homokszínből kever
+            if colors and body is self.born and not self.shades:      # a homok az új ikon színeiből és homokszínből kever
                 self.inks = [QColor(*(round(a * .45 + b * .55) for a, b in
                                       zip(random.choice(colors).getRgb()[:3], SAND.getRgb()[:3]))) for _ in range(8)]
         return box.translated(view.viewport().mapTo(self.owner.page, QPoint(0, 0))), seen, view
@@ -368,6 +515,12 @@ class Folyam(QWidget):
         page = self.owner.page
         gone = min(.1, self.clock.restart() / 1000)
         if not page.isVisible() or page.window().isMinimized():
+            return
+        if self.ending:
+            self.t, self.fade = self.t + gone * felulet.speed(), self.fade - gone / .5
+            if self.fade <= 0 or not self.tube.draw(self.geometry(), self.devicePixelRatioF(), [self]):
+                self._gone()
+            self.update()
             return
         found = self.place(self.target, self.born)
         if found is None:                                    # máshol járnak a fájlkezelőben, vagy még nem jelent meg
@@ -391,6 +544,9 @@ class Folyam(QWidget):
         zone &= page.rect()
         if zone != self.geometry():
             self.setGeometry(zone)
+        if self.tube.on and not zone.isEmpty() and self.born.pix is not None:
+            if not self.tube.draw(zone, self.devicePixelRatioF(), [self]):
+                self.timer.setInterval(33)                   # a processzornak elég ennyi kép
         if self.isHidden():
             self.show()
             self.raise_()
@@ -410,35 +566,97 @@ class Folyam(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        if self.tube.on:
+            if self.tube.picture is not None:
+                p.drawImage(0, 0, self.tube.picture)
+            p.end()
+            return
         p.translate(-self.pos())
         if self.seen:
             self.born.paint(p, self.dst, self.shown)
         if self.whole and self.left is not None and self.left.shape is not None:
             self.left.paint(p, self.src, self.shown)
         p.setOpacity(self.fade)
+        if self.src is not None and self.tubed:
+            self._flow(p)
+            p.end()
+            return
         if self.src is not None:
             self._veil(p)
         self._pour(p)
         p.end()
 
+    # --- amit a videokártyás cső (homokcso.Cso.image) kérdez
+    pix = property(lambda self: self.born.pix)
+    keep = property(lambda self: self.left is None)
+    land = property(lambda self: self.seen)
+    tau = property(lambda self: self.t)
+    grown = property(lambda self: self.shown)
+    glow = property(lambda self: self.fade)
+    bodies = property(lambda self: (self.src is not None and self.whole and self.left is not None and not self.ending,
+                                    self.seen and not self.ending))
+
+    def _flow(self, p):
+        """A cső videokártya nélkül: ugyanazok a szemek, a láthatatlan cső falán."""
+        from .homokcso import DUNE, Palya
+        road, tones, layers = Palya(self.src, self.dst), self.shades or [QColor(c) for c in DUNE], {}
+        src, dst, level = self.src, self.dst, self.dst.bottom() - self.dst.height() * min(.97, self.shown)
+        for late, life, k, v, lane, phase, _angle, _reach, big, ink in self.grains:
+            s = (self.t / life + late) % 1.0
+            y = src.y() + (.1 + .8 * v) * src.height() if self.left is None else src.y() + src.height() * min(.94, self.shown + .16 * v)
+            at, shade = in_tube(road, QPointF(src.x() + (.1 + .8 * k) * src.width(), y),
+                                QPointF(dst.x() + (.12 + .76 * k) * dst.width(), level), s, phase + lane, 4.6 * self.t)
+            shine = min(1.0, s / .12, (1 - s) / .06)
+            layers.setdefault((ink % len(tones), shade, 2 if shine > .8 else 1 if shine > .4 else 0, big), []).append(at)
+        draw_grains(p, layers, tones, max(1.5, min(2.4, dst.height() / 52)))
+
     def _veil(self, p):
-        """Halvány szálak a homok közt, a szél útja."""
+        """Széles, áttetsző szalagok a homok közt, mint a rövid műveleteknél, de megállás nélkül hullámzanak."""
         side, wide = self._way()
-        a, b = QPointF(self.src.center()), QPointF(self.dst.center())
-        line = QLinearGradient(a, b)
+        a, b, t = QPointF(self.src.center()), QPointF(self.dst.center()), self.t
+        reach = 1.7 * wide + 10
+        ends = QRectF(a, b).normalized().adjusted(-reach, -reach, reach, reach)
+        soft = QImage(max(1, round(ends.width() * self.ZOOM)), max(1, round(ends.height() * self.ZOOM)),
+                      QImage.Format.Format_ARGB32_Premultiplied)
+        soft.fill(Qt.GlobalColor.transparent)
+        q = QPainter(soft)
+        q.setRenderHint(QPainter.RenderHint.Antialiasing)
+        q.scale(soft.width() / ends.width(), soft.height() / ends.height())
+        q.translate(-ends.topLeft())
+        road = []                                            # (hely az úton, s, mennyire nyitott ott a fátyol)
+        for n in range(self.STEPS + 1):
+            s = n / self.STEPS
+            road.append((a + (b - a) * s, s, wide * (.25 + .75 * math.sin(math.pi * s) ** .75)))
+        rims = []
+        for color, lane, broad, phase, turns, twist in self.bands:
+            glow = (t * .12 + phase) % 1.0                   # egy fényesebb rész vonul végig a szalagon
+
+            def brush(tone, alpha, glow=glow):
+                line = QLinearGradient(a, b)
+                for at in (0, .12, .3, .5, .7, .88, 1):
+                    near = max(0.0, 1 - 2.2 * min(abs(at - glow), 1 - abs(at - glow)))
+                    line.setColorAt(at, QColor(tone.red(), tone.green(), tone.blue(), round(
+                        255 * alpha * (.5 + .5 * near) * math.sin(math.pi * max(.03, min(.97, at))))))
+                return line
+            thick = max(1.3 / self.ZOOM, 5.2 * wide * broad / self.LINES)
+            pens = [QPen(brush(tone, .15), thick, cap=Qt.PenCapStyle.FlatCap)
+                    for tone in (color.darker(150), color.darker(115), color, color.lighter(125), color, color.darker(115))]
+            bend = [(at, open_ * (lane * 1.1 + .34 * math.sin(6.283 * turns * s - 1.5 * t + phase)
+                                  + .13 * math.sin(14.45 * s - 2.3 * t + twist)),
+                     open_ * 1.5 * broad * math.cos(2.6 * s * turns + twist + .5 * t)) for at, s, open_ in road]
+            for n in range(self.LINES):
+                f = 2 * n / (self.LINES - 1) - 1
+                line = QPolygonF([at + side * (middle + f * fold) for at, middle, fold in bend])
+                q.setPen(pens[int(n * 18 / self.LINES) % 6])
+                q.drawPolyline(line)
+                if n in (0, self.LINES - 1):
+                    rims.append((QPen(brush(color.lighter(112), .5), 1.1), line))
+        q.end()
         p.setBrush(Qt.BrushStyle.NoBrush)
-        for lane, turns, phase, thick in self.threads:
-            points = []
-            for n in range(41):
-                s = n / 40
-                y = wide * math.sin(math.pi * s) ** .8 * (lane + .3 * math.sin(6.283 * turns * s - 1.7 * self.t + phase))
-                points.append(a + (b - a) * s + side * y)
-            glow = (self.t * .22 + phase) % 1.0
-            for at in (0, .25, .5, .75, 1):
-                near = max(0.0, 1 - 2.4 * min(abs(at - glow), 1 - abs(at - glow)))
-                line.setColorAt(at, QColor(240, 226, 190, round((14 + 46 * near) * math.sin(math.pi * max(.04, min(.96, at))))))
-            p.setPen(QPen(line, thick * 1.5, cap=Qt.PenCapStyle.FlatCap))
-            p.drawPolyline(QPolygonF(points))
+        p.drawImage(ends, soft)
+        for pen, line in rims:
+            p.setPen(pen)
+            p.drawPolyline(line)
 
     def _pour(self, p):
         dst, src, t = self.dst, self.src, self.t
@@ -479,8 +697,15 @@ class Folyam(QWidget):
         self.view = view
 
     def stop(self):
-        self.timer.stop()
         self._fading(None)
+        if self.tube.on and self.tube.picture is not None and not self.ending and self.isVisible():
+            self.ending = True                               # az ikonokat innentől a nézetek rajzolják
+        else:
+            self._gone()
+
+    def _gone(self):
+        self.timer.stop()
+        self.tube.close()
         self.hide()
         self.deleteLater()
 
@@ -494,6 +719,7 @@ class Reteg(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.items, self.length, self.tick = items, length, tick
+        self.tube = CsoKep(bool(items) and isinstance(items[0], CsoSzallo))
         self.ready = False                                   # az idő csak akkor indul, ha van mit mutatni
         self.fit()
         self.clock = QElapsedTimer()
@@ -525,10 +751,22 @@ class Reteg(QWidget):
         for item in self.items:
             item.u = max(0.0, min(1.0, (now - item.delay) / self.length))
         self.tick(now)
+        if self.ready and self.timer.isActive():
+            self._render()
         self.update()
+
+    def _render(self):
+        if not self.width() or not self.height():
+            return
+        self.tube.draw(self.geometry(), self.devicePixelRatioF(), self.items)
+
+    def hideEvent(self, e):
+        self.tube.close()                                    # vége, vagy eltakarták: a következő kép újranyitja
+        super().hideEvent(e)
 
     def go(self):
         self.ready = True
+        self._render()                                       # a videokártya megnyitása ne az első mozdulatból menjen el
         self.clock.restart()
 
     def paintEvent(self, _e):
@@ -537,7 +775,12 @@ class Reteg(QWidget):
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         p.translate(-self.pos())                             # minden hely a főablakban értendő
         for item in self.items if self.ready else ():
-            item.paint(p)
+            if self.tube.on:
+                item.shade(p, item.u)
+            else:
+                item.paint(p)
+        if self.ready and self.tube.on and self.tube.picture is not None:
+            p.drawImage(self.pos(), self.tube.picture)
         p.end()
 
 
@@ -764,6 +1007,7 @@ class Atkoltozes:
         self.source = here.current() if here is not None else ""
         window, rnd, one = self.view.window(), random.Random(), len(pairs) == 1
         ratio, port = window.devicePixelRatioF(), self.view.viewport()
+        shades, kind = chosen(owner.page.ctrl), CsoSzallo if tubed(owner.page.ctrl) else Szallo
         self.icons, self.items, self.starts = [], [], []
         self.scroll = self.from_view.verticalScrollBar().value() if here is not None else 0
         for n, (a, b) in enumerate(pairs):
@@ -777,7 +1021,7 @@ class Atkoltozes:
             guess = QRect(QPoint(), size)
             guess.moveCenter(port.mapTo(window, port.rect().center()))
             pix = Kep.from_icon(icon, guess, ratio).pix
-            item = Szallo(pix, src, guess, rnd, n * STAGGER, not one, keep=not move)
+            item = kind(pix, src, guess, rnd, n * STAGGER, not one, keep=not move, shades=shades)
             item.ghost = b in grown
             self.icons.append(icon)
             self.items.append(item)
@@ -889,23 +1133,24 @@ class Atkoltozes:
 
 
 class Proba(Reteg):
-    """Kipróbálás a Beállításokból egy mintaképen, fájlhoz nem nyúl. how: "copy", "move" vagy "pack"."""
+    """Kipróbálás a Beállításokból egy mintaképen, fájlhoz nem nyúl. how: "copy", "move" vagy "pack";
+    shades: a kipróbált szín árnyalatai; tube: csőben vagy széllel."""
     finished = pyqtSignal()
 
-    def __init__(self, window, center, how):
+    def __init__(self, window, center, how, shades=(), tube=True):
         size = max(64, min(150, window.width() // 6, window.height() // 4))
         away = min(2 * size, max(size, window.width() // 2 - size))
         dst = QRect(0, 0, size, size)
         dst.moveCenter(center if how == "pack" else center + QPoint(away, 0))
         src = None if how == "pack" else dst.translated(-2 * away, 0)
         pix = Kep.from_icon(document_icon("zip" if how == "pack" else "mp4"), dst, window.devicePixelRatioF()).pix
-        super().__init__(window, [Szallo(pix, src, dst, random.Random(), keep=how == "copy")],
-                         BORN if how == "pack" else LONG, self._at)
+        super().__init__(window, [(CsoSzallo if tube else Szallo)(pix, src, dst, random.Random(), keep=how == "copy",
+                                                                   shades=shades)], BORN if how == "pack" else LONG, self._at)
         self._over = False
 
     @classmethod
-    def play(cls, window, center, how, sound=True):
-        layer = cls(window, center, how)
+    def play(cls, window, center, how, sound=True, shades=(), tube=True):
+        layer = cls(window, center, how, shades, tube)
         layer.start()
         layer.go()
         if sound:

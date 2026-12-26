@@ -1,6 +1,6 @@
 """Videó letöltése (yt-dlp): Videólink → MP4 videó vagy MP3 hang, a Letöltések között.
 
-A yt-dlp és az ffmpeg választható csomag (Arch és Ubuntu: yt-dlp, ffmpeg). Ha nincs fent, a
+A yt-dlp és az ffmpeg választható csomag (Arch: yt-dlp, ffmpeg). Ha nincs fent, a
 Kapocs ugyanúgy működik, csak videót nem tölt le; a link beillesztésekor szól, mit kell telepíteni.
 
 A letöltés a DATA_DIR/videok/<azonosító> mappában készül (ide kerülnek a félkész darabok), és csak

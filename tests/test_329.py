@@ -109,8 +109,11 @@ def test_ujrajelentkezes_a_trackernel(app, tmp_path):
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Tracker)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     (tmp_path / "a.iso").write_bytes(b"kapocs" * 20000)
-    storage = lt.file_storage()
-    lt.add_files(storage, str(tmp_path / "a.iso"))
+    if hasattr(lt, "list_files"):
+        storage = lt.list_files(str(tmp_path / "a.iso"))
+    else:  # régebbi libtorrent
+        storage = lt.file_storage()
+        lt.add_files(storage, str(tmp_path / "a.iso"))
     made = lt.create_torrent(storage)
     made.add_tracker(f"http://127.0.0.1:{server.server_port}/announce")
     lt.set_piece_hashes(made, str(tmp_path))

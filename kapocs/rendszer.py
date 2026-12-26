@@ -540,7 +540,7 @@ def is_removable(path, dev):
 # ---------------------------------------------------------------- rendszerfrissítések
 def check_updates():
     """Elérhető frissítések: (csomaglista, hibaüzenet). Nem változtat a rendszeren, jelszó nem kell.
-    Arch/CachyOS: checkupdates (pacman-contrib); Debian/Ubuntu: apt; Fedora: dnf; + Flatpak."""
+    Arch/CachyOS: checkupdates (pacman-contrib); Debian: apt; Fedora: dnf; + Flatpak."""
     pkgs, err = [], ""
 
     def run(cmd, timeout=180):

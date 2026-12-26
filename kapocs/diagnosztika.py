@@ -48,13 +48,18 @@ def checks():
     def packages():
         if not Path(fuggosegek.PACMAN).exists():
             return "Figyelem", "A csomaglista ellenőrzéséhez pacman szükséges."
+        if not Path("/var/lib/pacman/local").is_dir() and not Path("/etc/pacman.conf").is_file():
+            return "Figyelem", "A pacman adatbázisa és beállításai nem érhetők el. A csomaglista nem ellenőrizhető."
         missing = fuggosegek.missing()
         if missing:
             return "Figyelem", "Hiányzó összetevők (köztük opcionálisak is) · " + ", ".join(missing)
         return "Rendben", "Az alapcsomagok és a kiegészítők elérhetők."
 
     def network():
-        interfaces = [p for p in Path("/sys/class/net").iterdir() if p.name != "lo"]
+        folder = Path("/sys/class/net")
+        if not folder.is_dir():
+            return "Figyelem", "A hálózati csatolók állapota ebben a környezetben nem ellenőrizhető."
+        interfaces = [p for p in folder.iterdir() if p.name != "lo"]
         if not any((p / "operstate").read_text().strip() == "up" for p in interfaces):
             return "Figyelem", "Nincs aktív hálózati csatoló. Ellenőrizd a kábelt vagy a Wi-Fi-t."
         return "Rendben", "Van aktív csatoló. Az internetelérést nem vizsgáltuk."

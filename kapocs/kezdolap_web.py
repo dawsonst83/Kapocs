@@ -901,11 +901,15 @@ class WebCard(HCard):
                 if not sip.isdeleted(request):
                     request.cancel()
                 return
-            self.download_requested.emit(request)
+            # A kérdés közben a lap vagy maga a kérés is megszűnhetett.
+            if not sip.isdeleted(self) and not self.closing and not sip.isdeleted(request):
+                self.download_requested.emit(request)
 
     def _may_download(self, request) -> bool:
         """Kérdés minden letöltés előtt: a weblap kattintás nélkül is indíthat egyet. Ami ugyanarról a webhelyről a
         kérdés közben érkezik, arra ugyanaz a válasz vonatkozik."""
+        if self.closing:
+            return False
         page = request.page()
         site = display_host(page.url()) or display_host(request.url()) or "weblap"
         if self.download_box is not None:
@@ -917,6 +921,7 @@ class WebCard(HCard):
                 n=self.downloads_waiting))
             loop = QEventLoop()
             box.finished.connect(loop.quit)
+            box.destroyed.connect(loop.quit)
             loop.exec()
             return self._download_answer(box)
         if time.monotonic() - self.downloads_refused < 3:    # a Nem után a lap ne kérdezhessen vég nélkül
@@ -927,15 +932,18 @@ class WebCard(HCard):
                            f" {site}\n\n{name}\n\n" + tr("Letöltöd?"))
         box.question = box.text.text()
         self.download_box, self.download_site, self.downloads_waiting = box, site, 0
-        box.exec()
-        yes = self._download_answer(box)
-        if not sip.isdeleted(self):
-            self.download_box = None
-            if not yes:
-                self.downloads_refused = time.monotonic()
-        if not sip.isdeleted(box):
-            box.deleteLater()
-        return yes
+        yes = False
+        try:
+            box.exec()
+            yes = self._download_answer(box)
+            return yes
+        finally:
+            if not sip.isdeleted(self):
+                self.download_box = None
+                if not yes:
+                    self.downloads_refused = time.monotonic()
+            if not sip.isdeleted(box):
+                box.deleteLater()
 
     def _download_answer(self, box) -> bool:
         """Igen, ha közben sem a kártya, sem a kérdés nem szűnt meg."""
@@ -1234,6 +1242,8 @@ class WebCard(HCard):
         if not self.closing:
             self.save_tabs()
         self.closing, self.loaded = True, False      # a lapok lebontása már ne töltsön és ne mentsen
+        if self.download_box is not None and not sip.isdeleted(self.download_box):
+            self.download_box.reject()
         while self.tabs.count():
             view = self.tabs.widget(0)
             view.stop()

@@ -368,7 +368,7 @@ class DupCard(HCard):
         self.kind = QComboBox()
         for name, _e, _m in KINDS:
             self.kind.addItem(name)
-        self.error, self.looked, self.videos = "", 0, False
+        self.error, self.looked, self.known, self.videos = "", 0, 0, False
         self.notes, self.unread = {}, 0            # a másképp vágott videók leírása: {útvonal: szöveg}
         row.addWidget(self.kind)
         self.go = QPushButton("Keresés")
@@ -555,7 +555,7 @@ class DupCard(HCard):
         def tell(text, done, total):
             self._emit(self.bridge.progress, text, done, total)
 
-        self.error, self.looked = "", 0
+        self.error, self.looked, self.known = "", 0, 0
 
         def work():
             groups = []
@@ -564,7 +564,9 @@ class DupCard(HCard):
                 if cuts and not ev.is_set():
                     files = collect_files(roots, exts, min_size, tell, ev) or []
                     self.looked = len(files)
-                    found, notes, self.unread = vagott_videok.find_cuts([f[0] for f in files], tell, ev)
+                    self.known = sum(vagott_videok.known(f[0]) for f in files)      # ezeket már nem kell beolvasni
+                    found, notes, self.unread = vagott_videok.find_cuts([f[0] for f in files], tell, ev,
+                                                                               exact=groups)
                     groups = merge_groups(groups, found, notes)
                     self.notes = notes
             except Exception as e:                      # noqa: BLE001 – különben a keresés örökre futónak látszana
@@ -612,6 +614,9 @@ class DupCard(HCard):
             self.status.setText(f"⚠ A keresés hibával leállt: {self.error}")
             return
         extra = f" {self.unread} videót nem sikerült elolvasni." if self.unread else ""
+        if self.known:                                   # ettől ilyen gyors: a változatlan videókat nem olvassa újra
+            extra += (f"\n{self.looked} videóból {self.known} már ismert volt egy korábbi keresésből, ezeket nem kellett "
+                      "újra beolvasni.")
         if self.videos and not vagott_videok.available():
             extra = " A másképp vágott videók kereséséhez az ffmpeg csomag kell: sudo pacman -S ffmpeg"
         if not groups:

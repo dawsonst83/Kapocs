@@ -1,4 +1,4 @@
-# Kapocs 3.4.10
+# Kapocs 3.4.11
 
 [Magyar](../README.md) · [English](README-en.md) · [Deutsch](README-de.md)
 
@@ -26,7 +26,7 @@ Web cards have light brown tabs. The active web card has a caramel background an
 
 - **Home** shows a seven-day forecast, calendar, reminders, storage, CPU, GPU, memory and network activity. Drag cards in edit mode. Hold Shift to suspend snapping. Desktop and window layouts are saved separately. CPU, GPU, memory, network and drives can also float above every window as 2.5 × 2.5 cm mini meters.
 - **Messaging** brings Messenger, WhatsApp, Telegram, Google Messages, Discord and Gmail together. Check notifications with the bell icon or turn on Do Not Disturb.
-- **Files** provides a Drives page with every drive in one place, Dolphin integration, a dual-pane FTP/NAS view and optional Google Drive access. External drives use `lsblk` and `udisksctl`. Shift+Delete permanently removes files after confirmation.
+- **Files** provides a Drives page with every drive in one place, Dolphin integration, a dual-pane FTP/NAS view (two servers side by side as well) and optional Google Drive access. External drives use `lsblk` and `udisksctl`. Shift+Delete permanently removes files after confirmation.
 - **Transfers** supports LocalSend on Wi-Fi and Magic Wormhole over the Internet. Connect phones through KDE Connect or the local web interface to share files and clipboard content. You can also pick files from USB sticks, NAS and FTP servers. Live chat messages show how long until they disappear, and a running file transfer is never cut off by the timer.
 - **Downloads** accepts links from Firefox, file hosts, video sites, magnet links and torrent files. Choose 1–10 concurrent downloads. Up to 30 completed torrents can seed at once. Check transfer rates, filter statistics or extract archives.
 - **Personalization** includes light and dark themes, transparent panels, quick actions and Turbo mode. Open **Settings → Extras** to enable the [12 optional features](Kapocs-3.3.6-en.html#extrak). Power saving mode suspends hover effects.

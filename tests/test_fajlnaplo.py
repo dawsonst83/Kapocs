@@ -226,3 +226,34 @@ def test_utem_a_gephez_igazodik(lab):  # noqa: F811
     assert glass.pace(True) == 90 and glass.pace(False) == 300                  # lassú rajznál ritkul
     glass.cost = 900.0
     assert glass.pace(True) == 120 and glass.pace(False) == 400
+
+
+@pytest.mark.parametrize("suffix", ["", ".download", ".crdownload"])
+def test_szinkron_bongeszomotorral(lab, monkeypatch, suffix):  # noqa: F811
+    """A böngészőmotor „.part.crdownload” néven ír: a jel azon is ott van, újra is rajzolódik, máson nem jelenik meg."""
+    page, sync = lab.page, lab.page.sync  # noqa: F811
+    final = lab.path("film.mp4")
+    part, shown, other = final + ".part", final + ".part" + suffix, lab.path("mas.crdownload")
+    for name in (shown, other):
+        open(name, "wb").close()
+    assert wait(lambda: page.model.index(shown).isValid() and page.model.index(other).isValid())
+    item = SimpleNamespace(state="running", part=part, path=final, total=0, done=0)
+    old = sync.downloads
+    try:
+        lab("fSync", pause=300)
+        plain = picture(page)
+        sync.downloads = SimpleNamespace(items=[item])
+        sync._downloaded(item)
+        assert sync.states == {part: "move"}
+        QTest.qWait(80)
+        assert wait(lambda: changed(plain, picture(page), lab.cell(os.path.basename(shown))))
+        assert not changed(plain, picture(page), lab.cell(os.path.basename(other)))
+        if suffix:
+            shot(page, f"szinkron_bongeszo{suffix}")
+        drawn, real = [], page.icons.visualRect
+        monkeypatch.setattr(page.icons, "visualRect", lambda i: (drawn.append(page.model.filePath(i)), real(i))[1])
+        sync._repaint([part])
+        assert shown in drawn and other not in drawn
+    finally:
+        sync.downloads = old
+        sync.refresh()

@@ -10,6 +10,11 @@ from kapocs import homokfuvas
 from kapocs.prizma import EFFECTS, SAND, SHINE, EffectPanel, GlassIntro, duration, sand_time
 
 
+class OpenGLHomok(homokfuvas.Homok):
+    """A shaderpróbák Mesa szoftveres OpenGL-lel is lefuthatnak."""
+    require_hardware = False
+
+
 def _parts():
     """Fejléc, bal sáv és két kártya, mindegyik a maga színével."""
     out = []
@@ -33,7 +38,7 @@ def sand(request, app):
         one = homokfuvas.RajzoltHomok(_parts(), QSize(600, 400))
     else:
         try:
-            one = homokfuvas.Homok(_parts(), QSize(600, 400), 1.0, request.param)
+            one = OpenGLHomok(_parts(), QSize(600, 400), 1.0, request.param)
         except Exception as error:  # noqa: BLE001
             pytest.skip(f"nincs videokártya: {error}")
     yield one
@@ -90,7 +95,7 @@ def test_kozben_atrendezodo_kartyak(sand):
 
 def test_a_little_szeme_egy_keppont(app):
     try:
-        one = homokfuvas.Homok(_parts(), QSize(600, 400), 1.0, "little")
+        one = OpenGLHomok(_parts(), QSize(600, 400), 1.0, "little")
     except Exception as error:  # noqa: BLE001
         pytest.skip(f"nincs videokártya: {error}")
     assert one.grain == homokfuvas.SIZE["little"] == 1 and one.count > 100000
@@ -109,7 +114,7 @@ def test_a_szemek_vizszintesen_szallnak(app):
     pix = QPixmap(12, 1)
     pix.fill(QColor("#20a040"))
     try:
-        one = homokfuvas.Homok([(QRectF(560, 200, 12, 1), pix)], QSize(600, 400), 1.0, "little")
+        one = OpenGLHomok([(QRectF(560, 200, 12, 1), pix)], QSize(600, 400), 1.0, "little")
     except Exception as error:  # noqa: BLE001
         pytest.skip(f"nincs videokártya: {error}")
     rows, places, paces = set(), set(), []
@@ -134,7 +139,7 @@ def test_minden_szem_beepulhet(app, drawn):
         if drawn:
             return homokfuvas.RajzoltHomok(_parts(), QSize(600, 400), settle=settle)
         try:
-            return homokfuvas.Homok(_parts(), QSize(600, 400), 1.0, "little", False, settle)
+            return OpenGLHomok(_parts(), QSize(600, 400), 1.0, "little", False, settle)
         except Exception as error:  # noqa: BLE001
             pytest.skip(f"nincs videokártya: {error}")
     usual, settled = make(False), make(True)
@@ -153,7 +158,7 @@ def test_minden_szem_beepulhet(app, drawn):
 def test_a_szelfatylak_valaszthatok(app):
     def make(wind):
         try:
-            return homokfuvas.Homok(_parts(), QSize(600, 400), 1.0, "little", wind)
+            return OpenGLHomok(_parts(), QSize(600, 400), 1.0, "little", wind)
         except Exception as error:  # noqa: BLE001
             pytest.skip(f"nincs videokártya: {error}")
     plain, windy = make(False), make(True)

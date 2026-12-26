@@ -3,17 +3,19 @@ csatolás helyi mappaként (rclone).
 
 A szervert az rclone csatolja (FUSE) a DATA_DIR/ftp/<név> mappába, így a Kapocs fájlkezelője és a
 kétpaneles FTP-nézet ugyanúgy kezeli, mint egy helyi mappát. Kell hozzá az rclone és a fuse3
-(Arch és Ubuntu: rclone, fuse3) – nélkülük minden más működik.
+(Arch: rclone, fuse3) – nélkülük minden más működik.
 
 A jelszót a KWallet tárolja. A régi mentéseket csatlakozáskor költöztetjük át.
 """
 import base64
 import errno
 import hashlib
+import http.client
 import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import uuid
 
@@ -253,12 +255,82 @@ def check_args(server: dict) -> list:
             "--contimeout", ct, "--timeout", "20s", "--low-level-retries", "1", "--retries", "1"]
 
 
-def mount_args(server: dict, mp: str) -> list:
+# ---------------------------------------------------------------- a feltöltés állása
+def upload_socket(mp: str) -> str:
+    """Ezen a helyi, csak a felhasználó által olvasható csatornán mondja meg a csatolás, mi vár még feltöltésre."""
+    folder = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or DATA_DIR, "kapocs-rclone")
+    return os.path.join(folder, hashlib.sha1(os.path.normpath(mp).encode()).hexdigest()[:16] + ".sock")
+
+
+def _open_channel(mp: str) -> str:
+    """Előkészíti a csatornát a csatoláshoz; üres, ha ez az rclone még nem tudja (akkor a csatolás nélküle megy)."""
+    path = upload_socket(mp)
+    if len(os.fsencode(path)) > 100:                          # a rendszer ennél hosszabbat nem enged
+        return ""
+    try:
+        r = subprocess.run([rclone_path() or "rclone", "rc", "--loopback", "rc/list"], capture_output=True, text=True,
+                           timeout=10)
+        if r.returncode != 0 or '"vfs/queue"' not in (r.stdout or ""):
+            return ""
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        os.chmod(os.path.dirname(path), 0o700)
+        if os.path.lexists(path):                             # összeomlás után ott marad, és nem engedne csatolni
+            os.remove(path)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return path
+
+
+class _Channel(http.client.HTTPConnection):
+    def __init__(self, path):
+        super().__init__("localhost", timeout=3)
+        self.path = path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(self.path)
+
+
+def _ask(path: str, what: str) -> dict:
+    line = _Channel(path)
+    try:
+        line.request("POST", "/" + what, body="{}", headers={"Content-Type": "application/json"})
+        answer = json.loads(line.getresponse().read())
+        return answer if isinstance(answer, dict) else {}
+    finally:
+        line.close()
+
+
+def pending_uploads(mp: str):
+    """([{id, name, size, done, uploading, tries}], utolsó hiba): a szerverre még fel nem ért fájlok; None, ha nem tudni."""
+    path = upload_socket(mp)
+    try:
+        queue = _ask(path, "vfs/queue").get("queue")
+        if queue is None:
+            return None
+        stats = _ask(path, "core/stats") if queue else {}
+        # a szerverről épp olvasott fájl is itt van, de az nem az átmeneti tárból (helyi mappából) megy
+        moved = {t.get("name"): int(t.get("bytes") or 0) for t in stats.get("transferring") or ()
+                 if str(t.get("srcFs", ":local")).startswith(":local")}
+        out = []
+        for one in queue:
+            size, on = max(0, int(one.get("size") or 0)), bool(one.get("uploading"))
+            out.append(dict(id=one.get("id"), name=str(one.get("name", "")), size=size, uploading=on,
+                            done=min(size, moved.get(one.get("name"), 0)) if on else 0, tries=int(one.get("tries") or 0)))
+        return out, str(stats.get("lastError") or "")
+    except (OSError, ValueError, TypeError, http.client.HTTPException):
+        return None
+
+
+def mount_args(server: dict, mp: str, channel: str = "") -> list:
     args = [rclone_path() or "rclone", "mount", remote_spec(server), mp, "--daemon",
             "--vfs-cache-mode", "writes", "--dir-cache-time", "20s", "--volname", server["name"],
             "--contimeout", "10s", "--timeout", "60s"]
     if server["proto"] in ("ftp", "ftps"):
         args.append("--no-modtime")               # az FTP-szerverek egy része nem tudja beállítani
+    if channel:
+        args += ["--rc", "--rc-no-auth", "--rc-addr", "unix://" + channel]
     return args
 
 
@@ -342,6 +414,18 @@ def error_text(stderr: str) -> str:
     return "Nem sikerült kapcsolódni: " + (lines[-1][:300] if lines else "ismeretlen hiba")
 
 
+_typed = {}                                    # {(szerver, a jelszó lenyomata): a jelszó rclone-alakja}
+
+
+def _same_secret(server, password):
+    """A beírt jelszó rclone-alakja. Az obscure minden hívásnál mást ad, az rclone viszont ebből képzi az átmeneti tár
+    mappájának nevét: más alakkal a félbeszakadt feltöltést újracsatlakozáskor nem találná meg."""
+    key = server["id"], hashlib.sha256(password.encode()).hexdigest()
+    if key not in _typed:
+        _typed[key] = obscure(password)
+    return _typed[key]
+
+
 def _env(server, secret):
     env = dict(os.environ)
     env.update(rclone_env(server, secret))
@@ -360,7 +444,7 @@ def mount(server: dict, password: str = None, root: str = None) -> str:
     if err:
         return err
     try:
-        secret = obscure(password) if password else None
+        secret = _same_secret(server, password) if password else None
         if not secret and server.get("secret", "").startswith("kwallet:"):
             from .biztonsag import wallet_entry
             if server["secret"] != "kwallet:" + wallet_id(server):
@@ -387,8 +471,11 @@ def mount(server: dict, password: str = None, root: str = None) -> str:
     except OSError as e:
         return f"Nem tudom létrehozni a csatolási mappát: {e}"
     try:
-        r = subprocess.run(mount_args(server, mp), env=env, capture_output=True, text=True,
+        channel = _open_channel(mp)
+        r = subprocess.run(mount_args(server, mp, channel), env=env, capture_output=True, text=True,
                            timeout=FTP_TIMEOUT + 40)
+        if r.returncode != 0 and channel and channel in (r.stderr or ""):       # a csatorna miatt ne maradjon el
+            r = subprocess.run(mount_args(server, mp), env=env, capture_output=True, text=True, timeout=FTP_TIMEOUT + 40)
     except subprocess.TimeoutExpired:
         return "A csatolás túl sokáig tartott. Próbáld újra."
     except OSError as e:
@@ -416,10 +503,14 @@ def unmount(server: dict, root: str = None) -> str:
                     "Zárd be, és próbáld újra.")
         return r.stderr.strip() or "Nem sikerült bontani a kapcsolatot."
     try:
+        os.remove(upload_socket(mp))
+    except OSError:
+        pass
+    try:
         os.rmdir(mp)                              # csak ha üres: ne maradjanak üres mappák
     except OSError:
         pass
     return ""
 
 
-__all__ = [n for n in list(globals()) if not n.startswith("_") and n not in ("json", "os", "re", "shutil", "subprocess", "uuid", "DATA_DIR")]
+__all__ = [n for n in list(globals()) if not n.startswith("_") and n not in ("json", "os", "re", "shutil", "socket", "http", "subprocess", "uuid", "DATA_DIR")]

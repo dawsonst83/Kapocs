@@ -16,6 +16,17 @@ LINGER = .9                                    # a megtelt sáv ennyi másodperc
 ENGINE_SUFFIXES = (".download", ".crdownload")
 
 
+def disk_names(path) -> tuple:
+    """Ezeken a neveken lehet a lemezen: a félkész letöltésen a böngészőmotor végződése is rajta lehet."""
+    return (path, *(path + x for x in ENGINE_SUFFIXES)) if path.endswith(".part") else (path,)
+
+
+def item_name(path) -> str:
+    """A lemezen látott névből a letöltés saját neve: a böngészőmotor végződése nélkül."""
+    base, suffix = os.path.splitext(path)
+    return base if suffix in ENGINE_SUFFIXES and base.endswith(".part") else path
+
+
 class _Load:
     def __init__(self, want):
         self.want, self.now, self.ended = want, 0.0, None
@@ -106,7 +117,7 @@ class CaptionFill(QObject):
             if not view.isVisible():
                 continue
             shown = os.path.normpath(page.current())
-            names = [name for path in paths if os.path.dirname(path) == shown for name in self._names(path)]
+            names = [name for path in paths if os.path.dirname(path) == shown for name in disk_names(path)]
             for name in names:
                 index = page.model.index(name)
                 if index.isValid():
@@ -115,18 +126,8 @@ class CaptionFill(QObject):
                         rect.setLeft(0)
                     view.viewport().update(rect)
 
-    @staticmethod
-    def _names(path):
-        """Ezeken a neveken lehet a lemezen: a félkész letöltésen a böngészőmotor végződése is rajta lehet."""
-        return (path, *(path + x for x in ENGINE_SUFFIXES)) if path.endswith(".part") else (path,)
-
     def _load(self, path):
-        load = self.loads.get(path)
-        if load is None:
-            base, suffix = os.path.splitext(path)
-            if suffix in ENGINE_SUFFIXES and base.endswith(".part"):
-                load = self.loads.get(base)
-        return load
+        return self.loads.get(path) or self.loads.get(item_name(path))
 
     # --- rajz
     def state(self, index):

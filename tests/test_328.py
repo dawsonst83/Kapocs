@@ -189,10 +189,9 @@ def test_masolas_es_tores_uvegenek_atlatszosaga(shared_ctrl, app):
         shared_ctrl.show_settings("glass")
         form = shared_ctrl.window.settings_form
         app.processEvents()
-        before = form.ink_sample.pixmap().toImage()
+        assert not hasattr(form, "ink_sample")                   # a „minta.mp4” kép kikerült
         form.pane_clear.setValue(100)
-        assert form.ink_sample.pixmap().toImage() != before
-        assert uveglap.pane_clear() == 0                         # a Mentésig csak a minta változik
+        assert uveglap.pane_clear() == 0                         # a Mentésig nem változik
         form.copy_try.click()
         assert uveglap.pane_clear() == 100                       # a kipróbáláskor már látszik
         assert shared_ctrl.window.files_page.transfer.grab().toImage().pixelColor(2, 2).alpha() < 60

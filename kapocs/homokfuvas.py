@@ -236,6 +236,8 @@ def _breeze():
 class Homok:
     """A videokártyával rajzolt homok. image(k): a kész kép (0 ≤ k < 1), átlátszó háttérrel."""
 
+    require_hardware = True  # A programban a szoftveres OpenGL helyett a RajzoltHomok gyorsabb.
+
     def __init__(self, parts, size, dpr=1.0, grain="little", wind=False, settle=False):
         self.settle = settle
         self.context = self.surface = None
@@ -284,17 +286,16 @@ class Homok:
             if self.gl is None:
                 raise RuntimeError("nincs OpenGL 2.1")
             self.renderer = str(self.gl.glGetString(0x1F01))
-            if any(name in self.renderer.lower() for name in ("llvmpipe", "softpipe", "swrast", "software")):
+            if self.require_hardware and any(name in self.renderer.lower() for name in ("llvmpipe", "softpipe", "swrast", "software")):
                 raise RuntimeError("csak processzorral számolt OpenGL van")
             self._load()
         finally:
             self.context.doneCurrent()
 
-    def _load(self):
-        from PyQt6.QtOpenGL import QOpenGLFramebufferObject, QOpenGLShader, QOpenGLShaderProgram
-        for name, (vertex, fragment) in (("body", BODY), ("grain", GRAIN), ("wind", WIND), ("copy", COPY)):
-            if self.wind is None and name in ("wind", "copy"):
-                continue
+    def _compile(self, sources):
+        """sources: (név, (csúcsok, képpontok programja)) párok."""
+        from PyQt6.QtOpenGL import QOpenGLShader, QOpenGLShaderProgram
+        for name, (vertex, fragment) in sources:
             program = QOpenGLShaderProgram()
             if not (program.addShaderFromSourceCode(QOpenGLShader.ShaderTypeBit.Vertex, vertex)
                     and program.addShaderFromSourceCode(QOpenGLShader.ShaderTypeBit.Fragment, fragment)):
@@ -303,6 +304,11 @@ class Homok:
             if not program.link():
                 raise RuntimeError(program.log())
             self.programs[name] = program
+
+    def _load(self):
+        from PyQt6.QtOpenGL import QOpenGLFramebufferObject
+        sources = (("body", BODY), ("grain", GRAIN), ("wind", WIND), ("copy", COPY))
+        self._compile(sources[:2] if self.wind is None else sources)
         self.frame = QOpenGLFramebufferObject(self.size)
         if not self.frame.isValid():
             raise RuntimeError("nem fér el a kép")

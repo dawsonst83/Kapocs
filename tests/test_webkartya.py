@@ -232,3 +232,33 @@ def test_letoltes_elott_kerdez(app):
     finally:
         card.shutdown()
         sip.delete(card)
+
+
+def test_letoltes_kozben_bezart_kartya(app):
+    """Bezáráskor a nyitott kérdés és a hozzá csatlakozott kérés is megszakad."""
+    from types import SimpleNamespace
+    from PyQt6 import sip
+    from PyQt6.QtCore import QTimer, QUrl
+    from kapocs.kezdolap_web import WebCard, new_webcard
+
+    url = QUrl("https://pelda.hu/a.zip")
+    page = SimpleNamespace(url=lambda: url, title=lambda: "")
+    request = SimpleNamespace(page=lambda: page, url=lambda: url, suggestedFileName=lambda: "a.zip",
+                              downloadFileName=lambda: "a.zip", mimeType=lambda: "")
+    card = WebCard(new_webcard("http://localhost:9"))
+    pending = []
+    timeout = QTimer(card)
+    timeout.setSingleShot(True)
+    timeout.timeout.connect(lambda: card.download_box.reject())
+    try:
+        timeout.start(3000)
+        QTimer.singleShot(0, lambda: pending.append(card._may_download(request)))
+        QTimer.singleShot(50, card.shutdown)
+        assert not card._may_download(request)
+        assert timeout.isActive() and pending == [False]
+        assert card.closing and card.download_box is None
+        assert not card._may_download(request)
+    finally:
+        timeout.stop()
+        card.shutdown()
+        sip.delete(card)
