@@ -73,8 +73,11 @@ def load(settings) -> dict:
 class Lebego(QWidget):
     """Egy kis, keret nélküli ablak a képernyő adott pontján."""
 
-    def __init__(self, screen, side, level, floater, host=None):
-        flags = Qt.WindowType.Widget if host is not None else Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool | Qt.WindowType.WindowDoesNotAcceptFocus
+    def __init__(self, screen, side, level, floater, host=None, keys=False):
+        """keys: írni is lehet bele (jegyzetek.py)."""
+        flags = Qt.WindowType.Widget if host is not None else Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool
+        if host is None and not keys:
+            flags |= Qt.WindowType.WindowDoesNotAcceptFocus
         if level != DESKTOP and host is None:
             flags |= Qt.WindowType.WindowStaysOnTopHint
         super().__init__(host, flags)

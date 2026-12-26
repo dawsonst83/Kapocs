@@ -61,9 +61,9 @@ extern "C" bool kapocs_cover_screen(QWindow *window)
     return true;
 }
 
-// Kis mérők: kis ablak a képernyő (x, y) pontján. level: 0 az ablakok mögött, 1 az ablakok fölött, 2 a teljes
-// képernyősek fölött is. A már látható ablaknál csak a helyét módosítja.
-extern "C" bool kapocs_float_window(QWindow *window, int x, int y, int width, int height, int level)
+// Kis ablak a képernyő (x, y) pontján. level: 0 az ablakok mögött, 1 az ablakok fölött, 2 a teljes képernyősek
+// fölött is. keys: kattintásra a billentyűket is megkapja. A már látható ablaknál csak a helyét és a méretét módosítja.
+static bool floatWindow(QWindow *window, int x, int y, int width, int height, int level, bool keys)
 {
     if (!window) {
         return false;
@@ -75,16 +75,28 @@ extern "C" bool kapocs_float_window(QWindow *window, int x, int y, int width, in
     }
     using Layer = LayerShellQt::Window;
     if (!window->isVisible()) {
-        surface->setScope(QStringLiteral("kapocs-meter"));
+        surface->setScope(keys ? QStringLiteral("kapocs-note") : QStringLiteral("kapocs-meter"));
         surface->setLayer(level == 0 ? Layer::LayerBottom : level == 1 ? Layer::LayerTop : Layer::LayerOverlay);
         Layer::Anchors anchors(Layer::AnchorTop);
         anchors |= Layer::AnchorLeft;
         surface->setAnchors(anchors);
-        surface->setDesiredSize(QSize(width, height));
         surface->setExclusiveZone(-1);
-        surface->setKeyboardInteractivity(Layer::KeyboardInteractivityNone);
+        surface->setKeyboardInteractivity(keys ? Layer::KeyboardInteractivityOnDemand : Layer::KeyboardInteractivityNone);
         surface->setActivateOnShow(false);
     }
+    surface->setDesiredSize(QSize(width, height));
     surface->setMargins(QMargins(x, y, 0, 0));
     return true;
+}
+
+// Kis mérők és a Kapocs polc: billentyűzet nélkül.
+extern "C" bool kapocs_float_window(QWindow *window, int x, int y, int width, int height, int level)
+{
+    return floatWindow(window, x, y, width, height, level, false);
+}
+
+// Lebegő jegyzetek: írni is lehet beléjük.
+extern "C" bool kapocs_float_note(QWindow *window, int x, int y, int width, int height, int level)
+{
+    return floatWindow(window, x, y, width, height, level, true);
 }

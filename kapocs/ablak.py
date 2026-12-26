@@ -534,6 +534,24 @@ class MainWindow(QMainWindow):
                                   "vagy két meghajtó", parent=side)
         col.addWidget(self.ftp_btn)
 
+        # Kapocs polc: ideiglenes fájlgyűjtő a képernyő szélén (polc.py); nincs saját oldala
+        self.shelf_btn = SideButton(mac_tile_icon("package", "#0E9AA7"),
+                                    "Kapocs polc – fájlok gyűjtése több mappából  (Ctrl+Alt+Shift+P)",
+                                    on_drop=lambda paths: ctrl.shelf.add(paths, show=True), parent=side)
+        self.shelf_btn.setCheckable(False)
+        self.shelf_btn.clicked.connect(lambda: ctrl.shelf.toggle())
+        self.shelf_btn.setVisible(ctrl.opt("shelf", True))
+        col.addWidget(self.shelf_btn)
+
+        # Lebegő jegyzetek az asztalon (jegyzetek.py); ennek sincs saját oldala, a gomb menüt nyit
+        self.notes_btn = SideButton(mac_tile_icon("notebook-pen", "#D97706"),
+                                    "Jegyzetek – lebegő jegyzetek, tennivalók, bevásárlólista  (új: Ctrl+Alt+Shift+N)",
+                                    on_drop=lambda paths: ctrl.notes.new(paths=paths), parent=side)
+        self.notes_btn.setCheckable(False)
+        self.notes_btn.clicked.connect(lambda: ctrl.notes.popup(self.notes_btn))
+        self.notes_btn.setVisible(ctrl.opt("notes", True))
+        col.addWidget(self.notes_btn)
+
         # Meghajtók: egy gomb az összesnek; a külön, betűs ikonok a Beállítások → Meghajtók fülön kapcsolhatók be
         self.files_page = FilesPage(ctrl)
         self.files_index = self.stack.addWidget(self.files_page)
@@ -599,7 +617,8 @@ class MainWindow(QMainWindow):
             self.chat_order.add(svc.button, svc.key)
         self.chat_order.add(self.viber_btn, "viber")
         self.tool_order = self._side_order(col, "tools")
-        for key, button in (("send", self.send_btn), ("downloads", self.downloads_btn), ("ftp", self.ftp_btn)):
+        for key, button in (("send", self.send_btn), ("downloads", self.downloads_btn), ("ftp", self.ftp_btn),
+                            ("shelf", self.shelf_btn), ("notes", self.notes_btn)):
             self.tool_order.add(button, key)
         self.place_order = self._side_order(self.drive_col, "places")
         for key, button in (("drives", self.drives_btn), ("phone", self.phone_btn), ("programs", self.programs_btn), ("clean", self.clean_btn)):
@@ -731,6 +750,8 @@ class MainWindow(QMainWindow):
         sc(["Ctrl+Shift+F"], ctrl.show_remote_receive)
         sc(["Ctrl+Shift+L"], lambda: ctrl.show_window(self.nearby_index))
         sc(["Ctrl+Shift+D"], lambda: ctrl.show_window(self.downloads_index))
+        sc(["Ctrl+Alt+Shift+P"], lambda: ctrl.shelf.toggle())
+        sc(["Ctrl+Alt+Shift+N"], lambda: ctrl.notes.new())
         for i in range(n):
             sc([f"Ctrl+{i + 1}"], lambda i=i: self.select(i))
 
@@ -982,6 +1003,12 @@ class MainWindow(QMainWindow):
         self.send_btn.setVisible(want_remote or want_nearby)
         self.send_btn.setAcceptDrops(want_remote)
         self.downloads_btn.setVisible(want_dl)
+        self.shelf_btn.setVisible(self.ctrl.opt("shelf", True))
+        if getattr(self.ctrl, "shelf", None) is not None:
+            self.ctrl.shelf.apply()
+        self.notes_btn.setVisible(self.ctrl.opt("notes", True))
+        if getattr(self.ctrl, "notes", None) is not None:
+            self.ctrl.notes.apply()
         self.viber_btn.setVisible(self.ctrl.opt("viber", False))
         if self.built("vacuum_page") is not None:
             self.vacuum_page.setVisible(self.ctrl.opt("show_vacuum", True))

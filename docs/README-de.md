@@ -1,4 +1,4 @@
-# Kapocs 3.4.14
+# Kapocs 3.4.15
 
 [Magyar](../README.md) · [English](README-en.md) · [Deutsch](README-de.md)
 
@@ -21,6 +21,18 @@ Nach einem Neustart oder Update versucht Kapocs, laufende HTTP-Downloads fortzus
 Webkarten haben hellbraune Tabs. Der aktive Tab ist karamellbraun und dunkel umrandet. Aktive externe Programme sind türkis markiert. Mit **×** blendest du eine Webkarte aus. Unter **Bearbeiten → Ausgeblendete Karten** kannst du sie wieder einblenden.
 
 ![Oben ist Google aktiv, unten Firefox](kapocs-fulek.png)
+
+## Ablage, Medienwerkzeuge, Suche und Notizen
+
+Die **Kapocs-Ablage** sammelt Dateien vorübergehend am Bildschirmrand. Ziehe Dateien aus mehreren Ordnern darauf, auch aus Dolphin, und kopiere, verschiebe, sende oder packe sie dann gemeinsam. Die Ablage merkt sich nur die Elemente; die Originale bleiben an ihrem Ort. Tastenkürzel: **Ctrl+Alt+Shift+P**.
+
+Die **Medienwerkzeuge** stehen im Kontextmenü des Dateimanagers: Video komprimieren, Ton extrahieren, GIF erstellen, Videos zusammenfügen, Bilder verkleinern und umwandeln, PDF aus Bildern erstellen, Metadaten entfernen. Es entsteht immer eine neue Datei. Die Videowerkzeuge benötigen das Paket `ffmpeg`.
+
+Die **Schnellsuche** (**Ctrl+Alt+Shift+K**) findet Dateien, Ordner, Programme, Lesezeichen, Downloads, Notizen und Einstellungen, führt Befehle aus und rechnet. Dateien werden nur an den unter **Einstellungen → Extras** erlaubten Orten gesucht, ohne gespeicherten Index. Mit dem Paket `fd` ist sie schneller, funktioniert aber auch ohne.
+
+**Schwebende Notizen** sind durchscheinende Karten auf dem Desktop oder über den Fenstern: Text, Aufgaben, Einkaufsliste. Sie können eine Erinnerung und angehängte Dateien haben und lassen sich per QR-Code ohne zusätzliche App aufs Telefon übertragen. Tastenkürzel: **Ctrl+Alt+Shift+N**.
+
+Für systemweite Tastenkürzel gibt es diese Befehle: `kapocs --polc`, `kapocs --kereses`, `kapocs --jegyzet`.
 
 ## Funktionen
 

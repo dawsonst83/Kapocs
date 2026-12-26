@@ -1,4 +1,4 @@
-# Kapocs 3.4.14
+# Kapocs 3.4.15
 
 [Magyar](README.md) · [English](docs/README-en.md) · [Deutsch](docs/README-de.md)
 
@@ -45,6 +45,18 @@ Az aktív ablak fülét türkiz csík jelöli. Tartsd az egeret egy fülön az e
 A **Ctrl+Alt+Shift+M** billentyűkkel nevet adhatsz a kártyák elrendezésének, majd később visszatöltheted. A munkaterület tartalmazza a webkártyák osztási arányait és a programablakok szélességét is. A mentés a meglévő kártyákra vonatkozik. A **Beállítások → Extrák** lapon kapcsolhatod be a munkaterületeket, ha korábban kikapcsoltad őket.
 
 Az üveg letöltéskártyákon a zöld jelzi a folyamatban lévő letöltést, a narancs a szünetet és a várakozást, a piros a hibát. A kész és visszaosztott fájlok áttetsző kártyát és zöld pipát kapnak.
+
+## Polc, médiaeszközök, kereső és jegyzetek
+
+A **Kapocs polc** ideiglenes fájlgyűjtő a képernyő szélén. Húzz rá fájlokat több mappából, akár a Dolphinból is, majd másold, helyezd át, küldd el vagy csomagold be őket együtt. A polc csak megjegyzi az elemeket, az eredetik a helyükön maradnak. Gyorsbillentyű: **Ctrl+Alt+Shift+P**.
+
+A **Médiaeszközök** a fájlkezelő jobb gombos menüjében vannak: videó tömörítése, hang kinyerése, GIF készítése, videók összefűzése, képek átméretezése és átalakítása, PDF készítése képekből, metaadatok eltávolítása. Mindig új fájl készül. A videós eszközökhöz az `ffmpeg` csomag kell.
+
+A **Gyorskereső** (**Ctrl+Alt+Shift+K**) fájlokat, mappákat, programokat, könyvjelzőket, letöltéseket, jegyzeteket és beállításokat keres, parancsokat futtat és számol. A fájlokat csak a **Beállítások → Extrák** lapon engedélyezett helyeken keresi, tárolt lista nélkül. Az `fd` csomaggal gyorsabb, de nélküle is működik.
+
+A **lebegő jegyzetek** áttetsző kártyák az asztalon vagy az ablakok fölött: szöveg, tennivalók, bevásárlólista. Emlékeztető és csatolt fájl is lehet rajtuk, és QR-kóddal külön alkalmazás nélkül átvihetők a telefonra. Gyorsbillentyű: **Ctrl+Alt+Shift+N**.
+
+Rendszerszintű gyorsbillentyűhöz ezek a parancsok használhatók: `kapocs --polc`, `kapocs --kereses`, `kapocs --jegyzet`.
 
 ## Extrák és gyorsbillentyűk
 

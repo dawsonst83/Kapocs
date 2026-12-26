@@ -1,4 +1,4 @@
-# Kapocs 3.4.14
+# Kapocs 3.4.15
 
 [Magyar](../README.md) · [English](README-en.md) · [Deutsch](README-de.md)
 
@@ -21,6 +21,18 @@ Choose **Home → Edit → ＋ Web card**. The address and name default to `www.
 Web cards have light brown tabs. The active web card has a caramel background and a dark border. An active external app has a turquoise tab. Click **×** to hide a web card. Restore it from **Edit → Hidden cards**.
 
 ![Google and Firefox selected in turn](kapocs-fulek.png)
+
+## Shelf, media tools, search and notes
+
+The **Kapocs shelf** collects files temporarily at the edge of the screen. Drag files onto it from several folders, including from Dolphin, then copy, move, send or pack them together. The shelf only remembers the items; the originals stay where they are. Shortcut: **Ctrl+Alt+Shift+P**.
+
+The **Media tools** are in the file manager's context menu: compress video, extract audio, create GIF, join videos, resize and convert images, create PDF from images, remove metadata. A new file is always created. The video tools need the `ffmpeg` package.
+
+**Quick search** (**Ctrl+Alt+Shift+K**) finds files, folders, programs, bookmarks, downloads, notes and settings, runs commands and calculates. Files are searched only in the places allowed under **Settings → Extras**, without a stored index. It is faster with the `fd` package but works without it.
+
+**Floating notes** are translucent cards on the desktop or above the windows: text, to-dos, shopping list. They can have a reminder and attached files, and a QR code transfers them to a phone without any extra app. Shortcut: **Ctrl+Alt+Shift+N**.
+
+For system-wide shortcuts use these commands: `kapocs --polc`, `kapocs --kereses`, `kapocs --jegyzet`.
 
 ## Features
 

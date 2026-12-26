@@ -241,6 +241,10 @@ class KDEConnect:
         for u in urls:
             self._call(path, iface, "shareUrl", u)
 
+    def share_text(self, did, text):
+        """Szöveg a telefonra; ott a vágólapra kerül."""
+        self._call(f"{BASE}/devices/{did}/share", "org.kde.kdeconnect.device.share", "shareText", text)
+
 
 def battery_level(charge) -> str:
     """Az akku színe: green (50% fölött), amber (16–50%), red (15% és alatta)."""

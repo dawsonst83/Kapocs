@@ -167,13 +167,18 @@ def cover_screen(runtime):
     return cover
 
 
-def float_window(runtime):
+def note_window(runtime):
+    """Mint a float_window, de az ablakba írni is lehet (lebegő jegyzetek)."""
+    return float_window(runtime, "kapocs_float_note")
+
+
+def float_window(runtime, function="kapocs_float_window"):
     """A kis mérők ablakát a képernyő adott pontjára és rétegére teszi; csak Waylanden."""
     from PyQt6.QtGui import QGuiApplication
 
     if not QGuiApplication.platformName().startswith("wayland"):
         return None
-    place = _layer_library(runtime).kapocs_float_window
+    place = getattr(_layer_library(runtime), function)
     place.argtypes = [ctypes.c_void_p] + [ctypes.c_int] * 5
     place.restype = ctypes.c_bool
     return place
@@ -248,9 +253,10 @@ def is_ultrawide(geometry):
 def configure_desktop_presentation(window, handle, area):
     from PyQt6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
     from ..kezdolap_elemek import GlassFrame, home_style
-    from PyQt6.QtCore import QPoint, QRect, QTimer
+    from PyQt6.QtCore import QPoint, QRect, Qt, QTimer
     from PyQt6.QtGui import QRegion
     from ..common import FRAME, GAP, crystal
+    from ..kis_merok import Lebego
     from .programablak import quick_width
 
     page = window.home_page
@@ -399,6 +405,11 @@ def configure_desktop_presentation(window, handle, area):
             window.desktop_input.watch(split)
         if not mask.isEmpty() and split is not None and split.isVisible():      # az osztóvonal is megfogható
             mask = mask.united(QRegion(widget_region(split)))
+        for part in window.findChildren(Lebego, options=Qt.FindChildOption.FindDirectChildrenOnly):
+            if hasattr(window, "desktop_input"):                                # az asztalra tett mérő és jegyzet is kattintható
+                window.desktop_input.watch(part)
+            if not mask.isEmpty() and part.isVisible():
+                mask = mask.united(QRegion(widget_region(part)))
         sync_sidebar_overlay()
         if current_mask != mask:
             current_mask = mask

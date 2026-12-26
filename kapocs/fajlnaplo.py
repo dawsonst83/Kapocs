@@ -33,6 +33,7 @@ class Traces:
     """A használat és a korábbi nevek; a két panel közös."""
     def __init__(self, light, store=STORE):
         self.light, self.store = light, store
+        self.followers = []                                  # hívás minden átnevezéskor: f([(régi út, új út)])
         self.heats, self.names = {}, {}                      # lenyomat → [súly, idő]; mostani útvonal → [régi név, idő]
         try:
             with open(store, encoding="utf-8") as f:
@@ -100,6 +101,8 @@ class Traces:
         """pairs: [(régi út, új út)], egyszerre: két elem nevet is cserélhet."""
         pairs = [(os.path.normpath(old), os.path.normpath(new)) for old, new in pairs]
         pairs = [(old, new) for old, new in pairs if old != new]
+        for follow in self.followers:
+            follow(pairs)
         heats = {old: self.heats.pop(mark(old), None) for old, _new in pairs}
         names = {old: self.names.pop(old, None) for old, _new in pairs}
         now, today, keep = time.time(), date.today(), self.light.on("fStamp")

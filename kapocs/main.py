@@ -199,6 +199,12 @@ class Controller:
         self.comfort = Comfort(self)
         from .extrak import Extras
         self.extras = Extras(self)
+        from .jegyzetek import Jegyzetek
+        from .polc import Polc
+        self.shelf = Polc(self)
+        self.notes = Jegyzetek(self)
+        from .mediaeszkozok import MediaTools
+        self.media = MediaTools(self)
         chat = self.window.remote_page.chat
         chat.unread_changed.connect(lambda _n: self.refresh_counts())
         chat.presence_changed.connect(self.refresh_counts)
@@ -662,6 +668,14 @@ class Controller:
         elif cmd == "send-nearby" and paths:
             self.show_window(self.window.nearby_index)
             self._send_nearby_pick(paths, tries=0)
+        elif cmd == "shelf":
+            self.shelf.command(paths)
+        elif cmd == "note":
+            if not self.locked:
+                self.notes.new(paths=paths)
+        elif cmd == "search":
+            self.show_window()
+            QTimer.singleShot(0, lambda: self.extras.in_dialog or self.extras.run("search"))
         elif cmd in ("screenshot", "screenshot-region"):
             self.screenshot_to_phone(cmd == "screenshot-region")
         elif cmd == "torrent" and paths:
@@ -930,7 +944,9 @@ class Controller:
         return preview.unsaved() if preview is not None else ""
 
     def _file_ops_busy(self) -> bool:
-        """Fut vagy sorban áll-e másolás a fájlkezelőben vagy az FTP / NAS oldalon."""
+        """Fut vagy sorban áll-e másolás a fájlkezelőben vagy az FTP / NAS oldalon, vagy dolgozik-e a médiaeszköztár."""
+        if self.media.busy:
+            return True
         return any(page.ops.busy or page.ops.queued for page in (self.window.files_page, built_page(self.window, "ftp_page")) if page is not None)
 
     # --- világos / sötét mód
@@ -999,6 +1015,11 @@ class Controller:
         self.locked = True
         if hasattr(self, "comfort"):
             self.comfort.clear()
+        if hasattr(self, "shelf"):
+            self.shelf.apply()                 # a fájlnevek zárolás alatt ne látszódjanak
+            self.media.hide_all()
+            self.notes.store()
+            self.notes.apply()
         if hasattr(self, "extras"):
             self.extras.unshield()
             if self.extras.in_dialog:
@@ -1017,6 +1038,8 @@ class Controller:
         self.idle.last = time.monotonic()
         self.locked = False
         self.window.set_locked(False)
+        self.shelf.apply()
+        self.notes.apply()
         comfort = getattr(self, "comfort", None)
         if getattr(comfort, "after_unlock", None):
             comfort.resume(comfort.after_unlock)
@@ -1269,6 +1292,9 @@ class Controller:
         self.closing = True
         self.saver.shutdown()
         self.window.home_page.minis.shutdown()
+        self.shelf.shutdown()
+        self.notes.shutdown()
+        self.media.shutdown()
         self.comfort.timer.stop()
         self.comfort.clear()
         QApplication.clipboard().dataChanged.disconnect(self.comfort.capture)
@@ -1318,7 +1344,17 @@ def parse_command(data: bytes):
 
 def command_from_argv(argv):
     """--send-nearby / --send-remote fájlokkal (a Dolphin jobb klikkes menüjéből);
-    --kepernyokep / --kepernyokep-terulet: képernyőkép a telefonra (gyorsbillentyűhöz)."""
+    --kepernyokep / --kepernyokep-terulet: képernyőkép a telefonra (gyorsbillentyűhöz);
+    --polc: a Kapocs polc nyitása vagy zárása, fájlokkal együtt azok a polcra kerülnek; --kereses: a kereső;
+    --jegyzet: új lebegő jegyzet, fájlokkal együtt azokhoz kapcsolva."""
+    if "--jegyzet" in argv:
+        paths = [os.path.abspath(a) for a in argv if not a.startswith("--")]
+        return "note", [p for p in paths if os.path.lexists(p)]
+    if "--kereses" in argv:
+        return "search", []
+    if "--polc" in argv:
+        paths = [os.path.abspath(a) for a in argv[argv.index("--polc") + 1:] if not a.startswith("--")]
+        return "shelf", [p for p in paths if os.path.lexists(p)]
     if "--kepernyokep-terulet" in argv:
         return "screenshot-region", []
     if "--kepernyokep" in argv:

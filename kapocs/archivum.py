@@ -54,24 +54,34 @@ def archive_stem(path: str) -> str:
     return name
 
 
+def _free_top(name, taken) -> str:
+    """„kép.jpg” → „kép (1).jpg”, ha a kép.jpg már benne van az archívumban."""
+    base, ext = os.path.splitext(name)
+    number, free = 1, name
+    while free in taken:
+        free = f"{base} ({number}){ext}"
+        number += 1
+    return free
+
+
 def make_archive(paths, target, fmt, progress=None):
     """ZIP vagy TAR.GZ készítése; a mappák a nevükkel együtt kerülnek bele."""
     import zipfile
     import tarfile
-    files = []
-    for p in paths:
-        p = os.path.normpath(p)
-        base = os.path.dirname(p)
+    files, tops = [], set()
+    for p in dict.fromkeys(map(os.path.normpath, paths)):
+        top = _free_top(os.path.basename(p), tops)       # két mappából jött azonos nevek közül egyik se vesszen el
+        tops.add(top)
         if os.path.isdir(p) and not os.path.islink(p):
             for root, dirs, names in os.walk(p):
                 dirs.sort()
-                rel_root = os.path.relpath(root, base)
+                rel_root = os.path.join(top, os.path.relpath(root, p)) if root != p else top
                 files.append((root, rel_root, True))
                 for n in sorted(names):
                     full = os.path.join(root, n)
-                    files.append((full, os.path.relpath(full, base), False))
+                    files.append((full, os.path.join(rel_root, n), False))
         else:
-            files.append((p, os.path.basename(p), False))
+            files.append((p, top, False))
     tmp = target + ".resz"
     try:
         if fmt == "zip":

@@ -12,7 +12,7 @@ def test_profilok():
     with TemporaryDirectory() as folder:
         st = QSettings(folder + "/test.ini", QSettings.Format.IniFormat)
         assert len(extrak.NAMES) == 13
-        assert {k for k in extrak.NAMES if extrak.enabled(st, k)} == {"spaces", "rim", "dynamic", "preview"}
+        assert {k for k in extrak.NAMES if extrak.enabled(st, k)} == {"spaces", "rim", "dynamic", "preview", "search"}
         for key in ("lock/hash", "security/log", "web/pin", "cal/ics"):
             st.setValue(key, "titok")
         for value in range(25):

@@ -41,6 +41,25 @@ def lettered_path(dest, name, folder=False, taken=()):
             return path
 
 
+def distinct_names(paths, dest, move, names=None) -> dict:
+    """A különböző mappákból jött, azonos nevű elemek közül a másodiktól mindegyik új nevet kap. Különben a célban
+    egymást írnák felül, áthelyezéskor pedig az egyik végleg elveszne."""
+    out, wanted = dict(names or {}), {}
+    for path in dict.fromkeys(paths):
+        if move and path not in out and os.path.dirname(path) == os.path.normpath(dest):
+            wanted.setdefault(os.path.basename(path), path)            # ez a helyén marad, a neve foglalt
+    for path in dict.fromkeys(paths):
+        name = out.get(path) or os.path.basename(path)
+        if wanted.setdefault(name, path) == path:
+            continue
+        base, ext = split_name(name, os.path.isdir(path) and not os.path.islink(path))
+        others = {out.get(p) or os.path.basename(p) for p in paths}
+        out[path] = next(new for new in (f"{base}{suffix}{ext}" for suffix in _suffixes())
+                         if new not in wanted and new not in others)
+        wanted[out[path]] = path
+    return out
+
+
 def same_item(a, b) -> bool:
     try:
         return os.path.samestat(os.lstat(a), os.lstat(b))
@@ -147,6 +166,7 @@ def transfer(ops, parent, paths, dest, move, asker=None, names=None) -> bool:
     """Másolás / áthelyezés, ütközésnél kérdéssel. names: {forrás: új név}. False: nem indult el."""
     names = {os.path.normpath(path): name for path, name in (names or {}).items() if name}
     paths = [os.path.normpath(p) for p in paths]
+    names = distinct_names(paths, dest, move, names)
     policy = {}
     if asker is None:                                 # a kérdés annak az oldalnak a közepén, ahonnan indult
         def asker(parent, path, *args):
@@ -212,7 +232,8 @@ class FolderDrop(QObject):
         if kind not in (QEvent.Type.DragEnter, QEvent.Type.DragMove, QEvent.Type.Drop):
             return False
         foreign = event.source() is not self.view
-        if foreign and (self.peers is None or event.source() not in self.peers()):
+        shelf = getattr(event.source(), "is_shelf", False)          # a Kapocs polcáról (polc.py)
+        if foreign and (self.peers is None or not shelf and event.source() not in self.peers()):
             return False                                 # máshonnan jött: a nézet dönt róla
         paths = local_paths_from_mime(event.mimeData())
         spot = event.position().toPoint()
@@ -240,6 +261,8 @@ class FolderDrop(QObject):
                 return True
             event.accept()
             copy = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+            if shelf:                                    # onnan csak a Shift helyez át: az eredeti helye nem látszik
+                copy = not event.modifiers() & Qt.KeyboardModifier.ShiftModifier
             if self.fx is not None:
                 self.fx.leave()
             self.start(paths, folder, not copy)

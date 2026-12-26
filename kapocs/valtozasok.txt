@@ -1,5 +1,38 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.4.15
+Kapocs polc, médiaeszköztár, mindent megtaláló kereső és lebegő jegyzetek
+
+### Kapocs polc
+
+- Ideiglenes fájlgyűjtő a képernyő szélén: több mappából is ráhúzhatsz fájlokat és mappákat, a Dolphinból is. A polc csak megjegyzi őket, az eredetik a helyükön maradnak.
+- A polcról együtt másolhatók, áthelyezhetők, küldhetők és becsomagolhatók, vagy tovább is húzhatók egy másik programba.
+- Megnyitás a kis füllel, a bal sávból vagy a Ctrl+Alt+Shift+P billentyűkkel. A fül helye a jobb gombos menüjében, a polc a Beállítások → Meghajtók lapon állítható.
+
+### Médiaeszközök
+
+- A fájlkezelő és a polc jobb gombos menüjében: videó tömörítése (akár megadott méret alá), hang kinyerése, GIF készítése, videók összefűzése, képek átméretezése és átalakítása, PDF készítése képekből, metaadatok eltávolítása.
+- Indítás előtt látszik a várható méret. Mindig új fájl készül, az eredeti megmarad, és a munka a háttérben is folytatódhat. A videós eszközökhöz az ffmpeg csomag kell.
+
+### Kereső
+
+- A Gyorskereső (Ctrl+Alt+Shift+K, vagy a felső sáv nagyítója) egyszerre keres a fájlok, mappák, programok, könyvjelzők, letöltések, jegyzetek, oldalak és beállítások között. Az ékezet és a nagybetű nem számít.
+- Parancsok is beírhatók: wifi, képernyőkép, számológép, hang, bluetooth. A művelet eredményét rögtön kiírja, például: 1200*27%.
+- A fájlokat csak az engedélyezett helyeken keresi, alapból a saját mappádban. Ez a Beállítások → Extrák lapon módosítható. A rejtett elemek nem jelennek meg.
+
+### Lebegő jegyzetek
+
+- Áttetsző, átméretezhető kártyák az asztalon vagy az ablakok fölött: szöveg, tennivalók és bevásárlólista, kipipálható sorokkal. Minden változás magától mentődik.
+- Emlékeztető állítható be rajtuk, és fájlok, mappák csatolhatók hozzájuk. A csatolt elemet a Kapocsban végzett átnevezés után is megtalálja.
+- Telefonra küldhetők Wi-Fi-n, vagy QR-kóddal, amelyhez elég a telefon kamerája.
+- Új jegyzet a bal sávból vagy a Ctrl+Alt+Shift+N billentyűkkel. A törölt jegyzet 30 napig visszahozható.
+
+### Javítások
+
+- Több mappából, azonos névvel érkező fájlok másoláskor és becsomagoláskor is mind megmaradnak, külön néven.
+- A Dolphinból húzott fájlokat akkor is átveszi, ha a rendszer fájlmegosztó szolgáltatása nem válaszol.
+- Az asztalra tett kis mérő az asztal üres részén is reagál az egérre.
+
 ## 3.4.14
 Görgetés után magától felszabadul az előképek memóriája, és az alvó egér töltöttsége sem tűnik el
 

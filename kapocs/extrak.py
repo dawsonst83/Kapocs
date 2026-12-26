@@ -3,12 +3,12 @@ import json
 import os
 from pathlib import Path
 
-from . import felulet, rejtett
+from . import felulet
 from PyQt6.QtCore import QObject, Qt, QEvent, QVariantAnimation, QEasingCurve, QRectF
 from PyQt6.QtGui import QCursor, QPainter, QColor, QPen, QRadialGradient, QShortcut, QKeySequence
 from PyQt6.QtWidgets import QDialogButtonBox, QTreeView, QGraphicsEffect, QToolButton, QComboBox, QAbstractSpinBox
 from PyQt6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QGroupBox, QHBoxLayout,
-                             QInputDialog, QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton,
+                             QInputDialog, QLabel, QLineEdit, QMessageBox, QPushButton,
                              QTextBrowser, QVBoxLayout, QWidget)
 
 from . import biztonsag as security
@@ -27,7 +27,7 @@ GROUPS = (
         ("vault", "Titkosított fájlszéf", "Jelszavas másolatok, legfeljebb 15 MiB fájlonként. Az eredeti megmarad."),
         ("panic", "Vészlezárás", "Kapocs-jelszó kell. Leállítja a webes elérést, párosításokat, csevegést és fájlküldést."))),
     ("Kényelem", (
-        ("search", "Gyorskereső", "Oldalak, beállítások, letöltések és az aktuális mappa fájljai."),
+        ("search", "Gyorskereső", "Fájlok, mappák, programok, könyvjelzők, letöltések, beállítások és parancsok egy helyen."),
         ("preview", "Fülelőnézet", "Az egér alatt megmutatja a lap kicsinyített képét vagy az ablak adatait."),
         ("spaces", "Munkaterületek", "A kezdőlapi kártyák elrendezése, méretei és láthatósága."),
         ("history", "Időgép", "Az utolsó 20 felületi beállítás mentése. Jelszavak és jogosultságok nélkül."),
@@ -38,7 +38,7 @@ NAMES = {key: title for _, rows in GROUPS for key, title, _ in rows}
 
 
 def enabled(st, key):
-    return st.value("extra/" + key, key in ("spaces", "rim", "dynamic", "preview"), type=bool)
+    return st.value("extra/" + key, key in ("spaces", "rim", "dynamic", "preview", "search"), type=bool)
 
 
 def settings_tab(form, layout):
@@ -68,6 +68,20 @@ def settings_tab(form, layout):
                     check.toggled.connect(button.setEnabled)
                 button.clicked.connect(lambda _, k=key: form.ctrl.extras.run(k))
                 row.addWidget(button)
+    form.notes_check = QCheckBox("Lebegő jegyzetek: szöveg, tennivalók és bevásárlólista az asztalon")
+    form.notes_check.setChecked(form.ctrl.opt("notes", True))
+    group = QGroupBox("Jegyzetek")
+    rows = QVBoxLayout(group)
+    rows.addWidget(form.notes_check)
+    hint = QLabel("A bal sáv Jegyzetek gombjával vagy a Ctrl+Alt+Shift+N billentyűkkel készíthetsz újat. Kikapcsolva a jegyzetek "
+                  "eltűnnek az asztalról, de megmaradnak. Rendszerszintű gyorsbillentyűhöz: kapocs --jegyzet")
+    hint.setWordWrap(True)
+    hint.setStyleSheet("color: palette(placeholder-text);")
+    rows.addWidget(hint)
+    layout.addWidget(group)
+    from .kereso import SearchSettings
+    form.search_settings = SearchSettings(form.ctrl)
+    layout.addWidget(form.search_settings)
     layout.addStretch()
 
 
@@ -76,6 +90,8 @@ def save_options(form):
     for key, check in form.extra_checks.items():
         st.setValue("extra/" + key, check.isChecked())
     form.glass_lab.save()
+    form.search_settings.save()
+    form.ctrl.settings.setValue("opt/notes", form.notes_check.isChecked())
     if enabled(st, "history"):
         data.remember(st, "history")
     form.ctrl.extras.refresh()
@@ -216,6 +232,8 @@ class Extras(QObject):
         for key, shortcut in self.shortcuts.items():
             shortcut.setEnabled(enabled(self.st, key))
         home = self.w.home_page
+        if hasattr(home, "search_btn"):
+            home.search_btn.setVisible(enabled(self.st, "search"))
         eco = enabled(self.st, "eco")
         for part in (home, getattr(home, "minis", None)):          # a gépadatok és a kis mérők üteme
             if hasattr(part, "set_pace"):
@@ -540,66 +558,8 @@ class Extras(QObject):
                 data.write_new(path, contents)
 
     def search(self):
-        w = self.w
-        dialog = QDialog(w)
-        dialog.setWindowTitle("Keresés a Kapocsban")
-        dialog.resize(640, 430)
-        layout = QVBoxLayout(dialog)
-        field = QLineEdit()
-        field.setPlaceholderText("Funkció, beállítás, letöltés vagy fájlnév…")
-        layout.addWidget(field)
-        results = QListWidget()
-        layout.addWidget(results)
-        rows = []
-        for label, key in (("Kezdőlap", "home"), ("Letöltések", "downloads"), ("Telefon", "phone"),
-                           ("Programok", "programs"), ("Fájlküldés", "remote"), ("Takarítás", "clean")):
-            rows.append((label, lambda k=key: w.select(getattr(w, k + "_index"))))
-        def settings(tab):
-            if w.settings_form:
-                w.stack.setCurrentIndex(w.settings_index)
-                w.settings_form.show_tab(tab)
-            else:
-                w.open_settings(tab)
-        for label, tab in (("Általános", "general"), ("Kezdőlap", "home"), ("Üveghatás", "glass"),
-                           ("Biztonság", "security"), ("Meghajtók", "drives"), ("Extrák", "extras"),
-                           ("Üvegeffektek", "effects"),
-                           ("Üzenetküldés", "messaging"), ("Fájlküldés", "send")):
-            rows.append(("Beállítások · " + label, lambda t=tab: settings(t)))
-        for key, label in NAMES.items():
-            direct = key in KEYS and key not in ("search", "panic") and enabled(self.st, key)
-            rows.append((label, (lambda k=key: self.run(k)) if direct else lambda: settings("extras")))
-        for item in self.ctrl.downloads.items:
-            if item.name:
-                rows.append(("Letöltés · " + item.name, lambda i=item: self.show_file(i.path)
-                             if i.state == "done" and i.path else w.select(w.downloads_index)))
-        folder = w.files_page.current() or save_dir()
-        excluded = getattr(getattr(w.files_page, "model", None), "excluded", ())
-        listed = rejtett.names(folder)
-        try:
-            with os.scandir(folder) as entries:
-                for entry in entries:
-                    if os.path.splitext(entry.name)[1].casefold() in excluded and not entry.is_dir():
-                        continue
-                    if not entry.name.startswith(".") and entry.name not in listed:
-                        rows.append(("Fájlok · " + entry.name, lambda p=entry.path: self.show_file(p)))
-                    if len(rows) >= 5000:
-                        break
-        except OSError:
-            pass
-        matches = []
-        def filter_rows(text):
-            terms = text.casefold().split()
-            matches[:] = [(s, fn) for s, fn in rows if all(t in s.casefold() for t in terms)][:100]
-            results.clear()
-            results.addItems([s for s, _ in matches])
-            results.setCurrentRow(0)
-        field.textChanged.connect(filter_rows)
-        field.returnPressed.connect(dialog.accept)
-        results.itemActivated.connect(dialog.accept)
-        filter_rows("")
-        if dialog.exec() and not self.ctrl.locked and results.currentRow() >= 0:
-            matches[results.currentRow()][1]()
-        dialog.deleteLater()
+        from .kereso import open_search
+        open_search(self)
 
     def show_file(self, path):
         if not os.path.exists(path) or not self.w.show_in_files(path):

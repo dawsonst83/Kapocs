@@ -41,7 +41,7 @@ PALETTE += [(f"{tone} {name}", QColor.fromHsl(hue, sat, light).name())
                               ("kék", 212), ("lila", 268), ("rózsa", 330))]
 
 # ---------------------------------------------------------------- mentés / visszatöltés
-_SKIP_KEYS = ("local_profiles/", "extra/", "vpn/", "tailscale/", "geometry", "last", "lock/", "weather/last", "weather/geo/", "files/last/", "files/last_sub/",
+_SKIP_KEYS = ("local_profiles/", "extra/", "vpn/", "tailscale/", "geometry", "last", "lock/", "weather/last", "weather/geo/", "files/last/", "files/last_sub/", "shelf/items",
               "app/last_version", "update/", "history", "web/tabs/",
               # titkok és bizalmi adatok: ne kerüljenek a mentésbe, és idegen mentésből se jöjjenek be
               "security/", "opt/firefox_cookies", "opt/lock_hide", "web/pin", "web/sessions", "coolercontrol/", "ls/trusted", "ls/trusted_ips",
@@ -1009,6 +1009,23 @@ class SettingsDialog(QDialog):
         row.addWidget(self.bin_home)
         v.addLayout(row)
         t.addWidget(box)
+        box = QGroupBox("Kapocs polc")
+        v = QVBoxLayout(box)
+        self.shelf = QCheckBox("Kapocs polc: fájlok gyűjtése több mappából")
+        self.shelf.setChecked(ctrl.opt("shelf", True))
+        v.addWidget(self.shelf)
+        self.shelf_tab = QCheckBox("Kis fül a képernyő szélén, minden ablak fölött")
+        self.shelf_tab.setChecked(ctrl.opt("shelf_tab", True))
+        self.shelf_tab.setEnabled(self.shelf.isChecked())
+        self.shelf.toggled.connect(self.shelf_tab.setEnabled)
+        v.addWidget(self.shelf_tab)
+        shelf_hint = QLabel("A polc csak megjegyzi, hol vannak a fájlok: helyet nem foglal, az eredetik a helyükön maradnak. "
+                            "A bal sávból, a fülről vagy a Ctrl+Alt+Shift+P billentyűkkel nyílik meg. A fül helye a jobb "
+                            "gombos menüjében választható. Rendszerszintű gyorsbillentyűhöz: kapocs --polc")
+        shelf_hint.setWordWrap(True)
+        shelf_hint.setStyleSheet("color: palette(placeholder-text);")
+        v.addWidget(shelf_hint)
+        t.addWidget(box)
         box = QGroupBox("Törlés a fájlkezelőben")
         v = QVBoxLayout(box)
         self.files_trash = QCheckBox("A Del gomb a kukába tegye (kikapcsolva: végleges törlés, rákérdezéssel)")
@@ -1759,6 +1776,8 @@ class SettingsDialog(QDialog):
         st.setValue("opt/drive_icons", self.drive_icons.isChecked())
         st.setValue("opt/hide_drives_btn", self.hide_drives_btn.isChecked())
         st.setValue("opt/files_trash", self.files_trash.isChecked())
+        st.setValue("opt/shelf", self.shelf.isChecked())
+        st.setValue("opt/shelf_tab", self.shelf_tab.isChecked())
         st.setValue("opt/files_thumbs", self.files_thumbs.isChecked())
         st.setValue("opt/gdrive", self.gdrive.isChecked())
         gdrive_reset()

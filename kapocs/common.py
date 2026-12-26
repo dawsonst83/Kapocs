@@ -54,7 +54,7 @@ except ImportError:
 
 APP_ID = "kapocs"
 APP_NAME = "Kapocs"
-APP_VERSION = "3.4.14"
+APP_VERSION = "3.4.15"
 APP_AUTHORS = "Pezo"
 APP_PLATFORM = "CachyOS + KDE Plasma"          # erre a rendszerre készült (Kezdőlap fejléce, Névjegy)
 AUTOSTART_FILE = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
@@ -385,10 +385,18 @@ def unique_path(folder: str, name: str) -> str:
         i += 1
 
 
+KDE_URLS = "application/x-kde4-urilist"
+
+
 def local_paths_from_mime(md):
-    if md is None or not md.hasUrls():
+    """A húzott vagy másolt helyi fájlok. A Dolphin a rendszer portálján át adja őket, és ha az nem válaszol, a
+    szokásos lista üres: olyankor a KDE saját listája kell."""
+    if md is None or not (md.hasUrls() or md.hasFormat(KDE_URLS)):
         return []
-    return [u.toLocalFile() for u in md.urls() if u.isLocalFile()]
+    urls = md.urls()
+    if not urls and md.hasFormat(KDE_URLS):
+        urls = [QUrl.fromEncoded(line) for line in bytes(md.data(KDE_URLS)).split()]
+    return [u.toLocalFile() for u in urls if u.isLocalFile()]
 
 
 # ---------------------------------------------------------------- világos / sötét mód

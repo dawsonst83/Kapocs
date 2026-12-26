@@ -156,7 +156,7 @@ Terminal=false
 Categories=Network;InstantMessaging;Chat;FileTransfer;P2P;
 MimeType=x-scheme-handler/magnet;application/x-bittorrent;
 StartupWMClass=kapocs
-Actions=ablak;asztal;kepernyokep;kepernyokep-terulet;
+Actions=ablak;asztal;kereses;jegyzet;polc;kepernyokep;kepernyokep-terulet;
 
 [Desktop Action ablak]
 Name=Indítás ablakban
@@ -165,6 +165,18 @@ Exec="$BIN" --window
 [Desktop Action asztal]
 Name=Indítás az asztalon
 Exec="$BIN" --desktop=szabad
+
+[Desktop Action kereses]
+Name=Keresés a Kapocsban
+Exec=$BIN --kereses
+
+[Desktop Action jegyzet]
+Name=Új jegyzet
+Exec=$BIN --jegyzet
+
+[Desktop Action polc]
+Name=Kapocs polc
+Exec=$BIN --polc
 
 [Desktop Action kepernyokep]
 Name=Képernyőkép a telefonra
@@ -193,9 +205,19 @@ cat > "$SERVICEMENU" <<EOF
 [Desktop Entry]
 Type=Service
 MimeType=all/all;inode/directory;
-Actions=kozeli;tavoli;
+Actions=polc;jegyzet;kozeli;tavoli;
 X-KDE-Submenu=Küldés Kapoccsal
 Icon=kapocs
+
+[Desktop Action polc]
+Name=Kapocs polcra
+Icon=package-x-generic
+Exec=$BIN --polc %F
+
+[Desktop Action jegyzet]
+Name=Új jegyzet ehhez
+Icon=knotes
+Exec=$BIN --jegyzet %F
 
 [Desktop Action kozeli]
 Name=Közeli eszközre (wifin)…

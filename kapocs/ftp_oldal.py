@@ -58,7 +58,7 @@ class _Drops:
 
     @staticmethod
     def _paths(md):
-        return [u.toLocalFile() for u in md.urls() if u.isLocalFile()] if md.hasUrls() else []
+        return local_paths_from_mime(md)
 
     def dragEnterEvent(self, e):
         if self._paths(e.mimeData()) and e.source() is not self:

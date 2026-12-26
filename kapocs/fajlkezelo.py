@@ -2952,6 +2952,13 @@ class FilesPage(QWidget):
                 m.addAction(lucide_icon("send", "#5D6166"),
                             "Kisebb másolat küldéshez (Full HD JPG, helyadat nélkül)",
                             lambda: self.shrink_images(pics))
+            if getattr(self.ctrl, "media", None) is not None:
+                self.ctrl.media.fill(m, sel)
+            if getattr(self.ctrl, "shelf", None) is not None and self.ctrl.shelf.enabled():
+                m.addAction(lucide_icon("package", "#5D6166"), "Kapocs polcra",
+                            lambda: self.ctrl.shelf.add(sel, show=True))
+            if getattr(self.ctrl, "notes", None) is not None:
+                self.ctrl.notes.fill(m, sel)
             m.addSeparator()
             m.addAction("Másolás\tCtrl+C", lambda: self.copy(False))
             m.addAction("Kivágás\tCtrl+X", lambda: self.copy(True))

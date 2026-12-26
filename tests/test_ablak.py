@@ -434,7 +434,9 @@ def test_bal_sav_huzassal_atrendezheto(shared_ctrl, app, monkeypatch):
     old = st.value(QUICK_ACTIONS_KEY, [], type=list)
     items = [dict(kind="folder", label=n, target="/nincs/" + n) for n in ("Egy", "Kettő", "Három")]
     labels = lambda: [b.order_key["label"] for b in w.quick_order.buttons()]
+    size = w.size()
     try:
+        w.resize(size.width(), 1000)                       # görgetés nélkül elférjen minden ikon: a húzás útja rögzített
         st.setValue(QUICK_ACTIONS_KEY, items)
         w.rebuild_quick_actions()
         w.show()
@@ -463,6 +465,7 @@ def test_bal_sav_huzassal_atrendezheto(shared_ctrl, app, monkeypatch):
         _side_drag(app, w.clean_btn, w.quick_order.buttons()[-1], True)       # a csoportjából nem lép ki
         assert w.place_order.buttons()[-1] is w.clean_btn and labels() == ["Egy", "Kettő", "Három"]
     finally:
+        w.resize(size)
         st.remove("side/order_places")
         st.setValue(QUICK_ACTIONS_KEY, old)
         w.rebuild_quick_actions()
