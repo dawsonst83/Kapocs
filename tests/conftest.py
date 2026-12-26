@@ -63,6 +63,7 @@ def shared_ctrl(app, request):
     st.setValue("opt/show_nearby", False)
     st.setValue("weather/city", "Budapest")
     st.setValue("security/scan_usb", False)             # a próba-meghajtókra ne induljon valódi ClamAV
+    st.setValue("opt/shelf_tab", False)                 # a képernyő nélküli Qt a késve kitett fület tenné aktív ablakká
     from kapocs.main import Controller
     # Sem a tálca, sem a notify-send ne érje el a valódi asztalt.
     guard = pytest.MonkeyPatch()

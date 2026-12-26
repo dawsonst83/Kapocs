@@ -32,6 +32,7 @@ Kapocs polc, médiaeszköztár, mindent megtaláló kereső és lebegő jegyzete
 - Több mappából, azonos névvel érkező fájlok másoláskor és becsomagoláskor is mind megmaradnak, külön néven.
 - A Dolphinból húzott fájlokat akkor is átveszi, ha a rendszer fájlmegosztó szolgáltatása nem válaszol.
 - Az asztalra tett kis mérő az asztal üres részén is reagál az egérre.
+- Lassan válaszoló lejátszónál sem marad kint a szám címe, miután megállítottad.
 
 ## 3.4.14
 Görgetés után magától felszabadul az előképek memóriája, és az alvó egér töltöttsége sem tűnik el

@@ -44,6 +44,7 @@ class PlayerWatcher(QObject):
         self.names = {}                       # D-Bus-név → a program azonosítói (kisbetűvel)
         self.texts = {}                       # D-Bus-név → a lejátszott cím
         self.waiting = set()
+        self.again = set()                    # ami a válaszra várva változott: utána újra meg kell kérdezni
         self.timer = QTimer(self, interval=INTERVAL_MS)
         self.timer.timeout.connect(self.poll)
         self.soon = QTimer(self, singleShot=True, interval=150)       # egy számváltás több jelzés: együtt elég egyszer
@@ -79,19 +80,31 @@ class PlayerWatcher(QObject):
 
     def _ask(self, service, path, interface, method, args, done):
         key = (service, interface, method, *args)
-        if key in self.waiting:                # az előző kérdésre sem válaszolt még
+        if key in self.waiting:                # az előző kérdésre sem válaszolt még; a válasza már elavult lehet
+            self.again.add(key)
             return
         self.waiting.add(key)
+
+        def answered(value):
+            self.waiting.discard(key)
+            done(value)
+            if key in self.again:
+                self.again.discard(key)
+                if self.timer.isActive():
+                    self._ask(service, path, interface, method, args, done)
+
+        self._send(service, path, interface, method, args, answered)
+
+    def _send(self, service, path, interface, method, args, answered):
         message = QDBusMessage.createMethodCall(service, path, interface, method)
         message.setArguments(list(args))
         watcher = QDBusPendingCallWatcher(self.bus.asyncCall(message, TIMEOUT_MS), self)
 
         def finished(*_):
-            self.waiting.discard(key)
             reply = QDBusPendingReply(watcher).reply()
             watcher.deleteLater()
             good = reply.type() == QDBusMessage.MessageType.ReplyMessage and reply.arguments()
-            done(reply.arguments()[0] if good else None)
+            answered(reply.arguments()[0] if good else None)
 
         watcher.finished.connect(finished)
 

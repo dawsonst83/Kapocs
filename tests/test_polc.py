@@ -51,14 +51,17 @@ def shelf(shared_ctrl, app):
     s.settings.setValue("glass/reduced", True)
     from kapocs import felulet
     felulet.load(s.settings)
+    s.settings.setValue("opt/shelf_tab", True)                        # a közös próbaablakban ki van kapcsolva (conftest.py)
+    s.apply()
     yield s
     wait(app, lambda: not s.ops.busy and not s.list.busy)
     s.list.remove(list(s.list.paths))
     s.list.before = []
     s.page.tools.stack.clear()                                        # a másolások visszavonása ne maradjon a menüben
     s.drop_window()
-    for key in ("glass/reduced", polc.SIDE, polc.PLACE, "opt/shelf", "opt/shelf_tab"):
+    for key in ("glass/reduced", polc.SIDE, polc.PLACE, "opt/shelf"):
         s.settings.remove(key)
+    s.settings.setValue("opt/shelf_tab", False)
     felulet.load(s.settings)
     s.apply()
 

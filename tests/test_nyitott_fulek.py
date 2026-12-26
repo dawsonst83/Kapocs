@@ -121,8 +121,8 @@ def test_ablakcimbol_a_tevekenyseg():
 
 
 PLAYER = """
-import sys
-from PyQt6.QtCore import QCoreApplication, QObject, QTimer, pyqtSlot, pyqtClassInfo
+import sys, time
+from PyQt6.QtCore import QCoreApplication, QEventLoop, QObject, pyqtSlot, pyqtClassInfo
 from PyQt6.QtDBus import QDBusConnection, QDBusAbstractAdaptor, QDBusVariant
 from kapocs.desktop.lejatszo import PlayerWatcher
 app = QCoreApplication(sys.argv)
@@ -145,15 +145,23 @@ assert bus.registerObject("/org/mpris/MediaPlayer2", host) and bus.registerServi
 w = PlayerWatcher()
 w.timer.setInterval(100)
 w.set_active(True)
+def until(ready):                              # eseményre vár, nem fix időre: megakadó gépen is ugyanaz az eredmény
+    end = time.monotonic() + 15
+    while not ready() and time.monotonic() < end:
+        app.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 50)
+        time.sleep(.005)
 def step():
     print(repr(w.text_for(["firefox"])), repr(w.text_for(["org.mozilla.firefox"])), repr(w.text_for(["vlc"])))
-def pause(): STATE["status"] = "Paused"
-def leave():
-    STATE["status"] = "Playing"
-    bus.unregisterService("org.mpris.MediaPlayer2.firefox.instance_1_2")
-for ms, work in ((900, step), (1000, pause), (1500, step), (1600, leave), (2100, step), (2200, app.quit)):
-    QTimer.singleShot(ms, work)
-app.exec()
+until(lambda: w.text_for(["org.mozilla.firefox"]))
+step()
+STATE["status"] = "Paused"
+until(lambda: not w.text_for(["firefox"]))
+step()
+STATE["status"] = "Playing"
+until(lambda: w.text_for(["firefox"]))         # újra szól, így a kilépése után a címnek is el kell tűnnie
+bus.unregisterService("org.mpris.MediaPlayer2.firefox.instance_1_2")
+until(lambda: not w.names)
+step()
 """
 
 

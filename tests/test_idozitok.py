@@ -445,8 +445,8 @@ def test_kattinthato_terulet_mozgasra(app):
 
 
 PLAYER = """
-import sys
-from PyQt6.QtCore import QCoreApplication, QObject, QTimer, pyqtSlot, pyqtClassInfo
+import sys, time
+from PyQt6.QtCore import QCoreApplication, QEventLoop, QObject, pyqtSlot, pyqtClassInfo
 from PyQt6.QtDBus import QDBusConnection, QDBusAbstractAdaptor, QDBusMessage, QDBusVariant
 from kapocs.desktop.lejatszo import PlayerWatcher
 app = QCoreApplication(sys.argv)
@@ -467,7 +467,12 @@ bus = QDBusConnection.connectToBus(QDBusConnection.BusType.SessionBus, "lejatszo
 w = PlayerWatcher()
 w.timer.setInterval(600000)                    # csak a jelzések számítanak
 w.set_active(True)
-def say(): print(repr(w.text_for(["vlc"])), flush=True)
+def until(ready):                              # eseményre vár, nem fix időre: megakadó gépen is ugyanaz az eredmény
+    end = time.monotonic() + 20
+    while not ready() and time.monotonic() < end:
+        app.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 50)
+        time.sleep(.005)
+def text(): return w.text_for(["vlc"])
 def start():
     assert bus.registerObject("/org/mpris/MediaPlayer2", host) and bus.registerService("org.mpris.MediaPlayer2.vlc")
 def pause():
@@ -475,9 +480,15 @@ def pause():
     note = QDBusMessage.createSignal("/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Properties", "PropertiesChanged")
     note.setArguments(["org.mpris.MediaPlayer2.Player", {"PlaybackStatus": "Paused"}, []])
     assert bus.send(note)
-for ms, work in ((400, start), (1600, say), (1700, pause), (2900, say), (3000, app.quit)):
-    QTimer.singleShot(ms, work)
-app.exec()
+asked = []
+listed, w._listed = w._listed, lambda names: (asked.append(names), listed(names))
+until(lambda: asked and not w.waiting)         # az első lekérdezéskor még nincs lejátszó: csak a jelzésből tudhatja meg
+start()
+until(lambda: text() == "Dal")
+print(repr(text()), flush=True)
+pause()
+until(lambda: text() == "")
+print(repr(text()), flush=True)
 """
 
 
@@ -490,5 +501,40 @@ def test_lejatszo_jelzesre(tmp_path):
     run = subprocess.run(["dbus-run-session", "--", sys.executable, str(script)], capture_output=True, text=True,
                          timeout=60, env=env)
     assert run.stdout.splitlines() == ["'Dal'", "''"], run.stderr
+
+
+def test_lassu_lejatszo_jelzese_sem_vesz_el(app):
+    """A szünet jelzése akkor jön, amikor a lejátszó az előző kérdésre még nem felelt: utána újra meg kell kérdezni."""
+    from kapocs.desktop.lejatszo import PlayerWatcher
+    player, pending = "org.mpris.MediaPlayer2.vlc", []
+
+    class Bus:
+        isConnected = staticmethod(lambda: True)
+        connect = staticmethod(lambda *_: True)
+
+    class Slow(PlayerWatcher):
+        def _send(self, service, path, interface, method, args, answered):
+            if method == "GetAll":
+                pending.append(answered)
+            else:
+                answered([player] if method == "ListNames" else "vlc")
+
+    def song(status):
+        return {"PlaybackStatus": status, "Metadata": {"xesam:title": "Dal"}}
+    watcher = Slow(bus=Bus())
+    watcher.timer.start(600000)
+    watcher.poll()
+    watcher.poll()                                                             # közben szüneteltették
+    assert len(pending) == 1                                                   # egyszerre csak egy kérdés megy
+    pending.pop()(song("Playing"))
+    assert len(pending) == 1                                                   # az elavult válasz után újra kérdez
+    pending.pop()(song("Paused"))
+    assert watcher.text_for(["vlc"]) == "" and not pending and not watcher.waiting and not watcher.again
+    watcher.poll()
+    watcher.poll()
+    watcher.set_active(False)
+    pending.pop()(None)
+    assert not pending                                                         # kikapcsolva nem kérdez tovább
+    watcher.deleteLater()
 
 
