@@ -1,12 +1,15 @@
 """A Meghajtók lap (bal sáv, home gomb): az összes meghajtó az aktív panel fölött, a bedugott pendrive-okkal együtt."""
 import os
+import threading
 
-from PyQt6.QtCore import QEvent, QRectF, QSize, Qt, QTimer
-from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
+from PyQt6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import (QAbstractButton, QFrame, QGridLayout, QHBoxLayout, QMenu, QScrollArea, QToolButton, QWidget)
 
 from .common import human_size, local_paths_from_mime, lucide_icon, lucide_pixmap, on_dark, page_text
 from .elemek import SideButton
+from .lemezallapot import GOOD, WARN
+from .meghajtoadatok import Facts, collect
 from .meghajtok import drive_icon_for
 from .nyelv import tr
 
@@ -92,14 +95,16 @@ class _Eject(QAbstractButton):
 
 
 class DriveCard(QAbstractButton):
-    """Egy meghajtó: ikon, név, hely, és mennyi szabad. Fájlt is lehet rá húzni, a külsőn leválasztó gomb van."""
-    WIDE, HIGH = 236, 92
+    """Egy meghajtó sora: ikon, név, állapot, a lemez adatai, és mennyi a foglalt és a szabad hely. Fájlt is lehet
+    rá húzni, a külsőn leválasztó gomb van."""
+    WIDE, CELL, LEFT = 236, 122, 96
+    ROOMY = 820                                              # ennél keskenyebb sorban a jobb oldali adatok kimaradnak
 
     def __init__(self, drive, here, parent, window=None):
         super().__init__(parent)
         self.drive, self.here, self.window_, self._drag = drive, here, window, False
         self.icon = drive_icon_for(drive)
-        self.eject = None
+        self.eject, self.facts = None, Facts([drive.path])
         if window is not None:
             self.setAcceptDrops(drive.usable)
             if drive.external or drive.usable:
@@ -112,18 +117,49 @@ class DriveCard(QAbstractButton):
                 self.eject.setEnabled(drive.device not in window.external_volumes.jobs)
                 self.eject.clicked.connect(lambda: window.eject_drive(self.drive))
         self.setMinimumWidth(self.WIDE)
-        self.setFixedHeight(self.HIGH)
+        self._measure()
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAccessibleName(f"{drive.label}, {self.note()}")
         self.setToolTip(drive.describe())
 
+    def _fonts(self) -> tuple:
+        """(név és értékek, minden más)"""
+        big, small = QFont(self.font()), QFont(self.font())
+        size = max(8.0, self.font().pointSizeF())
+        big.setBold(True)
+        big.setPointSizeF(size * 1.18)
+        small.setPointSizeF(size * .92)
+        return big, small
+
+    def _measure(self):
+        """A sorok helye a betűmérethez igazodik, így nagy betűvel sem érnek egymásba."""
+        big, small = (QFontMetrics(font).height() for font in self._fonts())
+        self.name_at = 12, big
+        self.info_at = 12 + big + 4, small
+        self.bar_at = self.info_at[0] + small + 8
+        self.space_at = self.bar_at + 9 + 7, small
+        self.setFixedHeight(max(92, self.space_at[0] + small + 13))
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.FontChange:
+            self._measure()
+
+    def set_facts(self, facts):
+        if facts != self.facts:
+            self.facts = facts
+            self.setToolTip(self.drive.describe() + (f"\n\n{facts.tip}" if facts.tip else ""))
+            self.setAccessibleDescription(", ".join([*facts.details, facts.badge,
+                                                     *(f"{name}: {value}" for name, value in facts.cells)]))
+            self.update()
+
     def sizeHint(self):
-        return QSize(self.WIDE, self.HIGH)
+        return QSize(self.WIDE, self.height())
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if self.eject is not None:
-            self.eject.setGeometry(self.width() - 34, 8, 26, 26)
+            self.eject.setGeometry(self.width() - 44, (self.height() - 28) // 2, 28, 28)
 
     def dragEnterEvent(self, event):
         self._drag = bool(local_paths_from_mime(event.mimeData()))
@@ -174,43 +210,97 @@ class DriveCard(QAbstractButton):
         here = QColor(120, 236, 218) if light else QColor(14, 138, 128)
         p.setPen(QPen(here if self.here else edge, 2.2 if self.here else 1.3))
         p.drawPath(path)
-        self.icon.paint(p, 13, (self.height() - 46) // 2, 46, 46)
-        left, room = 70, wide - 70 - 14
-        font = p.font()
-        small = p.font()
-        small.setPointSizeF(max(7.0, font.pointSizeF() * .88))
-        font.setBold(True)
-        p.setFont(font)
-        p.setPen(ink)
+        self.icon.paint(p, 16, (self.height() - 62) // 2, 62, 62)
+        big, small = self._fonts()
         flags = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextSingleLine
-        fm = p.fontMetrics()
-        name = room - (26 if self.eject is not None else 0)
-        p.drawText(QRectF(left, 9, name, 22), flags, fm.elidedText(tr(drive.label), Qt.TextElideMode.ElideRight, name))
+        edge_right = wide - (54 if self.eject is not None else 20)
+        cells = self.facts.cells if wide >= self.ROOMY else []
+        side = edge_right - len(cells) * self.CELL           # innen jobbra vannak a lemez adatai
+        left, room = self.LEFT, side - self.LEFT - (24 if cells else 0)
+        top, high = self.name_at
+        p.setFont(big)
+        p.setPen(ink)
+        name = p.fontMetrics().elidedText(tr(drive.label), Qt.TextElideMode.ElideRight, room)
+        p.drawText(QRectF(left, top, room, high), flags, name)
+        self._paint_badge(p, small, ink, left + p.fontMetrics().horizontalAdvance(name) + 14, left + room)
+        top, high = self.info_at
         p.setFont(small)
         fm = p.fontMetrics()
         p.setPen(soft)
-        p.drawText(QRectF(left, 30, room, 18), flags, fm.elidedText(drive.path, Qt.TextElideMode.ElideMiddle, room))
-        full = drive.usable and drive.total > 0
-        if full:                                             # a sáv azt mutatja, mennyi foglalt
+        p.drawText(QRectF(left, top, room, high), flags,
+                   fm.elidedText("   •   ".join(self.facts.details), Qt.TextElideMode.ElideRight, room))
+        if drive.usable and drive.total > 0:                 # a sáv azt mutatja, mennyi foglalt
             part = max(0.0, min(1.0, 1 - drive.free / drive.total))
-            bar = QRectF(left, 53, room, 6)
+            bar = QRectF(left, self.bar_at, room, 9)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(255, 255, 255, 46) if light else QColor(18, 48, 60, 46))
-            p.drawRoundedRect(bar, 3, 3)
+            p.drawRoundedRect(bar, 4.5, 4.5)
             p.setBrush(QColor(255, 122, 96) if part > .92 else QColor(255, 196, 92) if part > .8 else QColor(84, 222, 202))
-            p.drawRoundedRect(QRectF(bar.left(), bar.top(), max(6.0, bar.width() * part), bar.height()), 3, 3)
-        p.setPen(ink if full or not drive.external else warn)
-        p.drawText(QRectF(left, 62 if full else 52, room, 18), flags,
-                   fm.elidedText(self.note(), Qt.TextElideMode.ElideRight, room))
+            p.drawRoundedRect(QRectF(bar.left(), bar.top(), max(9.0, bar.width() * part), bar.height()), 4.5, 4.5)
+            top, high = self.space_at
+            p.setPen(ink)
+            used, free = f"{human_size(drive.total - drive.free)} {tr('foglalt')} ({part * 100:.0f}%)", self.note()
+            if fm.horizontalAdvance(used) + fm.horizontalAdvance(free) + 16 <= room:
+                p.drawText(QRectF(left, top, room, high), flags, used)
+                p.drawText(QRectF(left, top, room, high), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, free)
+            else:                                            # keskeny panelben a szabad hely a fontosabb
+                p.drawText(QRectF(left, top, room, high), flags, fm.elidedText(free, Qt.TextElideMode.ElideRight, room))
+        else:
+            p.setPen(warn if drive.external else ink)
+            p.drawText(QRectF(left, self.bar_at, room, self.space_at[1]), flags,
+                       fm.elidedText(self.note(), Qt.TextElideMode.ElideRight, room))
+        self._paint_cells(p, big, small, ink, soft, side, cells)
         p.end()
+
+    def _paint_badge(self, p, font, ink, x, limit):
+        """Az állapot a név mellett; ha nem fér ki, a buboréksúgóban akkor is ott van."""
+        if not self.facts.badge:
+            return
+        p.setFont(font)
+        wide, (top, high) = p.fontMetrics().horizontalAdvance(self.facts.badge) + 33, self.name_at
+        if x + wide > limit:
+            return
+        tall = min(high, p.fontMetrics().height() + 5)
+        chip = QRectF(x, top + (high - tall) / 2, wide, tall)
+        color = {GOOD: QColor(84, 222, 202), WARN: QColor(255, 196, 92)}.get(self.facts.level, QColor(255, 122, 96))
+        fill, line = QColor(color), QColor(color)
+        fill.setAlpha(46)
+        line.setAlpha(170)
+        p.setBrush(fill)
+        p.setPen(QPen(line, 1))
+        p.drawRoundedRect(chip, tall / 2, tall / 2)
+        p.setBrush(color)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.drawEllipse(QPointF(x + 12, chip.center().y()), 3.5, 3.5)
+        p.setPen(ink)
+        p.drawText(chip.adjusted(21, 0, 0, 0), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.facts.badge)
+
+    def _paint_cells(self, p, big, small, ink, soft, x, cells):
+        high_big, high_small = QFontMetrics(big).height(), QFontMetrics(small).height()
+        top = (self.height() - high_big - high_small - 6) / 2
+        line = QColor(ink)
+        line.setAlpha(60)
+        for name, value in cells:
+            p.setPen(QPen(line, 1))
+            p.drawLine(QPointF(x, 24), QPointF(x, self.height() - 24))
+            for font, color, text, y, high in ((small, soft, name, top, high_small),
+                                               (big, ink, value, top + high_small + 6, high_big)):
+                p.setFont(font)
+                p.setPen(color)
+                p.drawText(QRectF(x + 4, y, self.CELL - 8, high), Qt.AlignmentFlag.AlignCenter,
+                           p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, self.CELL - 8))
+            x += self.CELL
 
 
 class DrivePicker(QWidget):
-    """Az üveglap. Esc, a home gomb vagy az üres rész bezárja; a két panel közös."""
+    """Az üveglap. Esc, a home gomb vagy az ✕ bezárja, az üres részre kattintás nem; a két panel közös."""
+    facts_ready = pyqtSignal(dict)
 
     def __init__(self, page):
         super().__init__(page)
-        self.page, self.sig, self.cards, self.columns = page, None, [], 0
+        self.page, self.sig, self.cards = page, None, []
+        self.facts, self._asking, self._ticks = {}, False, 0  # {kulcs: Facts}: háttérszál olvassa ki
+        self.facts_ready.connect(self._show_facts)
         self.space, self._told = (0, 0), False               # (szabad, összes) minden meghajtón együtt
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         lay = QHBoxLayout(self)
@@ -236,7 +326,7 @@ class DrivePicker(QWidget):
         self.style_ink()
         self.scroll.viewport().setAutoFillBackground(False)
         self.timer = QTimer(self, interval=3000)             # a közben bedugott pendrive is jelenjen meg
-        self.timer.timeout.connect(self.refresh)
+        self.timer.timeout.connect(self._tick)
         self.hide()
 
     def style_ink(self):
@@ -290,6 +380,8 @@ class DrivePicker(QWidget):
         self.place()
         self.show()
         self._on_top()
+        self._ticks = 0
+        self.ask_facts()
         self.timer.start()
         here = next((card for card in self.cards if card.here), self.cards[0] if self.cards else self)
         here.setFocus()
@@ -297,11 +389,48 @@ class DrivePicker(QWidget):
     def close_picker(self):
         if self.isVisible():
             self.dismiss()
-            self.page.pane().view.setFocus()
+            pane = self.page.pane()
+            pane.view.setFocus()
+            # A fókuszváltás és az eszköztár átrendezése után az aktuális mérettel rajzoljunk.
+            pane.clip_files()
+            pane.view.viewport().update()
 
     def dismiss(self):
         self.timer.stop()
         self.hide()
+
+    def _tick(self):
+        self.refresh()
+        self._ticks += 1
+        if self._ticks % 3 == 0:                             # a hőmérséklet változik
+            self.ask_facts()
+
+    def ask_facts(self):
+        """A lemezek adatai háttérszálon: egy lassú lemez se akassza meg az ablakot."""
+        if self._asking:
+            return
+        self._asking = True
+
+        def work(drives=[card.drive for card in self.cards]):
+            try:
+                facts = collect(drives)
+            except Exception:                                # noqa: BLE001 – adatok nélkül is használható a lap
+                facts = {}
+            try:
+                self.facts_ready.emit(facts)
+            except RuntimeError:                             # közben bezárták
+                pass
+        threading.Thread(target=work, name="kapocs-lemezadatok", daemon=True).start()
+
+    def _show_facts(self, facts):
+        self._asking = False
+        self.facts.update(facts)
+        self._show_known()
+
+    def _show_known(self):
+        for card in self.cards:
+            if card.drive.key in self.facts:
+                card.set_facts(self.facts[card.drive.key])
 
     def refresh(self):
         window, drives = self.page.ctrl.window, self.drives()
@@ -327,8 +456,10 @@ class DrivePicker(QWidget):
             card = DriveCard(drive, drive.key == key, self.body, window)
             card.clicked.connect(lambda _=False, c=card: self.choose(c.drive))
             self.cards.append(card)
-        self.columns = 0
         self._arrange()
+        self._show_known()
+        if self.isVisible():
+            self.ask_facts()
         for card in self.cards:
             if card.drive.key == focus:
                 card.setFocus()
@@ -358,19 +489,13 @@ class DrivePicker(QWidget):
         return menu
 
     def _arrange(self):
-        room = max(1, self.width() - 36 - 10 - max(26, self.shut.sizeHint().width()))
-        columns = max(1, min(len(self.cards) or 1, (room + 12) // (DriveCard.WIDE + 12)))
-        if columns == self.columns:
-            return
-        self.columns = columns
-        for n, card in enumerate(self.cards):
-            self.grid.addWidget(card, n // columns, n % columns)
-            card.show()
-        for n in range(self.grid.columnCount()):
-            self.grid.setColumnStretch(n, 1 if n < columns else 0)
+        """Egymás alá, a teljes szélességben."""
         for n in range(self.grid.rowCount()):
             self.grid.setRowStretch(n, 0)
-        self.grid.setRowStretch((len(self.cards) + columns - 1) // columns, 1)
+        for n, card in enumerate(self.cards):
+            self.grid.addWidget(card, n, 0)
+            card.show()
+        self.grid.setRowStretch(len(self.cards), 1)
 
     def place(self):
         """Az aktív panel fájljai fölött."""
@@ -379,7 +504,6 @@ class DrivePicker(QWidget):
         drawer = self.page.pane().drawer
         foot = drawer.height() + 2 * drawer.EDGE if drawer.on else 5           # a mappafa füle alul van
         self.setGeometry(top.x() + 5, top.y() + 5, frame.width() - 10, frame.height() - 5 - foot)
-        self._arrange()
         if self.isVisible():
             self._on_top()
 
@@ -387,13 +511,8 @@ class DrivePicker(QWidget):
         self.raise_()
         self.page.bin.raise_()                               # két panelnél a Kuka félig alá lógna
 
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._arrange()
-
     def mousePressEvent(self, event):
-        event.accept()                                       # az alatta lévő fájlokra ne menjen át
-        self.close_picker()
+        event.accept()                                       # az alatta lévő fájlokra ne menjen át, és a lap is maradjon
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_Escape:

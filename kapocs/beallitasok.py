@@ -41,7 +41,7 @@ PALETTE += [(f"{tone} {name}", QColor.fromHsl(hue, sat, light).name())
                               ("kék", 212), ("lila", 268), ("rózsa", 330))]
 
 # ---------------------------------------------------------------- mentés / visszatöltés
-_SKIP_KEYS = ("local_profiles/", "extra/", "vpn/", "tailscale/", "geometry", "last", "lock/", "weather/last", "weather/geo/", "files/last/",
+_SKIP_KEYS = ("local_profiles/", "extra/", "vpn/", "tailscale/", "geometry", "last", "lock/", "weather/last", "weather/geo/", "files/last/", "files/last_sub/",
               "app/last_version", "update/", "history", "web/tabs/",
               # titkok és bizalmi adatok: ne kerüljenek a mentésbe, és idegen mentésből se jöjjenek be
               "security/", "opt/firefox_cookies", "opt/lock_hide", "web/pin", "web/sessions", "coolercontrol/", "ls/trusted", "ls/trusted_ips",
@@ -84,6 +84,7 @@ def import_settings(st, path: str, password=None) -> int:
 
 # ================================================================ beállítások
 class SettingsDialog(QDialog):
+    own_frame = True                                       # a főablak oldalaként látszik, nem külön ablakban
     TABS = ("general", "home", "messaging", "send", "drives", "glass", "effects", "security", "extras", "about")
     TAB_ALIASES = {"messenger": "messaging", "remote": "send", "nearby": "send",      # régi nevek
                    "vpn": "send"}                          # a Fájlküldés lap egyik része (show_tab odagörget)

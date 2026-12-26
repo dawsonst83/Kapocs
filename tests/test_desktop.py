@@ -151,6 +151,14 @@ def test_ultrawide_pages_use_left_half(app):
         return window.central.page_boundary == boundary
     assert settled(1720)
     assert masks[-1].contains(header.mapTo(window, header.rect().bottomRight()))
+    # túl széles tartalomnál se nőjön az ablak: a fejléc eddig negyedmásodpercenként jobbra csúszott
+    wide = QWidget()
+    wide.setMinimumWidth(1900)
+    QVBoxLayout(detail).addWidget(wide)
+    QTest.qWait(900)
+    assert window.width() == 3440 and window.stack.parentWidget().geometry() == QRect(58, 80, 1662, 1352)
+    detail.layout().removeWidget(wide)
+    wide.setParent(None)
     # választott háttérrel mindkét fél egyforma, a jobb fele mégis átkattintható
     window.central.configure(True, "theme")
     assert settled(None)

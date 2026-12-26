@@ -617,7 +617,7 @@ class MainWindow(QMainWindow):
             if last is None:                       # nincs saját ikonja: a listából nyílik, ha az ablak már kész
                 last = self.home_index
                 QTimer.singleShot(0, lambda: self._reopen_drive(key))
-        self.select(last)
+        self.select(last, self._restored_folder(self.drive_ids[last]) if last in self.drive_ids else "")
         self.drive_timer = QTimer(self)
         self.drive_timer.timeout.connect(self.rebuild_drives)
         self.drive_timer.timeout.connect(self.external_volumes.refresh)
@@ -941,7 +941,7 @@ class MainWindow(QMainWindow):
 
     def _keep_theme_colors(self, window):
         """Egy most megnyíló párbeszédablak, menü vagy lenyíló lista a téma eredeti színeivel."""
-        if hasattr(window, "apply_ink"):                    # az üvegablakok (uvegkerdes.GlassDialog) maguk színeznek
+        if hasattr(window, "apply_ink") or window.property("kapocsUveg"):      # az üvegablakok maguk színeznek
             return
         self._theme_windows.add(window)
         for w in (window, *window.findChildren(QWidget)):
@@ -1081,34 +1081,59 @@ class MainWindow(QMainWindow):
         """Indításkor: a legutóbb megnyitott meghajtó, ha megvan még; különben a Meghajtók lap."""
         drive = next((d for d in self.drive_list(everything=True) if d.key == key and d.usable), None)
         if drive is not None:
-            self.open_any_drive(drive)
+            self.open_any_drive(drive, self._restored_folder(drive))
         else:
             self.show_drives()
 
-    def _open_in_pane(self, d):
+    def _restored_folder(self, drive) -> str:
+        """Indításkor ott folytatja, ahol a kilépéskor volt; a kattintás viszont mindig a főoldalt nyitja."""
+        return str(self.settings.value(f"files/last/{drive.key}", "") or "") if self.ctrl.opt("restore_session", True) else ""
+
+    def last_folder(self, drive) -> str:
+        """A meghajtón utoljára nézett almappa a jobb gombos menühöz; üres, ha nincs vagy már nem létezik."""
+        if not drive.usable:
+            return ""
+        root = os.path.normpath(drive.path)
+        for key in ("files/last_sub/", "files/last/"):       # a második: a 3.4.12 előtt megjegyzett hely
+            path = str(self.settings.value(key + drive.key, "") or "")
+            if path and os.path.normpath(path) != root and os.path.isdir(path):
+                return path
+        return ""
+
+    def add_last_folder(self, menu, drive):
+        """Az „Utolsó mappa megnyitása” menüpont, mellette a mappa neve; szürke, ha nincs hová visszamenni."""
+        folder = self.last_folder(drive)
+        name = menu.fontMetrics().elidedText(os.path.basename(folder), Qt.TextElideMode.ElideMiddle, 220)
+        action = menu.addAction(lucide_icon("folder-open", "#5D6166"),
+                                tr("Utolsó mappa megnyitása") + (f"\t{name}" if name else ""))
+        action.setEnabled(bool(folder))
+        action.setData(folder)
+        return action
+
+    def _open_in_pane(self, d, folder=""):
         fp = self.files_page.pane()
         if self.stack.currentIndex() == self.files_index and fp.drive and fp.drive.key == d.key:
-            fp.go(d.path)                    # ugyanarra kattintva: a meghajtó gyökere
+            fp.go(folder or d.path)
         else:
-            fp.open_drive(d, self.settings.value(f"files/last/{d.key}", "") if self.ctrl.opt("restore_session", True) else "")
+            fp.open_drive(d, folder)
         self.stack.setCurrentIndex(self.files_index)
         self._mark_pane_drive()
         self.settings.setValue("last", self.files_index)
         self.settings.setValue("files/last_drive", d.key)
 
-    def open_any_drive(self, drive):
-        """A fájlkezelő meghajtóválasztójából: olyan meghajtó is lehet, amelyik nincs a bal sávban."""
+    def open_any_drive(self, drive, folder=""):
+        """A meghajtó főoldala vagy a megadott mappája; olyan meghajtó is lehet, amelyik nincs a bal sávban."""
         if self.ctrl.locked:
             return
         index = next((i for i, d in self.drive_ids.items() if d.key == drive.key), None)
         if index is not None:                                # csatol, újracsatol vagy megnyit
-            self.select(index)
+            self.select(index, folder)
         elif drive.external and not drive.usable:
             self.external_volumes.operate(drive)
         elif not drive.usable:
             self.reconnect_drive(drive)
         else:
-            self._open_in_pane(drive)
+            self._open_in_pane(drive, folder)
 
     def rebuild_drives(self, force=False):
         """A kiválasztott és éppen csatolt meghajtók gombjai a sávban."""
@@ -1189,12 +1214,15 @@ class MainWindow(QMainWindow):
                                   "Leválasztás és leállítás" if drive.mounted else "Leállítás (kihúzás előtt)")
             for a in (action, stop):
                 a.setEnabled(drive.device not in self.external_volumes.jobs)
+        last = self.add_last_folder(menu, drive) if drive.usable else None
         scan = menu.addAction(liquid_icon(QIcon.fromTheme("security-high")), "Meghajtó vírusvizsgálata") if drive.usable else None
         chosen = menu.exec(button.mapToGlobal(pos))
         menu.deleteLater()
-        if chosen is None or chosen not in (action, stop, scan) or self.ctrl.locked or not self._still_there(drive):
+        if chosen is None or chosen not in (action, stop, scan, last) or self.ctrl.locked or not self._still_there(drive):
             return
-        if chosen is scan:
+        if chosen is last:
+            self.open_any_drive(drive, last.data())
+        elif chosen is scan:
             start(self.ctrl, [drive.path])
         elif chosen is stop:
             stop_on(self.ctrl, drive.path)                          # a futó keresés foglalná a meghajtót
@@ -1610,7 +1638,7 @@ class MainWindow(QMainWindow):
         if manager is not None:
             manager.pager.left()
 
-    def select(self, index: int):
+    def select(self, index: int, folder=""):
         if self.ctrl.locked:
             return
         self.first_page()
@@ -1630,7 +1658,7 @@ class MainWindow(QMainWindow):
                 else:
                     self.reconnect_drive(d)
                 return
-            self._open_in_pane(d)
+            self._open_in_pane(d, folder)
             return
         if index == self.files_index:
             self.show_drives()

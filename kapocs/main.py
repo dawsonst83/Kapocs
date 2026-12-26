@@ -985,6 +985,8 @@ class Controller:
         felulet.load(self.settings)
         from .folyekony_uveg import install_controls
         install_controls(self.app)
+        from .uveguzenet import install as install_messages
+        install_messages()
         self.app.setStyleSheet(button_qss(dark))         # türkiz gombok mindenhol
         if hasattr(self, "window"):
             self.window.apply_glass()

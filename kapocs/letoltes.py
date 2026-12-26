@@ -23,6 +23,7 @@ from .tarhely_nev import provider
 from . import felulet
 from .letoltes_uveg import CardGlass, paint_card, shine_band
 from .letoltes_statisztika import DownloadSpeedChart, DownloadStatistics, download_status
+from .uveguzenet import dress
 from PyQt6.QtNetwork import (QNetworkAccessManager, QNetworkRequest, QNetworkReply,  # noqa: E402
                              QNetworkCookie, QNetworkCookieJar)
 
@@ -1661,6 +1662,7 @@ class DownloadCard(QFrame):
         dialog.setWindowTitle("Letöltés átnevezése")
         dialog.setLabelText("A kész fájl neve:")
         dialog.setTextValue(current)
+        dress(dialog)
         size = dialog.sizeHint()                          # háromszoros szélesség: a hosszú fájlnevek is kiférjenek
         dialog.resize(min(3 * size.width(), self.screen().availableGeometry().width() * 9 // 10), size.height())
         accepted, text = dialog.exec(), dialog.textValue()

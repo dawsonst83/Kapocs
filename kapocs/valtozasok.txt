@@ -1,5 +1,32 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.4.12
+Kicsomagoláskor nem csúszik el a felső sáv; minden kicsomagolt videónak lesz előképe
+
+### Fájlkezelő
+
+- Javítva: széles képernyőn, asztali módban hosszú nevű archívum kicsomagolásakor a felső sáv folyamatosan jobbra csúszott, és kiment a képernyőről. Az ablak ezután a képernyő szélességén belül marad, bármilyen hosszú is a fájl neve.
+- Az állapotsorban a hosszú név közepe rövidül, így a kicsomagolás állása és a kijelölt fájl adatai egyszerre látszanak.
+- Javítva: a kicsomagolt videók egy része nem kapott előképet. A Kapocs már a félkész fájlból próbálta elkészíteni, és ha nem sikerült, nem próbálta újra. Most megvárja, amíg a fájl elkészül, és pótolja az előképet. Másolásra és letöltésre is érvényes.
+- Egy meghajtóra kattintva mindig a meghajtó főoldala nyílik meg: a Meghajtók lapon, a bal sávban és a Kezdőlapon is. Eddig az ott utoljára nézett mappába vitt.
+- Új menüpont a meghajtók jobb gombos menüjében: Utolsó mappa megnyitása. Oda visz vissza, ahol azon a meghajtón legutóbb jártál.
+- A Meghajtók lap üres részére kattintva a lap nyitva marad. Eddig bezárult, és az előző mappa jött vissza. Bezárni az ✕ gombbal, az Esc billentyűvel vagy a házikóval lehet.
+- A Meghajtók lapon a meghajtók egymás alatt vannak, és mindegyiknél látszik a lemez modellje, típusa, fájlrendszere, a foglalt és a szabad hely, az állapota, a hőmérséklete, az üzemideje és az eddig írt adat – amit az adott lemez elárul magáról.
+- Javítva: az egy-másfél másodperces ki- és becsomagolásnál, másolásnál elmaradt a homokeffekt.
+- Javítva: a „Kibontás ide” homokeffektje akkor is megjelenik, ha az archívum már meglévő mappába bont, vagy a fájl ikonja csak később jelenik meg.
+- Javítva: másolás vagy becsomagolás után az új fájl néha a lista végén maradt, és nem rendeződött a helyére.
+- Minden felugró ablak üvegkeretet kapott, a rendszer címsora nélkül: az üzenetek, a kérdések, a jelszó- és névbekérők, a Tulajdonságok, a tömeges átnevezés, a szerver beállításai, a naptárbejegyzés, a programlista, a diagnosztika és a többi. Az üres részüknél fogva húzhatók, a nagyobbak a szélüknél méretezhetők, és a jobb felső ✕ zárja be őket.
+- A Yes/No gombok felirata Igen/Nem lett, a hosszú fájlnevek pedig több sorba törnek.
+
+### Kezdőlap
+
+- Javítva: a felső sávból néha eltűnt a Logitech egér vagy billentyűzet töltöttsége. Ha az eszköz alszik vagy épp nem válaszol, a legutóbb mért érték marad kint, és ezt a fölé vitt egérnél megjelenő szöveg is jelzi.
+
+### FTP / NAS
+
+- Másoláskor és áthelyezéskor itt is megy a homok, ugyanúgy, mint a fájlkezelőben, mindhárom nézetben. A színe, az útja és a kikapcsolása is a Beállításokban választott.
+- A csatolt Google Drive a gyors elérésben és mindkét oldal helyei között is megjelenik, így közvetlenül lehet másolni a NAS, a gép és a Drive között. (Beállítások → Google Drive megjelenítése a Meghajtók között)
+
 ## 3.4.11
 A NAS és a router egyszerre is látszik; választható homokszín másoláskor
 

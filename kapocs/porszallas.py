@@ -25,6 +25,7 @@ FAINT = .3                                     # ennyire látszik a készülő m
 FIND = 1.5                                     # ennyi ideig várja, hogy az új fájl megjelenjen a másik panelben
 PART = ".resz"                                 # a készülő archívum végződése (archivum.make_archive)
 WAIT = .5                                      # ennél rövidebb műveletnél nem indul el a folyamatos homok
+LIT = 1.0                                      # ennyi ideig kell látszania ahhoz, hogy a művelet végén már ne kelljen másik
 STYLE_KEY, COLOR_KEY = "opt/dust_style", "opt/dust_color"
 STYLES = (("tube", "Láthatatlan csőben (alap)"), ("wind", "Széllel, fátyollal"))      # a homok útja
 # A homok választható színei: (kulcs, név, árnyalatok). Árnyalat nélkül az ikon színeiből és homokszínből kever.
@@ -463,6 +464,7 @@ class Folyam(QWidget):
         self.ending = False                                  # kész: a csőben maradt homok még elhalványul
         self.seen = self.whole = False                       # látszik-e a cél, illetve a forrás ikonja
         self.view = None                                     # ez a nézet rajzolja halványan a fogyó ikont
+        self.lit = 0.0                                       # ennyi ideig látszott eddig (mp)
         self.t, self.fade = 0.0, 0.0                         # a pergés ideje (szünetben áll), és a beúszása
         rnd = random.Random()
         u = rnd.uniform
@@ -490,12 +492,15 @@ class Folyam(QWidget):
         if index is None or not index.isValid():
             return None
         view = pane.view
-        rect, picture = view.visualRect(index), index.data(Qt.ItemDataRole.DecorationRole)
+        rect, picture = view.visualRect(index), _icon(view, index)
         if path.endswith(PART):                              # a készülő archívum már a végleges ikonjával épül
             picture = document_icon(path[:-len(PART)].rpartition(".")[2])
         if rect.isEmpty():
             return None
-        if isinstance(view, QTreeView):                      # a listában a sor saját kis ikonja
+        own = _own_box(view, rect)
+        if own is not None:
+            box = own
+        elif isinstance(view, QTreeView):                    # a listában a sor saját kis ikonja
             side = max(14, min(rect.height() - 2, view.iconSize().height() if view.iconSize().height() > 0 else 22))
             box = QRect(rect.x() + 3, rect.center().y() - side // 2, side, side)
         else:
@@ -523,6 +528,17 @@ class Folyam(QWidget):
             self.update()
             return
         found = self.place(self.target, self.born)
+        if (found is None or not found[1]) and self.owner.fresh is not None:
+            # Helyben kibontásnál nincs mindig új, látható ikon (például meglévő mappánál).
+            pane = self.owner._pane(self.owner.fresh[1])
+            if pane is not None:
+                port = pane.view.viewport()
+                side = min(72, port.width(), port.height())
+                if side > 0:
+                    box = QRect(0, 0, side, side)
+                    box.moveCenter(port.mapTo(page, port.rect().center()))
+                    self.born.fit(document_icon("zip"), box.size(), self.devicePixelRatioF())
+                    found = box, False, pane.view
         if found is None:                                    # máshol járnak a fájlkezelőben, vagy még nem jelent meg
             self.hide()
             self._fading(None)
@@ -535,6 +551,7 @@ class Folyam(QWidget):
         self.src, self.whole, view = start or (None, False, None)
         self._fading(view if self.left is not None else None)
         self.fade = min(1.0, self.fade + gone / .8)
+        self.lit += gone * self.fade
         self.shown += (self.part - self.shown) * min(1.0, gone * 4)
         zone = QRect()
         for rect in (self.src, self.dst):
@@ -550,7 +567,8 @@ class Folyam(QWidget):
         if self.isHidden():
             self.show()
             self.raise_()
-            for top in (page.bin, page.ftree, page.drawer, page.preview, page.drive_picker):   # ezek a homok fölött vannak
+            for name in ("bin", "ftree", "drawer", "preview", "drive_picker"):   # ezek a homok fölött vannak
+                top = getattr(page, name, None)              # a NAS-oldalon nincs mindegyik
                 if top is not None and top.isVisible():
                     top.raise_()
         self.update()
@@ -789,8 +807,22 @@ def alone(ctrl) -> bool:
     return hasattr(ctrl, "opt") and ctrl.opt("move_dust", True)
 
 
+def _own_box(view, rect):
+    """A nézet saját képének helye a sorban (a NAS-oldal bélyegképes listája), vagy None."""
+    return view.sand_box(rect) if hasattr(view, "sand_box") else None
+
+
+def _icon(view, index):
+    """Amit a nézet ennél a fájlnál ikonként mutat."""
+    own = view.sand_icon(index) if hasattr(view, "sand_icon") else None
+    return own if own is not None else index.data(Qt.ItemDataRole.DecorationRole)
+
+
 def _icon_box(view, rect, icon) -> QRect:
     """Az ikon helye a fájl celláján vagy során belül."""
+    own = _own_box(view, rect)
+    if own is not None:
+        return own
     if isinstance(view, QTreeView):
         size = max(36, min(70, 2 * rect.height()))
         return QRect(6, rect.center().y() - size // 2, size, size)
@@ -818,6 +850,7 @@ class Porhid(QObject):
         self.since = QElapsedTimer()
         self.since.start()
         self.late = QTimer(self, singleShot=True, interval=round(1000 * WAIT) + 20)      # hosszú csomagolás százalék nélkül is
+        self.late.setTimerType(Qt.TimerType.PreciseTimer)
         self.late.timeout.connect(self._late)
         self.empty = None                                    # ebben a nézetben nem látszik az épp elköltözött elem
         self.tidy = QTimer(self, singleShot=True, interval=1200)
@@ -901,6 +934,10 @@ class Porhid(QObject):
             new = min(self._names(there) - old, default="") if there is not None else ""
             if new:                                          # az első kibontott elem már megjelent
                 self.packing = (archive, os.path.join(folder, new))
+                if self.stream is not None and not self.stream.target:
+                    self.stream.target = self.packing[1]
+            elif there is not None and value >= 0:
+                self._pour(archive, "", value / 100)
         if self.packing is not None and value >= 0:
             source, item = self.packing
             self._pour(source, item, value / 100)
@@ -933,8 +970,21 @@ class Porhid(QObject):
         model, root = pane.model, pane.view.rootIndex()
         return {model.fileName(model.index(row, 0, root)) for row in range(model.rowCount(root))}
 
+    def _remember_stream(self):
+        stream = self.stream
+        if stream is None or stream.shown <= .6 or stream.isHidden():
+            return False
+        # A rövid felvillanás után csak csomagolásnál kell külön zárókép.
+        if (self.packing is not None or self.fresh is not None) and stream.lit < LIT:
+            return False
+        if stream.target:
+            self.built.add(stream.target.removesuffix(PART))
+        return True
+
     def unpacking(self, job):
         """Kicsomagoláskor a saját mappa már az elején létrejön: amíg telik, halványan látszik."""
+        self._remember_stream()
+        self.late.stop()
         self.packing, self.fresh, self.pct = None, None, 0
         if job and job[0] and job[3]:                        # kibontás saját mappába
             self.packing = (job[1], os.path.normpath(job[2]))
@@ -967,9 +1017,21 @@ class Porhid(QObject):
 
     def placed(self, pairs, move):
         shot, grown, built = self.shot, self.grown, self.built
-        if self.stream is not None and self.stream.shown > .6 and not self.stream.isHidden():
-            built.add(self.stream.target.removesuffix(PART))
+        # ami épp csak felvillant (egy-másfél másodperces kicsomagolás), annál a záró effekt nem maradhat el
+        stream, fresh = self.stream, self.fresh
+        shown = self._remember_stream()
         self.finished()
+        middle = not pairs
+        if middle:
+            if not fresh or shown or not self.on():
+                return
+            there = self._pane(fresh[1])
+            if there is None:
+                return
+            # A panel közepén a mappa ikonja áll össze, a lista elemeihez nem nyúlunk.
+            shot = (there, None, None, None)
+        elif shown and not stream.target and fresh:
+            return
         if shot is None:                                     # be- vagy kicsomagolás: nincs előzménye
             if not self.on() or any(a for a, _b in pairs):
                 return
@@ -979,11 +1041,10 @@ class Porhid(QObject):
             shot = (there, None, None, self._places(there.view))
         there, here, pic, before = shot
         folder = os.path.normpath(there.current())
-        pairs = [(a, b) for a, b in pairs if os.path.dirname(b) == folder and (pic is None or a in pic.rects)
-                 and not (move and os.path.lexists(a))]
-        if not pairs or not there.view.isVisible() or here is not None and not here.view.isVisible():
+        pairs = [(a, b) for a, b in pairs if os.path.dirname(b) == folder and (pic is None or a in pic.rects)]
+        if (not pairs and not middle) or not there.view.isVisible() or here is not None and not here.view.isVisible():
             return
-        if built:                                            # ami közben már felépült, az nem száll át még egyszer
+        if built and not middle:                             # ami közben már felépült, az nem száll át még egyszer
             if move and here is not None:                    # a lista még egy pillanatig ismeri az elfogyott ikont
                 self._vanish(here.view, {a for a, b in pairs if b in built})
             pairs = [(a, b) for a, b in pairs if b not in built]
@@ -1010,7 +1071,7 @@ class Atkoltozes:
         shades, kind = chosen(owner.page.ctrl), CsoSzallo if tubed(owner.page.ctrl) else Szallo
         self.icons, self.items, self.starts = [], [], []
         self.scroll = self.from_view.verticalScrollBar().value() if here is not None else 0
-        for n, (a, b) in enumerate(pairs):
+        for n, (a, b) in enumerate(pairs or [("", self.folder)]):
             if pic is not None:
                 icon, src = pic.icons[a], pic.rects[a].translated(self.from_view.viewport().mapTo(window, QPoint(0, 0)))
                 size = src.size()
@@ -1026,6 +1087,7 @@ class Atkoltozes:
             self.icons.append(icon)
             self.items.append(item)
             self.starts.append(src)
+        self.sorted = False                                  # megnéztük-e, hogy a helyére rendeződött-e
         self.fixed = False                                   # a panel közepén áll össze, mert a fájl nem látszik
         self.length = BORN if pic is None else LONG if one else SHORT
         self.view.unborn = frozenset(self.targets)
@@ -1041,6 +1103,8 @@ class Atkoltozes:
         if pic is not None:
             self._go()
         self.layer.start()
+        if not pairs:
+            self._middle()
 
     def _go(self):
         self.layer.go()
@@ -1073,6 +1137,18 @@ class Atkoltozes:
                                   max(port.top(), min(port.bottom(), middle.y()))))
         return box.translated(view.viewport().mapTo(view.window(), QPoint(0, 0))), seen
 
+    def _sort_again(self):
+        """Ha mi kérdeztük meg előbb az új fájlt, és nem a mappa figyelője vette észre, a Qt a lista végére teszi, és
+        ott is hagyja. Ugyanarra az oszlopra kérve nem rendez újra, ezért előbb egy másikra kell."""
+        model, tree = self.there.model, getattr(self.there, "tree", None)
+        rows = model.rowCount(self.view.rootIndex())
+        if tree is None or rows < 2 or model.filePath(model.index(rows - 1, 0, self.view.rootIndex())) not in self.targets:
+            return
+        header = tree.header()
+        column, order = header.sortIndicatorSection(), header.sortIndicatorOrder()
+        model.sort(2 if column != 2 else 0, order)
+        model.sort(column, order)
+
     def _lost(self) -> bool:
         """Másik mappa vagy nézet van már ott: nincs mit folytatni."""
         if not self.view.isVisible() or self.there.view is not self.view or self.there.current() != self.folder:
@@ -1088,6 +1164,11 @@ class Atkoltozes:
             return
         seats = [self._seat(path, icon) for path, icon in zip(self.targets, self.icons)]
         waiting = None in seats
+        if not waiting and not self.sorted and self.since.elapsed() > 500 * SETTLE:
+            self.sorted = True
+            self._sort_again()
+            seats = [self._seat(path, icon) for path, icon in zip(self.targets, self.icons)]
+            waiting = None in seats
         if waiting and self.since.elapsed() > 1000 * FIND and not self.layer.ready:
             self._middle()                                   # nem jelent meg (például rejtett fájl)
             return

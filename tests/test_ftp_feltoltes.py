@@ -63,6 +63,7 @@ def channel(socket_dir, monkeypatch):
             pass
 
         def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))     # olvasatlan kéréssel zárva a kapcsolat megszakadna
             body = json.dumps(answers.get(self.path, {})).encode()
             self.send_response(200)
             self.send_header("Content-Length", str(len(body)))

@@ -278,7 +278,12 @@ class Cleaner(QObject):
         self.busy = True
 
         def work():
-            items = measure()
+            try:
+                items = measure()
+            except Exception:  # a mérés hibája után is lehessen újra próbálkozni
+                import logging
+                logging.exception("A helyfelszabadítás mérése sikertelen")
+                items = []
             self._tell("_m", items)
         threading.Thread(target=work, daemon=True).start()
 
@@ -461,7 +466,9 @@ class CleanPage(QWidget):
         self.sys_card.setVisible(any(i["group"] == "system" for i in items))
         self.status.setText("A rendszernaplóknál a felszabaduló hely előre nem mérhető, "
                             "ezért nincs benne az összegben.")
-        self.go_btn.setEnabled(True)
+        if not items:
+            self.status.setText("A mérés nem sikerült. Próbáld újra.")
+        self.go_btn.setEnabled(bool(items))
         self.again_btn.setEnabled(True)
         self._update_total()
 

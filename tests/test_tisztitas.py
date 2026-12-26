@@ -87,3 +87,20 @@ def test_tisztitas_gombok_meres_kozben(shared_ctrl, app):
         time.sleep(0.05)
     app.processEvents()
     assert page.go_btn.isEnabled() and page.again_btn.isEnabled() and page.checks
+
+
+def test_meres_hiba_utan_ujraprobalhato(app, monkeypatch):
+    from PyQt6.QtTest import QSignalSpy
+    from kapocs import tisztitas as t
+
+    def broken():
+        raise OSError("próbahiba")
+
+    cleaner = t.Cleaner()
+    done = QSignalSpy(cleaner.measured)
+    monkeypatch.setattr(t, "measure", broken)
+    cleaner.measure()
+    assert done.wait(3000) and not cleaner.busy and not cleaner.items
+    monkeypatch.setattr(t, "measure", lambda: [{"key": "cache"}])
+    cleaner.measure()
+    assert done.wait(3000) and not cleaner.busy and cleaner.items == [{"key": "cache"}]

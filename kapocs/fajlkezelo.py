@@ -12,7 +12,7 @@ from .kozeli import *  # noqa: F401,F403
 
 from configparser import ConfigParser, Error as ConfigError
 from . import felulet
-from PyQt6.QtCore import QMimeDatabase, QSortFilterProxyModel
+from PyQt6.QtCore import QEvent, QMimeDatabase, QSortFilterProxyModel
 from PyQt6.QtWidgets import QStyledItemDelegate, QStyle, QStyleOptionViewItem  # noqa: E402
 from PyQt6.QtGui import QTextLayout, QTextOption, QPalette  # noqa: E402
 from PyQt6.QtGui import QLinearGradient, QPainterPath, QRegion  # noqa: E402
@@ -29,6 +29,7 @@ from .elokep import ThumbLoader, kind_of, video_tool_missing  # noqa: F401
 from .atvitel import TransferPanel  # noqa: E402
 from .ftp_nezet import tones  # noqa: E402
 from .utkozes import FolderDrop, lettered_path, same_item, transfer  # noqa: E402
+from .uveguzenet import dress  # noqa: E402
 from .kepkicsi import can_shrink, shrink_image  # noqa: E402
 from .atnevezes import BulkRenameDialog  # noqa: E402
 from .fajlpanelek import GlassBin, PreviewPanel  # noqa: E402
@@ -220,6 +221,7 @@ def ask_name(parent, title, label, text, stem_only=False, center=None):
     dlg.setWindowTitle(title)
     dlg.setLabelText(label)
     dlg.setTextValue(text)
+    dress(dlg)                                               # a méret és a hely már az üvegkerettel számoljon
     width = max(480, min(900, dlg.fontMetrics().horizontalAdvance(text) + 140))
     dlg.resize(width, dlg.sizeHint().height())
     if stem_only:
@@ -446,7 +448,7 @@ class FileOps(QObject):
                 return set()
 
         def work():
-            bad, before = 0, names()
+            bad, placed, extracted = 0, set(), False
             for n, a in enumerate(firsts, 1):
                 name = os.path.basename(a)
                 count = f" ({n}/{len(firsts)})" if len(firsts) > 1 else ""
@@ -459,8 +461,11 @@ class FileOps(QObject):
                 dest = unique_path(folder, archive_stem(a)) if own_folder else folder
                 try:
                     # helyben kibontásnál az addigi nevek is kellenek: abból látszik, mi az új (porszallas.py)
-                    self._emit(self.sig_archive, (True, a, dest, own_folder, () if own_folder else names()))
+                    before = set() if own_folder else names()
+                    self._emit(self.sig_archive, (True, a, dest, own_folder, before))
                     extract_archive(a, dest, password, prog)
+                    placed.update({os.path.basename(dest)} if own_folder else names() - before)
+                    extracted = True
                 except PasswordNeeded:
                     self._emit(self.sig_archive, ())
                     if own_folder:
@@ -474,8 +479,9 @@ class FileOps(QObject):
                     bad += 1
                     self._emit(self.sig_progress, f"⚠ {os.path.basename(a)}: {e}")
                     continue
-            new = sorted(names() - before)
-            if new:
+            new = sorted(placed)
+            # Üres lista: sikeres helyben kibontás új felső szintű név nélkül.
+            if new or (extracted and not own_folder and not bad):
                 self._emit(self.sig_placed, [("", os.path.join(folder, name)) for name in new], False)
             self._emit(self.sig_done, f"⚠ Kibontás: {bad} archívum nem sikerült." if bad
                        else "✅ Kibontás kész.")
@@ -680,7 +686,8 @@ class FileOps(QObject):
                     self._copy_file(src_n, target, verb)
                     if move:
                         os.remove(src_n)
-                placed.append((src_n, target))
+                if not (move and os.path.lexists(src_n)):     # a homokhatásnak; itt a lassú hálózat sem fagyaszt
+                    placed.append((src_n, target))
                 if self.track_undo and not overwrite:
                     reversible.append(fajleszkozok.record("move" if move else "copy", src_n, target))
             except InterruptedError:
@@ -1400,6 +1407,49 @@ class PathBreadcrumbBar(QFrame):
             self.path_clicked.emit(os.path.expanduser(self._line_edit.text().strip()))
 
 
+class StatusText(QLabel):
+    """Az állapotsor egy sora: ha nem fér ki, a közepe marad el. Hosszú fájlnévnél se kérjen több helyet, mert
+    a széles képernyős asztali módban azzal az egész ablakot szélesítené."""
+    def __init__(self):
+        super().__init__()
+        self.setTextFormat(Qt.TextFormat.PlainText)
+
+    def minimumSizeHint(self):
+        return QSize(0, super().minimumSizeHint().height())
+
+    def paintEvent(self, _event):
+        area = self.contentsRect()
+        painter = QPainter(self)
+        painter.setPen(self.palette().color(QPalette.ColorRole.PlaceholderText))
+        painter.drawText(area, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextSingleLine,
+                         self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideMiddle, area.width()))
+
+
+class StatusRow(QWidget):
+    """Az állapotsor: balra a művelet, jobbra a kijelölt fájl adatai. Ha a kettő együtt nem fér ki, a jobb oldali
+    legfeljebb a hely felét kapja, különben kiszorítaná a művelet állását."""
+    left = right = None
+
+    def fit(self):
+        if self.left is None or self.right is None:
+            return
+        layout = self.layout()
+        others = [w for w in self.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly)
+                  if w not in (self.left, self.right) and not w.isHidden()]
+        room = self.width() - sum(w.sizeHint().width() if w.maximumWidth() > 4000 else w.maximumWidth()
+                                  for w in others) - layout.spacing() * (len(others) + 1)
+        self.right.setMaximumWidth(max(0, room // 2, room - self.left.sizeHint().width()))
+
+    def event(self, event):
+        if event.type() == QEvent.Type.LayoutRequest:           # új szöveg, vagy megjelent a csík, a Mégse gomb
+            self.fit()
+        return super().event(event)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fit()
+
+
 class _Toolbar(QWidget):
     """Keskeny ablakban előbb a szabad hely, aztán a cím tűnik el; a gombok mindig elérhetők."""
     def __init__(self, parent):
@@ -1637,8 +1687,7 @@ class FilesPage(QWidget):
         self.apply_tree_opt()
         self.view = self.tree
 
-        self.status = QLabel()
-        self.status.setStyleSheet("color: palette(placeholder-text);")
+        self.status = StatusText()
         self.bar = QProgressBar()
         self.bar.setRange(0, 100)
         self.bar.setFixedWidth(220)
@@ -1657,7 +1706,7 @@ class FilesPage(QWidget):
             self.transfer.open_dest.connect(lambda d: d and os.path.isdir(d) and self.pane().go(d))
             lay.addWidget(self.transfer.strip)
 
-        self.status_bar = QWidget(self)
+        self.status_bar = StatusRow(self)
         self.status_bar.setVisible(main is None)
         status_row = QHBoxLayout(self.status_bar)
         status_row.setContentsMargins(0, 0, 0, 0)
@@ -1668,9 +1717,9 @@ class FilesPage(QWidget):
         self.stop_btn.clicked.connect(self.ops.cancel)
         self.stop_btn.hide()
         status_row.addWidget(self.stop_btn)
-        self.preview_info = QLabel()
-        self.preview_info.setStyleSheet("color: palette(placeholder-text);")
+        self.preview_info = StatusText()
         status_row.addWidget(self.preview_info)
+        self.status_bar.left, self.status_bar.right = self.status, self.preview_info
         lay.addWidget(self.status_bar)
         self.bin = main.bin if main else GlassBin(self)
         self.fx = main.fx if main else GlassFx(self)
@@ -2171,6 +2220,8 @@ class FilesPage(QWidget):
         self.view.setFocus()
         self._update_nav()
         self._update_status()
+        if self.drive is not None and path != os.path.normpath(self.drive.path):      # a főoldal ezt nem írja felül
+            self.ctrl.settings.setValue(f"files/last_sub/{self.drive.key}", path)
         if self.drive is not None and self.main is not self:
             self.ctrl.settings.setValue("files/split_place", dict(key=self.drive.key, root=self.drive.path,
                                                                   label=self.drive.label, path=path))

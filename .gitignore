@@ -6,3 +6,11 @@ __pycache__/
 # az aláíró (privát) kulcsok soha nem kerülhetnek fel a GitHubra
 Kapocs kulcsok/
 *.key
+
+# Helyi tesztjelentések, eszközbeállítások és gyorsítótárak
+/.ci-kapocs-local/
+/.audit-*/
+.ruff_cache/
+.aws/
+.codex/
+.agents/

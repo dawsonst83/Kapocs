@@ -70,6 +70,9 @@ class DiskCard(HCard):
             from .virusvizsgalat import add_action
             add_action(m, self.page.ctrl, [self.drive.path], "Meghajtó vírusvizsgálata")
             m.addAction("Megnyitás a fájlkezelőben", lambda: self.page.open_drive(self.drive))
+            window = self.page.ctrl.window
+            last = window.add_last_folder(m, self.drive)
+            last.triggered.connect(lambda: window.open_any_drive(self.drive, last.data()))
             m.addAction(lucide_icon("hard-drive", "#5D6166"), "Mi foglalja a helyet?", self.usage)
         else:
             m.addAction("Újracsatolás", lambda: self.page.ctrl.window.reconnect_drive(self.drive))

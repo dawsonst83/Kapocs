@@ -9,9 +9,10 @@ import hashlib
 import os
 import shutil
 import subprocess
+import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
-from PyQt6.QtCore import QObject, QSize, QUrl, pyqtSignal
+from PyQt6.QtCore import QObject, QSize, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QIcon, QImage, QImageReader, QPixmap, QPainter, QColor, QPen
 
 from .sajat_fajlok import separate_files
@@ -21,6 +22,8 @@ VIDEO_EXT = {".mp4", ".mkv", ".avi", ".mov", ".webm", ".m4v", ".wmv", ".flv", ".
              ".3gp", ".ogv"}
 SIZE = 256                       # ekkora előképet készít (a „large” mérete a közös tárban)
 MAX_IMAGE_BYTES = 80 * 1024 * 1024
+RECHECK, RECHECK_LIMIT = 2.0, 60.0      # mp: ennyi idő múlva nézi meg újra a még íródó fájlt; változás nélkül egyre ritkábban
+FRESH = 30.0                     # mp: ennél frissebben módosult fájl még íródhat
 
 
 def kind_of(path: str) -> str:
@@ -39,6 +42,15 @@ def shared_thumb_paths(path: str) -> list:
     uri = bytes(QUrl.fromLocalFile(os.path.realpath(path)).toEncoded())
     h = hashlib.md5(uri).hexdigest()
     return [os.path.join(_cache_root(), "thumbnails", d, h + ".png") for d in ("large", "x-large", "normal")]
+
+
+def file_stamp(path: str):
+    """Ebből látszik, hogy egy fájl változott-e. A ctime is kell: a kicsomagoló a végén visszaállítja az eredeti dátumot."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_size, st.st_mtime_ns, st.st_ctime_ns
 
 
 def own_thumb_path(path: str, st) -> str:
@@ -132,9 +144,13 @@ def video_tool_missing() -> bool:
 
 class ThumbLoader(QObject):
     """Előkép-gyár: get() azonnal visszaadja, ha már kész (különben None-t, és elkezdi elkészíteni);
-    ha elkészült, a `ready(útvonal)` jelzés szól."""
+    ha elkészült, a `ready(útvonal)` jelzés szól.
+
+    Kicsomagolás vagy másolás közben a fájl még csonka: ilyenkor az előkép nem sikerül, vagy hiányos. Ezeket
+    figyeli, és ha a fájl már nem változik, újra elkészíti az előképüket."""
     ready = pyqtSignal(str)
-    _done = pyqtSignal(str, object)
+    _done = pyqtSignal(str, object, object)
+    _seen = pyqtSignal(str, object)
 
     def __init__(self, workers=3, limit=3000, parent=None):
         super().__init__(parent)
@@ -146,7 +162,12 @@ class ThumbLoader(QObject):
         self.queue = []                            # várólista – a legutóbb kért kerül sorra először
         self.queued = set()
         self.active = set()                        # épp készülők (a háttérszálakon)
+        self.watched = {}                          # útvonal → [bélyeg, változott-e az előkép óta, várakozás, mikor nézze meg]
+        self.looking = set()                       # amelyiknek épp a bélyegét kérdezi egy háttérszál
         self._done.connect(self._finish)
+        self._seen.connect(self._checked)
+        self.timer = QTimer(self, interval=500)
+        self.timer.timeout.connect(self._recheck)
 
     @property
     def pending(self) -> set:
@@ -166,6 +187,10 @@ class ThumbLoader(QObject):
         """Mappaváltáskor: a még el nem kezdett előképek kimaradnak (a látható képek jönnek először)."""
         self.queue.clear()
         self.queued.clear()
+        for path in self.watched:                  # félbehagyott figyelés: visszatéréskor elölről kezdi
+            self.icons.pop(path, None)
+        self.watched.clear()
+        self.timer.stop()
 
     def _pump(self):
         while len(self.active) < self.workers and self.queue:
@@ -178,32 +203,82 @@ class ThumbLoader(QObject):
         return path in self.icons
 
     def _work(self, path):
+        stamp = file_stamp(path)
         try:
             img = make_thumb(path)
             if img is not None:
-                from .common import icon_style
-                render = glass_preview if icon_style() == "liquid" else to_square
-                img = render(img, video=kind_of(path) == "video")
+                img = self.finish(img, path)
         except Exception:                          # noqa: BLE001 – egy hibás fájl ne állítsa le a többit
             img = None
         try:
-            self._done.emit(path, img)
+            self._done.emit(path, img, stamp)
         except RuntimeError:
             pass
 
-    def _finish(self, path, img):
+    def finish(self, img, path):
+        """A kész kép kerete, háttérszálon. A leszármazottak ezt cseréljék le, ne a _work-öt."""
+        from .common import icon_style
+        render = glass_preview if icon_style() == "liquid" else to_square
+        return render(img, video=kind_of(path) == "video")
+
+    def _finish(self, path, img, stamp=None):
         self.active.discard(path)
         self._pump()
-        self.icons[path] = QIcon(QPixmap.fromImage(img)) if img is not None else None
+        if img is not None or self.icons.get(path) is None:      # a meglévő képet a sikertelen újabb próba nem veszi el
+            self.icons[path] = QIcon(QPixmap.fromImage(img)) if img is not None else None
+        if stamp is not None and (img is None or abs(time.time() - stamp[2] / 1e9) < FRESH):
+            self.watched[path] = [stamp, False, RECHECK, time.monotonic() + RECHECK]
+            if not self.timer.isActive():
+                self.timer.start()
         while len(self.icons) > self.limit:
             self.icons.popitem(last=False)
         if img is not None:
             self.ready.emit(path)
 
+    def _recheck(self):
+        """A figyelt fájlok közül a soron következők bélyegét háttérszálon kérdezi le: egy NAS lassan is válaszolhat."""
+        now = time.monotonic()
+        for path, (_stamp, _changed, _wait, due) in self.watched.items():
+            if due <= now and path not in self.looking:
+                self.looking.add(path)
+                self.pool.submit(self._look, path)
+        if not self.watched:
+            self.timer.stop()
+
+    def _look(self, path):
+        stamp = file_stamp(path)
+        try:
+            self._seen.emit(path, stamp)
+        except RuntimeError:
+            pass
+
+    def _checked(self, path, stamp):
+        self.looking.discard(path)
+        entry = self.watched.get(path)
+        if entry is None:
+            return
+        old, changed, wait, _due = entry
+        if stamp is None:                          # időközben törölték
+            del self.watched[path]
+        elif stamp != old:                         # még íródik
+            self.watched[path] = [stamp, True, RECHECK, time.monotonic() + RECHECK]
+        elif changed:                              # elkészült: most már a teljes fájlból készül
+            del self.watched[path]
+            if path not in self.queued and path not in self.active:
+                self.queued.add(path)
+                self.queue.append(path)
+                self._pump()
+        elif wait >= RECHECK_LIMIT:                # régóta változatlan: ebből tényleg nem lesz jobb kép
+            del self.watched[path]
+        else:
+            self.watched[path] = [stamp, False, wait * 2, time.monotonic() + wait * 2]
+
     def forget(self, path: str):
         self.icons.pop(path, None)
+        self.watched.pop(path, None)
 
     def shutdown(self):
+        self.timer.stop()
         self.pool.shutdown(wait=False, cancel_futures=True)
 
 

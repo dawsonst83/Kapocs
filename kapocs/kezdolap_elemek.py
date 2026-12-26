@@ -380,7 +380,8 @@ class PeriphChip(QFrame):
         self.bar.setStyleSheet(
             "QProgressBar { border: 0; border-radius: 2px; background: rgba(127,127,127,55); }"
             f"QProgressBar::chunk {{ border-radius: 2px; background: {col}; }}")
-        self.setToolTip(f"{d['name']}: {pct}%" + (" – tölt" if d.get("charging") else ""))
+        self.setToolTip(f"{d['name']}: {pct}%" + (" – tölt" if d.get("charging") else
+                                                  " – most nem válaszol (alhat), ez a legutóbb mért érték" if d.get("asleep") else ""))
 
 
 FANCY_CHARTS = [True]                # térbeli gyűrű és lágy grafikon (Beállítások → Kezdőlap)

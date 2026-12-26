@@ -362,7 +362,7 @@ class TorlesKepe:
 
     def __init__(self, view, paths, sizes=True):
         """sizes=False: áthelyezésnél, másolásnál csak a helyük és a képük kell (porszallas.py)."""
-        self.view, self.paths = view, list(paths)
+        self.view, self.paths, self.sand = view, list(paths), not sizes
         until = time.monotonic() + 0.4                      # sok mappánál a mérés ne tartsa fel a törlést
         self.sizes = {p: measure(p, until) for p in self.paths} if sizes else {}
         self.rects, self.icons, self.places = {}, {}, None
@@ -372,7 +372,7 @@ class TorlesKepe:
         view = self.view
         if not view.isVisible():
             return self
-        area_, rows = view.viewport().rect(), isinstance(view, QTreeView)
+        area_, rows, model = view.viewport().rect(), isinstance(view, QTreeView), view.model()
         if hasattr(view, "hold"):
             self.places = view.places()
         for p in self.paths[:3000]:
@@ -391,9 +391,14 @@ class TorlesKepe:
                 from .nevsav import layout
                 from PyQt6.QtCore import QSize
                 icon = index.data(Qt.ItemDataRole.DecorationRole)
+                own = view.sand_icon(index) if self.sand and hasattr(view, "sand_icon") else None
+                if own is not None:                          # a sor saját bélyegképe, a saját helyén
+                    self.rects[p], self.icons[p] = view.sand_box(r), own
+                    continue
+                folder = model.isDir(index) if hasattr(model, "isDir") else os.path.isdir(p)
                 media = hasattr(icon, "availableSizes") and QSize(256, 160) in icon.availableSizes()
-                if not media and not (os.path.isdir(p) and hasattr(icon, "availableSizes") and icon.availableSizes()):
-                    icon = folder_icon() if os.path.isdir(p) else document_icon(os.path.splitext(p)[1][1:])
+                if not media and not (folder and hasattr(icon, "availableSizes") and icon.availableSizes()):
+                    icon = folder_icon() if folder else document_icon(os.path.splitext(p)[1][1:])
                 if rows:
                     size = max(36, min(70, 2*r.height()))
                     box = QRect(r.left()+6, r.center().y()-size//2, size, size)

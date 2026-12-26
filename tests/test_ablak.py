@@ -508,6 +508,7 @@ def test_vilagos_uveg_olvashato_sotet_hatter_elott(shared_ctrl, app):
 def test_oldalak_sajat_szinei(shared_ctrl, app):
     from PyQt6.QtGui import QColor, QPalette
     from PyQt6.QtWidgets import QDialog, QLabel, QLineEdit
+    from kapocs.uveglap import text_ink
     from kapocs import common as c
     from kapocs.beallitasok import SettingsDialog
     st, w = shared_ctrl.settings, shared_ctrl.window
@@ -529,7 +530,8 @@ def test_oldalak_sajat_szinei(shared_ctrl, app):
         label, edit = QLabel("x", pop), QLineEdit(pop)
         pop.show()
         app.processEvents()
-        assert label.palette().color(text).name() == normal and edit.palette().color(text).name() == normal
+        glass = QColor(text_ink()).name()                                        # az üvegablak saját betűszíne
+        assert label.palette().color(text).name() == glass and edit.palette().color(text).name() == glass != "#ff0000"
         pop.deleteLater()
         tinted = c.glass_color(28, 33, 40, 175, True)
         assert tinted != plain and tinted.green() > tinted.red() and tinted.lightness() < 80   # zöldes, de sötét marad

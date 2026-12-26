@@ -106,9 +106,8 @@ class _BubbleDrag:
             fx.leave()
 
 
-class IconView(_BubbleDrag, QListView):
-    light = None                               # a napszak fénye (fajlfenyek.IconLight)
-    glass = None                               # a feliratok és ikonok üvege (fajluveg.GlassDetails)
+class SandGrid:
+    """Ikonnézet, amelyben a homokhatás (porszallas.py) építi fel és bontja le az ikonokat. A QListView elé való."""
     held = None                                # {útvonal: hely}: törlés után a többi fájl egy ideig itt marad
     since = None                               # ekkor indultak el a végleges helyükre
     glide = None
@@ -192,8 +191,33 @@ class IconView(_BubbleDrag, QListView):
         super().resizeEvent(event)
 
     def setRootIndex(self, index):
-        self.release(False)
+        if index != self.rootIndex():                        # frissítésnél ugyanaz a mappa marad: az effekt folytatódhat
+            self.release(False)
         super().setRootIndex(index)
+
+    def paintEvent(self, event):
+        # a Qt a végleges helyek szerint válogatná ki, mit rajzoljon
+        super().paintEvent(event if self.held is None else QPaintEvent(self.viewport().rect()))
+
+
+class SandRows:
+    """Ugyanez a soros listához. A QTreeView elé való."""
+    unborn = growing = leaving = frozenset()
+
+    def drawRow(self, painter, option, index):
+        path = self.model().filePath(index.siblingAtColumn(0)) if self.unborn or self.growing or self.leaving else ""
+        if path in self.unborn:
+            return
+        full = painter.opacity()
+        if path in self.growing or path in self.leaving:
+            painter.setOpacity(.5 * full)                    # még másolódik: a kis ikonját a homok építi fel vagy bontja le
+        super().drawRow(painter, option, index)
+        painter.setOpacity(full)
+
+
+class IconView(_BubbleDrag, SandGrid, QListView):
+    light = None                               # a napszak fénye (fajlfenyek.IconLight)
+    glass = None                               # a feliratok és ikonok üvege (fajluveg.GlassDetails)
 
     def paintEvent(self, event):
         if self.held is not None:                            # a Qt a végleges helyek szerint válogatná ki, mit rajzoljon
@@ -208,20 +232,13 @@ class IconView(_BubbleDrag, QListView):
             self.glass.painted((time.perf_counter() - start) * 1000)
 
 
-class DetailView(_BubbleDrag, QTreeView):
+class DetailView(_BubbleDrag, SandRows, QTreeView):
     fill = None                                # töltődő felirat (fajltoltes.CaptionFill)
-    unborn = growing = leaving = frozenset()   # mint az ikonnézetben
 
     def drawRow(self, painter, option, index):
-        if self.unborn and self.model().filePath(index) in self.unborn:
-            return
-        full = painter.opacity()
-        moving = self.growing | self.leaving
-        if moving and self.model().filePath(index.siblingAtColumn(0)) in moving:
-            painter.setOpacity(.5 * full)                    # még másolódik: a kis ikonját a homok építi fel vagy bontja le
         super().drawRow(painter, option, index)
-        painter.setOpacity(full)
-        if self.fill is not None and self.fill.loads:
+        if self.fill is not None and self.fill.loads and not (
+                self.unborn and self.model().filePath(index.siblingAtColumn(0)) in self.unborn):
             self.fill.paint_row(painter, self, option, index)
 
 

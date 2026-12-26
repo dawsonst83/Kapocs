@@ -13,6 +13,9 @@ import subprocess
 UDISKS = "org.freedesktop.UDisks2"
 NVME_IF = "org.freedesktop.UDisks2.NVMe.Controller"
 DRIVE_IF = "org.freedesktop.UDisks2.Drive"
+ATA_IF = "org.freedesktop.UDisks2.Drive.Ata"
+BLOCK_IF = "org.freedesktop.UDisks2.Block"
+PARTITION_IF = "org.freedesktop.UDisks2.Partition"
 
 CRITICAL_TEXT = {
     "spare": "elfogyóban a tartalék terület",
@@ -156,6 +159,37 @@ def nvme_health() -> dict:
                 info[key] = int(v)
         info["level"], info["short"], info["notes"] = assess(info)
         out[name] = info
+    return out
+
+
+def sata_health() -> dict:
+    """{'sda': {...}, …}: a SATA- és USB-lemezek állapota: hiba előrejelzése, hőmérséklet, üzemóra. Csak azt adja
+    vissza, amit a UDisks2 már tud (alvó lemezt nem ébreszt); amelyikről nincs adat, az kimarad."""
+    data = _busctl("call", UDISKS, "/org/freedesktop/UDisks2",
+                   "org.freedesktop.DBus.ObjectManager", "GetManagedObjects")
+    try:
+        objects = _val(data["data"][0]) if data else {}
+    except (KeyError, IndexError, TypeError):
+        objects = {}
+    out = {}
+    for path, ifaces in (objects or {}).items():
+        block = ifaces.get(BLOCK_IF)
+        if not block or PARTITION_IF in ifaces:
+            continue
+        holder = objects.get(str(_val(block.get("Drive", "")) or ""), {})
+        ata, drive = holder.get(ATA_IF), holder.get(DRIVE_IF, {})
+        if not ata or not int(_val(ata.get("SmartUpdated", 0)) or 0):
+            continue
+        failing = bool(_val(ata.get("SmartFailing", False)))
+        info = {"model": str(_val(drive.get("Model", "")) or ""), "serial": str(_val(drive.get("Serial", "")) or "").strip(),
+                "power_on_hours": int(_val(ata.get("SmartPowerOnSeconds", 0)) or 0) // 3600,
+                "level": BAD if failing else GOOD,
+                "short": "cseréld hamarosan: a lemez hibát jelez" if failing else "nincs hibajelzés",
+                "notes": ["a lemez saját vizsgálata közeli meghibásodást jelez"] if failing else []}
+        kelvin = float(_val(ata.get("SmartTemperature", 0)) or 0)
+        if kelvin > 273:
+            info["temperature"] = round(kelvin - 273.15)
+        out[os.path.basename(path)] = info
     return out
 
 

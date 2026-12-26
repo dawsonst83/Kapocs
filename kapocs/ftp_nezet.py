@@ -10,7 +10,7 @@ from PyQt6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButt
                              QStyledItemDelegate, QToolButton, QVBoxLayout, QWidget)
 
 from .common import LIST_COVER, glass_css, human_size, on_dark, lucide_icon, lucide_pixmap
-from .elokep import ThumbLoader, kind_of, make_thumb
+from .elokep import ThumbLoader, kind_of
 from .ftp_fotok import exif_info, gps_text, gps_url
 from .sajat_fajlok import separate_files
 
@@ -265,15 +265,8 @@ class Crumbs(QWidget):
 class PhotoLoader(ThumbLoader):
     """Mint a fájlkezelőé, de a kép a saját arányában marad (nem négyzetbe foglalva)."""
 
-    def _work(self, path):
-        try:
-            img = make_thumb(path)
-        except Exception:                      # noqa: BLE001 – egy hibás fájl ne állítsa le a többit
-            img = None
-        try:
-            self._done.emit(path, img)
-        except RuntimeError:
-            pass
+    def finish(self, img, path):
+        return img
 
 
 def cover(pm: QPixmap, size: QSize) -> QRectF:
@@ -330,8 +323,35 @@ class RowDelegate(QStyledItemDelegate):
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(QPen(QColor(c["accent"]), 1, Qt.PenStyle.DashLine))
             p.drawRoundedRect(r.adjusted(1.5, 1.5, -1.5, -1.5), 6, 6)
-        box = QRectF(r.left() + 8, r.top() + (r.height() - THUMB.height()) / 2, THUMB.width(), THUMB.height())
-        if folder:
+        box = self.picture_box(r)
+        self.picture(p, box, index)
+        left = int(box.right()) + 10
+        room = int(r.right()) - left - 8
+        bold = QFont(option.font)
+        bold.setWeight(QFont.Weight.DemiBold)
+        p.setFont(bold)
+        p.setPen(QColor(c["text"]))
+        top = QRect(left, int(r.top()) + 7, room, 20) if not folder else QRect(left, int(r.top()), room, int(r.height()))
+        p.drawText(top, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                   p.fontMetrics().elidedText(model.fileName(index), Qt.TextElideMode.ElideMiddle, room))
+        if not folder:
+            p.setFont(option.font)
+            p.setPen(QColor(c["muted"]))
+            text = human_size(model.size(index)) + "   " + model.lastModified(index).toString("yyyy.MM.dd. HH:mm")
+            p.drawText(QRect(left, int(r.top()) + 27, room, 18), Qt.AlignmentFlag.AlignVCenter,
+                       p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, room))
+        p.restore()
+
+    @staticmethod
+    def picture_box(r) -> QRectF:
+        return QRectF(r.x() + 8, r.y() + (r.height() - THUMB.height()) / 2, THUMB.width(), THUMB.height())
+
+    @staticmethod
+    def picture(p, box, index):
+        """A sor bélyegképe: mappa, előkép vagy a fájl fajtájának jele."""
+        model, c = index.model(), tones()
+        path = model.filePath(index)
+        if model.isDir(index):
             draw_folder(p, box.adjusted(6, 2, -5, -3))
         else:
             kind, loader = kind_of(path), getattr(model, "thumbs", None)
@@ -356,22 +376,6 @@ class RowDelegate(QStyledItemDelegate):
                 pm = lucide_pixmap(name, 52, c["icon"], 1.6)
                 if pm is not None:
                     p.drawPixmap(QRectF(box.center().x() - 13, box.center().y() - 13, 26, 26), pm, QRectF(pm.rect()))
-        left = int(box.right()) + 10
-        room = int(r.right()) - left - 8
-        bold = QFont(option.font)
-        bold.setWeight(QFont.Weight.DemiBold)
-        p.setFont(bold)
-        p.setPen(QColor(c["text"]))
-        top = QRect(left, int(r.top()) + 7, room, 20) if not folder else QRect(left, int(r.top()), room, int(r.height()))
-        p.drawText(top, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
-                   p.fontMetrics().elidedText(model.fileName(index), Qt.TextElideMode.ElideMiddle, room))
-        if not folder:
-            p.setFont(option.font)
-            p.setPen(QColor(c["muted"]))
-            text = human_size(model.size(index)) + "   " + model.lastModified(index).toString("yyyy.MM.dd. HH:mm")
-            p.drawText(QRect(left, int(r.top()) + 27, room, 18), Qt.AlignmentFlag.AlignVCenter,
-                       p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, room))
-        p.restore()
 
 
 def folder_totals(model, root: QModelIndex) -> tuple:
@@ -391,7 +395,7 @@ class QuickAccess(QFrame):
     """Bal oldali lista. chosen(kulcs): mit választottak; a mostani helyet a set_current jelöli.
     Az első szerver a „nas” sor, a többi közvetlenül alatta kap egyet-egyet (set_servers)."""
     chosen = pyqtSignal(str)
-    ITEMS = (("home", "laptop", "Saját gép"), ("nas", "server", "Otthoni NAS"),
+    ITEMS = (("home", "laptop", "Saját gép"), ("nas", "server", "Otthoni NAS"), ("gdrive", "cloud", "Google Drive"),
              ("phone", "smartphone", "Telefon (KDE Connect)"), ("usb", "usb", "USB meghajtó"), None,
              ("fav", "star", "Kedvencek"), ("pictures", "image", "Képek"), ("documents", "folder", "Dokumentumok"),
              ("movies", "film", "Filmek és videók"), ("downloads", "download", "Letöltések"),
@@ -433,6 +437,7 @@ class QuickAccess(QFrame):
         self.extra = []                               # a második szervertől a sorok kulcsai
         self.dots = {}                                # zöldes pont: elérhető telefon, csatlakoztatott szerver
         self.dot = self._dot("phone")
+        self.buttons["gdrive"].hide()                 # csak ha csatolva van (FtpPage.refresh_places)
         self.current = ""
 
     def _row(self, key, icon, text):

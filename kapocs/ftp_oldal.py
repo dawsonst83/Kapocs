@@ -12,10 +12,12 @@ from itertools import combinations
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .szelfujas import freed_text, list_break
+from .fajleffektek import SandGrid, SandRows
+from .porszallas import Porhid
 from .fajlkezelo import FileOps, HuFileModel, filter_names, IconNameDelegate, ask_name, move_to_trash  # noqa: F401
 from .utkozes import FolderDrop, ask_transfer, transfer
 from .atvitel import TransferPanel
-from .meghajtok import Drive, usable_drives, HOME_KEY
+from .meghajtok import Drive, cloud_drives, usable_drives, HOME_KEY
 from .ftp import *  # noqa: F401,F403
 from .halozati import reachable  # noqa: E402
 from .ebresztes import learn as learn_mac, mac_for, wake as wake_host  # noqa: E402
@@ -25,7 +27,7 @@ from .ftp_feltoltes import Feltoltesek  # noqa: E402
 from .ftp_fotok import photo_roots, plan_backup, scan_photos, server_url  # noqa: E402
 
 from PyQt6.QtWidgets import QSplitter, QComboBox, QStackedWidget, QBoxLayout, QGridLayout, QSizePolicy  # noqa: E402
-from PyQt6.QtCore import QDir, QEvent, QItemSelectionModel  # noqa: E402
+from PyQt6.QtCore import QDir, QEvent, QItemSelectionModel, QPointF, QRectF, QSizeF  # noqa: E402
 from PyQt6.QtGui import QKeyEvent  # noqa: E402
 
 FTP_COLOR = "#475569"
@@ -76,7 +78,42 @@ class _Drops:
             self.dropped.emit(paths)
 
 
-class DropTree(_Drops, QTreeView):
+class DropTree(_Drops, SandRows, QTreeView):
+    dropped = pyqtSignal(list)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._setup_drops()
+        self._pictures = {}
+
+    # --- a homokhatásnak (porszallas.py): a bélyegképes sorban mi és hol látszik; None: a szokásos kis ikon
+    def sand_box(self, rect):
+        if not isinstance(self.itemDelegate(), RowDelegate):
+            return None
+        return RowDelegate.picture_box(QRectF(rect)).toRect()
+
+    def sand_icon(self, index):
+        if not isinstance(self.itemDelegate(), RowDelegate):
+            return None
+        icon = index.data(Qt.ItemDataRole.DecorationRole)
+        key = (self.model().filePath(index), icon.cacheKey() if isinstance(icon, QIcon) else 0, on_dark())
+        if key not in self._pictures:                        # ugyanaz a kép maradjon, amíg nem változik
+            if len(self._pictures) > 60:
+                self._pictures.clear()
+            box = self.sand_box(QRect(0, 0, 200, 52))
+            pix = QPixmap(box.size() * 3)
+            pix.setDevicePixelRatio(3)
+            pix.fill(Qt.GlobalColor.transparent)
+            p = QPainter(pix)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            RowDelegate.picture(p, QRectF(QPointF(0, 0), QSizeF(box.size())), index)
+            p.end()
+            self._pictures[key] = QIcon(pix)
+        return self._pictures[key]
+
+
+class DropGrid(_Drops, SandGrid, QListView):
     dropped = pyqtSignal(list)
 
     def __init__(self, parent=None):
@@ -84,12 +121,18 @@ class DropTree(_Drops, QTreeView):
         self._setup_drops()
 
 
-class DropGrid(_Drops, QListView):
-    dropped = pyqtSignal(list)
+class SandPane:
+    """Egy oldal úgy, ahogy a homokhatás (porszallas.Porhid) a fájlkezelő paneljeit ismeri."""
 
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self._setup_drops()
+    def __init__(self, panel):
+        self.panel, self.model, self.tree = panel, panel.model, panel.tree
+
+    @property
+    def view(self):
+        return self.panel.view()
+
+    def current(self) -> str:
+        return self.panel.current() if self.panel.showing() else ""
 
 
 def place_text(name: str) -> str:
@@ -908,6 +951,9 @@ class FtpPage(QWidget):
             side.into_folder.connect(
                 lambda paths, dest, move: transfer(self.ops, self.window(), paths, dest, move))
 
+        self._sand_panes = [SandPane(self.local), SandPane(self.remote)]
+        self.dust = Porhid(self)           # másoláskor, áthelyezéskor ugyanaz a homok, mint a fájlkezelőben
+
         self.local.go(os.path.expanduser("~"))
         self.apply_style()
         self._fill_combo()
@@ -1268,6 +1314,10 @@ class FtpPage(QWidget):
         for _name, path, root in self.local._place_list:
             if root and _name.startswith("📱"):
                 out["phone"] = root
+        cur = self.active.current()
+        for _name, path in self._google():                  # több fióknál az, amelyikben épp jár
+            if "gdrive" not in out or cur == path or cur.startswith(path + os.sep):
+                out["gdrive"] = path
         return out
 
     def _sync_side(self):
@@ -1320,6 +1370,12 @@ class FtpPage(QWidget):
                 go(found[0])
             else:
                 self._popup(key, [(n, lambda p=(n, q, r): go(p)) for n, q, r in found])
+        elif key == "gdrive":
+            found = self._google()
+            if len(found) > 1:
+                self._popup(key, [(name, lambda p=path: self._show(self.remote, p, p)) for name, path in found])
+            elif found:
+                self._show(self.remote, found[0][1], found[0][1])
         elif key == "usb":
             drives = self._usb_drives()
             if not drives:
@@ -1688,6 +1744,7 @@ class FtpPage(QWidget):
             if d.key == HOME_KEY or d.path in mps:
                 continue
             out.append(("🖴 " + ("Rendszer (/)" if d.path == "/" else d.label), d.path, ""))
+        out += [("☁ " + label, path, path) for label, path in self._clouds() if path not in {place[1] for place in out}]
         ready = {d.device for d in drives}
         out += [(f"🖴 {label} – csatolás…", USB_MARK + dev, "") for dev, (label, roots, *_) in self._volumes().items()
                 if not roots and dev not in ready]
@@ -1699,6 +1756,28 @@ class FtpPage(QWidget):
                 out.append((f"🗄 {s['name']} – csatlakozás…", SERVER_MARK + s["id"], ""))
         out += self.phone_places()
         return out
+
+    def _clouds(self) -> list:
+        """[(név, mappa)] – a csatolt Google Drive és más felhő. A Kapocs saját szerverei is az rclone-nal vannak
+        csatolva, azok külön szerepelnek. Nem vár a hálózatra: a legutóbb látott állapotot adja."""
+        own = [os.path.normpath(root) + os.sep for root in {os.path.dirname(mount_point({"id": "", "name": "x"}, base))
+                                                          for base in (None, self.mount_root)}]
+        try:
+            return [(d.label, os.path.normpath(d.path)) for d in cloud_drives()
+                    if not any((os.path.normpath(d.path) + os.sep).startswith(root) for root in own)]
+        except Exception:                                      # noqa: BLE001 – a felhő hibája ne vigye el az oldalt
+            return []
+
+    def _google(self) -> list:
+        return [(place_text(name), path) for name, path, _root in self.local._place_list
+                if name.startswith("☁ Google Drive")]
+
+    def _clouds_again(self):
+        """A felhőket háttérszál keresi: ami a lap megnyitása után derült ki, az is kerüljön a helyek közé."""
+        shown = [path for name, path, _root in self.local._place_list if name.startswith("☁")]
+        if self.isVisible() and sorted(shown) != sorted(path for _name, path in self._clouds()):
+            self.refresh_places()
+            self._sync_side()
 
     def phone_places(self) -> list:
         """A KDE Connecttel párosított telefonok: a csatoltak a belső tárhelyükkel, a többi
@@ -1765,6 +1844,7 @@ class FtpPage(QWidget):
         self.local.set_places(pl)
         self.remote.set_places(pl)
         self.quick.set_phone([name for _did, name in self.phones])
+        self.quick.buttons["gdrive"].setVisible(bool(self._google()))
 
     def _store(self):
         try:
@@ -2145,6 +2225,10 @@ class FtpPage(QWidget):
         self._log(f"← Másolás ({len(paths)} elem) ide: {self.local.current()}")
         transfer(self.ops, self.window(), paths, self.local.current(), False)
 
+    def panes(self) -> list:
+        """A látható oldalak a homokhatásnak."""
+        return [pane for pane in self._sand_panes if pane.panel.isVisible()]
+
     def _set_cancellable(self, on):
         self._can_cancel = bool(on)
         self.stop_btn.setVisible(self._can_cancel)
@@ -2250,6 +2334,7 @@ class FtpPage(QWidget):
         self._server_changed()
         self._arrange()
         self.uploads.watch(True)
+        QTimer.singleShot(1500, self._clouds_again)
 
     def hideEvent(self, e):
         self.uploads.watch(False)

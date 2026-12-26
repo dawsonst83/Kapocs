@@ -45,7 +45,9 @@ def test_minden_meghajto_latszik(page, places, monkeypatch):  # noqa: F811
     QTest.qWait(60)
     shot(page, "99_meghajtok")
     area = QRect(page.frame.mapTo(page, QPoint(0, 0)), page.frame.size())
-    assert area.contains(picker.geometry()) and picker.columns >= 3
+    assert area.contains(picker.geometry())
+    rows = [card.geometry() for card in picker.cards]                           # egymás alatt, egyforma szélesen
+    assert all(a.bottom() < b.top() and a.left() == b.left() and a.width() == b.width() for a, b in zip(rows, rows[1:]))
     assert "szabad" in picker.cards[1].note() and picker.cards[4].note() == "Kattints a csatoláshoz"
     old = list(picker.cards)
     picker.refresh()
@@ -74,14 +76,15 @@ def test_teljesen_attetszo(page, places, monkeypatch):  # noqa: F811
         """Lassú gépen a rendezés, az előkép és a kijelölés rajza is később készül el."""
         before = render()
         QTest.qWait(120)
-        return before == render()
+        return (not page.thumb_loader.pending and not page.tools.pending
+                and page.view.hasFocus() and before == render())
     assert wait(settled)
     files = render()
     page.b_home.click()
     QTest.qWait(60)
     picker, glass = page.drive_picker, render()
     assert page.views.isVisible() and page.model.filePath(page.view.currentIndex()) == chosen
-    low = picker.mapTo(page, picker.scroll.geometry().topLeft()).y() + picker.body.layout().cellRect(1, 0).bottom() + 30
+    low = picker.mapTo(page, picker.scroll.geometry().topLeft()).y() + picker.body.layout().cellRect(len(places) - 1, 0).bottom() + 30
     row = [glass.pixelColor(x, y).name() for y in range(low, page.bin.y() - 10, 7)
            for x in range(picker.x() + 12, picker.geometry().right() - 12, 5)]
     assert len(row) > 500 and len(set(row)) == 1
@@ -101,7 +104,14 @@ def test_bezaras(page, places):  # noqa: F811
     page.b_home.click()
     assert not picker.isVisible()
     page.b_home.click()
+    here, port = page.current(), picker.scroll.viewport()
+    below = QPoint(port.width() // 2, port.height() - 20)                       # a kártyák alatti üres rész
+    assert not any(card.geometry().contains(picker.body.mapFrom(port, below)) for card in picker.cards)
+    under = port.childAt(below) or port
+    QTest.mouseClick(under, Qt.MouseButton.LeftButton, pos=under.mapFrom(port, below))
     QTest.mouseClick(picker, Qt.MouseButton.LeftButton, pos=QPoint(picker.width() // 2, 6))
+    assert picker.isVisible() and page.current() == here                        # üres helyre kattintva nyitva marad
+    picker.shut.click()
     assert not picker.isVisible()
     page.b_home.click()
     page.go(os.path.join(page.current(), "Projekt"))                            # máshová lépve is eltűnik
@@ -136,11 +146,72 @@ def test_megnyitas_a_foablakban(shared_ctrl, folders, places, monkeypatch):  # n
         window.open_any_drive(places[-1])
         assert done == [places[-1]]                                             # a nem csatolt pendrive-ot csatolja
         monkeypatch.setattr(window, "drive_ids", {1234: kingston})
-        monkeypatch.setattr(window, "select", done.append)
+        monkeypatch.setattr(window, "select", lambda index, folder="": done.append(index))
         window.open_any_drive(kingston)
         assert done[-1] == 1234                                                 # a sávban lévőt a sáv gombja nyitja
     finally:
         monkeypatch.undo()
+        window.select(window.home_index)
+
+
+def test_kattintasra_a_fooldal_jobb_gombra_az_utolso_mappa(shared_ctrl, folders, places, monkeypatch):  # noqa: F811
+    """A kártya és a bal sáv ikonja a meghajtó főoldalát nyitja, a jobb gombos menü az utoljára nézett mappát."""
+    window, files, st = shared_ctrl.window, shared_ctrl.window.files_page, shared_ctrl.settings
+    samsung, kingston = places[1], places[2]
+    deep = os.path.join(samsung.path, "Projekt")
+
+    def state():
+        return files.pane().drive.key, files.pane().current()
+
+    def card():
+        files.drive_picker.open()
+        return next(c for c in files.drive_picker.cards if c.drive.key == samsung.key)
+
+    def side():
+        return next(i for i, d in window.drive_ids.items() if d.key == samsung.key)
+
+    def menu_pick(source):
+        """A valódi menü megnyitása és az utolsó mappa kiválasztása."""
+        texts = []
+
+        def choose(menu, *_):
+            row = next(a for a in menu.actions() if a.text().startswith("Utolsó mappa"))
+            texts.append((row.text(), row.isEnabled()))
+            return row if row.isEnabled() else None
+        with monkeypatch.context() as patch:
+            patch.setattr("kapocs.ablak.QMenu.exec", choose)
+            window._volume_menu(source, samsung, QPoint(5, 5))
+        return texts[0]
+    try:
+        for key in ("files/last/", "files/last_sub/"):
+            st.remove(key + samsung.key)
+        window.rebuild_drives(force=True)
+        window.open_any_drive(kingston)
+        assert menu_pick(card()) == ("Utolsó mappa megnyitása", False)          # még nincs hová visszamenni
+        window.open_any_drive(samsung)
+        files.pane().go(deep)
+        for click in (lambda: card().click(), lambda: window.select(side())):
+            window.open_any_drive(kingston)
+            click()
+            assert state() == (samsung.key, samsung.path)
+            window.open_any_drive(kingston)                                     # a főoldal nem írta felül az utolsó mappát
+            for source in (card(), window.group.button(side())):
+                assert menu_pick(source) == ("Utolsó mappa megnyitása\tProjekt", True)
+                assert state() == (samsung.key, deep) and not files.drive_picker.is_open()
+                click()                                                         # ugyanazon a meghajtón állva is a főoldal
+                assert state() == (samsung.key, samsung.path)
+        files.pane().go(deep)
+        assert window._restored_folder(samsung) == deep                         # indításkor ott folytatja, ahol volt
+        st.setValue("files/last_sub/" + samsung.key, os.path.join(samsung.path, "törölt"))
+        st.setValue("files/last/" + samsung.key, samsung.path)
+        assert window.last_folder(samsung) == ""                                # a már nem létező mappát nem ajánlja
+    finally:
+        for drive in (samsung, kingston):
+            for key in ("files/last/", "files/last_sub/"):
+                st.remove(key + drive.key)
+        files.drive_picker.dismiss()
+        monkeypatch.undo()
+        window.rebuild_drives(force=True)
         window.select(window.home_index)
 
 

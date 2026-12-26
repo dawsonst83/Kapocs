@@ -10,6 +10,61 @@ GAP = 12                        # az üvegkeret ennyivel van beljebb az ablak sz
 MARGINS = (GAP + 18, GAP + 14, GAP + 18, GAP + 16)
 
 
+def dialog_style() -> str:
+    """Az üvegkeretes ablakok feliratai, gombjai és mezői a választott szövegszínnel."""
+    text = QColor(text_ink())
+    light = text.lightness() > 120
+    ink = f"rgb({text.red()},{text.green()},{text.blue()})"
+    field = "rgba(12,20,30,95)" if light else "rgba(255,255,255,120)"
+    return f"""
+        QDialog#glassDialog QLabel {{color:{ink}; background:transparent;}}
+        QDialog#glassDialog QLabel#glassTitle {{font-size:17px; font-weight:600;}}
+        QDialog#glassDialog QPushButton {{color:{ink}; background:rgba(255,255,255,44);
+            border:1px solid rgba(255,255,255,115); border-radius:14px; padding:4px 18px; min-height:18px;}}
+        QDialog#glassDialog QPushButton:hover {{background:rgba(255,255,255,80);}}
+        QDialog#glassDialog QPushButton:pressed {{background:rgba(255,255,255,30);}}
+        QDialog#glassDialog QPushButton:focus {{border:1px solid {ink};}}
+        QDialog#glassDialog QLineEdit {{color:{ink}; background:{field};
+            border:1px solid rgba(255,255,255,90); border-radius:12px; padding:4px 10px; min-height:18px;}}
+        QDialog#glassDialog QLineEdit:focus {{border:1px solid {ink};}}
+        QDialog#glassDialog QPlainTextEdit {{color:{ink}; background:{field};
+            border:1px solid rgba(255,255,255,90); border-radius:10px; padding:6px;}}
+        QDialog#glassDialog QListWidget {{color:{ink}; background:{field}; outline:0;
+            border:1px solid rgba(255,255,255,90); border-radius:12px; padding:6px;}}
+        QDialog#glassDialog QListWidget::item {{color:{ink}; padding:5px 8px; border-radius:8px;}}
+        QDialog#glassDialog QListWidget::item:hover {{color:white;
+            background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #EEB04A,stop:1 #E07D2C);}}
+        QDialog#glassDialog QListWidget::item:selected {{color:white;
+            background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #3FC1B0,stop:1 #1E9BA8);}}
+        QDialog#glassDialog QScrollBar:vertical {{background:transparent; border:0; width:9px; margin:2px;}}
+        QDialog#glassDialog QScrollBar::handle {{background:rgba(255,255,255,110); border-radius:3px;
+            min-height:28px;}}
+        QDialog#glassDialog QScrollBar::add-line, QDialog#glassDialog QScrollBar::sub-line {{height:0;}}
+        QDialog#glassDialog QScrollBar::add-page, QDialog#glassDialog QScrollBar::sub-page
+            {{background:transparent;}}
+        QDialog#glassDialog QProgressBar {{background:rgba(255,255,255,45); border:1px solid rgba(255,255,255,115);
+            border-radius:7px; min-height:14px; max-height:14px;}}
+        QDialog#glassDialog QProgressBar::chunk {{background:#5FB4F0; border-radius:6px;}}
+    """
+
+
+def breakable(text: str) -> str:
+    """A szóköz nélküli hosszú nevek is több sorba törhetők legyenek."""
+    return "\n".join(" ".join("\u200b".join(word[n:n + 20] for n in range(0, len(word), 20))
+                              if len(word) > 40 else word for word in line.split(" ")) for line in text.split("\n"))
+
+
+def paint_bare(p, rect):
+    """A címsor nélküli ablak: a kereten kívül semmi ne látsszon."""
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    frame, shape = QRectF(rect).adjusted(GAP, GAP - 2, -GAP, -GAP), QPainterPath()
+    shape.addRoundedRect(frame, 18, 18)
+    p.setClipPath(shape)
+    paint_backdrop(p, rect)
+    p.setClipping(False)
+    paint_frame(p, frame)
+
+
 class GlassDialog(QDialog):
     """Üvegkeretes ablak; követi a Beállításokban választott szöveg- és ikonszínt.
     bare: a rendszer címsora nélkül, csak a saját üvegkerettel. Ilyenkor az üres részénél fogva húzható."""
@@ -42,54 +97,19 @@ class GlassDialog(QDialog):
             button.setProperty("keepColor", True)
 
     def apply_ink(self):
-        text = QColor(text_ink())
-        light = text.lightness() > 120
-        ink = f"rgb({text.red()},{text.green()},{text.blue()})"
-        field = "rgba(12,20,30,95)" if light else "rgba(255,255,255,120)"
-        self.setStyleSheet(f"""
-            QDialog#glassDialog QLabel {{color:{ink}; background:transparent;}}
-            QDialog#glassDialog QLabel#glassTitle {{font-size:17px; font-weight:600;}}
-            QDialog#glassDialog QPushButton {{color:{ink}; background:rgba(255,255,255,44);
-                border:1px solid rgba(255,255,255,115); border-radius:14px; padding:4px 18px; min-height:18px;}}
-            QDialog#glassDialog QPushButton:hover {{background:rgba(255,255,255,80);}}
-            QDialog#glassDialog QPushButton:pressed {{background:rgba(255,255,255,30);}}
-            QDialog#glassDialog QPushButton:focus {{border:1px solid {ink};}}
-            QDialog#glassDialog QLineEdit {{color:{ink}; background:{field};
-                border:1px solid rgba(255,255,255,90); border-radius:12px; padding:4px 10px; min-height:18px;}}
-            QDialog#glassDialog QLineEdit:focus {{border:1px solid {ink};}}
-            QDialog#glassDialog QPlainTextEdit {{color:{ink}; background:{field};
-                border:1px solid rgba(255,255,255,90); border-radius:10px; padding:6px;}}
-            QDialog#glassDialog QListWidget {{color:{ink}; background:{field}; outline:0;
-                border:1px solid rgba(255,255,255,90); border-radius:12px; padding:6px;}}
-            QDialog#glassDialog QListWidget::item {{color:{ink}; padding:5px 8px; border-radius:8px;}}
-            QDialog#glassDialog QListWidget::item:hover {{color:white;
-                background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #EEB04A,stop:1 #E07D2C);}}
-            QDialog#glassDialog QListWidget::item:selected {{color:white;
-                background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #3FC1B0,stop:1 #1E9BA8);}}
-            QDialog#glassDialog QScrollBar:vertical {{background:transparent; border:0; width:9px; margin:2px;}}
-            QDialog#glassDialog QScrollBar::handle {{background:rgba(255,255,255,110); border-radius:3px;
-                min-height:28px;}}
-            QDialog#glassDialog QScrollBar::add-line, QDialog#glassDialog QScrollBar::sub-line {{height:0;}}
-            QDialog#glassDialog QScrollBar::add-page, QDialog#glassDialog QScrollBar::sub-page
-                {{background:transparent;}}
-            QDialog#glassDialog QProgressBar {{background:rgba(255,255,255,45); border:1px solid rgba(255,255,255,115);
-                border-radius:7px; min-height:14px; max-height:14px;}}
-            QDialog#glassDialog QProgressBar::chunk {{background:#5FB4F0; border-radius:6px;}}
-        """)
+        light = QColor(text_ink()).lightness() > 120
+        self.setStyleSheet(dialog_style())
         for effect in self._shades:
             effect.setColor(QColor(20, 35, 45, 170 if light else 0))
 
     def paintEvent(self, _event):
         p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        frame = QRectF(self.rect()).adjusted(GAP, GAP - 2, -GAP, -GAP)
-        if self.bare:                                        # a kereten kívül semmi ne látsszon
-            shape = QPainterPath()
-            shape.addRoundedRect(frame, 18, 18)
-            p.setClipPath(shape)
-        paint_backdrop(p, self.rect())
-        p.setClipping(False)
-        paint_frame(p, frame)
+        if self.bare:
+            paint_bare(p, self.rect())
+        else:
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            paint_backdrop(p, self.rect())
+            paint_frame(p, QRectF(self.rect()).adjusted(GAP, GAP - 2, -GAP, -GAP))
         p.end()
 
     def showEvent(self, event):
@@ -185,10 +205,7 @@ class GlassConfirm(GlassDialog):
         self.text.setWordWrap(True)
         self.text.setText(text)
         shown = self.text.text()                             # a felület nyelvén
-        if any(len(word) > 40 for word in shown.split()):    # a szóköz nélküli hosszú név is törhető legyen
-            self.text.setText("\n".join(" ".join("\u200b".join(word[n:n + 20] for n in range(0, len(word), 20))
-                                                 if len(word) > 40 else word for word in line.split(" "))
-                                        for line in shown.split("\n")))
+        self.text.setText(breakable(shown))
         wide = max(self.text.fontMetrics().horizontalAdvance(line) for line in shown.split("\n")) + 8
         self.text.setFixedWidth(max(230, min(self.WIDEST, wide)))
         head.addWidget(self.text, 1, Qt.AlignmentFlag.AlignVCenter)

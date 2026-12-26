@@ -175,3 +175,41 @@ def test_temaikon_nem_nyomja_el_az_elokepet(app, tmp, monkeypatch):
         time.sleep(0.01)
     assert m.data(m.index(p), Qt.ItemDataRole.DecorationRole) is ld.get(p)
     ld.shutdown()
+
+
+def test_kicsomagolas_kozben_kert_elokep_utolag_elkeszul(app, tmp, monkeypatch):
+    """A félkész fájlból nem lesz előkép; ha a fájl elkészült, magától meg kell jönnie."""
+    from kapocs import elokep
+    monkeypatch.setattr(elokep, "RECHECK", 0.3)
+    full = os.path.join(tmp, "teljes.png")
+    _png(full)
+    with open(full, "rb") as f:
+        data = f.read()
+    path = os.path.join(tmp, "kep.png")
+    loader, got = elokep.ThumbLoader(), []
+    loader.ready.connect(got.append)
+
+    def wait(check, limit=10):
+        end = time.time() + limit
+        while not check() and time.time() < end:
+            app.processEvents()
+            time.sleep(0.01)
+        return check()
+
+    with open(path, "wb") as f:
+        f.write(data[:20])
+        f.flush()
+        loader.get(path)
+        assert wait(lambda: loader.known(path)) and loader.get(path) is None and path in loader.watched
+        f.write(data[20:])
+    os.utime(path, (1_600_000_000, 1_600_000_000))   # a kicsomagoló visszaállítja az eredeti, régi dátumot
+    assert wait(lambda: got == [path]) and loader.get(path) is not None
+    # mappaváltás után a még figyelt, sikertelen előkép nem marad „nem készíthető”
+    bad = os.path.join(tmp, "csonka.png")
+    with open(bad, "wb") as f:
+        f.write(data[:20])
+    loader.get(bad)
+    assert wait(lambda: loader.known(bad))
+    loader.clear_pending()
+    assert not loader.known(bad) and not loader.watched
+    loader.shutdown()

@@ -3,10 +3,11 @@ import os
 
 from PyQt6.QtCore import QEvent, QObject, QRect, Qt
 from PyQt6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QGridLayout, QLabel, QLineEdit, QMessageBox,
-                             QRubberBand, QStyle)
+                             QRubberBand)
 
 from .common import APP_NAME, local_paths_from_mime
 from .elemek import center_over
+from .uveguzenet import question_tile
 
 DOUBLE = (".tar.gz", ".tar.xz", ".tar.bz2", ".tar.zst")
 
@@ -69,7 +70,7 @@ class TransferDialog(QDialog):
         lay.setHorizontalSpacing(14)
         lay.setVerticalSpacing(8)
         icon = QLabel()
-        icon.setPixmap(self.style().standardIcon(QStyle.StandardPixmap.SP_MessageBoxQuestion).pixmap(48, 48))
+        icon.setPixmap(question_tile(self.devicePixelRatioF()))
         lay.addWidget(icon, 0, 0, 3, 1, Qt.AlignmentFlag.AlignTop)
         text = QLabel(f"{verb} ide: {dest}?")
         text.setTextFormat(Qt.TextFormat.PlainText)

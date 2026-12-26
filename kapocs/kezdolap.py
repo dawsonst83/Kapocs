@@ -1696,6 +1696,10 @@ class HomePage(QWidget):
             f"✅ {human_size(freed)} szabadult fel." + (f" ⚠ {err}" if err and err != "nopkexec" else "")))
 
     def _clean_measured(self, items):
+        if not items:
+            self.clean_big.setText("–")
+            self.clean_info.setText("A mérés nem sikerült. Próbáld újra.")
+            return
         page = getattr(self.ctrl.window, "clean_page", None)
         keys = page.keys() if page is not None and page.checks else {i["key"] for i in items if i["default"]}
         self.clean_big.setText(human_size(self.cleaner.total(keys)))

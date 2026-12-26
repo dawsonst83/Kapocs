@@ -211,6 +211,31 @@ def test_csomagolas_sok_fajl_mellett(app, panels, name, mode, column, down, seen
         page.tree.sortByColumn(0, Qt.SortOrder.AscendingOrder)
 
 
+@pytest.mark.parametrize("column, down", [(0, False), (3, True)])
+def test_elobb_kerdezett_uj_fajl_is_a_helyere_kerul(app, panels, column, down):
+    """Ha a homok hamarabb kérdez rá az új fájlra, mint a mappa figyelője, a Qt a lista végén hagyná."""
+    page, _other, left, _right, _sounds = panels
+    page.b_split.setChecked(False)
+    _fill(left, [f"m{n:03}.txt" for n in range(200)])
+    page.set_mode("details")
+    page.tree.sortByColumn(column, Qt.SortOrder.DescendingOrder if down else Qt.SortOrder.AscendingOrder)
+    try:
+        assert _wait(app, lambda: page.model.rowCount(page.view.rootIndex()) == 203)
+        _wait(app, lambda: False, 1.1)                                          # az új fájl dátuma későbbi legyen
+        _fill(left, ["aaa.zip"])
+        new = f"{left}/aaa.zip"
+        assert page.model.index(new).row() == 203                               # ettől került a lista végére
+        page.dust.placed([(None, new)], False)
+        run, = page.dust.runs
+        assert _wait(app, lambda: run.items[0].landed > 0) and not run.fixed
+        assert page.model.index(new).row() == (1 if column == 0 else 0)         # a.txt után, illetve a legfrissebb elöl
+        assert _wait(app, lambda: _clean(page))
+        header = page.tree.header()
+        assert header.sortIndicatorSection() == column                          # a rendezés jele nem változott
+    finally:
+        page.tree.sortByColumn(0, Qt.SortOrder.AscendingOrder)
+
+
 def test_hosszu_masolas_halvany_amig_keszul(app, panels, monkeypatch):
     page, other, left, right, _sounds = panels
     monkeypatch.setattr(type(page.ops), "CHUNK", 1024)
@@ -329,10 +354,13 @@ def test_hosszu_helyben_kibontas_alatt_is_pereg(app, panels, monkeypatch):
     monkeypatch.setattr(porszallas, "WAIT", 0)
     page.dust.unpacking((True, f"{left}/a.txt", left, False, os.listdir(left)))
     page.dust.percent(10)
-    assert page.dust.stream is None                                                 # még semmi új nincs ott
+    stream = page.dust.stream
+    assert stream is not None and not stream.target
+    assert _wait(app, lambda: stream.isVisible() and stream.shown > .05)
+    assert not page.view.growing
     with open(f"{left}/film.mkv", "w"):
         pass
-    assert _wait(app, lambda: page.dust.stream is not None)                         # új százalék nélkül is elindul
+    assert _wait(app, lambda: stream.target == f"{left}/film.mkv")                  # új százalék nélkül is átáll
     assert page.dust.stream.target == f"{left}/film.mkv" and page.dust.stream.part == .1
     assert page.view.growing == {f"{left}/film.mkv"}
     page.dust.finished()
@@ -520,3 +548,42 @@ def test_homokszin_a_beallitasokban(app, shared_ctrl):
     finally:
         for key in (porszallas.COLOR_KEY, "opt/move_dust", "opt/glass_break", "opt/glass_break_sound"):
             shared_ctrl.settings.remove(key)
+
+
+@pytest.mark.parametrize("lit, expected", [(0.1, 1), (porszallas.LIT, 0)])
+def test_helyben_kibontas_meglevo_mappaba(app, panels, monkeypatch, lit, expected):
+    page, _other, left, _right, _sounds = panels
+    monkeypatch.setattr(porszallas, "WAIT", 0)
+    dust = page.dust
+    dust.unpacking((True, f"{left}/a.txt", left, False, os.listdir(left)))
+    dust.percent(90)
+    stream = dust.stream
+    assert _wait(app, lambda: stream.isVisible())
+    stream.lit, stream.shown = lit, .9
+    dust.placed([], False)
+    assert len(dust.runs) == expected
+    assert all(run.fixed for run in dust.runs)
+    assert not page.view.unborn
+
+
+def test_darabok_es_hibas_kibontas_jelzese(app, tmp_path, monkeypatch):
+    from kapocs import fajlkezelo
+    ops = fajlkezelo.FileOps()
+    monkeypatch.setattr(ops, "_start", lambda work: work())
+    parts = [tmp_path / f"film.part{i}.rar" for i in (1, 2)]
+    for part in parts:
+        part.touch()
+    calls, events = [], []
+    ops.sig_placed.connect(lambda pairs, move: events.append(pairs))
+
+    def extract(path, dest, password, progress):
+        calls.append(path)
+        if len(calls) > 1:
+            (tmp_path / "felkesz").touch()
+            raise ValueError("hibás archívum")
+
+    monkeypatch.setattr(fajlkezelo, "extract_archive", extract)
+    ops.extract(list(map(str, parts)), str(tmp_path), False)
+    assert calls == [str(parts[0])] and events == [[]]
+    ops.extract([str(parts[1])], str(tmp_path), False)
+    assert calls == [str(parts[0])] * 2 and events == [[]]

@@ -445,7 +445,7 @@ def quicklook_dialog(parent, path, title=""):
     d = QDialog(parent)
     d.setWindowTitle(title or os.path.basename(path))
     d.setObjectName("quicklook")                             # saját sötét háttér: az oldal betűszíne ide is öröklődne
-    d.setStyleSheet("QDialog#quicklook { background: #14191F; } QDialog#quicklook QLabel { color: #F2F6FA; }"
+    d.setStyleSheet("QDialog#quicklook QLabel { color: #F2F6FA; }"
                     "QDialog#quicklook QPushButton { color: #F2F6FA; background: #2B3642; border: 1px solid #62788C;"
                     " border-radius: 12px; padding: 5px 16px; } QDialog#quicklook QPushButton:hover { background: #3B4A5A; }")
     d.resize(820, 560)

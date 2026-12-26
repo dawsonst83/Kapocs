@@ -6,9 +6,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from PyQt6.QtCore import QProcess, QProcessEnvironment, QSize, Qt, QTimer
-from PyQt6.QtGui import QColor, QPainter
+from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import (QDialog, QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QProgressBar,
                              QTreeWidget, QTreeWidgetItem, QFileDialog, QMessageBox, QHeaderView)
+
+from .uveglap import text_ink
 
 MODES = {"quick": "Gyors ellenőrzés", "full": "Teljes ellenőrzés", "perf": "Teljesítmény · 60 mp"}
 
@@ -21,15 +23,6 @@ class CheckDialog(QDialog):
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.resize(780, 620)
         self.setObjectName("kapocsDiagnostics")
-        self.setStyleSheet("""
-            QDialog#kapocsDiagnostics QPushButton {padding: 7px 12px;}
-            QDialog#kapocsDiagnostics QPushButton:checked {background: #11766f; color: white; border-radius: 6px;}
-            QDialog#kapocsDiagnostics QProgressBar {border: none; background: rgba(130,145,150,45); border-radius: 4px;}
-            QDialog#kapocsDiagnostics QProgressBar::chunk {background: #14968a; border-radius: 4px;}
-            QDialog#kapocsDiagnostics QTreeWidget {border: 1px solid rgba(130,145,150,85); border-radius: 6px;}
-            QDialog#kapocsDiagnostics QTreeWidget::item {padding: 4px 8px;}
-            QDialog#kapocsDiagnostics QHeaderView::section {padding: 6px;}
-        """)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(12)
@@ -84,38 +77,7 @@ class CheckDialog(QDialog):
         self.timer.timeout.connect(lambda: self.stop("Időtúllépés"))
         self.process = None
         self.measurement = None
-        central = getattr(getattr(getattr(parent, "ctrl", None), "window", None), "central", None)
-        self.backdrop = None
-        if getattr(central, "enabled", False):
-            self.backdrop = central.background()
-            from .common import is_dark, glass_css
-            self.dark = is_dark()
-            ink = "#f4f8ff" if self.dark else "#132a42"
-            pane = glass_css(21, 31, 49, 175, True) if self.dark else glass_css(255, 255, 255, 166, False)
-            header = "rgba(12,21,39,120)" if self.dark else "rgba(255,255,255,145)"
-            self.setStyleSheet(self.styleSheet() + f"""
-                QDialog#kapocsDiagnostics QLabel {{color:{ink}; background: transparent;}}
-                QDialog#kapocsDiagnostics QTreeWidget {{background:{pane}; color:{ink};
-                    alternate-background-color:{header}; border:1px solid rgba(255,255,255,140);
-                    selection-background-color:#106f71; selection-color:white; border-radius:10px;}}
-                QDialog#kapocsDiagnostics QHeaderView {{background:transparent;}}
-                QDialog#kapocsDiagnostics QHeaderView::section {{background:{header}; color:{ink}; border:none; font-weight:bold;}}
-                QDialog#kapocsDiagnostics QPushButton:!checked {{background:{pane}; color:{ink};
-                    border:1px solid rgba(255,255,255,160); border-radius:8px;}}
-                QDialog#kapocsDiagnostics QPushButton:disabled:!checked {{color:rgba(125,133,145,185);}}
-                QDialog#kapocsDiagnostics QPushButton:enabled:hover {{background:#106f71; color:white;}}
-            """)
         self.start("quick")
-
-    def paintEvent(self, event):
-        if self.backdrop is None:
-            super().paintEvent(event)
-            return
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        painter.drawPixmap(self.rect(), self.backdrop)
-        painter.fillRect(self.rect(), QColor(9, 17, 33, 99) if self.dark else QColor(248, 252, 255, 95))
-        painter.end()
 
     def start(self, mode):
         self.mode = mode
@@ -182,7 +144,7 @@ class CheckDialog(QDialog):
         self.rows.append((title, state, detail, timing))
         item = QTreeWidgetItem(self.table, [title, state, timing])
         item.setData(0, Qt.ItemDataRole.UserRole, detail)
-        dark = self.dark if self.backdrop is not None else self.table.palette().base().color().lightness() < 128
+        dark = QColor(text_ink()).lightness() > 120           # világos betűhöz sötét üveg jár
         colors = {"Rendben": ("#08775d", "#68e5bb"), "Hiba": ("#b92332", "#ff8e97"),
                   "Figyelem": ("#925000", "#ffbf62"), "Mérés": ("#175eab", "#88bfff")}
         item.setForeground(1, QColor(colors[state][dark]))

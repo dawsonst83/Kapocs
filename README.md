@@ -1,4 +1,4 @@
-# Kapocs 3.4.11
+# Kapocs 3.4.12
 
 [Magyar](README.md) · [English](docs/README-en.md) · [Deutsch](docs/README-de.md)
 
@@ -68,7 +68,7 @@ A **Beállítások → Névjegy** lapon kattints a Kapocs logójára. A gyors el
   - **Wi-Fi** – küldés és fogadás a közös wifin lévő telefonokkal és gépekkel, kód nélkül. Kompatibilis a [LocalSend](https://localsend.org/) appal (Android, iPhone, Windows, Mac). A saját eszközeidtől kérdés nélkül is fogadhat – a felismerés a titkosító tanúsítványuk alapján történik, így nem hamisítható.
   - **Internet** – fájl vagy mappa bárhová egy rövid kóddal, titkosítva és méretkorlát nélkül. [Magic Wormhole](https://magic-wormhole.readthedocs.io/)
 - **🔔 Értesítések** – minden esemény eljut a rendszer értesítései közé; a felső sáv harangja a legutóbbiak listáját és a Ne zavarjanak módot adja.
-- **🟦 Fájlkezelő** – a bal sáv Meghajtók gombja minden meghajtót egy helyen mutat (pendrive is), a külön ikonjuk a Beállításokban kapcsolható be; ikon- és listanézet, küldés jobb klikkel, vágólap közösen a Dolphinnal. A másolás kis ablakban követhető, több művelet sorba áll. A külső meghajtók a kártyájukról leválaszthatók és leállíthatók.
+- **🟦 Fájlkezelő** – a bal sáv Meghajtók gombja minden meghajtót egymás alatt mutat (pendrive is), a lemez modelljével, állapotával, hőmérsékletével és szabad helyével; a külön ikonjuk a Beállításokban kapcsolható be; ikon- és listanézet, küldés jobb klikkel, vágólap közösen a Dolphinnal. A másolás kis ablakban követhető, több művelet sorba áll. A külső meghajtók a kártyájukról leválaszthatók és leállíthatók.
 - **📅 Naptár** – a Kezdőlapon a hónap a hetek számával és a közelgő emlékeztetők; a Google Naptár olvasható a titkos iCal-címével, saját emlékeztetők és értesítések.
 - **🧹 Tisztítás** – megmutatja, mennyi hely szabadítható fel (gyorsítótár, Kuka, régi csomagverziók, árva csomagok, régi naplók), és egy kattintással takarít. A rendszerhez egyszer kér jelszót. A duplikált képeket és videókat is megkeresi, egyszerre több mappában és meghajtón, a más elejű vagy végű (újratömörítés nélkül vágott) példányokat is; a törlés lehet Kukába helyezés vagy végleges.
 - **✨ Üveghatás** – állítható átlátszóság, árnyalat és színek. A teljesen átlátszó üveg pereme halványan csillog, világos témában a betűk színe a háttérképhez igazodik. A másolás, az áthelyezés és a törlés is üvegablakban látszik.
@@ -81,7 +81,7 @@ A **Beállítások → Névjegy** lapon kattints a Kapocs logójára. A gyors el
 - **🔗 Fájltárhelyek** – Rapidgator, Nitroflare, 1fichier és társai: a link a Kapocs saját kis ablakában nyílik meg, ott megoldod a captchát, és a letöltés a Kapocsban fut tovább; a hirdetéseket és a felugró ablakokat kiszűri.
 - **🧲 Torrent** – magnet link és .torrent fájl a Letöltések között ([libtorrent](https://libtorrent.org/)): előbb megkérdezi, hova töltse le, több fájlnál kiválaszthatod, mi kell; seedek, peerek, le- és feltöltési sebesség, és beállítható, meddig töltsön fel.
 - **▶ Videó letöltése** – a Letöltések oldal videómezőjébe a YouTube, a Vimeo, a TikTok vagy más támogatott oldal videólinkje illeszthető. A videó MP4 videóként vagy MP3 hangként töltődik le ([yt-dlp](https://github.com/yt-dlp/yt-dlp) és ffmpeg), szünettel és folytatással.
-- **☁ Google Drive** – választhatóan a bal sávban is (KDE Online fiókok vagy rclone).
+- **☁ Google Drive** – választhatóan a bal sávban és az FTP / NAS oldalon is (KDE Online fiókok vagy rclone).
 - **🔄 Frissítés** – a Kapocs jelzi, ha új verzió érhető el. A telepítés a Kezdőlapról vagy a Beállításokból indítható, és az Általános beállításokban kilépésre is időzíthető. A frissítéshez sikeres GitHub Actions-próbák kellenek. Az előző verzió visszaállítható.
 
 ## Telepítés és pótlás CachyOS-en

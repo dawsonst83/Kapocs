@@ -219,6 +219,9 @@ def configure_desktop_presentation(window, handle, area):
     right_space.setFixedWidth(0)
     frame = GlassFrame(central)
     frame.setObjectName("desktopPageFrame")
+    # Az oldal tartalma nem szélesítheti az ablakot: a jobb oldali hely az ablak szélességéből jön ki (update_input),
+    # így egy túl széles sor negyedmásodpercenként tovább tolná jobbra a fejlécet.
+    frame.setMinimumWidth(1)
     frame_layout = QVBoxLayout(frame)
     frame_layout.setContentsMargins(0, 0, 0, 0)
     frame_layout.addWidget(window.stack)
@@ -294,7 +297,7 @@ def configure_desktop_presentation(window, handle, area):
         bottom = 0 if on_home else GAP
         if content_row.contentsMargins().left() != left or content_row.contentsMargins().bottom() != bottom:
             content_row.setContentsMargins(left, 0, right, bottom)
-        right_width = central.width() - half if limited else 0
+        right_width = min(central.width(), screen.width()) - half if limited else 0
         if right_space.width() != right_width:
             right_space.setFixedWidth(right_width)
         if has_web:

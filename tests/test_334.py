@@ -28,7 +28,7 @@ def test_wallet_migration(app, tmp_path, monkeypatch):
         if "-w" in args:
             values["stored"] = kw["input"]
         return SimpleNamespace(stdout=values["stored"])
-    monkeypatch.setattr(sec.subprocess, "run", run)
+    monkeypatch.setattr(sec, "subprocess", SimpleNamespace(run=run, SubprocessError=subprocess.SubprocessError))
     assert sec.wallet(st) == "teszt"
     assert not st.contains("coolercontrol/password")
     assert sec.wallet(st) == "teszt"

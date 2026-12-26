@@ -720,9 +720,10 @@ SOLAAR_KIND = {"keyboard": "keyboard", "mouse": "mouse", "trackball": "mouse", "
                "headset": "headphones", "gamepad": "gamepad-2"}
 
 
-def parse_solaar(text: str) -> list:
+def parse_solaar(text: str, every: bool = False) -> list:
     """A `solaar show` kimenete → eszközök akkuja. Eszközsor: „  1: MX Keys S”, alatta
-    „     Kind : keyboard” és „     Battery: 45%, BatteryStatus.DISCHARGING.”"""
+    „     Kind : keyboard” és „     Battery: 45%, BatteryStatus.DISCHARGING.” Az alvó eszköznél csak
+    „     Device is offline.” áll; every: ezek is kellenek, pct=None értékkel."""
     out, dev = [], None
     for ln in text.splitlines():
         m = re.match(r"^  (\d+): (\S.*?)\s*$", ln)
@@ -740,20 +741,60 @@ def parse_solaar(text: str) -> list:
         if m:
             st = (m.group(2) or "").upper()
             dev.update(pct=int(m.group(1)), charging=st in ("RECHARGING", "SLOW_RECHARGE", "ALMOST_FULL"),
-                       full=st == "FULL")
-    return [d for d in out if d["pct"] is not None]
+                       full=st == "FULL", sure=bool(st))
+    return [d for d in out if every or d["pct"] is not None]
+
+
+SOLAAR_KEY = "home/solaar_known"             # {név: a legutóbb mért adat és ideje}
+SOLAAR_KEEP = 7 * 86400                       # ennyi ideig marad kint egy párosított, de nem válaszoló eszköz
+
+
+def remember_solaar(devs, known: dict, now: float) -> tuple:
+    """(kirakandó eszközök, az új emlékezet). Az egér és a billentyűzet pár perc után elalszik, és olyankor nem
+    árulja el a töltöttségét: ilyenkor a legutóbb mért érték marad kint („asleep”). devs: a párosított eszközök;
+    None: most nem sikerült a lekérdezés, így mindegyik a régi értékével marad."""
+    out, fresh = [], {name: old for name, old in known.items() if 0 <= now - old["at"] < SOLAAR_KEEP}
+    if devs is None:
+        devs = [dict(name=name, pct=None) for name in known]
+    for d in devs:
+        old = fresh.get(d["name"])
+        if d["pct"] is None or not d.get("sure", True) and old:    # állapot nélkül a százalék is téves (pl. 1%)
+            if old:
+                out.append(dict(name=d["name"], kind=old["kind"], pct=old["pct"], charging=False, full=False,
+                                asleep=True))
+            continue
+        fresh[d["name"]] = dict(kind=d["kind"], pct=d["pct"], at=now)
+        out.append({k: d[k] for k in ("name", "kind", "pct", "charging", "full")})
+    names = [d["name"] for d in out]                         # a sorrend hibás lekérdezésnél se változzon
+    return out, {name: fresh[name] for name in [*names, *(n for n in fresh if n not in names)]}
+
+
+def _solaar_known(settings) -> dict:
+    try:
+        data = json.loads(str(settings.value(SOLAAR_KEY, "{}") or "{}"))
+        return {str(k): dict(kind=str(v["kind"]), pct=int(v["pct"]), at=float(v["at"])) for k, v in data.items()}
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return {}
 
 
 def _solaar_devices():
-    """Logitech-eszközök a Solaaron át (ha a UPower nem látja őket, pl. Bolt vevővel). Lassú (1-3 mp),
+    """Logitech-eszközök a Solaaron át (ha a UPower nem látja őket, pl. Bolt vevővel). Lassú (10-30 mp),
     ezért a Kezdőlap háttérszálon hívja."""
     if not shutil.which("solaar"):
         return []
     try:
-        r = subprocess.run(["solaar", "show"], capture_output=True, text=True, timeout=20)
+        r = subprocess.run(["solaar", "show"], capture_output=True, text=True, timeout=50)
+        devs = parse_solaar(r.stdout, every=True) if r.returncode == 0 else None
+        if "No supported device found" in r.stderr:              # kihúzták a vevőt
+            devs = []
     except (OSError, subprocess.SubprocessError):
-        return []
-    return parse_solaar(r.stdout)
+        devs = None
+    settings = QSettings(APP_ID, APP_ID)
+    known = _solaar_known(settings)
+    out, fresh = remember_solaar(devs, known, time.time())
+    if fresh != known:
+        settings.setValue(SOLAAR_KEY, json.dumps(fresh, ensure_ascii=False))
+    return out
 
 
 def peripheral_batteries() -> list:

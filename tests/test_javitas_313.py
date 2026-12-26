@@ -71,7 +71,7 @@ def test_oldal_es_kozos_chat(shared_ctrl, app, tmp_path, monkeypatch):
     assert w.stack.currentWidget() is w.home_page
     dash = w.home_page.dash
     chat = w.remote_page.chat
-    assert "messages" in dash.hidden_ids()
+    dash.hide_card("messages")                          # alapból rejtett, de egy korábbi próba megjeleníthette
     dash.show_card("messages")
     assert chat.parentWidget() is w.home_page.c_messages
     monkeypatch.setattr(ctrl, "_wormhole", lambda: "wormhole")

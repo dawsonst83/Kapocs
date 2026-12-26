@@ -460,6 +460,7 @@ class _HosterPage(QWebEnginePage):
 
 class HosterWindow(QDialog):
     """A fájltárhely oldala egy kis ablakban. Amikor letöltés indul, átadja a Kapocsnak és bezárul."""
+    own_frame = True                                         # weboldalt mutat: a rendszer keretében marad
 
     def __init__(self, mgr, url: str, folder: str = "", parent=None):
         super().__init__(parent)

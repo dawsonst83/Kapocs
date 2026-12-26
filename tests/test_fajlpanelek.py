@@ -259,6 +259,26 @@ def test_elonezet(page, folders, monkeypatch):
     assert not panel.isVisible() and not page.preview_info.text()
 
 
+def test_hosszu_nev_nem_szelesiti_az_ablakot(page):
+    """Kibontáskor az archívum neve kétszer is az állapotsorban van: a folyamatnál és a kijelölt fájlnál."""
+    name = "Nagyon_hosszu_nevu_archivum_" * 8 + ".part1.rar"
+    before, width = page.minimumSizeHint().width(), page.width()
+    page.ops.sig_progress.emit(f"Kibontás… 45% – {name}")
+    page.ops.sig_percent.emit(45)
+    page.preview_info.setText(name)
+    QTest.qWait(50)
+    assert page.status.text().endswith(name) and page.bar.isVisible()
+    assert page.minimumSizeHint().width() == before and page.width() == width
+    row = page.status_bar.rect()
+    for part in (page.status, page.bar, page.preview_info):
+        assert part.width() >= 200 and row.contains(part.geometry())
+    assert abs(page.status.width() - page.preview_info.width()) <= 2       # egyik sem szorítja ki a másikat
+    page.status.setText("1 elem")                                          # rövid állapotnál a név kapja a helyet
+    QTest.qWait(50)
+    assert page.preview_info.width() > 2 * page.status.width() > 0
+    shot(page, "6_hosszu_nev")
+
+
 def test_keskeny_ablak(page):
     assert page.free.isVisible() and page.title.isVisible()
     page.resize(620, 600)
