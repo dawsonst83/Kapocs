@@ -1526,7 +1526,7 @@ class SettingsDialog(QDialog):
 
     def _dust_styles(self):
         """Milyen úton megy a homok a két fájl között."""
-        from .porszallas import STYLES, tubed
+        from .porszallas import STYLES, dust_style
         row = QHBoxLayout()
         row.setContentsMargins(24, 0, 0, 0)
         row.addWidget(QLabel("A homok útja:"))
@@ -1535,7 +1535,7 @@ class SettingsDialog(QDialog):
         box.setToolTip("A Kipróbálás gombjai mentés előtt is ezt mutatják")
         for key, label in STYLES:
             box.addItem(label, key)
-        box.setCurrentIndex(box.findData("tube" if tubed(self.ctrl) else "wind"))
+        box.setCurrentIndex(box.findData(dust_style(self.ctrl)))
         row.addWidget(box)
         row.addStretch(1)
         return row
@@ -1560,7 +1560,33 @@ class SettingsDialog(QDialog):
                 p.fillRect(left, 0, 96 * (n + 1) // len(shades) - left, 32, QColor(shade))
             p.end()
             box.addItem(QIcon(pix), label, key)
-        box.setCurrentIndex(max(0, box.findData(str(self.ctrl.settings.value(COLOR_KEY, "") or "sand"))))
+        from .porszallas import tones
+        saved = str(self.ctrl.settings.value(COLOR_KEY, "") or "sand")
+        custom = box.count()
+        box.addItem("Egyéni szín…", None)
+
+        def set_custom(value):
+            pix = QPixmap(48, 16)
+            pix.fill(QColor(value))
+            box.setItemIcon(custom, QIcon(pix))
+            box.setItemData(custom, value)
+
+        if saved.startswith("#") and tones(saved):
+            set_custom(saved)
+        box.setCurrentIndex(max(0, box.findData(saved)))
+        previous = box.currentIndex()
+
+        def select(index):
+            nonlocal previous
+            if index == custom:
+                value = self._ask_color(box.itemData(custom) or "#ffb64c", "A homok színe")
+                if not value:
+                    box.setCurrentIndex(previous)
+                    return
+                set_custom(value)
+            previous = index
+
+        box.activated.connect(select)
         row.addWidget(box)
         row.addStretch(1)
         return row
@@ -1569,9 +1595,13 @@ class SettingsDialog(QDialog):
         from .porszallas import Proba, tones
         window = self.window()
         self._start_demo()
+        style = self.dust_style.currentData()
+        if style == "whirl" and how != "pack":
+            from .forgoszel import ForgoszelProba
+            Proba = ForgoszelProba
         self._demo_effect = Proba.play(window, self.mapTo(window, self.rect().center()), how,
                                        self.glass_break_sound.isChecked(), tones(self.dust_color.currentData()),
-                                       self.dust_style.currentData() == "tube")
+                                       style != "wind")
         self._demo_effect.finished.connect(self._end_demo)
 
     def _try_glass_break(self):

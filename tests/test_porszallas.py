@@ -532,7 +532,8 @@ def test_homokszin_a_beallitasokban(app, shared_ctrl):
     form = shared_ctrl.window.settings_form
     app.processEvents()
     box = form.dust_color
-    assert box.count() == 8 and box.currentData() == "sand"
+    assert box.count() == 9 and box.currentData() == "sand"
+    assert porszallas.tones("#26aabb")[0] == "#26aabb"
     form.move_dust.setChecked(False)
     assert not box.isEnabled()
     form.move_dust.setChecked(True)
@@ -587,3 +588,34 @@ def test_darabok_es_hibas_kibontas_jelzese(app, tmp_path, monkeypatch):
     assert calls == [str(parts[0])] and events == [[]]
     ops.extract([str(parts[1])], str(tmp_path), False)
     assert calls == [str(parts[0])] * 2 and events == [[]]
+
+
+def test_egyeni_forgoszel_szin(app, shared_ctrl, monkeypatch):
+    from kapocs.forgoszel import ForgoszelProba
+    settings = shared_ctrl.settings
+    keys = (porszallas.STYLE_KEY, porszallas.COLOR_KEY, "opt/move_dust", "opt/glass_break_sound")
+    saved = {k: settings.value(k) for k in keys}
+    try:
+        shared_ctrl.show_settings("glass")
+        form = shared_ctrl.window.settings_form
+        form.move_dust.setChecked(True)
+        form.glass_break_sound.setChecked(False)
+        form.dust_style.setCurrentIndex(form.dust_style.findData("whirl"))
+        box = form.dust_color
+        monkeypatch.setattr(form, "_ask_color", lambda *_: "#26aabb")
+        box.setCurrentIndex(box.count() - 1)
+        box.activated.emit(box.currentIndex())
+        form.copy_try.click()
+        effect = form._demo_effect
+        assert isinstance(effect, ForgoszelProba)
+        assert effect.shades[0].name() == "#26aabb"
+        effect.stop()
+        form.accept()
+        assert porszallas.dust_style(shared_ctrl) == "whirl"
+        assert porszallas.chosen(shared_ctrl)[0] == "#26aabb"
+    finally:
+        for key, value in saved.items():
+            if value is None:
+                settings.remove(key)
+            else:
+                settings.setValue(key, value)

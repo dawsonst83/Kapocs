@@ -164,3 +164,35 @@ def test_valodi_rclone_csatolason(app, nas, tmp_path):
         subprocess.run(["fusermount3", "-uz", mount], check=False, stderr=subprocess.DEVNULL)
         process.terminate()
         process.wait(10)
+
+
+def test_forgoszel_ket_panelen(app, nas, shared_ctrl, monkeypatch):
+    from kapocs.forgoszel import Forgoszel
+    page, here, there = nas
+    _open(app, page, here, there, "rows")
+    source, target = f"{here}/c.pdf", f"{there}/c.pdf"
+    settings = shared_ctrl.settings
+    previous = settings.value(porszallas.STYLE_KEY)
+
+    monkeypatch.setattr(porszallas, "WAIT", 0)
+    try:
+        settings.setValue(porszallas.STYLE_KEY, "whirl")
+        page.dust.launched([source], there, True)
+        _fill(there, ["c.pdf"], 10)
+        assert _wait(app, lambda: page.remote.model.index(target).isValid())
+        page.dust.progress(dict(item=target, item_start=0, item_total=100, done=60, src=source, move=True))
+        stream = page.dust.stream
+        assert isinstance(stream, Forgoszel)
+        assert _wait(app, lambda: stream.isVisible() and stream.shown > .5)
+        assert not stream.grab().isNull() and stream.particles
+        stream.part = 1
+        page.dust.finished()
+        assert stream.ending and stream.highlight is page.remote.view()
+        stream.ended = 10
+        stream.step()
+        assert _clean(page)
+    finally:
+        if previous is None:
+            settings.remove(porszallas.STYLE_KEY)
+        else:
+            settings.setValue(porszallas.STYLE_KEY, previous)

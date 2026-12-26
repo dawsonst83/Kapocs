@@ -247,7 +247,7 @@ def test_a_homok_utja_a_beallitasokban(app, shared_ctrl):
             form = shared_ctrl.window.settings_form
             app.processEvents()
             box = form.dust_style
-            assert box.count() == 2 and box.currentData() == ("tube" if style == "wind" else "wind")
+            assert box.count() == 3 and box.currentData() == ("tube" if style == "wind" else "wind")
             form.move_dust.setChecked(False)
             assert not box.isEnabled()
             form.move_dust.setChecked(True)
@@ -262,3 +262,38 @@ def test_a_homok_utja_a_beallitasokban(app, shared_ctrl):
     finally:
         for key in (porszallas.STYLE_KEY, porszallas.COLOR_KEY, "opt/move_dust", "opt/glass_break", "opt/glass_break_sound"):
             shared_ctrl.settings.remove(key)
+
+
+def test_forgoszel_proba(app):
+    from kapocs.forgoszel import ForgoszelProba
+    from PyQt6.QtCore import QCoreApplication, QEvent
+    window = QWidget()
+    window.resize(980, 600)
+    window.show()
+    layer = ForgoszelProba.play(window, window.rect().center(), "move", False)
+    try:
+        layer.timer.stop()
+        for seconds in (0, 1, 3, 5.5, 6.5):
+            layer.at(seconds)
+            assert not layer.grab().isNull()
+            if seconds == 3:
+                assert layer.left.laid == len(layer.left.cells) and not layer.born.laid
+                assert layer.particles and .4 < layer.shown < .6
+        assert layer.born.laid == len(layer.born.cells) > 0
+    finally:
+        layer.stop()
+        QCoreApplication.sendPostedEvents(layer, QEvent.Type.DeferredDelete)
+        window.close()
+
+
+def test_forgoszel_felkor():
+    from kapocs.forgoszel import semicircle
+    a, b = QPointF(300, 140), QPointF(600, 140)
+    for i in range(101):
+        t = i / 100
+        x, y = semicircle(a, b, t, 900, 448, 120)
+        assert abs((x - 450)**2 + (y - 140)**2 - 150**2) < .001
+        assert 140 <= y <= 290
+        assert (x, y) == pytest.approx(semicircle(b, a, 1 - t, 900, 448, 120))
+        _, low = semicircle(QPointF(0, 390), QPointF(900, 390), t, 900, 448, 120)
+        assert low + 120 * .65 < 410

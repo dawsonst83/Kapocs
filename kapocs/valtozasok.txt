@@ -1,6 +1,7 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
 ## 3.4.16
+- A homok útjánál új lehetőség a Forgószél. Hosszabb, kétpaneles másolás és áthelyezés közben az örvény szemcsékre bontja az ikont, egyenletes szélességű félkörívben viszi át a szemcséket, és a céloldalon újra összeállítja az ikont. Másoláskor az eredeti a helyén marad. A homokhoz egyéni színt is választhatsz.
 - A Fájlküldés oldal a háttérben ellenőrzi a szerver mappáit. A hibanapló jelzi a 3 másodpercnél lassabb lekérdezéseket, a hibákat és a legalább 8 másodpercig változatlan hálózati másolási számlálót. Az új bejegyzések nem tartalmaznak fájlnevet vagy szervercímet.
 
 Ha a Kapocs lefagy, utólag is kiderül, hol akadt el

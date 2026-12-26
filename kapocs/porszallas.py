@@ -1,6 +1,6 @@
 """Áthelyezéskor a fájl ikonja a helyén porrá válik, a szél átviszi a másik panelbe, és ott a porból újra összeáll.
 
-Kétféle úton mehet (STYLES): láthatatlan csőben (homokcso.py) vagy széllel, fátyolokkal; a színe is választható.
+Háromféle úton mehet (STYLES): láthatatlan csőben (homokcso.py) széllel és fátyolokkal vagy forgószéllel; a színe is választható.
 Ugyanez az összeállás jó a másoláshoz (keep: az eredeti ikon a helyén marad), a be- és a kicsomagoláshoz (nincs
 forrás: a por a semmiből, körbe gyűlik össze). Minden helyzet az eltelt időből számolódik. Amíg az új ikon nem állt össze, a nézet
 nem rajzolja ki (unborn); ha az effekt bármiért abbamarad, a fájl azonnal látszik."""
@@ -27,7 +27,7 @@ PART = ".resz"                                 # a készülő archívum végződ
 WAIT = .5                                      # ennél rövidebb műveletnél nem indul el a folyamatos homok
 LIT = 1.0                                      # ennyi ideig kell látszania ahhoz, hogy a művelet végén már ne kelljen másik
 STYLE_KEY, COLOR_KEY = "opt/dust_style", "opt/dust_color"
-STYLES = (("tube", "Láthatatlan csőben (alap)"), ("wind", "Széllel, fátyollal"))      # a homok útja
+STYLES = (("tube", "Láthatatlan csőben (alap)"), ("wind", "Széllel, fátyollal"), ("whirl", "Forgószél"))      # a homok útja
 # A homok választható színei: (kulcs, név, árnyalatok). Árnyalat nélkül az ikon színeiből és homokszínből kever.
 COLORS = (("sand", "Homokszín (alap)", ()),
           ("gold", "Arany", ("#ffb300", "#ffd24a", "#e08a00")),
@@ -42,6 +42,9 @@ SETTLE = .4                                    # az új fájl előbb a lista vé
 
 def tones(key) -> tuple:
     """Egy választható szín árnyalatai; ismeretlen vagy üres kulcsnál az alap (üres)."""
+    if isinstance(key, str) and key.startswith("#") and len(key) == 7 and QColor.isValidColor(key):
+        color = QColor(key)
+        return color.name(), color.lighter(130).name(), color.darker(125).name()
     return next((shades for name, _label, shades in COLORS if name == key), ())
 
 
@@ -51,10 +54,15 @@ def chosen(ctrl) -> tuple:
     return tones(str(settings.value(COLOR_KEY, "") or "")) if settings is not None else ()
 
 
-def tubed(ctrl) -> bool:
-    """A homok a láthatatlan csőben megy-e; csak a másikat kell külön kiválasztani."""
+def dust_style(ctrl):
     settings = getattr(ctrl, "settings", None)
-    return settings is None or str(settings.value(STYLE_KEY, "") or "") != "wind"
+    value = settings.value(STYLE_KEY, "tube") if settings is not None else "tube"
+    return value if any(value == key for key, _ in STYLES) else "tube"
+
+
+def tubed(ctrl) -> bool:
+    # Rövid, illetve egyetlen panelt érintő művelethez a cső marad.
+    return dust_style(ctrl) != "wind"
 
 
 class Szallo:
@@ -922,7 +930,14 @@ class Porhid(QObject):
                 if self.faint is not None:
                     self.faint.growing = frozenset(self.grown - self.built)
                     self.faint.viewport().update()
-            self.stream = Folyam(self, os.path.normpath(source) if source else "", item, move)
+            kind = Folyam
+            if source and item and dust_style(self.page.ctrl) == "whirl":
+                here = self._pane(os.path.dirname(source))
+                there = self._pane(os.path.dirname(item))
+                if here is not None and there is not None and here is not there:
+                    from .forgoszel import Forgoszel
+                    kind = Forgoszel
+            self.stream = kind(self, os.path.normpath(source) if source else "", item, move)
         self.stream.part = max(0.0, min(1.0, part))
 
     def percent(self, value):
