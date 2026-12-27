@@ -34,7 +34,7 @@ def nas(app, shared_ctrl, monkeypatch, tmp_path):
     monkeypatch.setattr(porszallas, "play_sound", lambda *_: None)
     monkeypatch.setattr(porszallas.CsoKep, "__init__",
                         lambda self, _on: self.__dict__.update(on=False, engine=None, picture=None))
-    for name, length in (("LONG", .7), ("SHORT", .6), ("BORN", .5)):
+    for name, length in (("SEEN", .4), ("LONG", .7), ("SHORT", .6), ("BORN", .5)):
         monkeypatch.setattr(porszallas, name, length)
     here, there = str(tmp_path / "gep"), str(tmp_path / "nas")
     _fill(here, ["a.txt", "b.txt", "c.pdf"])
@@ -166,8 +166,22 @@ def test_valodi_rclone_csatolason(app, nas, tmp_path):
         process.wait(10)
 
 
-def test_forgoszel_ket_panelen(app, nas, shared_ctrl, monkeypatch):
+@pytest.mark.parametrize("style", ["whirl", "vortex", "bolt"])
+def test_forgoszel_ket_panelen(app, nas, shared_ctrl, monkeypatch, style):
+    from PyQt6.QtGui import QImage
+    from kapocs import orveny, villam
     from kapocs.forgoszel import Forgoszel
+
+    class Kartya:                                                                   # a videokártya helyett
+        def image(self, zone, _items):
+            return QImage(zone.size(), QImage.Format.Format_ARGB32_Premultiplied)
+
+        def close(self):
+            pass
+    for module, picture in ((orveny, orveny.OrvenyKep), (villam, villam.VillamKep)):
+        monkeypatch.setattr(module, "_USABLE", [True])
+        monkeypatch.setattr(picture, "__init__", lambda self, _on: self.__dict__.update(on=True, engine=None, picture=None))
+        monkeypatch.setattr(picture, "make", lambda self, _dpr: Kartya())
     page, here, there = nas
     _open(app, page, here, there, "rows")
     source, target = f"{here}/c.pdf", f"{there}/c.pdf"
@@ -176,21 +190,22 @@ def test_forgoszel_ket_panelen(app, nas, shared_ctrl, monkeypatch):
 
     monkeypatch.setattr(porszallas, "WAIT", 0)
     try:
-        settings.setValue(porszallas.STYLE_KEY, "whirl")
+        settings.setValue(porszallas.STYLE_KEY, style)
         page.dust.launched([source], there, True)
         _fill(there, ["c.pdf"], 10)
         assert _wait(app, lambda: page.remote.model.index(target).isValid())
         page.dust.progress(dict(item=target, item_start=0, item_total=100, done=60, src=source, move=True))
         stream = page.dust.stream
-        assert isinstance(stream, Forgoszel)
+        assert type(stream) is {"whirl": Forgoszel, "vortex": orveny.Orveny, "bolt": villam.Villam}[style]
         assert _wait(app, lambda: stream.isVisible() and stream.shown > .5)
-        assert not stream.grab().isNull() and stream.particles
+        assert not stream.grab().isNull() and (style != "whirl" or stream.particles)
         stream.part = 1
         page.dust.finished()
         assert stream.ending and stream.highlight is page.remote.view()
         stream.ended = 10
+        stream.t = 60
         stream.step()
-        assert _clean(page)
+        assert _clean(page) and stream._closed
     finally:
         if previous is None:
             settings.remove(porszallas.STYLE_KEY)

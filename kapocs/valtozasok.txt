@@ -1,7 +1,21 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
 ## 3.4.16
-- A homok útjánál új lehetőség a Forgószél. Hosszabb, kétpaneles másolás és áthelyezés közben az örvény szemcsékre bontja az ikont, egyenletes szélességű félkörívben viszi át a szemcséket, és a céloldalon újra összeállítja az ikont. Másoláskor az eredeti a helyén marad. A homokhoz egyéni színt is választhatsz.
+Négy új effekt: Épülő homok, Forgószél, Örvény és Villám
+
+- Épülő homok: új indulási effekt. A homok jobbról érkezik, minden szem a maga tempójában, közös, hullámzó szélben, és jobbról balra, a helyükön rakja össze a Kezdőlap kártyáit. Beállítások → Üveghatás: az effektválasztó most a lap tetején van, benne az új az első. A szemek mérete és a hossza (5 mp – 2 perc) is állítható, és ott helyben ki is próbálható. A Homokfúvás és a többi indulási effekt megmaradt.
+- Beállítások → Üveghatás → „A homok útja”: a listában három új választás van, a Forgószél, az Örvény és a Villám. Mindegyiket a Kipróbálás gombjaival (Másolás, Áthelyezés, Csomagolás, Törlés) nézheted meg, mielőtt mentenéd.
+- Villám: a fájl fentről lefelé csillogó porrá mállik, elágazó villám csap át az új helyére, és ott lentről fölfelé épül föl. Mindkét fájl fölött ugyanolyan fényszálak kavarognak. Hogy hol tart a művelet, azt a fogyó és az épülő fájl mutatja. Törléskor a villám előbb belecsap a fájlba, és az csak utána hullik szét. Másolás végén az eredeti visszaépül. A villámnak saját színe van: alapból kék, de nyolc szín közül választhatsz, vagy megadhatsz egyénit is. Használható videokártya nélkül helyette a Forgószél látszik.
+- Örvény: a homok foszlányokban szakad le az ikonról, széles, hajladozó forgószélben kavarog át egyenesen az új helyére, és ott újra összeáll. Másolásnál, áthelyezésnél, be- és kicsomagolásnál is ez megy, rövid műveletnél is. Használható videokártya nélkül helyette a Forgószél látszik.
+- Forgószél: vékony, félkörívben áramló szalag viszi át a szemcséket. A két panel közti hosszabb másolásnál és áthelyezésnél, valamint a be- és kicsomagolásnál látszik; a rövid másolás a láthatatlan csőben megy.
+- Csomagoláskor minden fájlból külön forgószél indul, és az archívum előtt összefutnak. Végleges törléskor a forgószél széttépi az ikont, és a homok szétoszlik a levegőben.
+- Másoláskor és csomagoláskor az eredeti a helyén marad. A homokhoz egyéni színt is választhatsz.
+- A másolás, az áthelyezés, a be- és a kicsomagolás effektje mindig legalább 5 másodpercig látszik, akkor is, ha a művelet egy pillanat alatt kész. A fájl ettől nem készül el később. Eddig a 2–3 másodperces műveleteknél csak felvillant.
+- Akkor is van effekt, ha a célmappa nincs nyitva: a mappa ikonjára ejtett fájl a mappába száll. Eddig ilyenkor nem látszott semmi.
+- Áthelyezéskor a többi fájl megvárja, amíg az elköltözött helyén eltűnik az effekt, és csak utána csúszik oda.
+
+Fájlküldés
+
 - A Fájlküldés oldal a háttérben ellenőrzi a szerver mappáit. A hibanapló jelzi a 3 másodpercnél lassabb lekérdezéseket, a hibákat és a legalább 8 másodpercig változatlan hálózati másolási számlálót. Az új bejegyzések nem tartalmaznak fájlnevet vagy szervercímet.
 
 Ha a Kapocs lefagy, utólag is kiderül, hol akadt el

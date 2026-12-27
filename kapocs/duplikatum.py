@@ -964,7 +964,7 @@ class DupCard(HCard):
         gone = {p: shot for p, shot in shots.items() if not os.path.lexists(p)}
         if not gone:
             return False
-        effect = szelfujas.Szelfujas.play(self.window(), list(gone.values()), self.ctrl.opt("glass_break_sound", True))
+        effect = szelfujas.play_break(self.ctrl, self.window(), list(gone.values()), self.ctrl.opt("glass_break_sound", True))
         if effect is None:
             return False
         for p in gone:

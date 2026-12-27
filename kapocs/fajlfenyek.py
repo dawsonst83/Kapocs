@@ -263,6 +263,15 @@ class IconLight(QObject):
         self.days[key] = layer
         return layer
 
+    def paint_sun(self, p, icon, box, shift=QPointF()):
+        """Az ikon üvegére eső fény."""
+        if not self.on("fDay"):
+            return
+        layer = self._day_layer(icon, box, p.device().devicePixelRatioF())
+        size = layer.deviceIndependentSize()
+        p.drawPixmap(shift + QPointF(box.x() + (box.width() - size.width()) / 2,
+                                     box.y() + (box.height() - size.height()) / 2), layer)
+
     def paint_day(self, p, icon, box, strip, light_text, shift=QPointF()):
         """Az ikon üvegére és a feliratra eső fény, a névsáv megrajzolása után, a szöveg előtt."""
         if not self.on("fDay"):
@@ -270,10 +279,7 @@ class IconLight(QObject):
         side, color, power = self.sun
         p.save()
         if icon is not None:
-            layer = self._day_layer(icon, box, p.device().devicePixelRatioF())
-            size = layer.deviceIndependentSize()
-            p.drawPixmap(shift + QPointF(box.x() + (box.width() - size.width()) / 2,
-                                         box.y() + (box.height() - size.height()) / 2), layer)
+            self.paint_sun(p, icon, box, shift)
         area = QRectF(strip).adjusted(1, 1, 0, 0)
         shape = QPainterPath()
         shape.addRoundedRect(area, min(14, area.height() / 2), min(14, area.height() / 2))

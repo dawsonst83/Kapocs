@@ -247,7 +247,7 @@ def test_a_homok_utja_a_beallitasokban(app, shared_ctrl):
             form = shared_ctrl.window.settings_form
             app.processEvents()
             box = form.dust_style
-            assert box.count() == 3 and box.currentData() == ("tube" if style == "wind" else "wind")
+            assert box.count() == 5 and box.currentData() == ("tube" if style == "wind" else "wind")
             form.move_dust.setChecked(False)
             assert not box.isEnabled()
             form.move_dust.setChecked(True)

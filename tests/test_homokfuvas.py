@@ -193,7 +193,7 @@ def test_elveszett_videokartya_utan_a_rajzolt_folytatja(app):
 def test_beallitasok(app):
     st = QSettings("kapocs-teszt", "homok")
     st.clear()
-    assert homokfuvas.options(st) == ("little", 60) and len(EFFECTS) == 8 and EFFECTS[6] == "Homokfúvás"
+    assert homokfuvas.options(st) == ("little", 60) and len(EFFECTS) == 9 and EFFECTS[6] == "Homokfúvás"
     st.setValue("glass/sand_seconds", "x")
     st.setValue("glass/sand_grain", "x")
     assert homokfuvas.options(st) == ("little", 60)

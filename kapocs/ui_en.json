@@ -292,7 +292,7 @@
  "Kikapcsolva minden második szem átszáll az egész képernyőn, és a jobb szélén kimegy": "When off, every other grain blows across the whole screen and leaves on the right",
  "Homokszínű fátylak úsznak a homokkal; a képernyővédőnél is ez érvényes": "Sand-coloured veils drift with the sand; also used by the screensaver",
  "Hossz:": "Length:",
- "Indítási hang (az üvegkártyáknál 1× sebességen, a homokfúvásnál széllel)": "Startup sound (glass cards at 1× speed, sandblast with wind)",
+ "Indítási hang (az üvegkártyáknál 1× sebességen, a két homokos effektnél széllel)": "Startup sound (glass cards at 1× speed, both sand effects with wind)",
  "Képernyővédő": "Screensaver",
  "Little homokszemcsék": "Little sand grains",
  "Meghajtók a bal sávban": "Drives in the sidebar",
@@ -3597,5 +3597,12 @@
  "Hálózati meghajtó": "Network drive",
  "Saját fájljaid": "Your own files",
  "a Rendszer lemezén": "on the System disk",
- "Eddig írt adat": "Data written"
+ "Eddig írt adat": "Data written",
+ "Épülő homok": "Building sand",
+ "Forgószél": "Whirlwind",
+ "Örvény": "Vortex",
+ "Villám": "Lightning",
+ "A villám színe": "Lightning colour",
+ "A villám színe:": "Lightning colour:",
+ "Kék (alap)": "Blue (default)"
 }

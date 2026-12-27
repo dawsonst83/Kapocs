@@ -116,6 +116,8 @@ class IconNameDelegate(QStyledItemDelegate):
         unborn = getattr(self.parent(), "unborn", None)
         if unborn and index.model().filePath(index) in unborn:
             return                                           # most áll össze a porból (porszallas.py)
+        bare = getattr(self.parent(), "bare", None)
+        bare = bool(bare) and index.model().filePath(index) in bare              # az ikonját most a villám rétege rajzolja
         opt = QStyleOptionViewItem(option)
         self.initStyleOption(opt, index)
         style = opt.widget.style() if opt.widget else QApplication.style()
@@ -139,12 +141,18 @@ class IconNameDelegate(QStyledItemDelegate):
                 self.under.paint(painter, opt, index, opt.icon, box)
             if self.glass is not None:
                 painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-                box = self.glass.begin(painter, opt, index, box, media)
+                if bare:
+                    self.glass.motion.lift(painter, self.glass.info(index), box)
+                    self.glass.motion.drop(painter)
+                else:
+                    box = self.glass.begin(painter, opt, index, box, media)
             moving = getattr(self.parent(), "growing", frozenset()) | getattr(self.parent(), "leaving", frozenset())
             full = painter.opacity()                         # röntgennézetben már eleve halványabb
             if moving and index.model().filePath(index) in moving:      # épp másolódik: a homok építi fel vagy bontja le
                 painter.setOpacity(.3 * full)
-            if media:
+            if bare:
+                painter.setOpacity(full)
+            elif media:
                 painter.drawPixmap(box, opt.icon.pixmap(256, 160))
                 painter.setOpacity(full)
             else:
@@ -152,7 +160,7 @@ class IconNameDelegate(QStyledItemDelegate):
                 painter.setOpacity(full)
                 if self.under is not None:
                     self.under.paint_inside(painter, opt, opt.icon, box)
-            if (getattr(self, "glint", False) and self.hovered == r and self.flash.state() == _QVA.State.Running
+            if (not bare and getattr(self, "glint", False) and self.hovered == r and self.flash.state() == _QVA.State.Running
                     and opt.state & QStyle.StateFlag.State_MouseOver):
                 from PyQt6.QtGui import QLinearGradient
                 pix = opt.icon.pixmap(box.size())
@@ -165,7 +173,7 @@ class IconNameDelegate(QStyledItemDelegate):
                 shine.fillRect(pix.rect(), grad)
                 shine.end()
                 painter.drawPixmap(box, pix)
-            if self.glass is not None:
+            if self.glass is not None and not bare:
                 self.glass.finish(painter, opt, index, box, media)
             selected = mode == QIcon.Mode.Selected
             light = selected or opt.palette.color(QPalette.ColorRole.Text).lightness() > 128
@@ -178,7 +186,7 @@ class IconNameDelegate(QStyledItemDelegate):
             else:
                 caption(painter, strip, light, selected)
             if self.under is not None:
-                self.under.paint_day(painter, None if media else opt.icon, box, strip, light,
+                self.under.paint_day(painter, None if media or bare else opt.icon, box, strip, light,
                                      self.glass.motion.shift if self.glass is not None else QPointF())
             loading = self.fill is not None and self.fill.loads
             if loading:
@@ -201,7 +209,8 @@ class IconNameDelegate(QStyledItemDelegate):
         box = QRect(r.left() + (r.width() - isz.width()) // 2, top, isz.width(), isz.height())
         if self.under is not None:
             self.under.paint(painter, opt, index, opt.icon, box)
-        opt.icon.paint(painter, box, Qt.AlignmentFlag.AlignCenter, mode)
+        if not bare:
+            opt.icon.paint(painter, box, Qt.AlignmentFlag.AlignCenter, mode)
         y = top + isz.height() + 4
         role = (QPalette.ColorRole.HighlightedText if opt.state & QStyle.StateFlag.State_Selected
                 else QPalette.ColorRole.Text)
@@ -430,7 +439,7 @@ class FileOps(QObject):
                     self._emit(self.sig_percent, i * 100 // n)
                 source = paths[0] if len(paths) == 1 else ""
                 self._emit(self.sig_archive, (False, path, os.path.dirname(path),
-                                              (source, not source or os.path.isdir(source), len(paths))))
+                                              (source, not source or os.path.isdir(source), len(paths), tuple(paths))))
                 make_archive(paths, path, fmt, prog)
                 self._emit(self.sig_placed, [("", path)], False)
                 self._emit(self.sig_done, f"✅ Elkészült: {name} ({human_size(os.path.getsize(path))})")

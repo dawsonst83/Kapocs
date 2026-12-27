@@ -292,7 +292,7 @@
  "Kikapcsolva minden második szem átszáll az egész képernyőn, és a jobb szélén kimegy": "Ausgeschaltet fliegt jedes zweite Korn über den ganzen Bildschirm und verschwindet rechts",
  "Homokszínű fátylak úsznak a homokkal; a képernyővédőnél is ez érvényes": "Sandfarbene Schleier ziehen mit dem Sand; gilt auch für den Bildschirmschoner",
  "Hossz:": "Dauer:",
- "Indítási hang (az üvegkártyáknál 1× sebességen, a homokfúvásnál széllel)": "Startgeräusch (Glaskarten bei 1×, Sandstrahl mit Wind)",
+ "Indítási hang (az üvegkártyáknál 1× sebességen, a két homokos effektnél széllel)": "Startgeräusch (Glaskarten bei 1×, beide Sandeffekte mit Wind)",
  "Képernyővédő": "Bildschirmschoner",
  "Little homokszemcsék": "Little-Sandkörner",
  "Meghajtók a bal sávban": "Laufwerke in der Seitenleiste",
@@ -3598,5 +3598,12 @@
  "Hálózati meghajtó": "Netzlaufwerk",
  "Saját fájljaid": "Deine eigenen Dateien",
  "a Rendszer lemezén": "auf dem System-Laufwerk",
- "Eddig írt adat": "Geschriebene Daten"
+ "Eddig írt adat": "Geschriebene Daten",
+ "Épülő homok": "Bauender Sand",
+ "Forgószél": "Wirbelwind",
+ "Örvény": "Strudel",
+ "Villám": "Blitz",
+ "A villám színe": "Farbe des Blitzes",
+ "A villám színe:": "Farbe des Blitzes:",
+ "Kék (alap)": "Blau (Standard)"
 }

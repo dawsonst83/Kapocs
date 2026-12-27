@@ -362,7 +362,7 @@ class TorlesKepe:
 
     def __init__(self, view, paths, sizes=True):
         """sizes=False: áthelyezésnél, másolásnál csak a helyük és a képük kell (porszallas.py)."""
-        self.view, self.paths, self.sand = view, list(paths), not sizes
+        self.view, self.paths, self.sand, self.ctrl = view, list(paths), not sizes, None
         until = time.monotonic() + 0.4                      # sok mappánál a mérés ne tartsa fel a törlést
         self.sizes = {p: measure(p, until) for p in self.paths} if sizes else {}
         self.rects, self.icons, self.places = {}, {}, None
@@ -425,10 +425,14 @@ class TorlesKepe:
         corner = self.view.viewport().mapTo(window, QPoint(0, 0))
         kepek = [Kep.from_icon(self.icons[p], self.rects[p].translated(corner), window.devicePixelRatioF())
                  for p in paths[:MAX_TILES]]
+        from . import porszallas
+        mover = getattr(porszallas.whirl_of(porszallas.dust_style(self.ctrl)), "SZALLO", None)
+        for p, kep in zip(paths, kepek) if mover is not None else ():            # ahogy az effekt a lista ikonját rajzolja
+            kep.pix = mover.picture(self.view, self.icons[p], kep.rect, window.devicePixelRatioF())
         size, main = self.freed(), kepek[len(kepek) // 2]
         if size:                                             # az összeg egyszer, középen
             main.text = "+" + human_size(size)
-        effect = Szelfujas.play(window, kepek, sound)
+        effect = play_break(self.ctrl, window, kepek, sound, QRect(corner, self.view.viewport().size()))
         if effect is not None:
             effect.follow(self.view)
             if self.places:
@@ -445,9 +449,21 @@ def freed_text(size, trash=False) -> str:
     return f" · {human_size(size)}" + (", a hely a Kuka ürítésekor szabadul fel" if trash else " felszabadult")
 
 
+def play_break(ctrl, window, kepek, sound=True, area=None, look=None):
+    """A törlés effektje: a szél elfújja, vagy ha a homok útja a Forgószél, az Örvény vagy a Villám, akkor az bontja le. area: a lista
+    helye a főablakban; look: (út, árnyalatok) a beállított helyett, a kipróbáláshoz."""
+    from . import porszallas
+    style, shades = look or (porszallas.dust_style(ctrl), porszallas.chosen(ctrl))
+    whirl = porszallas.whirl_of(style)
+    if whirl is not None:
+        return whirl.TORLES.play(window, kepek, sound, shades=shades, area=area)
+    return Szelfujas.play(window, kepek, sound)
+
+
 def list_break(ctrl, view, paths):
     """A törlés előtt hívandó. Kikapcsolt effektnél csak a méreteket méri meg."""
     shot = TorlesKepe(view, paths)
+    shot.ctrl = ctrl
     return shot.picture() if hasattr(ctrl, "opt") and ctrl.opt("glass_break", True) else shot
 
 
@@ -477,23 +493,33 @@ class Szelfujas(QWidget):
         left, up, right, down = self.margins(kepek)
         self.setGeometry(zone.adjusted(-left, -up, right, down).intersected(window.rect()))
         rnd = random.Random(seed)
-        one = len(kepek) == 1
-        length = LONG if one else SHORT
-        self.speed = WHOLE / length
-        self.glasses = [Fuvas(k, self.pos(), rnd, i * STAGGER, not one) for i, k in enumerate(kepek)]
-        self.length = length + (len(kepek) - 1) * STAGGER
+        self._make(kepek, rnd)
         self._over, self._view, self.free = False, None, False
         self._clock = QElapsedTimer()
         self._timer = QTimer(self, interval=16)
         self._timer.timeout.connect(self._tick)
 
+    def _make(self, kepek, rnd):
+        """A képekből elkészíti a rajzolnivalót és a hosszát."""
+        one = len(kepek) == 1
+        length = LONG if one else SHORT
+        self.speed = WHOLE / length
+        self.glasses = [Fuvas(k, self.pos(), rnd, i * STAGGER, not one) for i, k in enumerate(kepek)]
+        self.length = length + (len(kepek) - 1) * STAGGER
+
+    def _advance(self, now) -> bool:
+        """Az effekt ideje most; igaz, ha a képekből már nem látszik semmi."""
+        for g in self.glasses:
+            g.t = max(0, now - g.delay) * self.speed
+        return all(g.t > (GONE + .06) * WHOLE for g in self.glasses)
+
     @classmethod
-    def play(cls, window, kepek, sound=True):
+    def play(cls, window, kepek, sound=True, **look):
         """None, ha nincs mit elfújni."""
         kepek = [k for k in kepek if not k.pix.isNull() and k.rect.intersects(window.rect())]
         if not kepek:
             return None
-        w = cls(window, kepek)
+        w = cls(window, kepek, **look)
         w.show()
         w.raise_()
         w._clock.start()
@@ -504,9 +530,7 @@ class Szelfujas(QWidget):
 
     def _tick(self):
         now = self._clock.elapsed() * felulet.speed() / 1000
-        for g in self.glasses:
-            g.t = max(0, now - g.delay) * self.speed
-        if not self.free and all(g.t > (GONE + .06) * WHOLE for g in self.glasses):
+        if self._advance(now) and not self.free:
             self.free = True
             self.settled.emit()
         if now >= self.length:

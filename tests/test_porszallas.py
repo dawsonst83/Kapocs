@@ -1,6 +1,7 @@
 """Áthelyezés, másolás, csomagolás: a fájl a porból a másik panelben áll össze (porszallas.py)."""
 import os
 import random
+import time
 
 import pytest
 from PyQt6.QtCore import QRect, Qt
@@ -57,6 +58,7 @@ def panels(app, shared_ctrl, monkeypatch, tmp_path):
     # videokártya nélkül is ugyanúgy kell működnie; a videokártyás kép próbái a test_homokcso.py-ban vannak
     monkeypatch.setattr(porszallas.CsoKep, "__init__",
                         lambda self, _on: self.__dict__.update(on=False, engine=None, picture=None))
+    monkeypatch.setattr(porszallas, "SEEN", .4)
     monkeypatch.setattr(porszallas, "LONG", .7)
     monkeypatch.setattr(porszallas, "SHORT", .6)
     monkeypatch.setattr(porszallas, "BORN", .5)
@@ -332,6 +334,70 @@ def test_hosszu_athelyezesnel_a_forras_lebomlik(app, panels, monkeypatch, look):
     assert not page.dust.runs and page.view.unborn == {source} and not page.view.leaving   # nem kezdi elölről
     assert not other.view.unborn and not other.view.growing                         # az új rögtön ép
     assert _wait(app, lambda: _clean(page))
+
+
+@pytest.mark.parametrize("move", [False, True])
+@pytest.mark.parametrize("style", ["tube", "wind", "whirl"])
+def test_hamar_kesz_muveletnel_is_vegigmegy(app, panels, shared_ctrl, monkeypatch, style, move):
+    """A másolás egy pillanat alatt kész, a látvány akkor is SEEN ideig tart, és nem kezdi elölről."""
+    page, other, left, right, sounds = panels
+    monkeypatch.setattr(porszallas, "WAIT", 0)
+    monkeypatch.setattr(porszallas, "SEEN", 2.4)
+    source, target, neighbour = f"{left}/a.txt", f"{right}/uj.iso", f"{left}/b.txt"
+    shared_ctrl.settings.setValue(porszallas.STYLE_KEY, style)
+    try:
+        page.dust.launched([source], right, move)
+        _fill(right, ["uj.iso"])
+        assert _wait(app, lambda: other.model.index(target).isValid())
+        page.dust.progress(dict(item=target, src=source, item_start=0, item_total=100, done=30, move=move))
+        stream = page.dust.stream
+        assert _wait(app, lambda: stream.isVisible() and stream.lit > .25)
+        place = page.view.visualRect(page.model.index(neighbour))
+        begin = time.monotonic() - stream.lit
+        if move:
+            os.remove(source)
+        page.dust.placed([(source, target)], move)
+        assert not page.dust.runs and stream.ending and not stream.over and other.view.leaving == {target} and len(sounds) == 1
+        shown = stream.shown
+        assert _wait(app, lambda: stream.shown > shown + .2) and not stream.grab().isNull()
+        if move:                                                                    # a szomszéd addig nem csúszik a helyére
+            assert not page.model.index(source).isValid() and page.view.visualRect(page.model.index(neighbour)) == place
+        assert _wait(app, lambda: _clean(page) and not other.view.leaving) and page.view.held is None
+        assert 1.9 < time.monotonic() - begin < 4
+    finally:
+        shared_ctrl.settings.remove(porszallas.STYLE_KEY)
+
+
+def test_megszakitva_nem_megy_tovabb(app, panels, monkeypatch):
+    page, other, left, right, _sounds = panels
+    monkeypatch.setattr(porszallas, "WAIT", 0)
+    page.dust.launched([f"{left}/a.txt"], right, True)
+    _fill(right, ["uj.iso"])
+    assert _wait(app, lambda: other.model.index(f"{right}/uj.iso").isValid())
+    page.dust.progress(dict(item=f"{right}/uj.iso", src=f"{left}/a.txt", item_start=0, item_total=100, done=30, move=True))
+    assert _wait(app, lambda: page.dust.stream.isVisible() and page.dust.stream.lit > .25)
+    page.dust.finished()
+    assert _clean(page) and not page.view.leaving and not other.view.leaving and page.view.held is None
+
+
+@pytest.mark.parametrize("move", [False, True])
+@pytest.mark.parametrize("seen", [True, False])
+def test_zart_mappaba_is_latszik(app, panels, move, seen):
+    """A mappa ikonjára ejtve a fájl a mappába száll; ha a mappa sehol nem látszik, akkor a panel közepén tűnik el."""
+    page, _other, left, _right, sounds = panels
+    folder = f"{left}/mappa" if seen else os.path.join(os.path.dirname(left), "mashol", "mappa")
+    os.makedirs(folder)
+    if seen:
+        assert _wait(app, lambda: page.model.index(folder).isValid() and not page.view.visualRect(page.model.index(folder)).isEmpty())
+    page._transfer_to([f"{left}/a.txt", f"{left}/c.pdf"], folder, move)
+    assert _wait(app, lambda: page.dust.runs)
+    run, = page.dust.runs
+    port = page.view.viewport()
+    assert _wait(app, lambda: run.items[0].u > .3) and len(run.items) == 2
+    aim = page.view.visualRect(page.model.index(folder)) if seen else port.rect().adjusted(60, 60, -60, -60)
+    aim = aim.translated(port.mapTo(page.window(), port.rect().topLeft()))
+    assert all(item.fade and item.land and aim.contains(item.dst.center()) for item in run.items)
+    assert _wait(app, lambda: _clean(page)) and len(sounds) == 1 and sorted(os.listdir(folder)) == ["a.txt", "c.pdf"]
 
 
 def test_hosszu_csomagolas_alatt_is_pereg(app, panels, monkeypatch):

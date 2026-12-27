@@ -1,6 +1,7 @@
 """Áthelyezéskor a fájl ikonja a helyén porrá válik, a szél átviszi a másik panelbe, és ott a porból újra összeáll.
 
-Háromféle úton mehet (STYLES): láthatatlan csőben (homokcso.py) széllel és fátyolokkal vagy forgószéllel; a színe is választható.
+Ötféle úton mehet (STYLES): láthatatlan csőben (homokcso.py), széllel és fátyolokkal, vékony forgószéllel (forgoszel.py), széles
+örvénnyel (orveny.py) vagy villámmal (villam.py); a homok színe is választható.
 Ugyanez az összeállás jó a másoláshoz (keep: az eredeti ikon a helyén marad), a be- és a kicsomagoláshoz (nincs
 forrás: a por a semmiből, körbe gyűlik össze). Minden helyzet az eltelt időből számolódik. Amíg az új ikon nem állt össze, a nézet
 nem rajzolja ki (unborn); ha az effekt bármiért abbamarad, a fájl azonnal látszik."""
@@ -25,9 +26,13 @@ FAINT = .3                                     # ennyire látszik a készülő m
 FIND = 1.5                                     # ennyi ideig várja, hogy az új fájl megjelenjen a másik panelben
 PART = ".resz"                                 # a készülő archívum végződése (archivum.make_archive)
 WAIT = .5                                      # ennél rövidebb műveletnél nem indul el a folyamatos homok
-LIT = 1.0                                      # ennyi ideig kell látszania ahhoz, hogy a művelet végén már ne kelljen másik
+SEEN = 5.0                                     # az effekt akkor is látszik ennyi ideig, ha maga a művelet rövidebb (mp)
+LIT = 1.0                                      # helyben kibontásnál ennyi ideig kell látszania, hogy a végén már ne kelljen másik
 STYLE_KEY, COLOR_KEY = "opt/dust_style", "opt/dust_color"
-STYLES = (("tube", "Láthatatlan csőben (alap)"), ("wind", "Széllel, fátyollal"), ("whirl", "Forgószél"))      # a homok útja
+BOLT_KEY = "opt/bolt_color"                    # a villámnak saját színe van
+STYLES = (("tube", "Láthatatlan csőben (alap)"), ("wind", "Széllel, fátyollal"), ("whirl", "Forgószél"),
+          ("vortex", "Örvény"), ("bolt", "Villám"))        # a homok útja
+WHIRLS = ("whirl", "vortex", "bolt")           # ezek a be- és kicsomagolásnál és a törlésnél is másként mennek
 # A homok választható színei: (kulcs, név, árnyalatok). Árnyalat nélkül az ikon színeiből és homokszínből kever.
 COLORS = (("sand", "Homokszín (alap)", ()),
           ("gold", "Arany", ("#ffb300", "#ffd24a", "#e08a00")),
@@ -37,6 +42,7 @@ COLORS = (("sand", "Homokszín (alap)", ()),
           ("pink", "Rózsaszín", ("#ff2f92", "#ff86c0", "#c2136a")),
           ("ember", "Parázs", ("#ff3b1f", "#ff8a1f", "#c21807")),
           ("rainbow", "Szivárvány", ("#ff3b30", "#ff9500", "#ffd60a", "#30c759", "#00b8d9", "#2f6bff", "#8b3dff", "#ff2f92")))
+BOLT_COLORS = (("blue", "Kék (alap)", ()), *COLORS[1:])                          # a villám választható színei
 SETTLE = .4                                    # az új fájl előbb a lista végére kerül, ennyi idő alatt rendeződik a helyére
 
 
@@ -49,9 +55,14 @@ def tones(key) -> tuple:
 
 
 def chosen(ctrl) -> tuple:
-    """A Beállításokban választott homokszín árnyalatai."""
+    """A Beállításokban választott homokszín árnyalatai; ha a villám megy, akkor a villám színéé."""
     settings = getattr(ctrl, "settings", None)
-    return tones(str(settings.value(COLOR_KEY, "") or "")) if settings is not None else ()
+    return tones(str(settings.value(color_key(dust_style(ctrl)), "") or "")) if settings is not None else ()
+
+
+def color_key(style) -> str:
+    """Melyik beállítás adja ennek az útnak a színét. Videokártya nélkül a villám helyett is homok megy, a homok színével."""
+    return getattr(whirl_of(style), "COLOR_KEY", COLOR_KEY)
 
 
 def dust_style(ctrl):
@@ -65,11 +76,54 @@ def tubed(ctrl) -> bool:
     return dust_style(ctrl) != "wind"
 
 
+def whirl_of(style):
+    """A WHIRLS egyikének modulja (MASOLAS, CSOMAGOLAS, TORLES, PROBA, SZALLO), vagy None. Az örvényhez és a villámhoz videokártya kell,
+    nélküle a forgószél megy."""
+    if style not in WHIRLS:
+        return None
+    from . import forgoszel, orveny, villam
+    module = {"vortex": orveny, "bolt": villam}.get(style)
+    return module if module is not None and module.usable() else forgoszel
+
+
+def works(known, engine) -> bool:
+    """Elindul-e ez a videokártyás rajzoló; a választ a known listában jegyzi meg."""
+    if not known:
+        try:
+            engine().close()
+            known.append(True)
+        except Exception:                                    # noqa: BLE001 – régi kártya, hiányzó csomag
+            known.append(False)
+    return known[0]
+
+
 class Szallo:
     """Egy ikon útja. src: honnan (None: a semmiből), dst: hová. land: ott össze is áll (False: a cél nem látszik,
     a por a panel széléig száll). keep: másolás, az eredeti ép marad. ghost: a halvány készülő másolat helyén áll össze.
     fade: nincs ott a fájl, amely átvenné a helyét, ezért a végén elhalványul. shades: a homok és a fátyol választott
     árnyalatai (üres: az ikon színe és homokszín)."""
+    PACE = 1.0                                               # az effekt hossza a szokásoshoz képest
+    FREE = LEAVE[1] + .02                                    # áthelyezésnél ekkor csúszhatnak a többiek a megüresedett helyre (0..1)
+    BORROWS = False                                          # másoláskor az eredeti ikont is ő rajzolja-e
+    thin, area = 1.0, None                                   # az örvény vastagsága, és ezen belül kanyarodhat
+
+    @staticmethod
+    def screen():
+        """A réteg képét rajzoló videokártya."""
+        return CsoKep(False)
+
+    @staticmethod
+    def picture(_view, icon, box, ratio):
+        """Az ikon képe, amely az úton megy."""
+        return Kep.from_icon(icon, box, ratio).pix
+
+    def zone(self):
+        """Ekkora hely kell neki a főablakon."""
+        zone = QRect()
+        for rect in filter(None, (self.src, self.dst)):
+            side = round(1.5 * rect.height()) + 24
+            zone = zone.united(rect.adjusted(-side, -side, side, side))
+        return zone
 
     def __init__(self, pix, src, dst, rnd, delay=0.0, light=False, keep=False, shades=()):
         self.shades = [QColor(c) for c in shades]
@@ -313,6 +367,10 @@ class CsoSzallo(Szallo):
         super().__init__(pix, src, dst, rnd, delay, light, keep, shades)
         self.grown, self._wish = None, (random.Random(rnd.random()), 900 if light else 4200, 6000 if light else 14000)
 
+    @staticmethod
+    def screen():
+        return CsoKep(True)
+
     def _sand(self, rnd, most, fine):
         pass
 
@@ -381,6 +439,7 @@ def draw_grains(p, layers, tones, size):
 
 class CsoKep:
     """Egy fedőréteg csöve: a videokártya képe, amíg az megy; utána (vagy nélküle) a réteg maga rajzol."""
+    MODE = QPainter.CompositionMode.CompositionMode_SourceOver
 
     def __init__(self, on):
         self.on, self.engine, self.picture = on, None, None
@@ -391,13 +450,16 @@ class CsoKep:
             return False
         try:
             if self.engine is None:
-                from .homokcso import Cso
-                self.engine = Cso(dpr)
+                self.engine = self.make(dpr)
             self.picture = self.engine.image(zone, items)
         except Exception:                                    # noqa: BLE001 – régi kártya, hiányzó csomag, frissült meghajtó
             self.close()
             self.on = False
         return self.on
+
+    def make(self, dpr):
+        from .homokcso import Cso
+        return Cso(dpr)
 
     def close(self):
         engine, self.engine, self.picture = self.engine, None, None
@@ -456,8 +518,11 @@ class Szemcses:
 class Folyam(QWidget):
     """Hosszú művelet közben végig pereg a homok a forrás ikonjáról, és alulról fölfelé felépíti belőle az újat: annyi áll
     belőle, amennyi már kész. Áthelyezéskor (move) a forrás ikonja ugyanennyit fogy, felülről lefelé. A helyeket minden képkockánál újra megkeresi, így görgetéskor és mappaváltáskor is jó
-    helyen van; ha a cél nem látszik, nem rajzol. Ha a forrás nem látszik, a homok körbe gyűlik össze."""
+    helyen van; ha a cél nem látszik, nem rajzol. Ha a forrás nem látszik, a homok körbe gyűlik össze. Ha a művelet hamar kész, akkor
+    is végigmegy: a stop() után még rest másodpercig tart, a két ikont addig ez rajzolja."""
     GRAINS = 1500
+    FADE = .5                                            # a legvégén ennyi idő alatt tűnik el (mp)
+    LIT = LIT
     BANDS, LINES, STEPS, ZOOM = 5, 8, 22, .4             # a fátyol szalagjai, szálai, törései; kicsiben rajzolva lágy és gyors
 
     def __init__(self, owner, source, target, move=False):
@@ -470,6 +535,11 @@ class Folyam(QWidget):
         self.src = self.dst = None
         self.born, self.left = Szemcses(False), Szemcses(True) if move else None
         self.ending = False                                  # kész: a csőben maradt homok még elhalványul
+        self.rest = 0.0                                      # a stop() előtt kapja: ennyi ideig kell még látszania
+        self.highlight = None                                # a rest alatt ez a nézet rajzolja halványan az új elemet
+        self.glide, self.sorts = QPointF(), 0                # az új elem közepe, és hányszor kellett a helyére rendezni
+        self.spots, self.held, self.looked = None, None, -1e9            # áthelyezéskor a forrás mellett álló fájlok helye
+        self._closed = False
         self.seen = self.whole = False                       # látszik-e a cél, illetve a forrás ikonja
         self.view = None                                     # ez a nézet rajzolja halványan a fogyó ikont
         self.lit = 0.0                                       # ennyi ideig látszott eddig (mp)
@@ -524,17 +594,8 @@ class Folyam(QWidget):
                                       zip(random.choice(colors).getRgb()[:3], SAND.getRgb()[:3]))) for _ in range(8)]
         return box.translated(view.viewport().mapTo(self.owner.page, QPoint(0, 0))), seen, view
 
-    def step(self):
-        page = self.owner.page
-        gone = min(.1, self.clock.restart() / 1000)
-        if not page.isVisible() or page.window().isMinimized():
-            return
-        if self.ending:
-            self.t, self.fade = self.t + gone * felulet.speed(), self.fade - gone / .5
-            if self.fade <= 0 or not self.tube.draw(self.geometry(), self.devicePixelRatioF(), [self]):
-                self._gone()
-            self.update()
-            return
+    def found(self):
+        """Hol készül az új elem: mint a place, de helyben kibontáskor a panel közepe is lehet."""
         found = self.place(self.target, self.born)
         if (found is None or not found[1]) and self.owner.fresh is not None:
             # Helyben kibontásnál nincs mindig új, látható ikon (például meglévő mappánál).
@@ -544,23 +605,48 @@ class Folyam(QWidget):
                 side = min(72, port.width(), port.height())
                 if side > 0:
                     box = QRect(0, 0, side, side)
-                    box.moveCenter(port.mapTo(page, port.rect().center()))
+                    box.moveCenter(port.mapTo(self.owner.page, port.rect().center()))
                     self.born.fit(document_icon("zip"), box.size(), self.devicePixelRatioF())
                     found = box, False, pane.view
-        if found is None:                                    # máshol járnak a fájlkezelőben, vagy még nem jelent meg
-            self.hide()
-            self._fading(None)
-            self.fade = 0.0
+        return found
+
+    enough = property(lambda self: self.lit > .2 or self.shown > .6)     # ennyi már látszott: a végét ez játssza le, nem kell másik
+    over = property(lambda self: self.ending and self.rest <= 0)         # a két ikont már a nézetek rajzolják
+
+    def step(self):
+        page = self.owner.page
+        gone = min(.1, self.clock.restart() / 1000)
+        if not page.isVisible() or page.window().isMinimized():
             return
-        if not page.ops.paused:
+        if self.over:
+            self.t, self.fade = self.t + gone * felulet.speed(), self.fade - gone / self.FADE
+            if self.fade <= 0 or not self.tube.draw(self.geometry(), self.devicePixelRatioF(), [self]):
+                self._gone()
+            self.update()
+            return
+        if self.ending:
             self.t += gone * felulet.speed()
-        self.dst, self.seen, _view = found
-        start = self.place(self.source, self.left)
-        self.src, self.whole, view = start or (None, False, None)
-        self._fading(view if self.left is not None else None)
+            if not self._drift(gone) or not self._ripen(gone) and not self._hand_over():
+                self._gone()
+                return
+        else:
+            found = self.found()
+            if found is None:                                # máshol járnak a fájlkezelőben, vagy még nem jelent meg
+                self.hide()
+                self._fading(None)
+                self.fade = 0.0
+                return
+            if not page.ops.paused:
+                self.t += gone * felulet.speed()
+            self.dst, self.seen, _view = found
+            self._mind()
+            start = self.place(self.source, self.left)
+            if start is not None or self.held is None:       # ami épp most költözött el, az a helyén fogy el
+                self.src, self.whole, view = start or (None, False, None)
+                self._fading(view if self.left is not None else None)
+            self.shown += (self.part - self.shown) * min(1.0, gone * 4)
         self.fade = min(1.0, self.fade + gone / .8)
         self.lit += gone * self.fade
-        self.shown += (self.part - self.shown) * min(1.0, gone * 4)
         zone = QRect()
         for rect in (self.src, self.dst):
             if rect is not None:
@@ -619,8 +705,8 @@ class Folyam(QWidget):
     tau = property(lambda self: self.t)
     grown = property(lambda self: self.shown)
     glow = property(lambda self: self.fade)
-    bodies = property(lambda self: (self.src is not None and self.whole and self.left is not None and not self.ending,
-                                    self.seen and not self.ending))
+    bodies = property(lambda self: (self.src is not None and self.whole and self.left is not None and not self.over,
+                                    self.seen and not self.over))
 
     def _flow(self, p):
         """A cső videokártya nélkül: ugyanazok a szemek, a láthatatlan cső falán."""
@@ -722,18 +808,108 @@ class Folyam(QWidget):
             view.viewport().update()
         self.view = view
 
+    # --- ha a művelet hamarabb kész, mint az effekt
+    def _mind(self):
+        """Áthelyezéskor megjegyzi, hol állnak a többiek, és ha a forrás már elköltözött, ott is tartja őket (_keep)."""
+        pane = self.owner._pane(os.path.dirname(self.source)) if self.left is not None and self.source else None
+        if pane is None or not hasattr(pane.view, "places"):
+            return
+        if not pane.model.index(self.source).isValid():
+            self._keep()
+        elif self.t - self.looked > .3 or self.spots is None or self.spots[2] != pane.view.verticalScrollBar().value():
+            self.looked, self.spots = self.t, (pane.view, pane.view.places(), pane.view.verticalScrollBar().value())
+
+    def _keep(self):
+        """A többi fájl csak akkor csúszik az üres helyre, amikor ott már nincs mit látni."""
+        if self.held is None and self.spots is not None and self.spots[0].isVisible() and self.spots[0].held is None:
+            self.held = self.spots
+            self.held[0].hold(self.held[1])
+
+    def _let_go(self):
+        held, self.held, self.spots = self.held, None, None
+        if held is not None and held[0].held is held[1]:     # ha közben más rendezte át, ahhoz nem nyúl
+            held[0].release()
+
+    def _drift(self, dt) -> bool:
+        """Az új elem a sorban máshová is kerülhet: a látvány vége vele úszik. False, ha már nem az a mappa van nyitva."""
+        if not self.target:
+            return True
+        pane = self.owner._pane(os.path.dirname(self.target))
+        if pane is None or pane.view is not self.highlight:
+            return False
+        if self.sorts < 6 and settle(pane, self.target):
+            self.sorts += 1
+        found = self.place(self.target)
+        if found:
+            self.glide += (QPointF(found[0].center()) - self.glide) * min(1., dt * 7)
+            self.dst = QRect(found[0])
+            self.dst.moveCenter(self.glide.toPoint())
+        return True
+
+    def _ripen(self, dt) -> bool:
+        """A művelet kész, a látvány egyenletesen ér a végére; False, ha letelt az ideje."""
+        self.shown += (1 - self.shown) * min(1., dt / max(dt, self.rest))
+        self.rest -= dt
+        return self.rest > 0
+
+    def _finale(self, tail) -> bool:
+        """A művelet elkészült: innentől a látvány vége megy (tail: ennyi ideig tart az utolsó része). False, ha nincs mit mutatni."""
+        self.target = self.target.removesuffix(PART)
+        pane = self.owner._pane(os.path.dirname(self.target)) if self.target else None
+        if self.ending or not self.isVisible() or self.target and pane is None:
+            return False
+        self.ending, self.glide, self.rest = True, QPointF(self.dst.center()), self.rest - tail
+        if self.left is not None:
+            self.looked = -1e9                               # a lista az utolsó pillanatban is átrendeződhetett
+            self._mind()
+            self._keep()
+            self.whole = self.whole and self.spots is not None         # listában a következő sor már ott áll a helyén
+        if pane is not None:
+            self.highlight = pane.view
+            self.highlight.leaving = self.highlight.leaving | {self.target}
+            self.highlight.viewport().update()
+        return True
+
+    def _hand_over(self) -> bool:
+        """Az új ikont innentől a nézet rajzolja; True, ha a homok még elhalványul."""
+        view, self.highlight = self.highlight, None
+        if view is not None:
+            view.leaving = view.leaving - {self.target}
+            view.viewport().update()
+        self._let_go()
+        return self.tube.on and self.tube.picture is not None
+
     def stop(self):
         self._fading(None)
-        if self.tube.on and self.tube.picture is not None and not self.ending and self.isVisible():
-            self.ending = True                               # az ikonokat innentől a nézetek rajzolják
-        else:
+        tail = self.FADE if self.tube.on else 0.             # videokártya nélkül nincs elhalványulás
+        if self.rest > tail and self.born.pix is not None and self._finale(tail):
+            return
+        self.rest = 0.0
+        if self.ending or not self.isVisible() or not self._hand_over():
             self._gone()
+        self.ending = True
 
     def _gone(self):
+        if self._closed:
+            return
+        self._closed = True
+        self._hand_over()
         self.timer.stop()
         self.tube.close()
         self.hide()
         self.deleteLater()
+
+
+def settle(pane, path) -> bool:
+    """A Qt az átnevezett új elemet a lista végére teszi, és ott hagyja: ilyenkor rögtön a helyére rendezi."""
+    tree, model, root = getattr(pane, "tree", None), pane.model, pane.view.rootIndex()
+    rows = model.rowCount(root)
+    if tree is None or rows < 2 or model.filePath(model.index(rows - 1, 0, root)) != path:
+        return False
+    column, order = tree.header().sortIndicatorSection(), tree.header().sortIndicatorOrder()
+    model.sort(2 if column != 2 else 0, order)               # ugyanarra az oszlopra kérve nem rendez újra
+    model.sort(column, order)
+    return True
 
 
 class Reteg(QWidget):
@@ -745,7 +921,7 @@ class Reteg(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.items, self.length, self.tick = items, length, tick
-        self.tube = CsoKep(bool(items) and isinstance(items[0], CsoSzallo))
+        self.tube = items[0].screen() if items else CsoKep(False)
         self.ready = False                                   # az idő csak akkor indul, ha van mit mutatni
         self.fit()
         self.clock = QElapsedTimer()
@@ -755,11 +931,7 @@ class Reteg(QWidget):
     def fit(self):
         zone = QRect()
         for item in self.items:
-            for rect in (item.src, item.dst):
-                if rect is None:
-                    continue
-                side = round(1.5 * rect.height()) + 24
-                zone = zone.united(rect.adjusted(-side, -side, side, side))
+            zone = zone.united(item.zone())
         zone &= self.parentWidget().rect()
         if zone != self.geometry():
             self.setGeometry(zone)
@@ -806,6 +978,7 @@ class Reteg(QWidget):
             else:
                 item.paint(p)
         if self.ready and self.tube.on and self.tube.picture is not None:
+            p.setCompositionMode(self.tube.MODE)
             p.drawImage(self.pos(), self.tube.picture)
         p.end()
 
@@ -854,6 +1027,8 @@ class Porhid(QObject):
         super().__init__(page)
         self.page, self.shot, self.runs, self.grown, self.faint = page, None, [], set(), None
         self.stream, self.built, self.packing = None, set(), None      # a folyamatos homok, és ami abból már felépült
+        self.inside = ()                                     # be- és kicsomagoláskor amikből a homok jön
+        self.before = 0.0                                    # ennyi ideig látszottak a művelet korábbi elemei (mp)
         self.fresh, self.pct = None, 0                       # helyben kibontás: (archívum, mappa, a régi elemek); százalék
         self.since = QElapsedTimer()
         self.since.start()
@@ -874,6 +1049,9 @@ class Porhid(QObject):
     def on(self) -> bool:
         return alone(self.page.ctrl) and not felulet.quiet_motion()
 
+    def whirls(self) -> bool:
+        return bool(self.inside and self.inside[0]) and whirl_of(dust_style(self.page.ctrl)) is not None
+
     def _pane(self, folder, but=None):
         for page in self.page.panes():
             if page is not but and page.view.isVisible() and os.path.normpath(page.current()) == folder:
@@ -885,15 +1063,16 @@ class Porhid(QObject):
         self.finished()
         self._forget()
         self.since.restart()
-        there = self._pane(os.path.normpath(dest)) if paths and self.on() else None
-        if there is None:
+        if not paths or not self.on():
             return
+        there = self._pane(os.path.normpath(dest))           # None: a célmappa nincs nyitva, például a mappa ikonjára ejtették
         here = self._pane(os.path.dirname(os.path.normpath(paths[0])))
         pic = None
         if here is not None:
             pic = TorlesKepe(here.view, paths, sizes=False).picture()
         seen = pic is not None and bool(pic.rects)
-        self.shot = (there, here if seen else None, pic if seen else None, self._places(there.view))
+        if there is not None or seen:
+            self.shot = (there, here if seen else None, pic if seen else None, self._places(there.view) if there is not None else None)
 
     @staticmethod
     def _places(view):
@@ -905,7 +1084,7 @@ class Porhid(QObject):
         if item and stats.get("item_total"):
             self._pour(stats.get("root_folder") or stats.get("src", ""), item,
                        (stats.get("done", 0) - stats["item_start"]) / stats["item_total"], bool(stats.get("move")))
-        if self.shot is None or not item or item in self.grown:
+        if self.shot is None or self.shot[0] is None or not item or item in self.grown:
             return
         there = self.shot[0]
         if os.path.dirname(item) == os.path.normpath(there.current()):
@@ -926,18 +1105,19 @@ class Porhid(QObject):
                 return
             if self.stream is not None:                      # az előző elem kész
                 self.built.add(self.stream.target)
+                self.before += self.stream.lit
                 self.stream.stop()
                 if self.faint is not None:
                     self.faint.growing = frozenset(self.grown - self.built)
                     self.faint.viewport().update()
-            kind = Folyam
-            if source and item and dust_style(self.page.ctrl) == "whirl":
-                here = self._pane(os.path.dirname(source))
-                there = self._pane(os.path.dirname(item))
-                if here is not None and there is not None and here is not there:
-                    from .forgoszel import Forgoszel
-                    kind = Forgoszel
-            self.stream = kind(self, os.path.normpath(source) if source else "", item, move)
+            kind, whirl = Folyam, whirl_of(dust_style(self.page.ctrl))
+            if source and item and whirl is not None:
+                if whirl.reaches(self._pane(os.path.dirname(source)), self._pane(os.path.dirname(item))):
+                    kind = whirl.MASOLAS
+            if source and self.inside and whirl is not None:
+                self.stream = whirl.CSOMAGOLAS(self, self.inside, item)
+            else:
+                self.stream = kind(self, os.path.normpath(source) if source else "", item, move)
         self.stream.part = max(0.0, min(1.0, part))
 
     def percent(self, value):
@@ -987,10 +1167,9 @@ class Porhid(QObject):
 
     def _remember_stream(self):
         stream = self.stream
-        if stream is None or stream.shown <= .6 or stream.isHidden():
+        if stream is None or not stream.enough or stream.isHidden():
             return False
-        # A rövid felvillanás után csak csomagolásnál kell külön zárókép.
-        if (self.packing is not None or self.fresh is not None) and stream.lit < LIT:
+        if not stream.target and stream.lit < stream.LIT:    # helyben kibontás, és nem tudni, mi lesz belőle: kell a zárókép
             return False
         if stream.target:
             self.built.add(stream.target.removesuffix(PART))
@@ -1000,13 +1179,15 @@ class Porhid(QObject):
         """Kicsomagoláskor a saját mappa már az elején létrejön: amíg telik, halványan látszik."""
         self._remember_stream()
         self.late.stop()
-        self.packing, self.fresh, self.pct = None, None, 0
+        self.packing, self.fresh, self.pct, self.inside = None, None, 0, ()
+        if job:                                              # amikből a homok jön: a becsomagoltak, illetve az archívum
+            self.inside = tuple(map(os.path.normpath, (job[1],) if job[0] else job[3][3] if len(job[3]) > 3 else job[3][:1]))
         if job and job[0] and job[3]:                        # kibontás saját mappába
             self.packing = (job[1], os.path.normpath(job[2]))
         elif job and job[0]:                                 # kibontás helyben: az új elem neve még nem ismert
             self.fresh = (job[1], os.path.normpath(job[2]), set(job[4]))
         elif job and not job[0]:
-            self.packing = (job[3][0], os.path.normpath(job[1]) + PART)
+            self.packing = (self.inside[0] if self.whirls() else job[3][0], os.path.normpath(job[1]) + PART)
         if self.stream is not None:
             self.stream.stop()
             self.stream = None
@@ -1021,7 +1202,7 @@ class Porhid(QObject):
     def finished(self, _text=""):
         """Vége (vagy megszakadt): ami még halvány lenne, az rendesen látszik."""
         view, self.faint, self.shot, self.grown = self.faint, None, None, set()
-        self.built, self.packing, self.fresh = set(), None, None
+        self.built, self.packing, self.fresh, self.inside, self.before = set(), None, None, (), 0.0
         self.late.stop()
         if self.stream is not None:
             self.stream.stop()
@@ -1034,7 +1215,14 @@ class Porhid(QObject):
         shot, grown, built = self.shot, self.grown, self.built
         # ami épp csak felvillant (egy-másfél másodperces kicsomagolás), annál a záró effekt nem maradhat el
         stream, fresh = self.stream, self.fresh
+        inside = self.inside if self.whirls() else ()
+        if stream is not None and (self.inside or any(b == stream.target for _a, b in pairs)):
+            stream.part, stream.rest = 1.0, SEEN - self.before - stream.lit          # hibánál nincs placed: ez tényleg elkészült
         shown = self._remember_stream()
+        if stream is not None and not shown:                 # alig látszott: a záró effekt az egészet megmutatja
+            stream.part = stream.rest = 0.0
+        elif shown and stream.rest > 1 and self.page.ctrl.opt("glass_break_sound", True):
+            play_sound(stream.rest)
         self.finished()
         middle = not pairs
         if middle:
@@ -1053,8 +1241,18 @@ class Porhid(QObject):
             there = self._pane(os.path.dirname(pairs[0][1]))
             if there is None:
                 return
+            if inside and not shown:                         # rövid művelet: a forgószél utólag mutatja meg
+                whirl = whirl_of(dust_style(self.page.ctrl))
+                self.runs.append(whirl.CSOMAGOLAS(self, inside, os.path.normpath(pairs[0][1]), there))
+                return
             shot = (there, None, None, self._places(there.view))
         there, here, pic, before = shot
+        if there is None and pairs:
+            there = self._pane(os.path.dirname(pairs[0][1]))
+            if there is None:
+                self._into(here, pic, pairs, move)
+                return
+            here, pic = None, None                           # közben odaléptek
         folder = os.path.normpath(there.current())
         pairs = [(a, b) for a, b in pairs if os.path.dirname(b) == folder and (pic is None or a in pic.rects)]
         if (not pairs and not middle) or not there.view.isVisible() or here is not None and not here.view.isVisible():
@@ -1067,23 +1265,38 @@ class Porhid(QObject):
                 return
         if pic is not None:
             pairs.sort(key=lambda pair: (pic.rects[pair[0]].y(), pic.rects[pair[0]].x()))
-        for run in list(self.runs):                          # egy nézetben egyszerre egy: az előző rögtön a végére ugrik
+        self._one(there, here)
+        self.runs.append(Atkoltozes(self, there, here, pic, before, pairs[:MAX_TILES], move, grown))
+
+    def _one(self, there, here):
+        """Egy nézetben egyszerre egy: az előző rögtön a végére ugrik."""
+        for run in list(self.runs):
             if run.there is there or here is not None and here in (run.here, run.there) or run.here is there:
                 run.stop()
-        self.runs.append(Atkoltozes(self, there, here, pic, before, pairs[:MAX_TILES], move, grown))
+
+    def _into(self, here, pic, pairs, move):
+        """A célmappa nincs nyitva: ami odakerült, az a mappa ikonjába száll."""
+        pairs = [(a, b) for a, b in pairs if a in pic.rects]
+        if not pairs or not here.view.isVisible() or os.path.normpath(here.current()) != os.path.dirname(pairs[0][0]):
+            return
+        pairs.sort(key=lambda pair: (pic.rects[pair[0]].y(), pic.rects[pair[0]].x()))
+        self._one(here, here)
+        self.runs.append(Atkoltozes(self, here, here, pic, None, pairs[:MAX_TILES], move, set(), os.path.dirname(pairs[0][1])))
 
 
 class Atkoltozes:
-    """Egy művelet effektje: legfeljebb MAX_TILES ikon, a két nézet közt vagy egyetlen nézetben."""
+    """Egy művelet effektje: legfeljebb MAX_TILES ikon, a két nézet közt vagy egyetlen nézetben. into: a célmappa, ha nincs nyitva:
+    az ikonok abba szállnak, és ott elhalványulnak."""
 
-    def __init__(self, owner, there, here, pic, before, pairs, move, grown):
-        self.owner, self.there, self.here = owner, there, here
+    def __init__(self, owner, there, here, pic, before, pairs, move, grown, into=""):
+        self.owner, self.there, self.here, self.into = owner, there, here, into
         self.view, self.from_view = there.view, here.view if here is not None else None
         self.targets, self.folder = [b for _a, b in pairs], there.current()
         self.source = here.current() if here is not None else ""
         window, rnd, one = self.view.window(), random.Random(), len(pairs) == 1
         ratio, port = window.devicePixelRatioF(), self.view.viewport()
-        shades, kind = chosen(owner.page.ctrl), CsoSzallo if tubed(owner.page.ctrl) else Szallo
+        shades, whirl = chosen(owner.page.ctrl), whirl_of(dust_style(owner.page.ctrl))
+        kind = whirl.SZALLO if whirl is not None else CsoSzallo if tubed(owner.page.ctrl) else Szallo
         self.icons, self.items, self.starts = [], [], []
         self.scroll = self.from_view.verticalScrollBar().value() if here is not None else 0
         for n, (a, b) in enumerate(pairs or [("", self.folder)]):
@@ -1096,16 +1309,21 @@ class Atkoltozes:
                 size = QSize(side, side)
             guess = QRect(QPoint(), size)
             guess.moveCenter(port.mapTo(window, port.rect().center()))
-            pix = Kep.from_icon(icon, guess, ratio).pix
+            pix = kind.picture(self.from_view or self.view, icon, guess, ratio)
             item = kind(pix, src, guess, rnd, n * STAGGER, not one, keep=not move, shades=shades)
-            item.ghost = b in grown
+            item.ghost, item.fade, item.main = b in grown, bool(into), not into or n == 0
+            item.thin, item.area, item.many = 1.0 if one else .7, window.rect(), len(pairs)
             self.icons.append(icon)
             self.items.append(item)
             self.starts.append(src)
         self.sorted = False                                  # megnéztük-e, hogy a helyére rendeződött-e
         self.fixed = False                                   # a panel közepén áll össze, mert a fájl nem látszik
-        self.length = BORN if pic is None else LONG if one else SHORT
+        self.length = max(SEEN, kind.PACE * (BORN if pic is None else LONG if one else SHORT))
         self.view.unborn = frozenset(self.targets)
+        self.lent = frozenset(a for a, _b in pairs) if kind.BORROWS and not move and pic is not None else frozenset()
+        if self.lent:
+            self.from_view.bare |= self.lent
+        self.free = kind.FREE
         self.held = move and pic is not None and bool(pic.places)
         if self.held:
             _hold(self.from_view, pic.places)
@@ -1138,6 +1356,8 @@ class Atkoltozes:
 
     def _seat(self, path, icon):
         """(hely, látszik-e) a cél panelben; None, ha a fájl még nem jelent meg benne."""
+        if self.into:
+            return self._nest(), True
         view = self.view
         index = self.there.model.index(path)
         rect = view.visualRect(index) if index.isValid() else QRect()
@@ -1151,6 +1371,20 @@ class Atkoltozes:
             box.moveCenter(QPoint(max(port.left(), min(port.right(), middle.x())),
                                   max(port.top(), min(port.bottom(), middle.y()))))
         return box.translated(view.viewport().mapTo(view.window(), QPoint(0, 0))), seen
+
+    def _nest(self) -> QRect:
+        """A célmappa ikonja, ha valamelyik panelben látszik, különben a panel közepe."""
+        pane = self.owner._pane(os.path.dirname(self.into))
+        index = pane.model.index(self.into) if pane is not None else None
+        if index is not None and index.isValid():
+            view, port = pane.view, pane.view.viewport()
+            rect = view.visualRect(index)
+            box = _icon_box(view, rect, _icon(view, index)) if not rect.isEmpty() else QRect()
+            if port.rect().contains(box.center()) and not box.isEmpty():
+                return box.translated(port.mapTo(view.window(), QPoint(0, 0)))
+        port, box = self.view.viewport(), QRect(self.items[0].src)
+        box.moveCenter(port.mapTo(self.view.window(), port.rect().center()))
+        return box
 
     def _sort_again(self):
         """Ha mi kérdeztük meg előbb az új fájlt, és nem a mappa figyelője vette észre, a Qt a lista végére teszi, és
@@ -1206,19 +1440,29 @@ class Atkoltozes:
         if self.opening and (not waiting or late):
             self.opening = False
             _release(self.view)
-        if self.held and all(item.u > LEAVE[1] + .02 for item in self.items):
+        if self.held and all(item.u > self.free for item in self.items):
             self.held = False
             _release(self.from_view)
         ready = {path for item, path in zip(self.items, self.targets) if item.u > LAND[1] + .02}
         if ready & self.view.unborn:                         # ami összeállt, azt a nézet rajzolja tovább, felirattal
             self.view.unborn -= ready
             self.view.viewport().update()
+        if self.lent and len(ready) == len(self.items):
+            self._give_back()
         self.layer.fit()
+
+    def _give_back(self):
+        """A visszaépült eredetiket megint a nézet rajzolja."""
+        lent, self.lent = self.lent, frozenset()
+        if lent:
+            self.from_view.bare -= lent
+            self.from_view.viewport().update()
 
     def stop(self):
         if self not in self.owner.runs:
             return
         self.owner.runs.remove(self)
+        self._give_back()
         self.layer.timer.stop()
         self.layer.hide()
         self.layer.deleteLater()
@@ -1230,7 +1474,7 @@ class Atkoltozes:
 
 class Proba(Reteg):
     """Kipróbálás a Beállításokból egy mintaképen, fájlhoz nem nyúl. how: "copy", "move" vagy "pack";
-    shades: a kipróbált szín árnyalatai; tube: csőben vagy széllel."""
+    shades: a kipróbált szín árnyalatai; tube: csőben vagy széllel (vagy maga a Szallo-osztály)."""
     finished = pyqtSignal()
 
     def __init__(self, window, center, how, shades=(), tube=True):
@@ -1240,8 +1484,10 @@ class Proba(Reteg):
         dst.moveCenter(center if how == "pack" else center + QPoint(away, 0))
         src = None if how == "pack" else dst.translated(-2 * away, 0)
         pix = Kep.from_icon(document_icon("zip" if how == "pack" else "mp4"), dst, window.devicePixelRatioF()).pix
-        super().__init__(window, [(CsoSzallo if tube else Szallo)(pix, src, dst, random.Random(), keep=how == "copy",
-                                                                   shades=shades)], BORN if how == "pack" else LONG, self._at)
+        kind = tube if isinstance(tube, type) else CsoSzallo if tube else Szallo
+        item = kind(pix, src, dst, random.Random(), keep=how == "copy", shades=shades)
+        item.area = window.rect()
+        super().__init__(window, [item], kind.PACE * (BORN if how == "pack" else LONG), self._at)
         self._over = False
 
     @classmethod

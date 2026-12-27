@@ -60,7 +60,7 @@ class _Resz:
     """Egy darab a Kezdőlapból: a képe, a helye valódi képpontban, és hogy mikor épül fel."""
 
     def __init__(self, n, last, rect, pix, size, dpr):
-        self.pix = pix
+        self.pix, self.n = pix, n                            # n: 0 a fejléc, 1 a bal sáv, a többi kártya
         self.x, self.y = round(rect.x() * dpr), round(rect.y() * dpr)
         self.w, self.h = max(1, pix.width()), max(1, pix.height())
         self.down = n == 1                                   # a bal sáv felülről lefelé épül
@@ -252,6 +252,10 @@ class Homok:
         except Exception:
             self.close()
             raise
+
+    def spare(self, parts):
+        """Ugyanez videokártya nélkül."""
+        return RajzoltHomok(parts, self.size / self.dpr, self.dpr, settle=self.settle)
 
     def move(self, parts):
         """Közben átrendeződtek a kártyák: új képek és helyek, a többi marad."""
@@ -493,6 +497,9 @@ class RajzoltHomok:
             self._sand(part, rnd, max(12, round(DRAWN * part.w * part.h / max(1, area))))
         self.count = sum(len(part.grains) for part in self.parts)
 
+    def spare(self, parts):
+        return RajzoltHomok(parts, self.size / self.dpr, self.dpr, settle=self.settle)
+
     def move(self, parts):
         self.__init__(parts, self.size / self.dpr, self.dpr, settle=self.settle)
 
@@ -614,7 +621,7 @@ def again(sand, parts=None):
         dpr = sand.dpr
         parts = [(QRectF(one.x / dpr, one.y / dpr, one.w / dpr, one.h / dpr), one.pix) for one in sand.parts]
     sand.close()
-    return RajzoltHomok(parts, sand.size / sand.dpr, sand.dpr, settle=sand.settle)
+    return sand.spare(parts)
 
 
 class Szel:

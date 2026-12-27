@@ -115,6 +115,7 @@ class SandGrid:
     unborn = frozenset()                       # ezek még csak most állnak össze a porból (porszallas.py)
     growing = frozenset()                      # ezek még másolódnak: halványak, a végén állnak össze
     leaving = frozenset()                      # ez épp áthelyeződik: halvány, a maradékát a homok rétege rajzolja
+    bare = frozenset()                         # ezeknek csak a neve és az alja látszik: az ikont egészen a villám rétege rajzolja
 
     # --- törléskor üresen marad a hely, amíg az ikon porrá válik (szelfujas.py)
     def places(self) -> dict:
@@ -203,14 +204,15 @@ class SandGrid:
 
 class SandRows:
     """Ugyanez a soros listához. A QTreeView elé való."""
-    unborn = growing = leaving = frozenset()
+    unborn = growing = leaving = bare = frozenset()
 
     def drawRow(self, painter, option, index):
-        path = self.model().filePath(index.siblingAtColumn(0)) if self.unborn or self.growing or self.leaving else ""
+        moving = self.growing | self.leaving | self.bare
+        path = self.model().filePath(index.siblingAtColumn(0)) if self.unborn or moving else ""
         if path in self.unborn:
             return
         full = painter.opacity()
-        if path in self.growing or path in self.leaving:
+        if path in moving:
             painter.setOpacity(.5 * full)                    # még másolódik: a kis ikonját a homok építi fel vagy bontja le
         super().drawRow(painter, option, index)
         painter.setOpacity(full)

@@ -342,7 +342,7 @@ class SettingsDialog(QDialog):
         self.classic_intro = QCheckBox("Korábbi szétcsúszás használata az üvegeffekt helyett")
         self.classic_intro.setChecked(ctrl.settings.value("glass/classic_intro", False, type=bool))
         look.addWidget(self.classic_intro)
-        self.intro_sound = QCheckBox("   Indítási hang (az üvegkártyáknál 1× sebességen, a homokfúvásnál széllel)")
+        self.intro_sound = QCheckBox("   Indítási hang (az üvegkártyáknál 1× sebességen, a két homokos effektnél széllel)")
         self.intro_sound.setChecked(ctrl.opt("intro_sound", True))
         def sync_intro():
             self.classic_intro.setEnabled(self.intro.isChecked())
@@ -1047,11 +1047,11 @@ class SettingsDialog(QDialog):
         # ---------------------------------------------------- Üveghatás
         t = new_tab(QIcon(glass_swatch(TINT_DEFAULT, 64, 64)), "Üveghatás")
         from . import kenyelem
-        t.addWidget(kenyelem.controls(self))
-        t.addWidget(self.look_box)
         from .prizma import EffectPanel
         self.effects = EffectPanel(ctrl.settings, bool(getattr(ctrl, "desktop_area", None)))
         t.addWidget(self.effects)
+        t.addWidget(kenyelem.controls(self))
+        t.addWidget(self.look_box)
         t.addWidget(kenyelem.profiles(self))
 
         def preview_theme():
@@ -1107,12 +1107,19 @@ class SettingsDialog(QDialog):
         self.glass_break_sound = QCheckBox("   Szél hangja hozzá")
         self.glass_break_sound.setChecked(ctrl.opt("glass_break_sound", True))
 
+        from .porszallas import COLOR_KEY, WHIRLS, color_key
+
         def sound_on(_on=False):
             self.glass_break_sound.setEnabled(self.glass_break.isChecked() or self.move_dust.isChecked())
-            self.dust_color.setEnabled(self.move_dust.isChecked())
-            self.dust_style.setEnabled(self.move_dust.isChecked())
+            style = self.dust_style.currentData()                                       # a WHIRLS a törlésre is érvényes
+            wanted = self.move_dust.isChecked() or style in WHIRLS and self.glass_break.isChecked()
+            self.dust_style.setEnabled(wanted)
+            own = color_key(style) != COLOR_KEY                                         # a villámnak saját színe van
+            self.dust_color.setEnabled(wanted and not own)
+            self.bolt_color.setEnabled(wanted and own)
         for check in (self.glass_break, self.move_dust):
             check.toggled.connect(sound_on)
+        self.dust_style.currentIndexChanged.connect(sound_on)
         sound_on()
         v.addWidget(self.glass_break_sound)
         t.addWidget(box)
@@ -1541,17 +1548,26 @@ class SettingsDialog(QDialog):
         return row
 
     def _dust_colors(self):
-        """A másolás, áthelyezés és csomagolás homokjának színe; a Kipróbálás mentés előtt is ezt mutatja."""
-        from .porszallas import COLOR_KEY, COLORS, SAND
+        """A homok és a villám színe; a Kipróbálás mentés előtt is ezt mutatja. Az él, amelyik a választott úthoz tartozik."""
+        from .porszallas import BOLT_COLORS, BOLT_KEY, COLOR_KEY, COLORS, SAND
         row = QHBoxLayout()
         row.setContentsMargins(24, 0, 0, 0)
-        row.addWidget(QLabel("A homok színe:"))
-        box = self.dust_color = QComboBox()
-        box.setAccessibleName("A homok színe")
+        self.dust_color = self._color_box(row, "A homok színe", COLOR_KEY, COLORS, SAND.name(), "#ffb64c")
+        row.addSpacing(18)
+        self.bolt_color = self._color_box(row, "A villám színe", BOLT_KEY, BOLT_COLORS, "#5fd0ff", "#5fd0ff")
+        row.addStretch(1)
+        return row
+
+    def _color_box(self, row, title, key, colors, plain, first):
+        """Színválasztó egyéni színnel. plain: az árnyalat nélküli alapszín mintája, first: innen indul az egyéni szín."""
+        from .porszallas import tones
+        row.addWidget(QLabel(title + ":"))
+        box = QComboBox()
+        box.setAccessibleName(title)
         box.setToolTip("A Kipróbálás gombjai mentés előtt is ezzel a színnel mutatják")
         box.setIconSize(QSize(48, 16))
-        for key, label, shades in COLORS:
-            shades = shades or (SAND.name(),)
+        for name, label, shades in colors:
+            shades = shades or (plain,)
             pix = QPixmap(96, 32)
             pix.fill(Qt.GlobalColor.transparent)
             p = QPainter(pix)
@@ -1559,9 +1575,8 @@ class SettingsDialog(QDialog):
                 left = 96 * n // len(shades)
                 p.fillRect(left, 0, 96 * (n + 1) // len(shades) - left, 32, QColor(shade))
             p.end()
-            box.addItem(QIcon(pix), label, key)
-        from .porszallas import tones
-        saved = str(self.ctrl.settings.value(COLOR_KEY, "") or "sand")
+            box.addItem(QIcon(pix), label, name)
+        saved = str(self.ctrl.settings.value(key, "") or colors[0][0])
         custom = box.count()
         box.addItem("Egyéni szín…", None)
 
@@ -1579,7 +1594,7 @@ class SettingsDialog(QDialog):
         def select(index):
             nonlocal previous
             if index == custom:
-                value = self._ask_color(box.itemData(custom) or "#ffb64c", "A homok színe")
+                value = self._ask_color(box.itemData(custom) or first, title)
                 if not value:
                     box.setCurrentIndex(previous)
                     return
@@ -1588,28 +1603,32 @@ class SettingsDialog(QDialog):
 
         box.activated.connect(select)
         row.addWidget(box)
-        row.addStretch(1)
-        return row
+        return box
+
+    def _dust_tones(self):
+        """A választott úthoz tartozó szín árnyalatai, mentés előtt is."""
+        from .porszallas import COLOR_KEY, color_key, tones
+        sand = color_key(self.dust_style.currentData()) == COLOR_KEY
+        return tones((self.dust_color if sand else self.bolt_color).currentData())
 
     def _try_dust(self, how):
-        from .porszallas import Proba, tones
+        from .porszallas import Proba, whirl_of
         window = self.window()
         self._start_demo()
         style = self.dust_style.currentData()
-        if style == "whirl" and how != "pack":
-            from .forgoszel import ForgoszelProba
-            Proba = ForgoszelProba
-        self._demo_effect = Proba.play(window, self.mapTo(window, self.rect().center()), how,
-                                       self.glass_break_sound.isChecked(), tones(self.dust_color.currentData()),
-                                       style != "wind")
+        whirl = whirl_of(style)
+        self._demo_effect = (whirl.PROBA if whirl is not None else Proba).play(
+            window, self.mapTo(window, self.rect().center()), how, self.glass_break_sound.isChecked(),
+            self._dust_tones(), style != "wind")
         self._demo_effect.finished.connect(self._end_demo)
 
     def _try_glass_break(self):
-        from .szelfujas import Kep, Szelfujas
+        from .szelfujas import Kep, play_break
         window = self.window()
         self._start_demo()
-        self._demo_effect = Szelfujas.play(window, [Kep.sample(window, self.mapTo(window, self.rect().center()))],
-                                           self.glass_break_sound.isChecked())
+        self._demo_effect = play_break(self.ctrl, window, [Kep.sample(window, self.mapTo(window, self.rect().center()))],
+                                       self.glass_break_sound.isChecked(),
+                                       look=(self.dust_style.currentData(), self._dust_tones()))
         if self._demo_effect is None:
             self._end_demo()
         else:
@@ -1846,8 +1865,9 @@ class SettingsDialog(QDialog):
         kepernyovedo.save(self, st)
         st.setValue("opt/glass_break", self.glass_break.isChecked())
         st.setValue("opt/move_dust", self.move_dust.isChecked())
-        from .porszallas import COLOR_KEY, STYLE_KEY
+        from .porszallas import BOLT_KEY, COLOR_KEY, STYLE_KEY
         st.setValue(COLOR_KEY, self.dust_color.currentData())
+        st.setValue(BOLT_KEY, self.bolt_color.currentData())
         st.setValue(STYLE_KEY, self.dust_style.currentData())
         st.setValue("opt/glass_break_sound", self.glass_break_sound.isChecked())
         st.setValue(TEXT_KEY, self.ink["text"])
