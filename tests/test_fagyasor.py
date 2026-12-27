@@ -203,7 +203,7 @@ guard.stop(); print("jó")
 def test_altatas_elott_turelmesebb(guard, log):
     guard.sleeping(True)
     QTest.qWait(300)
-    assert guard.sign.due - guard.sign.last == fagyasor.SLEEP
+    assert guard.sign.due - guard.sign.last == pytest.approx(fagyasor.SLEEP, abs=1e-6)
     time.sleep(1.8)
     guard.sleeping(False)
     assert guard.sign.due - guard.sign.last == pytest.approx(1)
