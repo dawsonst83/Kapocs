@@ -13,7 +13,7 @@ from PyQt6.QtCore import QRectF as _QRectF, QPointF as _QPointF
 from PyQt6.QtGui import QPalette
 from PyQt6.QtWidgets import (QGridLayout, QSizePolicy, QDateEdit, QTimeEdit, QStyledItemDelegate, QStyle,
                              QStyleOptionViewItem)
-from PyQt6.QtCore import QDate as _QDate, QTime as _QTime
+from PyQt6.QtCore import QDate as _QDate, QTime as _QTime, pyqtSlot as _pyqtSlot
 from datetime import date as _dt_date, timedelta as _dt_td
 from .kezdolap_elemek import *  # noqa: F401,F403
 from .kezdolap_naptar import *  # noqa: F401,F403
@@ -190,7 +190,7 @@ class HomePage(QWidget):
         drow.addStretch(1)
         col.addLayout(drow)
         head.addLayout(col, 1)
-        # középen: a csatlakozott külső eszközök akkuja (egér, billentyűzet, fejhallgató…)
+        # középen: a laptop és a csatlakozott külső eszközök akkuja (egér, billentyűzet, fejhallgató…)
         self.periph_panel = QWidget()
         self.periph_rows = QVBoxLayout(self.periph_panel)
         self.periph_rows.setContentsMargins(0, 0, 0, 0)
@@ -201,6 +201,8 @@ class HomePage(QWidget):
         head.addWidget(self.periph_panel)
         head.addStretch(1)
         self.periph_chips = {}
+        self.laptop = None                       # a gép saját akkuja; asztali gépen None marad
+        self.power_watch = False                 # figyeljük-e már a rendszer jelzését a töltőről
         self.periph_timer = QTimer(self)
         self.periph_timer.timeout.connect(self.refresh_periph)
         self.periph_timer.start(60000)
@@ -1636,7 +1638,7 @@ class HomePage(QWidget):
             days = data.get("days") or []
             w.set(days[i] if i < len(days) else None, i == 0)
 
-    # --- külső eszközök akkuja
+    # --- a laptop és a külső eszközök akkuja
     def _kdc_batteries(self, have, devs=None) -> list:
         """A KDE Connecttel párosított telefon / tablet akkuja (a fő szálon: D-Bus). devs: ha a hívó
         épp most kérdezte le, azt használja."""
@@ -1663,8 +1665,11 @@ class HomePage(QWidget):
         if not hasattr(self, "periph_bridge"):
             self.periph_bridge = _HealthBridge()
             self.periph_bridge.done.connect(self._periph_done)
+            self.laptop_bridge = _HealthBridge()
+            self.laptop_bridge.done.connect(self._laptop_done)
 
         def work():
+            self.laptop_bridge.emit(laptop_battery())       # előbb ez: a Solaarra ne kelljen várnia
             try:
                 devs = peripheral_batteries()
             except Exception:                               # noqa: BLE001 – a Kezdőlap ettől ne álljon le
@@ -1672,9 +1677,33 @@ class HomePage(QWidget):
             self.periph_bridge.emit(devs)
         threading.Thread(target=work, daemon=True).start()
 
+    def _laptop_done(self, battery):
+        """A laptop saját akkuja, külön a külső eszközöktől: ha változott, azonnal kiírja."""
+        if battery == self.laptop:
+            return
+        if not self.power_watch and QDBusConnection is not None:
+            self.power_watch = True
+            # A töltő be- és kihúzását a rendszer jelzi, így nem kell a következő percre várni.
+            QDBusConnection.systemBus().connect(
+                "org.freedesktop.UPower", "/org/freedesktop/UPower/devices/DisplayDevice",
+                "org.freedesktop.DBus.Properties", "PropertiesChanged", self._power_changed)
+        self.laptop = battery
+        busy = getattr(self, "periph_busy", False)          # a külső eszközök lekérdezése még tarthat
+        self._periph_done(getattr(self, "periph_last", []), kdc_devs=[])
+        self.periph_busy = busy
+
+    @_pyqtSlot(QDBusMessage or object)                      # QtDBus nélkül is betölthető maradjon
+    def _power_changed(self, message):
+        changed = message.arguments()[1:2]
+        if changed and {"State", "Percentage"} & set(changed[0]):
+            threading.Thread(target=lambda: self.laptop_bridge.emit(laptop_battery()), daemon=True).start()
+
     def _periph_done(self, devs, kdc_devs=None):
         self.periph_busy = False
-        devs = list(devs or []) + self._kdc_batteries([d["name"] for d in devs or []], kdc_devs)
+        devs = [d for d in devs or [] if d["kind"] != "laptop"]
+        if self.laptop:
+            devs.insert(0, self.laptop)
+        devs += self._kdc_batteries([d["name"] for d in devs], kdc_devs)
         self.periph_last = devs
         names = [d["name"] for d in devs]
         for n in list(self.periph_chips):
@@ -1698,8 +1727,8 @@ class HomePage(QWidget):
 
     def _layout_peripherals(self, width):
         devices = {d["name"]: d for d in getattr(self, "periph_last", [])}
-        chips = list(self.periph_chips.values())
-        for name, chip in self.periph_chips.items():
+        chips = [self.periph_chips[name] for name in devices]
+        for name, chip in zip(devices, chips):
             chip.set(devices[name], compact=width < 200)
 
         gap = 8

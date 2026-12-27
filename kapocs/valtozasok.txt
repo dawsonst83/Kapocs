@@ -13,6 +13,7 @@ Három új effekt és továbbfejlesztett Forgószél
 - A másolás, az áthelyezés, a be- és a kicsomagolás effektje mindig legalább 5 másodpercig látszik, akkor is, ha a művelet egy pillanat alatt kész. A fájl ettől nem készül el később. Eddig a 2–3 másodperces műveleteknél csak felvillant.
 - Akkor is van effekt, ha a célmappa nincs nyitva: a mappa ikonjára ejtett fájl a mappába száll. Eddig ilyenkor nem látszott semmi.
 - Áthelyezéskor a többi fájl megvárja, amíg az elköltözött helyén eltűnik az effekt, és csak utána csúszik oda.
+- Laptopon a Kezdőlap felső sorában a gép saját akkumulátorának töltöttsége is látszik, az egér, a billentyűzet és a telefon mellett. A töltő be- és kihúzását azonnal követi, és 15%-nál szól, hogy tedd töltőre. Asztali gépen nem jelenik meg semmi.
 
 ## 3.4.16
 - A homok útjánál új lehetőség a Forgószél. Hosszabb, kétpaneles másolás és áthelyezés közben az örvény szemcsékre bontja az ikont, egyenletes szélességű félkörívben viszi át a szemcséket, és a céloldalon újra összeállítja az ikont. Másoláskor az eredeti a helyén marad. A homokhoz egyéni színt is választhatsz.

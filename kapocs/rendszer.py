@@ -609,7 +609,8 @@ def guess_kind(name: str) -> str:
 
 
 def _upower_entry(d: dict):
-    """Egy UPower-eszköz tulajdonságaiból a kártya adata; None, ha nem kell (a gép saját akkuja stb.)."""
+    """Egy UPower-eszköz tulajdonságaiból a kártya adata; None, ha nem kell. A gép saját akkuja sem: azt a
+    laptop_battery() olvassa."""
     typ = int(d.get("Type") or 0)
     if d.get("PowerSupply") or typ in (0, 1, 2, 3, 4) or not d.get("IsPresent", True):
         return None                                   # a gép saját akkuja / tápja / szünetmentes nem kell
@@ -687,24 +688,57 @@ def _upower_devices():
     return out
 
 
+def _sysfs_names() -> list:
+    try:
+        return sorted(os.listdir(SYSFS_PS))
+    except OSError:
+        return []
+
+
+def _sysfs_text(base: str, f: str) -> str:
+    try:
+        with open(os.path.join(base, f), encoding="utf-8", errors="replace") as fh:
+            return fh.read().strip()
+    except OSError:
+        return ""
+
+
+def laptop_battery():
+    """A laptop saját akkumulátora a kernel listájából, ugyanolyan adatokkal, mint a külső eszközöké; None, ha a
+    gépben nincs akku (asztali gép). plugged: hálózatról megy. Két akkunál a közös töltöttség, a méretük arányában."""
+    cells, mains = [], False
+    for n in _sysfs_names():
+        base = os.path.join(SYSFS_PS, n)
+        kind = _sysfs_text(base, "type").lower()
+        if kind in ("mains", "usb"):                  # az USB-C töltő „USB” néven látszik
+            mains = mains or _sysfs_text(base, "online") not in ("", "0")
+        if kind != "battery" or _sysfs_text(base, "scope").lower() == "device" or _sysfs_text(base, "present") == "0":
+            continue                                  # a „Device” az egér, a billentyűzet és a többi külső eszköz
+        cap = _sysfs_text(base, "capacity")
+        pct = int(cap) if cap.isdigit() else _LEVELS.get(_sysfs_text(base, "capacity_level").lower())
+        if pct is None:
+            continue
+        size = next((int(v) for f in ("energy_full", "charge_full") if (v := _sysfs_text(base, f)).isdigit()), 0)
+        cells.append((min(100, pct), size, _sysfs_text(base, "status").lower()))
+    if not cells:
+        return None
+    if not all(size for _pct, size, _state in cells):
+        cells = [(pct, 1, state) for pct, _size, state in cells]
+    states = {state for _pct, _size, state in cells}
+    charging = "charging" in states
+    return dict(name="Laptop", kind="laptop",
+                pct=round(sum(pct * size for pct, size, _state in cells) / sum(size for _pct, size, _state in cells)),
+                charging=charging, full=states == {"full"},
+                plugged=charging or mains or states <= {"full", "not charging"})
+
+
 def _sysfs_devices():
     """Tartalék: a kernel saját listája (a Logitech adó-vevős eszközök is itt vannak)."""
-    out = []
-    try:
-        names = sorted(os.listdir(SYSFS_PS))
-    except OSError:
-        return out
-
-    def rd(base, f):
-        try:
-            with open(os.path.join(base, f), encoding="utf-8", errors="replace") as fh:
-                return fh.read().strip()
-        except OSError:
-            return ""
-    for n in names:
+    out, rd = [], _sysfs_text
+    for n in _sysfs_names():
         base = os.path.join(SYSFS_PS, n)
         if rd(base, "scope").lower() != "device":
-            continue                                  # a gép saját akkuja „System”
+            continue                                  # a gép saját akkuja „System”: laptop_battery()
         if rd(base, "present") == "0" or rd(base, "online") == "0":
             continue
         cap = rd(base, "capacity")

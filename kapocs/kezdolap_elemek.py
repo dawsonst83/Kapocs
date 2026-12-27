@@ -331,7 +331,7 @@ class PhoneStatus(QWidget):
 
 
 class PeriphChip(QFrame):
-    """Egy külső eszköz (egér, billentyűzet, fejhallgató…) a Kezdőlap felső sorában:
+    """Egy külső eszköz (egér, billentyűzet, fejhallgató…) vagy a laptop saját akkuja a Kezdőlap felső sorában:
     ikon, név, százalék (színes) és kis akkucsík."""
 
     def __init__(self, parent=None):
@@ -381,6 +381,7 @@ class PeriphChip(QFrame):
             "QProgressBar { border: 0; border-radius: 2px; background: rgba(127,127,127,55); }"
             f"QProgressBar::chunk {{ border-radius: 2px; background: {col}; }}")
         self.setToolTip(f"{d['name']}: {pct}%" + (" – tölt" if d.get("charging") else
+                                                  " – hálózatról megy, most nem tölt" if d.get("plugged") else
                                                   " – most nem válaszol (alhat), ez a legutóbb mért érték" if d.get("asleep") else ""))
 
 

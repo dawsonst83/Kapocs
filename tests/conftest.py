@@ -72,6 +72,7 @@ def shared_ctrl(app, request):
     # A Kezdőlap percenként futtatná a valódi `solaar show`-t, ami a gép saját egerét és billentyűzetét kérdezi.
     from kapocs import kezdolap
     guard.setattr(kezdolap, "peripheral_batteries", lambda: [])
+    guard.setattr(kezdolap, "laptop_battery", lambda: None)             # laptopon futtatva se a valódi akku látsszon
     request.addfinalizer(guard.undo)
     c = Controller(app)
     c.window.resize(1200, 800)
