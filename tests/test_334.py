@@ -71,15 +71,26 @@ def test_expire(app, tmp_path, monkeypatch):
     assert len(entries) == 1 and [i.state for i in items] == ["paused", "running"]
 
 
-def test_ipc(app, socket_dir, monkeypatch):
+@pytest.mark.parametrize("busy", (0, 2.6))
+def test_ipc(app, socket_dir, monkeypatch, busy):
+    """Akkor is átadja az üzenetet, ha a futó Kapocs a kézfogás után épp nem ér rá."""
+    from PyQt6.QtCore import QTimer
     from kapocs import helyi_kapcsolat as ipc
+    real = ipc.mac
+
+    def mac(key, data):
+        if busy and data[:1] == b"S":
+            QTimer.singleShot(0, lambda: QTimer.singleShot(0, lambda: time.sleep(busy)))
+        return real(key, data)
+
+    monkeypatch.setattr(ipc, "mac", mac)
     monkeypatch.setenv("XDG_RUNTIME_DIR", socket_dir)
     server = QLocalServer()
     received = []
     ipc.listen(server, received.append, lambda: None)
     cmd = "from kapocs.helyi_kapcsolat import send; assert send(b'proba')"
     child = subprocess.Popen([sys.executable, "-B", "-c", cmd], cwd=Path(__file__).parents[1])
-    limit = time.monotonic() + 6
+    limit = time.monotonic() + 30
     while child.poll() is None and time.monotonic() < limit:
         app.processEvents()
         time.sleep(0.005)

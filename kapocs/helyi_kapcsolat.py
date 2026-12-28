@@ -11,6 +11,8 @@ from PyQt6.QtCore import QTimer
 from PyQt6.QtNetwork import QLocalSocket
 
 MAX_SIZE = 4 * 1024 * 1024
+ANSWER_MS = 12000               # ennyit vár a hívó: a futó Kapocs lehet épp elfoglalt, az üzenet attól még megérkezik
+IDLE_MS = 20000                 # ennyi után bontja a Kapocs a félbehagyott kapcsolatot; a hívónál később
 
 
 def directory():
@@ -44,7 +46,7 @@ def send(payload, timeout=300):
 
     def read_exact(n):
         while sock.bytesAvailable() < n:
-            if not sock.waitForReadyRead(2000):
+            if not sock.waitForReadyRead(ANSWER_MS):
                 return b""
         return bytes(sock.read(n))
 
@@ -85,7 +87,7 @@ def listen(server, dispatch, rejected):
         timer.setSingleShot(True)
         timer.timeout.connect(conn.abort)
         conn.disconnected.connect(conn.deleteLater)
-        timer.start(5000)
+        timer.start(IDLE_MS)
         challenge = b""
         finished = False
 
