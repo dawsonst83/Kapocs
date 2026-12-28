@@ -29,7 +29,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from . import fenyszalak, homokepites, homokfuvas
+from . import fenyszalak, homokepites, homokfuvas, homokvihar
 from .elemek import paint_theme
 from .intro import Szetcsuszas
 from .nyelv import tr
@@ -44,11 +44,15 @@ EFFECTS = (
     "Homokfúvás",
     "Fényszálak + Aurora",
     "Épülő homok",
+    "Homokvihar",
+    "Szélfútta homok",
 )
 SAND = EFFECTS[6]
 FIBER = EFFECTS[7]
 BUILD = EFFECTS[8]
-SANDS = (SAND, BUILD)                          # ezeknek a szemcséje és a hossza állítható, nem a sebessége
+STORM = EFFECTS[9]
+GUST = EFFECTS[10]
+SANDS = (SAND, BUILD, GUST)                          # ezeknek a szemcséje és a hossza állítható, nem a sebessége
 LAYERED = EFFECTS[5:]                          # ezek a Kezdőlap darabjait külön-külön mozgatják
 SPEEDS = (1.0, 0.5, 0.2, 0.1)
 DURATION = 1560
@@ -58,7 +62,7 @@ SHINE = 1000                                   # a homok végén ennyi ms alatt 
 def duration(effect, seconds=homokfuvas.DEFAULT):
     if effect in SANDS:
         return 1000 * seconds + SHINE
-    return {EFFECTS[5]: 10000, FIBER: fenyszalak.LENGTH}.get(effect, DURATION)
+    return {EFFECTS[5]: 10000, FIBER: fenyszalak.LENGTH, STORM: homokvihar.LENGTH}.get(effect, DURATION)
 
 
 def options(st, desktop=False):
@@ -84,6 +88,8 @@ def sand_maker(effect, parts, size, dpr, grain, seconds, veils, bg):
         if isinstance(bg, QPixmap):
             bg = bg.scaled(1, 1, transformMode=Qt.TransformationMode.SmoothTransformation).toImage().pixelColor(0, 0)
         return homokepites.make(parts, size, dpr, grain, seconds, bg.lightness() > 150)
+    if effect == GUST:
+        return homokfuvas.make(parts, size, dpr, grain, veils, gust=True)
     return homokfuvas.make(parts, size, dpr, grain, veils)
 
 
@@ -229,6 +235,10 @@ class GlassIntro(Szetcsuszas):
             self.speed = 1.0
             self._timer.setTimerType(Qt.TimerType.PreciseTimer)
             self._timer.setInterval(1000 // homokfuvas.FRAMES[self.grain])
+        self.storm = None
+        if self.effect == STORM:
+            self._timer.setTimerType(Qt.TimerType.PreciseTimer)
+            self._timer.setInterval(33)
         self.sand = self.wind = None
         self.speed *= felulet.speed()
         self.audio_enabled = settings.value("opt/intro_sound", True, type=bool)
@@ -282,6 +292,8 @@ class GlassIntro(Szetcsuszas):
                         self.width(),
                         self.height(),
                     )
+                if self.effect == STORM and self.storm is None:
+                    self.storm = homokvihar.Storm()
                 if self.effect in SANDS:
                     self._sand()
                 elif self.effect == EFFECTS[5] and self.bg is not None:
@@ -293,7 +305,9 @@ class GlassIntro(Szetcsuszas):
                 self.setFocus()
                 self._clock.start()
                 self._timer.start()
-                if self.audio_enabled and self.effect in SANDS:
+                if self.audio_enabled and self.effect == STORM:
+                    self.wind = homokfuvas.Szel(homokvihar.LENGTH / (1000 * self.speed))
+                elif self.audio_enabled and self.effect in SANDS:
                     self.wind = homokfuvas.Szel(self.seconds / self.speed)
                 elif self.audio_enabled and self.speed == 1 and self.effect == EFFECTS[5]:
                     self.audio = start_audio(self)
@@ -396,13 +410,24 @@ class GlassIntro(Szetcsuszas):
                 p.setOpacity(1 - ease(seconds / 1.5))
                 p.drawPixmap(self.rect(), self.soft)
                 p.setOpacity(1)
-            if self.effect == EFFECTS[5]:
+            if self.effect in (STORM, GUST):
+                wall = getattr(self.target, "desktop_wall", None)
+                if self.free and wall is not None:
+                    p.drawPixmap(-self.target.mapTo(self.window(), self.target.rect().topLeft()), wall)
+            if self.effect == STORM:
+                if self.storm is not None:
+                    self.storm.paint(p, self.parts, self.t)
+            elif self.effect == EFFECTS[5]:
                 layers(p, self.parts, self.width(), self.height(), seconds)
             elif self.effect == FIBER:
                 fenyszalak.paint(p, self.parts, self.width(), self.height(), self.t)
             elif self.sand is not None:
                 k, light = sand_time(self.t * duration(self.effect, self.seconds), self.seconds)
                 self.sand = homokfuvas.paint(p, self.sand, k)
+                if self.effect == GUST and self.veils and isinstance(self.sand, homokfuvas.RajzoltHomok):
+                    if self.storm is None:
+                        self.storm = homokvihar.Storm()
+                    self.storm.haze(p, k)
                 if 0 < light < 1:
                     sweep(p, self.width(), self.height(), light)
             p.end()
@@ -437,12 +462,14 @@ class Preview(QWidget):
         self.cache = None
         self.grain, self.seconds = homokfuvas.GRAINS[0], homokfuvas.DEFAULT
         self.veils = False
+        self.storm = None
         self.sand, self.sand_key = None, None
 
     def drop(self):
         """A homok a videokártya memóriáját foglalja: csak addig él, amíg látszik."""
         if self.sand is not None:
             self.sand.close()
+        self.storm = None
         self.sand = self.sand_key = None
 
     def hideEvent(self, event):
@@ -484,6 +511,12 @@ class Preview(QWidget):
             self.parts = [(r, self.pix.copy(r.toRect())) for r in rects]
         p = QPainter(self)
         p.drawPixmap(0, 0, self.bg)
+        if self.effect == STORM:
+            if self.storm is None:
+                self.storm = homokvihar.Storm()
+            self.storm.paint(p, self.parts, self.time / homokvihar.LENGTH)
+            p.end()
+            return
         if self.effect == EFFECTS[5]:
             from .prizma_inditas import layers
 
@@ -512,6 +545,10 @@ class Preview(QWidget):
                                            self.bg)
                     self.sand_key = key
                 self.sand = homokfuvas.paint(p, self.sand, k)
+                if self.effect == GUST and self.veils and isinstance(self.sand, homokfuvas.RajzoltHomok):
+                    if self.storm is None:
+                        self.storm = homokvihar.Storm()
+                    self.storm.haze(p, k)
             p.end()
             return
         draw(p, self.pix, panels, self.time / DURATION, self.effect)
@@ -543,7 +580,7 @@ class EffectPanel(QWidget):
             b.setChecked(name == effect)
             b.setMinimumHeight(50)
             self.effects.addButton(b, i)
-            if name == BUILD:                                # a legújabb legfelül, teljes szélességben
+            if name == GUST:
                 grid.addWidget(b, 0, 0, 1, 2)
             else:
                 grid.addWidget(b, i // 2 + 1, i % 2)
@@ -591,7 +628,7 @@ class EffectPanel(QWidget):
         row.addStretch()
         row.addWidget(QLabel("Hossz:"))
         for i, seconds in enumerate(homokfuvas.SECONDS):
-            b = QPushButton(f"{seconds} mp" if seconds < 60 else f"{seconds // 60} perc")
+            b = QPushButton(f"{seconds} mp")
             b.setCheckable(True)
             b.setChecked(seconds == self.preview.seconds)
             self.lengths.addButton(b, i)
@@ -646,9 +683,9 @@ class EffectPanel(QWidget):
         self.update()
         fg, edge = ("#f6f7ff", 45) if dark else ("#142340", 215)
         colors = (
-            ("#5dedff", "#ddb1ff", "#ff9cdd", "#ffda62", "#76ffb6", "#92ceff", "#ecd0a2", "#8dffcf", "#ffc46b")
+            ("#5dedff", "#ddb1ff", "#ff9cdd", "#ffda62", "#76ffb6", "#92ceff", "#ecd0a2", "#8dffcf", "#ffc46b", "#ffdf95", "#ffda8f")
             if dark
-            else ("#006678", "#663bb2", "#932562", "#8a5000", "#036a51", "#075c8f", "#7a5510", "#0a6b4c", "#8a4a00")
+            else ("#006678", "#663bb2", "#932562", "#8a5000", "#036a51", "#075c8f", "#7a5510", "#0a6b4c", "#8a4a00", "#905112", "#774600")
         )
         for i, color in enumerate(colors):
             icon = QPixmap(60, 60)
@@ -663,7 +700,7 @@ class EffectPanel(QWidget):
             font.setPixelSize(28)
             font.setBold(True)
             p.setFont(font)
-            p.drawText(icon.rect(), Qt.AlignmentFlag.AlignCenter, "★" if EFFECTS[i] == BUILD else str(i + 1))
+            p.drawText(icon.rect(), Qt.AlignmentFlag.AlignCenter, "★" if EFFECTS[i] == GUST else str(i + 1))
             p.end()
             self.effects.button(i).setIcon(QIcon(icon))
         self.setStyleSheet(f"""
@@ -682,10 +719,10 @@ class EffectPanel(QWidget):
         """A homokos effekteknek szemcséje és hossza van, a többinek sebessége."""
         sand = self.preview.effect in SANDS
         self.sand_row.setVisible(sand)
-        self.veils.setVisible(self.preview.effect == SAND)
+        self.veils.setVisible(self.preview.effect in (SAND, GUST))
         for b in self.speeds.buttons():
             b.setVisible(not sand)
-        self.timer.setInterval(1000 // homokfuvas.FRAMES[self.preview.grain] if sand else 16)
+        self.timer.setInterval(1000 // homokfuvas.FRAMES[self.preview.grain] if sand else 33 if self.preview.effect == STORM else 16)
 
     def _sand_changed(self, _i):
         self.preview.grain = self.grains.checkedButton().property("grain")

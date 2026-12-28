@@ -87,9 +87,9 @@ class Ut:
 
 def strand(rnd):
     """(sugár, fázis) egy szemnek: három sodrott szál és köztük szórt por."""
-    lane = rnd.choices(range(4), (.31, .24, .18, .27))[0]
-    r = rnd.gauss((.84, .68, .48, .78)[lane], (.074, .095, .13, .21)[lane])
-    return max(.06, min(1., r)), lane * math.tau / 3 + rnd.gauss(0, (.22, .33, .46, 3.)[lane])
+    lane = rnd.choices(range(4), (.34, .29, .25, .12))[0]
+    r = rnd.gauss((.84, .68, .48, .78)[lane], (.042, .056, .078, .18)[lane])
+    return max(.06, min(1., r)), lane * math.tau / 3 + rnd.gauss(0, (.12, .17, .24, 3.)[lane])
 
 
 def pour(bins, grains, src, dst, road, t, fill, drain, offset):
@@ -106,13 +106,18 @@ def pour(bins, grains, src, dst, road, t, fill, drain, offset):
         if z >= 1.:
             continue
         angle = pi * z
-        spin = tau * (5.6 * z - .72 * t) + phase + .36 * sin(18 * z - 5 * t)
+        # A sodrás a tengely közelében gyorsabb. A lökések közösek,
+        # az egyes szemcsék eltérése időben folytonos, hosszú műveletnél sem nő korlátlanul.
+        gust = .68 * sin(8*z - 2.2*t) + .32 * sin(17*z - 3.1*t + phase)
+        spin = tau * ((3.1 + .82*(.72-r))*z - .5*t) + phase + gust
+        spin += .55*sin(phase*3.7 + 1.4*t + 5*z) + .46*sin(i*2.39996)
+        r *= .88 + .10*sin(10*z - 2.6*t + phase) + .075*cos(i*1.72 + 1.8*t)
         depth = sin(spin)
         across, along = radius * r * cos(spin), radius * r * depth * .25
         c, s = cos(angle), sin(angle)
         du, dv = -(half + across) * c + along * s, (deep + across) * s + along * c
         px, py = cx + ex * du + nx * dv, cy + ey * du + ny * dv
-        k = min(z, 1 - z) * 12
+        k = min(z, 1 - z) * 8
         if k < 1:
             k = k * k * (3 - 2 * k)
             ix, iy = (ax + x * aw, ay + y * ah) if z < .5 else (bx + u * bw, by + v * bh)
@@ -127,13 +132,13 @@ def shine(p, bins, palette, power=1.):
         if points.isEmpty():
             continue
         glow = QColor(palette[i % len(palette)])
-        glow.setAlpha(round(17 * power))
+        glow.setAlpha(round(11 * power))
         p.setPen(QPen(glow, 4.5, cap=Qt.PenCapStyle.RoundCap))
         p.drawPoints(points)
         front = i >= len(palette)
         color = QColor(palette[i % len(palette)])
-        color.setAlpha(round((222 if front else 95) * power))
-        p.setPen(QPen(color, 1.95 if front else 1.35, cap=Qt.PenCapStyle.RoundCap))
+        color.setAlpha(round((111 if front else 54) * power))
+        p.setPen(QPen(color, 1.15 if front else 1.0, cap=Qt.PenCapStyle.RoundCap))
         p.drawPoints(points)
 
 
@@ -249,7 +254,8 @@ class Forgoszel(porszallas.Folyam):
             self.born.paint(p, self.dst, drain)
         palette = self.shades or DUNE
         bins = [QPolygonF() for _ in range(2 * len(palette))]
-        pour(bins, self.particles, self.src, self.dst, self._road(), self.t, fill, drain, max(0., self.t - self.ended - 1.35) / 2.35)
+        road = self._road()
+        pour(bins, self.particles, self.src, self.dst, road, self.t, fill, drain, max(0., self.t - self.ended - 1.35) / 2.35)
         shine(p, bins, palette)
         p.end()
 
@@ -497,6 +503,7 @@ class CsomagoloProba(Kiprobalas, Csomagolo):
 class ForgoszelTorles(Szelfujas):
     """Végleges törlés: a szél fölülről bontja le az ikonokat, a szalagjuk egy közös tölcsérben csavarodik föl, és fent szétoszlik."""
     START, ERODE, LIFE, NOTE = .25, 1.9, 2.7, 2.4            # várakozás, egy ikon lebomlása, egy szem útja, a felirat ideje (mp)
+    density = 1.0
     TURNS, SPIN = 3.0, 1.7
 
     def __init__(self, window, kepek, seed=None, shades=(), area=None):
@@ -507,6 +514,7 @@ class ForgoszelTorles(Szelfujas):
     def _make(self, kepek, rnd):
         self.kepek, self.now, self.dirty = kepek, 0., QRegion()
         count, ratio = max(700, (4400 if len(kepek) > 1 else 3000) // len(kepek)), self.devicePixelRatioF()
+        count = round(count * self.density)
         boxes = [QRectF(k.rect.translated(-self.pos())) for k in kepek]
         self.unit = max(40., min(150., sum(b.height() for b in boxes) / len(boxes)))
         self.x = sum(b.center().x() for b in boxes) / len(boxes)

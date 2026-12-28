@@ -13,6 +13,7 @@ class DesktopSidebar(ablak.GlassSidebar):
 class TransparentDesktopCentral(ablak.GlassCentral):
     transparent_home = False
     page_boundary = None
+    desktop_wall = None
 
     def _shows_background(self):
         return self.enabled and not self.transparent_home
@@ -24,6 +25,8 @@ class TransparentDesktopCentral(ablak.GlassCentral):
             painter = QPainter(self)
             painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
             painter.fillRect(event.rect(), Qt.GlobalColor.transparent)     # a rajzoló az érintett részre van vágva
+            if self.desktop_wall is not None:
+                painter.drawPixmap(-self.mapTo(self.window(), self.rect().topLeft()), self.desktop_wall)
             painter.end()
             return
         if self.enabled and self.page_boundary is None:

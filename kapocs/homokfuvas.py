@@ -24,7 +24,7 @@ from . import intro
 from .szelfujas import GONE, SAND, START, wind_samples
 
 GRAINS = ("little", "big")
-SECONDS = (5, 10, 15, 30, 60, 120)
+SECONDS = (5, 10, 15, 30, 60, 90, 120)
 DEFAULT = 60                                   # ennyi mp az alap
 FRAMES = {"little": 100, "big": 60}            # képkocka másodpercenként
 SIZE = {"little": 1, "big": 6}                 # a szem mérete a képernyő valódi képpontjaiban
@@ -129,6 +129,7 @@ void main() {
 GRAIN = (COMMON + """
 attribute float a;
 uniform sampler2D image;
+uniform float gust;
 uniform float cols, step, leave, takes, settle;       // settle: 1, ha minden szem beépül
 uniform vec3 sand;
 varying vec4 color;
@@ -140,7 +141,7 @@ void main() {
     vec2 cell = vec2(a - row * cols, row);
     vec2 local = floor((cell + vec2(hash(cell, 4.), hash(cell, 5.))) * step) + .5;
     if (local.x > size.x || local.y > size.y) return;
-    vec4 own = texture2DLod(image, local / size, 0.);
+    vec4 own = texture2D(image, local / size);
     if (own.a < .06) return;
     float tint = hash(cell, 16.);
     bool second = mod(cell.x + cell.y, 2.) > .5;
@@ -151,7 +152,8 @@ void main() {
         float s = (now - FIRST - pick * (WHOLE - FIRST - .01 - CROSS)) / CROSS;
         if (s <= 0. || s >= 1.) return;
         float x = s * 1.06 - .03, light = .95 * leave;
-        gl_Position = place(vec2(x, base) * screen);
+        float air = .044 * sin(11.*x - 26.*now + 7.*base) + .019 * sin(23.*x - 46.*now - 17.*base);
+        gl_Position = place(vec2(x, base + gust * air) * screen);
         color = vec4(mix(own.rgb, sand * mix(.62, 1., hash(cell, 24.)), .7 + .3 * tint) * light, light);
         return;
     }
@@ -159,7 +161,9 @@ void main() {
     float left = (u - when(local)) * takes;                   // ennyi idő múlva ér a helyére
     float x = home.x - left * SPEED * screen.x;
     if (left <= 0. || x < 0. || x > (now - FIRST) * SPEED * screen.x) return;
-    gl_Position = place(vec2(x, home.y));
+    float air = .044 * sin(11.*x/screen.x - 26.*now + 7.*home.y/screen.y)
+              + .019 * sin(23.*x/screen.x - 46.*now - 17.*home.y/screen.y);
+    gl_Position = place(vec2(x, home.y + gust * screen.y * air * smoothstep(0., .15, left)));
     // messziről csak kevés látszik: különben a fejléc homokja sűrű csíkban jönne
     // ha mind beépül, minden második már messziről látszik, hogy átszállók nélkül se legyen üres a kép
     float seen = second ? .05 + .95 * hash(cell, 27.) : .015 + .85 * pow(hash(cell, 27.), 10.);
@@ -219,6 +223,36 @@ void main() { gl_FragColor = texture2D(image, at); }
 """)
 
 
+# A por a szélfátylak kis felbontású pufferében készül, a szemcsék órájával.
+CLOUD = (COPY[0], """#version 120
+varying vec2 at;
+uniform float progress;
+float randomCell(vec2 p) {
+    vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973));
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+float field(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f*f*(3.-2.*f);
+    return mix(mix(randomCell(i), randomCell(i+vec2(1.,0.)), f.x),
+               mix(randomCell(i+vec2(0.,1.)), randomCell(i+vec2(1.)), f.x), f.y);
+}
+void main() {
+    float t = progress;
+    vec2 p = vec2(4.*at.x - 14.7*t, 8.*at.y);
+    p.y += .8*sin(p.x*1.6 + at.y*7. + t*8.) + .42*sin(p.x*3.1 - t*3.);
+    p += vec2(field(p+vec2(t*4.,0.)),field(p*.78-vec2(0.,t*3.))) * 1.4;
+    float dust = .53*field(p)+.27*field(p*2.15)+.14*field(p*4.4)+.06*field(p*9.);
+    float edge = 1.56*t-.28-at.x+.12*sin(12.*at.y+8.*t);
+    float alpha = (.12+.44*exp(-16.*edge*edge))*smoothstep(.38,.84,dust);
+    alpha *= smoothstep(0.,.11,t)*(1.-smoothstep(.78,1.,t));
+    vec3 tint = mix(vec3(.58,.31,.12), vec3(1.,.86,.55),dust);
+    gl_FragColor = vec4(tint*alpha,alpha);
+}
+""")
+
+
 def _breeze():
     """Hat fátyol az egész képernyő magasságában: → a WIND négy tömbje."""
     u, out = random.uniform, ([], [], [], [])
@@ -238,7 +272,8 @@ class Homok:
 
     require_hardware = True  # A programban a szoftveres OpenGL helyett a RajzoltHomok gyorsabb.
 
-    def __init__(self, parts, size, dpr=1.0, grain="little", wind=False, settle=False):
+    def __init__(self, parts, size, dpr=1.0, grain="little", wind=False, settle=False, gust=False):
+        self.gust = gust
         self.settle = settle
         self.context = self.surface = None
         self.frame = self.soft = None
@@ -255,7 +290,7 @@ class Homok:
 
     def spare(self, parts):
         """Ugyanez videokártya nélkül."""
-        return RajzoltHomok(parts, self.size / self.dpr, self.dpr, settle=self.settle)
+        return RajzoltHomok(parts, self.size / self.dpr, self.dpr, grain="little" if self.grain == 1 else "big", settle=self.settle, gust=self.gust)
 
     def move(self, parts):
         """Közben átrendeződtek a kártyák: új képek és helyek, a többi marad."""
@@ -312,6 +347,8 @@ class Homok:
     def _load(self):
         from PyQt6.QtOpenGL import QOpenGLFramebufferObject
         sources = (("body", BODY), ("grain", GRAIN), ("wind", WIND), ("copy", COPY))
+        if self.wind is not None and self.gust:
+            sources += (("cloud", CLOUD),)
         self._compile(sources[:2] if self.wind is None else sources)
         self.frame = QOpenGLFramebufferObject(self.size)
         if not self.frame.isValid():
@@ -324,7 +361,7 @@ class Homok:
 
     def _load_wind(self):
         from PyQt6.QtOpenGL import QOpenGLFramebufferObject
-        self.soft = QOpenGLFramebufferObject(self.size / (2 if self.grain == 1 else 4))      # ettől selymesek
+        self.soft = QOpenGLFramebufferObject(self.size / (2 if self.grain == 1 and not self.gust else 4))      # ettől selymesek
         if not self.soft.isValid():
             raise RuntimeError("nem fér el a kép")
         tones = (1 / 1.4, 1 / 1.15, 1.0, 1.2, 1.0, 1 / 1.15)
@@ -344,6 +381,11 @@ class Homok:
         self.soft.bind()
         gl.glViewport(0, 0, self.soft.width(), self.soft.height())
         gl.glClear(0x4000)
+        if self.gust:
+            cloud = self.programs["cloud"]
+            cloud.bind()
+            self._set(cloud, "progress", (now - FIRST) / (WHOLE - FIRST))
+            self._draw(cloud, "square")
         program.bind()
         for name, value in (("screen", QVector2D(self.size.width(), self.size.height())), ("now", now),
                             ("thick", self.size.height() * .02), ("power", .07)):
@@ -451,6 +493,7 @@ class Homok:
                     self._set(program, "cols", float(cols))
                     self._set(program, "step", float(self.step))
                     self._set(program, "leave", leave)
+                    self._set(program, "gust", float(self.gust))
                     self._set(program, "settle", float(self.settle))
                     self._set(program, "takes", part.length)
                     self._set(program, "sand", _vec(SAND))
@@ -484,7 +527,8 @@ class Homok:
 class RajzoltHomok:
     """Ugyanez videokártya nélkül: kevés, nagy szem, hogy lassú gépen se akadjon."""
 
-    def __init__(self, parts, size, dpr=1.0, grain="big", settle=False):
+    def __init__(self, parts, size, dpr=1.0, grain="big", settle=False, gust=False):
+        self.gust = gust
         self.settle = settle
         self.size = pixels(size, dpr)
         self.dpr = dpr
@@ -492,16 +536,19 @@ class RajzoltHomok:
         self.parts = _split(parts, self.size, dpr)
         area = sum(part.w * part.h for part in self.parts)
         self.cell = max(4, round(math.sqrt(area / 24000)))
-        self.grain = max(3.0, self.cell * .5)
+        self.grain = SIZE[grain] if gust else max(3.0, self.cell * .5)
+        if gust:
+            self.cell = max(2, round(math.sqrt(area / 48000)))
+        drawn = 16000 if gust else DRAWN
         for part in self.parts:
-            self._sand(part, rnd, max(12, round(DRAWN * part.w * part.h / max(1, area))))
+            self._sand(part, rnd, max(12, round(drawn * part.w * part.h / max(1, area))))
         self.count = sum(len(part.grains) for part in self.parts)
 
     def spare(self, parts):
-        return RajzoltHomok(parts, self.size / self.dpr, self.dpr, settle=self.settle)
+        return RajzoltHomok(parts, self.size / self.dpr, self.dpr, grain="little" if self.grain == 1 else "big", settle=self.settle, gust=self.gust)
 
     def move(self, parts):
-        self.__init__(parts, self.size / self.dpr, self.dpr, settle=self.settle)
+        self.__init__(parts, self.size / self.dpr, self.dpr, grain="little" if self.grain == 1 else "big", settle=self.settle, gust=self.gust)
 
     def _sand(self, part, rnd, most):
         part.plain = QPixmap(part.pix)
@@ -566,6 +613,10 @@ class RajzoltHomok:
         p = QPainter(image)
         layers, wide, high = {}, self.size.width(), self.size.height()
         shade, now = leaving(k), time_of(k)
+
+        def drift(x, y):
+            return high * (.044 * math.sin(11*x - 26*now + 7*y) + .019 * math.sin(23*x - 46*now - 17*y))
+
         for part in sorted(self.parts, key=lambda one: one.down):               # a bal sáv a kártyák fölött van
             u = part.u(k)
             if u < GONE:
@@ -576,10 +627,15 @@ class RajzoltHomok:
                 if along is None:
                     s = (now - when) / CROSS
                     if 0 < s < 1:
-                        layers.setdefault(tone, []).append(QPointF((s * 1.06 - .03) * wide, across * high))
+                        x = s * 1.06 - .03
+                        y = across * high + (drift(x, across) if self.gust else 0)
+                        layers.setdefault(tone, []).append(QPointF(x * wide, y))
                     continue
                 left = (u - when) * part.length * SPEED * wide                  # ennyire van még a helyétől
                 if 0 < left < seen * wide and 0 < along - left < (now - FIRST) * SPEED * wide:
+                    if self.gust:
+                        f = min(1., left / (.15 * SPEED * wide))
+                        across += drift((along-left)/wide, across/high) * f*f*(3-2*f)
                     layers.setdefault(tone, []).append(QPointF(along - left, across))
         for tone, points in layers.items():
             p.setPen(QPen(QColor(*tone, round(240 * shade)), self.grain, cap=Qt.PenCapStyle.RoundCap))
@@ -607,12 +663,12 @@ def paint(p, sand, k):
     return sand
 
 
-def make(parts, size, dpr=1.0, grain="little", wind=False, settle=False):
+def make(parts, size, dpr=1.0, grain="little", wind=False, settle=False, gust=False):
     """A videokártyás homok, vagy ha az nem megy, a rajzolt. settle: minden szem beépül, egy sem száll át a képen."""
     try:
-        return Homok(parts, size, dpr, grain, wind, settle)
+        return Homok(parts, size, dpr, grain, wind, settle, gust=gust)
     except Exception:                                        # noqa: BLE001 – régi kártya, hiányzó QtOpenGL csomag
-        return RajzoltHomok(parts, size, dpr, settle=settle)
+        return RajzoltHomok(parts, size, dpr, grain=grain, settle=settle, gust=gust)
 
 
 def again(sand, parts=None):

@@ -132,6 +132,26 @@ def test_masolas_az_eredeti_marad(app, panels):
     assert sorted(os.listdir(left)) == ["a.txt", "b.txt", "c.pdf"] and os.path.exists(f"{right}/c.pdf")
 
 
+def test_a_tobbi_ikon_megvarja_az_effektet(app, panels):
+    """A művelet végén eltűnik az alsó folyamatsáv, és magasabb lesz a lista: a többi fájl ettől még nem ugorhat a megüresedett helyre."""
+    page, _other, left, right, _sounds = panels
+    assert _wait(app, lambda: f"{left}/b.txt" in page.view.places())                    # a lista már elrendezte
+    page._transfer_to([f"{left}/a.txt"], right, True)
+    assert _wait(app, lambda: page.dust.runs and page.view.held is not None)
+    view, old = page.view, page.view.held[f"{left}/b.txt"]
+    size = view.size()
+    try:
+        view.resize(size.width(), size.height() - 12)
+        app.processEvents()
+        assert view.held is not None and view.visualRect(view.model().index(f"{left}/b.txt")) == old
+        view.resize(size.width() - 40, size.height())        # a szélességtől új sorokba rendeződik
+        app.processEvents()
+        assert view.held is None
+    finally:
+        view.resize(size)
+    assert _wait(app, lambda: _clean(page))
+
+
 def test_csomagolas_a_semmibol(app, panels):
     page, _other, left, _right, _sounds = panels
     page.ops.compress([f"{left}/a.txt"], f"{left}/csomag.zip", "zip")

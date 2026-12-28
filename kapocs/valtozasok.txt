@@ -1,5 +1,32 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.4.21
+Homokvihar, egyszerűbb színválasztás és az asztali háttér javítása
+
+- A Homokáram másoláskor és áthelyezéskor hullámzó homokszalagot rajzol az ikonok közé. Be- és kicsomagoláskor a szemcsék a célikonba gyűlnek, végleges törléskor szétszóródnak. A Beállítások → Üveghatás → A homok útja menüben választható.
+- A homokos indítóeffekteknél már 90 másodperc is választható. A Szélfútta homok porfelhőit a videokártya minden képkockán újraszámolja.
+- A Szélfútta homok a Homokfúvás balról jobbra épülő üvegfelületét finom, hullámzó szemcsékkel és kikapcsolható porfelhőkkel egészíti ki.
+- Új belépési effekt a Homokvihar. A kezdőlapot egy aranyló homokfelhő tárja fel, majd a kártyák között még néhány széllökés sodorja tovább a port.
+
+- A Beállítások → Üveghatás részen egyetlen színválasztó látszik. Mindig a kiválasztott effekthez tartozó színeket mutatja. A Parázs, a Fénycsövek és a többi saját palettás effekt megőrzi a korábbi színét.
+- Szabad asztali módban a Kapocs a főablak és a kinyíló oldalsáv mögé ugyanazt a KDE-háttérképet rajzolja, ha a kép elérhető.
+
+## 3.4.20
+Öt új effekt, és a programok fölött nyíló oldalsáv
+
+- Beállítások → Üveghatás → „A homok útja”: most már a Parázs is választható. A fájl izzó peremmel ég el, a szikrái íven szállnak át az új helyére, és ott az izzásból hűl ki. Hogy hol tart a művelet, azt az izzó perem mutatja.
+- Másoláskor és csomagoláskor az eredeti ép marad, csak a széle parázslik. Végleges törléskor a fájl elég, a szikrái fölszállnak és kihunynak. A Kipróbálás gombjaival mentés előtt is megnézheted.
+- A parázsnak saját színe van: alapból izzó narancs, de választhatsz másik színt vagy szivárványt is, vagy megadhatsz egyénit. Használható videokártya nélkül helyette a Forgószél látszik.
+- Fénycsövek, ugyanott: három átlátszó cső hullámzik a két fájl között, bennük színes fénykígyók siklanak. A fájl soronként bomlik le, és a másik oldalon ugyanígy épül fel; a sorok a valódi haladást mutatják.
+- Másoláskor és csomagoláskor az eredeti ép marad. Végleges törléskor a csövek fölfelé ívelve elhalványulnak. A fénycsöveknek is saját színük van: alapból kékek, színes fényekkel, de lehetnek más színűek, szivárványosak vagy egyéniek is.
+- Kék-arany fénysodrás: sok vékony, selymes szál egyetlen hullámzó sodrásban. A forrásnál türkiz, középen fehéren izzik, a célnál aranyba vált, és szikrák repülnek körülötte.
+- Spirális auróra: áttetsző fényfüggöny csavarodik a két fájl között, zöldből kéken át lilába.
+- Hullámrácsos fényfüggöny: két fényháló hullámzik és keresztezi egymást. A fájl apró négyzetekre bomlik, azok a háló szálain futnak végig, és a másik oldalon ugyanoda érnek, ahonnan elindultak.
+- Ez a három is a valódi haladást mutatja, másoláskor az eredeti ép marad, és mindegyiknek saját, választható színe van.
+- Javítva: ha csomagoláskor az új archívum a források elé került a listában, a Villám és az Örvény a fájlokat a régi helyükön mutatta. Most velük együtt mozog.
+- Javítva: gyors áthelyezéskor a többi ikon rögtön a megüresedett helyre ugrott, amikor az alsó folyamatsáv eltűnt. Most megvárja, amíg az effekt végez, és utána csúszik oda.
+- Javítva: asztali módban a kinyitott bal sávot eltakarta a mellette megnyitott program, például a Konsole. Most a programok fölött nyílik ki, így a nevek mindig olvashatók.
+
 ## 3.4.19
 A fagyásőr automatikus tesztjének javítása
 

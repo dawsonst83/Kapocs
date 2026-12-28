@@ -692,6 +692,8 @@ class MainWindow(QMainWindow):
         self.side_anim.setDuration(190)
         self.side_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         self.side_anim.valueChanged.connect(lambda v: self._set_side_width(int(v)))
+        self.side_anim.finished.connect(self._side_settled)
+        self.side_layer = None                   # asztali módban kinyitva a programok fölé kerül (desktop/nyitott_sav.py)
         self.side_open_timer = QTimer(self, singleShot=True, interval=260)
         self.side_open_timer.timeout.connect(lambda: self._slide_side(True))
         self.side_close_timer = QTimer(self, singleShot=True, interval=140)
@@ -1709,17 +1711,24 @@ class MainWindow(QMainWindow):
     def _slide_side(self, wide: bool):
         if wide and not self.side.underMouse():
             return                                   # közben már elment az egér
-        if not wide and QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+        layer = self.side_layer
+        if not wide and (QApplication.mouseButtons() != Qt.MouseButton.NoButton or layer is not None and layer.holds()):
             self.side_close_timer.start()            # húzás közben (fájl egy ikonra) ne csukódjon be
             return
+        if wide and layer is not None:
+            layer.open()
         self.side_anim.stop()
         self.side_anim.setStartValue(self.side.width())
         self.side_anim.setEndValue(SIDE_WIDE if wide else SIDE_NARROW)
         self.side_anim.setDuration(felulet.duration(190))
         self.side_anim.start()
 
+    def _side_settled(self):
+        if self.side_layer is not None and self.side.width() <= SIDE_NARROW:
+            self.side_layer.home()
+
     def _set_side_width(self, w: int):
-        self.side.setGeometry(0, 0, w, self.central.height())
+        self.side.resize(w, self.central.height())
         for b in self.side.findChildren(SideButton):
             b.setFixedWidth(w - 14)
 
@@ -1733,6 +1742,7 @@ class MainWindow(QMainWindow):
         if locked:
             self.side_anim.stop()
             self._set_side_width(SIDE_NARROW)
+            self._side_settled()
         for w in (self.side, self.side_space, self.stack):
             w.setVisible(not locked)
         self.side_line.setVisible(not locked and not self.ctrl.opt("glass", True))
@@ -1751,12 +1761,12 @@ class MainWindow(QMainWindow):
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        self.side.setGeometry(0, 0, self.side.width(), self.central.height())
+        self.side.resize(self.side.width(), self.central.height())
         self._fit_lock()
 
     def showEvent(self, e):
         super().showEvent(e)
-        self.side.setGeometry(0, 0, self.side.width(), self.central.height())
+        self.side.resize(self.side.width(), self.central.height())
         self._fit_lock()
 
     def _fit_lock(self):

@@ -16,7 +16,6 @@ from . import felulet, homokcso, porszallas
 from .fajlikonok import document_icon
 from .forgoszel import Forgoszel
 from .homokcso import COMMON, DUNE, STEPS, _paces
-from .homokcso import GRAIN as TUBE
 from .szelfujas import STAGGER, Kep, Szelfujas, paint_note
 
 TRIP = 2.45                                    # ennyi ideig úszik egy szem egy közepes, 640 képpontos úton (mp)
@@ -24,7 +23,18 @@ WAIT, TEAR = .25, 1.6                          # rövid műveletnél: várakozá
 SPREAD = 1.18                                  # a leglassabb szem útja az átlagoshoz képest
 LEAST = 1.3                                    # legalább ennyi ideig szakad le a homok, akkor is, ha a művelet hamarabb kész
 SAND = 46000                                   # ennyi szem jár egy közepes örvényben
-DOTS = TUBE[1]
+DOTS = """#version 120
+uniform float mist;
+varying vec4 color;
+varying float radius;
+varying vec2 tangent;
+void main() {
+    vec2 delta = (gl_PointCoord - .5) * vec2(1., -1.) * (2. * radius + 1.);
+    float along = dot(delta, tangent), across = dot(delta, vec2(-tangent.y, tangent.x));
+    float d = along*along + across*across * (mist > .5 ? 2. : 5.);
+    gl_FragColor = color * exp(-3.2 * d / (radius*radius + .08));
+}
+"""
 
 EXTRA = """
 uniform float clock, girth, unit;
@@ -58,6 +68,7 @@ uniform vec3 tones[8];
 uniform float span, last, once, air, side, mist, partD, trip;       // span: az út hossza; last: eddig szakadnak le szemek; once: egyszer, nem folyamatosan
 varying vec4 color;
 varying float radius;
+varying vec2 tangent;
 vec2 spot(float t) {
     float k = 1. - t;
     return way[0] * k * k * k + way[1] * 3. * k * k * t + way[2] * 3. * k * t * t + way[3] * t * t * t;
@@ -76,6 +87,7 @@ void main() {
     gl_PointSize = 1.;
     color = vec4(0.);
     radius = 1.;
+    tangent = vec2(1., 0.);
     vec2 c = vec2(mod(a, 512.), floor(a / 512.));
     vec3 tone = tones[int(min(7., hash(c, 8.) * 8.))] * mix(.90, 1.18, hash(c, 9.));
     float loose = once > .5 ? 1. : .52, kind = hash(c, 1.), now = clock, k, s, r, angle, alpha = 1., way_ = 1., wild = 0., q, ends = 0.;
@@ -122,7 +134,7 @@ void main() {
         }
         k = age / life;
         if (k <= 0. || k >= 1.) return;
-        vec4 skin = texture2DLod(image, home, 0.), skin2 = texture2DLod(image2, goal, 0.);
+        vec4 skin = texture2D(image, home), skin2 = texture2D(image2, goal);
         if (skin.a <= .25 && air < .5) return;
         if (land > .5 && skin2.a <= .25) alpha *= 1. - smoothstep(.70, .92, k);
         vec2 h = (home - .5) * src.zw, g = (goal - .5) * dst.zw, N0 = vec2(-T0.y, T0.x), N1 = vec2(-T1.y, T1.x);
@@ -146,22 +158,33 @@ void main() {
         else if (keep > .5) alpha *= smoothstep(0., .07, k);        // az eredeti ott marad: csak fokozatosan válik el tőle
         if (land < .5) alpha *= 1. - smoothstep(.50, 1., k);   // törléskor szétoszlik a levegőben
     }
-    float z = sin(angle);
+    // A középső szakaszon közös spirálokra simulnak a szemek.
+    float silk = smoothstep(.02, .34, s) * (1. - smoothstep(.67, .99, s));
+    float lane = floor(hash(c, 81.) * 6.);
+    float turns = clamp(1.3 + span / (650. * unit), 1.6, 3.8);
+    float phase = 6.28318 * (turns*s + lane/6.) - 2.7*now + .19*spread(c, 82.);
+    float bundle = unit*girth*(33. + 5.*sin(lane*2.1) + 4.*spread(c, 87.));
+    float silkY = bundle*cos(phase);
+    float z = mix(sin(angle), sin(phase), silk);
     if ((side > .5) == (z < 0.)) return;
     float t = along(s);
     vec2 mid = spot(t), T = normalize(spot(min(1., t + .01)) - spot(max(0., t - .01))), N = vec2(-T.y, T.x);
     // a tengelye hajladozik, ahogy a valódi porördögé
     float bend = smoothstep(0., .28, s) * (land > .5 ? 1. - smoothstep(.72, 1., s) : 1.);
-    mid += N * bend * unit * girth * (22. * sin(now * 1.9 - s * 5.) + 34. * (cloud(vec2(now * .9, s * 3.2), 69.) - .5));
-    vec2 at = mid + N * r * cos(angle) + T * (shift.x + .30 * r * z * way_);
+    mid += N * bend * unit * girth * (20. * sin(now * 1.4 - s * 5.) + 16. * (cloud(vec2(now * .9, s * 3.2), 69.) - .5));
+    float slope = -bundle * sin(phase) * 6.28318 * turns / max(span, 1.);
+    tangent = normalize(T + N * slope * silk);
+    vec2 at = mid + N * mix(r*cos(angle), silkY, silk)
+            + T * (shift.x + .30 * r * z * way_) * (1. - .94*silk);
     if (land < .5) at += vec2(150., -46.) * unit * girth * pow(s, 3.) * (.5 + hash(c, 74.));
     float swirl = 90. * unit;
-    at += way_ * .34 * swirl * girth * vec2(cloud(at / swirl + now * .8, 51.) - .5, cloud(at / swirl - now * .8, 52.) - .5);
+    at += way_ * .16 * swirl * girth * vec2(cloud(at / swirl + now * .8, 51.) - .5, cloud(at / swirl - now * .8, 52.) - .5);
     tone *= mix(1., mix(.46, 1.18, .5 + .5 * z) - .10 * cos(angle), way_);        // hátul árnyékban, elöl és balról fényben
     tone = mix(tone, vec3(1., .97, .90), .16 * way_);
-    radius = unit * mix(.62, 1.05, hash(c, 10.));
+    radius = max(.85, unit * mix(1.45, 2.35, hash(c, 10.)));
+    alpha *= mix(.86, .48, silk);
     if (mist > .5) {
-        radius = 13. * unit;
+        radius = 10. * unit;
         alpha *= .028 * way_;
     }
     gl_PointSize = 2. * radius + 1.;
@@ -380,6 +403,7 @@ class Orveny(Forgoszel):
         self.sources = list(sources or ([source] if source else []))[:self.MOST]
         self.skins = [self.left] if move else [porszallas.Szemcses(True) for _ in self.sources]
         self.tube, self.starts, self.past, self.halt = OrvenyKep(True), [], [(0., 0.)], 1e9
+        self.spot = {}                                       # az épen maradó források közepe a végén: {útvonal: hely}
         self.names, self.visible = [], {}                    # a starts útvonalai, és amelyik ikonja látszik is: {útvonal: nézet}
         self.fog, self.zone, self.late = None, QRect(), TRIP
         if there is not None:
@@ -490,9 +514,24 @@ class Orveny(Forgoszel):
         base, since = self.tail
         self.shown = max(self.shown, base + (1 - base) * min(1., (self.t - since) / max(.01, self.halt - since)))
         self.past.append((self.t, self.shown))
+        if self.left is None:
+            self._stay(dt)
         if self.t > self.halt + self.CLEAR:
             self._let_go()
         return self._drift(dt) and self.t < self.halt + SPREAD * self.late + .2
+
+    def _stay(self, dt):
+        """Az új elem beszúródása a megmaradó forrásokat is odébb tolhatja a listában: a látvány velük úszik."""
+        for n, (name, (box, body)) in enumerate(zip(self.names, self.starts)):
+            found = self.place(name)
+            if found is not None:
+                old = self.spot.get(name, QPointF(box.center()))
+                self.spot[name] = old + (QPointF(found[0].center()) - old) * min(1., dt * 7)
+                now = QRect(found[0])
+                now.moveCenter(self.spot[name].toPoint())
+                self.starts[n] = now, body
+        if self.starts:
+            self.src = self.starts[0][0]
 
     def _fading(self, view):
         """Mint a Folyamban, de a nézet többi halvány eleméhez nem nyúl: közben az előző elem még befejeződhet."""

@@ -166,10 +166,10 @@ def test_valodi_rclone_csatolason(app, nas, tmp_path):
         process.wait(10)
 
 
-@pytest.mark.parametrize("style", ["whirl", "vortex", "bolt"])
+@pytest.mark.parametrize("style", ["whirl", "vortex", "bolt", "ember", "strands", "stream", "aurora", "mesh"])
 def test_forgoszel_ket_panelen(app, nas, shared_ctrl, monkeypatch, style):
     from PyQt6.QtGui import QImage
-    from kapocs import orveny, villam
+    from kapocs import aurora, fenyaram, fenycsovek, hullamracs, orveny, parazs, sodras, villam
     from kapocs.forgoszel import Forgoszel
 
     class Kartya:                                                                   # a videokártya helyett
@@ -178,10 +178,14 @@ def test_forgoszel_ket_panelen(app, nas, shared_ctrl, monkeypatch, style):
 
         def close(self):
             pass
-    for module, picture in ((orveny, orveny.OrvenyKep), (villam, villam.VillamKep)):
+    for module, picture in ((orveny, orveny.OrvenyKep), (villam, villam.VillamKep), (parazs, parazs.ParazsKep), (fenycsovek, fenycsovek.CsovesKep)):
         monkeypatch.setattr(module, "_USABLE", [True])
         monkeypatch.setattr(picture, "__init__", lambda self, _on: self.__dict__.update(on=True, engine=None, picture=None))
         monkeypatch.setattr(picture, "make", lambda self, _dpr: Kartya())
+    for module in (sodras, aurora, hullamracs):
+        monkeypatch.setattr(module.FAJTA, "known", [True])
+    monkeypatch.setattr(fenyaram.AramKep, "__init__", lambda self, fajta: self.__dict__.update(on=True, engine=None, picture=None, fajta=fajta))
+    monkeypatch.setattr(fenyaram.AramKep, "make", lambda self, _dpr: Kartya())
     page, here, there = nas
     _open(app, page, here, there, "rows")
     source, target = f"{here}/c.pdf", f"{there}/c.pdf"
@@ -196,7 +200,9 @@ def test_forgoszel_ket_panelen(app, nas, shared_ctrl, monkeypatch, style):
         assert _wait(app, lambda: page.remote.model.index(target).isValid())
         page.dust.progress(dict(item=target, item_start=0, item_total=100, done=60, src=source, move=True))
         stream = page.dust.stream
-        assert type(stream) is {"whirl": Forgoszel, "vortex": orveny.Orveny, "bolt": villam.Villam}[style]
+        kinds = {"whirl": Forgoszel, "vortex": orveny.Orveny, "bolt": villam.Villam, "ember": parazs.Parazs, "strands": fenycsovek.Fenycsovek,
+                 "stream": sodras.Sodras, "aurora": aurora.Aurora, "mesh": hullamracs.Racs}
+        assert type(stream) is kinds[style]
         assert _wait(app, lambda: stream.isVisible() and stream.shown > .5)
         assert not stream.grab().isNull() and (style != "whirl" or stream.particles)
         stream.part = 1

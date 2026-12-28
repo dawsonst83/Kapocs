@@ -450,8 +450,8 @@ def freed_text(size, trash=False) -> str:
 
 
 def play_break(ctrl, window, kepek, sound=True, area=None, look=None):
-    """A törlés effektje: a szél elfújja, vagy ha a homok útja a Forgószél, az Örvény vagy a Villám, akkor az bontja le. area: a lista
-    helye a főablakban; look: (út, árnyalatok) a beállított helyett, a kipróbáláshoz."""
+    """A törlés effektje: a szél elfújja, vagy ha a homok útja a Forgószél, az Örvény, a Villám, a Parázs vagy a Fénycsövek, akkor az
+    bontja le. area: a lista helye a főablakban; look: (út, árnyalatok) a beállított helyett, a kipróbáláshoz."""
     from . import porszallas
     style, shades = look or (porszallas.dust_style(ctrl), porszallas.chosen(ctrl))
     whirl = porszallas.whirl_of(style)

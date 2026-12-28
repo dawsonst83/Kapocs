@@ -189,7 +189,8 @@ class SandGrid:
         super().scrollContentsBy(dx, dy)
 
     def resizeEvent(self, event):
-        self.release(False)
+        if event.size().width() != event.oldSize().width():  # a magasságtól nem rendeződik át: a művelet végén eltűnik alóla a folyamatsáv
+            self.release(False)
         super().resizeEvent(event)
 
     def setRootIndex(self, index):

@@ -1107,16 +1107,17 @@ class SettingsDialog(QDialog):
         self.glass_break_sound = QCheckBox("   Szél hangja hozzá")
         self.glass_break_sound.setChecked(ctrl.opt("glass_break_sound", True))
 
-        from .porszallas import COLOR_KEY, WHIRLS, color_key
+        from .porszallas import WHIRLS, color_key
 
         def sound_on(_on=False):
             self.glass_break_sound.setEnabled(self.glass_break.isChecked() or self.move_dust.isChecked())
             style = self.dust_style.currentData()                                       # a WHIRLS a törlésre is érvényes
             wanted = self.move_dust.isChecked() or style in WHIRLS and self.glass_break.isChecked()
             self.dust_style.setEnabled(wanted)
-            own = color_key(style) != COLOR_KEY                                         # a villámnak saját színe van
-            self.dust_color.setEnabled(wanted and not own)
-            self.bolt_color.setEnabled(wanted and own)
+            own = color_key(style)                                                      # a villámnak, a parázsnak és a fényeknek saját színe van
+            for key, colors in self.dust_boxes.items():
+                colors.setVisible(key == own)
+                colors.setEnabled(wanted and key == own)
         for check in (self.glass_break, self.move_dust):
             check.toggled.connect(sound_on)
         self.dust_style.currentIndexChanged.connect(sound_on)
@@ -1548,26 +1549,35 @@ class SettingsDialog(QDialog):
         return row
 
     def _dust_colors(self):
-        """A homok és a villám színe; a Kipróbálás mentés előtt is ezt mutatja. Az él, amelyik a választott úthoz tartozik."""
-        from .porszallas import BOLT_COLORS, BOLT_KEY, COLOR_KEY, COLORS, SAND
-        row = QHBoxLayout()
-        row.setContentsMargins(24, 0, 0, 0)
-        self.dust_color = self._color_box(row, "A homok színe", COLOR_KEY, COLORS, SAND.name(), "#ffb64c")
-        row.addSpacing(18)
-        self.bolt_color = self._color_box(row, "A villám színe", BOLT_KEY, BOLT_COLORS, "#5fd0ff", "#5fd0ff")
-        row.addStretch(1)
-        return row
+        """A homok és a saját színű utak színe; a Kipróbálás mentés előtt is ezt mutatja. Az él, amelyik a választott úthoz tartozik."""
+        from .porszallas import (AURORA_COLORS, AURORA_KEY, BOLT_COLORS, BOLT_KEY, COLOR_KEY, COLORS, EMBER_COLORS, EMBER_KEY, MESH_COLORS, MESH_KEY, SAND,
+                                 STRAND_COLORS, STRAND_KEY, STREAM_COLORS, STREAM_KEY)
+        rows, self.dust_boxes = QHBoxLayout(), {}
+        rows.addWidget(QLabel("Szín:"))
+        rows.setContentsMargins(24, 0, 0, 0)
+        kinds = (("dust_color", "A homok színe", COLOR_KEY, COLORS, SAND.name(), "#ffb64c"), ("bolt_color", "A villám színe", BOLT_KEY, BOLT_COLORS, "#5fd0ff", "#5fd0ff"),
+                 ("ember_color", "A parázs színe", EMBER_KEY, EMBER_COLORS, "#ff8a1f", "#ff8a1f"), ("strand_color", "A fénycsövek színe", STRAND_KEY, STRAND_COLORS, "#2f9bff", "#2f9bff"),
+                 ("stream_color", "A fénysodrás színe", STREAM_KEY, STREAM_COLORS, ("#22b4ff", "#ffb020"), "#22b4ff"), ("aurora_color", "Az auróra színe", AURORA_KEY, AURORA_COLORS, ("#2ee66a", "#2f9bff", "#9a40ff", "#ff40c0"), "#2ee6a0"),
+                 ("mesh_color", "A fényfüggöny színe", MESH_KEY, MESH_COLORS, ("#2fd0c0", "#8a40ff"), "#2fd0c0"))
+        for name, label, key, colors, start, ask in kinds:
+            box = self._color_box(rows, label, key, colors, start, ask)
+            setattr(self, name, box)
+            self.dust_boxes[key] = box
+        width = max(box.sizeHint().width() for box in self.dust_boxes.values())
+        for box in self.dust_boxes.values():
+            box.setFixedWidth(width)
+        rows.addStretch(1)
+        return rows
 
     def _color_box(self, row, title, key, colors, plain, first):
-        """Színválasztó egyéni színnel. plain: az árnyalat nélküli alapszín mintája, first: innen indul az egyéni szín."""
+        """Színválasztó egyéni színnel. plain: az árnyalat nélküli alap mintája (egy vagy több szín), first: innen indul az egyéni szín."""
         from .porszallas import tones
-        row.addWidget(QLabel(title + ":"))
         box = QComboBox()
         box.setAccessibleName(title)
         box.setToolTip("A Kipróbálás gombjai mentés előtt is ezzel a színnel mutatják")
         box.setIconSize(QSize(48, 16))
         for name, label, shades in colors:
-            shades = shades or (plain,)
+            shades = shades or ((plain,) if isinstance(plain, str) else plain)
             pix = QPixmap(96, 32)
             pix.fill(Qt.GlobalColor.transparent)
             p = QPainter(pix)
@@ -1607,9 +1617,8 @@ class SettingsDialog(QDialog):
 
     def _dust_tones(self):
         """A választott úthoz tartozó szín árnyalatai, mentés előtt is."""
-        from .porszallas import COLOR_KEY, color_key, tones
-        sand = color_key(self.dust_style.currentData()) == COLOR_KEY
-        return tones((self.dust_color if sand else self.bolt_color).currentData())
+        from .porszallas import color_key, tones
+        return tones(self.dust_boxes[color_key(self.dust_style.currentData())].currentData())
 
     def _try_dust(self, how):
         from .porszallas import Proba, whirl_of
@@ -1865,9 +1874,9 @@ class SettingsDialog(QDialog):
         kepernyovedo.save(self, st)
         st.setValue("opt/glass_break", self.glass_break.isChecked())
         st.setValue("opt/move_dust", self.move_dust.isChecked())
-        from .porszallas import BOLT_KEY, COLOR_KEY, STYLE_KEY
-        st.setValue(COLOR_KEY, self.dust_color.currentData())
-        st.setValue(BOLT_KEY, self.bolt_color.currentData())
+        from .porszallas import STYLE_KEY
+        for key, colors in self.dust_boxes.items():
+            st.setValue(key, colors.currentData())
         st.setValue(STYLE_KEY, self.dust_style.currentData())
         st.setValue("opt/glass_break_sound", self.glass_break_sound.isChecked())
         st.setValue(TEXT_KEY, self.ink["text"])

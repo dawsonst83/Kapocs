@@ -1,7 +1,8 @@
 """Áthelyezéskor a fájl ikonja a helyén porrá válik, a szél átviszi a másik panelbe, és ott a porból újra összeáll.
 
-Ötféle úton mehet (STYLES): láthatatlan csőben (homokcso.py), széllel és fátyolokkal, vékony forgószéllel (forgoszel.py), széles
-örvénnyel (orveny.py) vagy villámmal (villam.py); a homok színe is választható.
+Tizenegyféle úton mehet (STYLES): láthatatlan csőben (homokcso.py), széllel és fátyolokkal, vékony forgószéllel (forgoszel.py), széles
+örvénnyel (orveny.py), villámmal (villam.py), parázsként (parazs.py), fénycsövekben (fenycsovek.py), kék-arany fénysodrásban
+(sodras.py), spirális auróraként (aurora.py) homokáramban vagy hullámrácsos fényfüggönyként (hullamracs.py); mindnek választható a színe.
 Ugyanez az összeállás jó a másoláshoz (keep: az eredeti ikon a helyén marad), a be- és a kicsomagoláshoz (nincs
 forrás: a por a semmiből, körbe gyűlik össze). Minden helyzet az eltelt időből számolódik. Amíg az új ikon nem állt össze, a nézet
 nem rajzolja ki (unborn); ha az effekt bármiért abbamarad, a fájl azonnal látszik."""
@@ -29,10 +30,13 @@ WAIT = .5                                      # ennél rövidebb műveletnél n
 SEEN = 5.0                                     # az effekt akkor is látszik ennyi ideig, ha maga a művelet rövidebb (mp)
 LIT = 1.0                                      # helyben kibontásnál ennyi ideig kell látszania, hogy a végén már ne kelljen másik
 STYLE_KEY, COLOR_KEY = "opt/dust_style", "opt/dust_color"
-BOLT_KEY = "opt/bolt_color"                    # a villámnak saját színe van
+BOLT_KEY, EMBER_KEY, STRAND_KEY = "opt/bolt_color", "opt/ember_color", "opt/strand_color"       # ezeknek az utaknak saját színe van
+STREAM_KEY, AURORA_KEY, MESH_KEY = "opt/stream_color", "opt/aurora_color", "opt/mesh_color"      # és ezeknek is
 STYLES = (("tube", "Láthatatlan csőben (alap)"), ("wind", "Széllel, fátyollal"), ("whirl", "Forgószél"),
-          ("vortex", "Örvény"), ("bolt", "Villám"))        # a homok útja
-WHIRLS = ("whirl", "vortex", "bolt")           # ezek a be- és kicsomagolásnál és a törlésnél is másként mennek
+          ("vortex", "Örvény"), ("bolt", "Villám"), ("ember", "Parázs"), ("strands", "Fénycsövek"),
+          ("stream", "Kék-arany fénysodrás"), ("aurora", "Spirális auróra"), ("mesh", "Hullámrácsos fényfüggöny"),
+          ("sandflow", "Homokáram"))      # a homok útja
+WHIRLS = ("whirl", "vortex", "bolt", "ember", "strands", "stream", "aurora", "mesh", "sandflow")                 # ezek a be- és kicsomagolásnál és a törlésnél is másként mennek
 # A homok választható színei: (kulcs, név, árnyalatok). Árnyalat nélkül az ikon színeiből és homokszínből kever.
 COLORS = (("sand", "Homokszín (alap)", ()),
           ("gold", "Arany", ("#ffb300", "#ffd24a", "#e08a00")),
@@ -43,6 +47,11 @@ COLORS = (("sand", "Homokszín (alap)", ()),
           ("ember", "Parázs", ("#ff3b1f", "#ff8a1f", "#c21807")),
           ("rainbow", "Szivárvány", ("#ff3b30", "#ff9500", "#ffd60a", "#30c759", "#00b8d9", "#2f6bff", "#8b3dff", "#ff2f92")))
 BOLT_COLORS = (("blue", "Kék (alap)", ()), *COLORS[1:])                          # a villám választható színei
+EMBER_COLORS = (("glow", "Izzó narancs (alap)", ()), *((key, "Vörös" if key == "ember" else label, shades) for key, label, shades in COLORS[1:]))
+STRAND_COLORS = (("mixed", "Kék, színes fényekkel (alap)", ()), *EMBER_COLORS[1:])
+STREAM_COLORS = (("mixed", "Türkizből arany (alap)", ()), *EMBER_COLORS[1:])
+AURORA_COLORS = (("mixed", "Zöld, kék és lila (alap)", ()), *EMBER_COLORS[1:])
+MESH_COLORS = (("mixed", "Kékeszöld és lila (alap)", ()), *EMBER_COLORS[1:])
 SETTLE = .4                                    # az új fájl előbb a lista végére kerül, ennyi idő alatt rendeződik a helyére
 
 
@@ -55,13 +64,13 @@ def tones(key) -> tuple:
 
 
 def chosen(ctrl) -> tuple:
-    """A Beállításokban választott homokszín árnyalatai; ha a villám megy, akkor a villám színéé."""
+    """A Beállításokban választott homokszín árnyalatai; ha a választott útnak saját színe van, akkor azé."""
     settings = getattr(ctrl, "settings", None)
     return tones(str(settings.value(color_key(dust_style(ctrl)), "") or "")) if settings is not None else ()
 
 
 def color_key(style) -> str:
-    """Melyik beállítás adja ennek az útnak a színét. Videokártya nélkül a villám helyett is homok megy, a homok színével."""
+    """Melyik beállítás adja ennek az útnak a színét. Videokártya nélkül mindegyik helyett homok megy, a homok színével."""
     return getattr(whirl_of(style), "COLOR_KEY", COLOR_KEY)
 
 
@@ -77,12 +86,15 @@ def tubed(ctrl) -> bool:
 
 
 def whirl_of(style):
-    """A WHIRLS egyikének modulja (MASOLAS, CSOMAGOLAS, TORLES, PROBA, SZALLO), vagy None. Az örvényhez és a villámhoz videokártya kell,
-    nélküle a forgószél megy."""
+    """A WHIRLS egyikének modulja (MASOLAS, CSOMAGOLAS, TORLES, PROBA, SZALLO), vagy None. A forgószélen kívül mindhez videokártya
+    kell, nélküle a forgószél megy."""
+    if style == "sandflow":
+        from . import homokaram
+        return homokaram
     if style not in WHIRLS:
         return None
-    from . import forgoszel, orveny, villam
-    module = {"vortex": orveny, "bolt": villam}.get(style)
+    from . import aurora, fenycsovek, forgoszel, hullamracs, orveny, parazs, sodras, villam
+    module = {"vortex": orveny, "bolt": villam, "ember": parazs, "strands": fenycsovek, "stream": sodras, "aurora": aurora, "mesh": hullamracs}.get(style)
     return module if module is not None and module.usable() else forgoszel
 
 
@@ -293,8 +305,8 @@ class Szallo:
             p.setPen(pen)
             p.drawPolyline(line)
 
-    def _grains(self, p, u):
-        size = max(1.0, 1.15 * self.unit ** .5)
+    def _grains(self, p, u, fine=False):
+        size = 0 if fine else max(1.0, 1.15 * self.unit ** .5)
         if self.src is not None:
             _a, _way, side, _far = self._road()
             sx, sy, sw, sh = self.src.x(), self.src.y(), self.src.width(), self.src.height()

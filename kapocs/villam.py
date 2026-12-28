@@ -1144,9 +1144,23 @@ class Villam(orveny.Orveny):
 
     def __init__(self, owner, source, target, move=False, sources=None, there=None):
         super().__init__(owner, source, target, move, sources, there)
-        self.tube, self.scenes, self.pictures = VillamKep(True), [], {}
+        self.tube, self.scenes, self.pictures = self.screen(), [], {}
         self.lent, self.given = {}, False
-        self.late = (END - .2) / orveny.SPREAD               # az Orveny ebből tudja, meddig tart a vége
+        self.late = (self.times()[0] - .2) / orveny.SPREAD   # az Orveny ebből tudja, meddig tart a vége
+
+    # --- a Parázs (parazs.py) ezeket cseréli le
+    @staticmethod
+    def screen():
+        return VillamKep(True)
+
+    @staticmethod
+    def times():
+        """A művelet vége után ennyi ideig tart a látvány, és ekkortól rajzolja a nézet a kész ikont."""
+        return END, GIVE
+
+    def scene(self, n, many):
+        """Az n. forrás jelenete."""
+        return Jelenet(self.seed + n, self.left is None, not n, many, self.shades)
 
     def _picture(self, path, pix, box):
         key = pix.cacheKey()
@@ -1163,15 +1177,14 @@ class Villam(orveny.Orveny):
         return self.pictures[key]
 
     def _items(self):
-        since = self.t - self.halt if self.ending else -1.
-        if since > GIVE and not self.given:
+        since, give = self.t - self.halt if self.ending else -1., self.times()[1]
+        if since > give and not self.given:
             self._give()
         starts = list(zip(self.starts, self.names)) or [((None, None), "")]
-        flow, veil = self.there is not None or not self.owner.page.ops.paused, 1. - ease((since - GIVE - .05) / .36)
+        flow, veil = self.there is not None or not self.owner.page.ops.paused, 1. - ease((since - give - .05) / .36)
         dst, out = (self.dst, self._picture(self.target, self.born.pix, self.dst)), []
         while len(self.scenes) < len(starts):
-            n = len(self.scenes)
-            self.scenes.append(Jelenet(self.seed + n, self.left is None, not n, len(starts), self.shades))
+            self.scenes.append(self.scene(len(self.scenes), len(starts)))
         for scene, ((box, body), name) in zip(self.scenes, starts):
             src = (box, self._picture(name, body.pix or self.born.pix, box)) if box is not None else None
             out.append(scene.step(self.t, src, dst, self.shown, since, flow, name in self.visible, self.seen or not self.target, veil))

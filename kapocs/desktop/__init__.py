@@ -324,7 +324,9 @@ def configure_desktop_presentation(window, handle, area):
     def sync_sidebar_overlay():
         nonlocal current_sidebar_mask
         mask = QRegion()
-        if window.stack.currentWidget() is not page and not window.ctrl.locked and not shows_through():
+        layer = getattr(window, "side_layer", None)
+        floating = layer is not None and layer.out       # a kinyitott sáv saját rétegben van, az oldal a helyén marad
+        if window.stack.currentWidget() is not page and not window.ctrl.locked and not floating and not shows_through():
             # A webnézet a nyitott sáv alatt ne rajzoljon, de maradjon a helyén.
             # A sáv üvege 4 képponttal a széle előtt véget ér: az oldal addig látsszon, különben csík marad köztük.
             overlap = min(frame.width(), window.side.geometry().right() + 1 - SIDE_GLASS_INSET - frame.x())
@@ -391,7 +393,8 @@ def configure_desktop_presentation(window, handle, area):
             mask = mask.united(QRegion(widget_region(header)))
         elif transparent and on_home and not page.dash.editing:
             header_rect = widget_region(header)
-            mask = QRegion(header_rect).united(QRegion(widget_region(window.side)))
+            layer = getattr(window, "side_layer", None)
+            mask = QRegion(header_rect).united(QRegion(widget_region(window.side if layer is None else layer.in_main())))
             viewport = widget_region(page.home_scroll.viewport())
             for cid in page.dash.visible_ids():
                 card = page.dash.cards[cid][0]
@@ -480,6 +483,10 @@ def configure_desktop(controller, runtime, attach, area):
     if area == "szabad":
         window.select(window.home_index)
     configure_desktop_presentation(window, handle, area)
+    from ..ablak import SIDE_WIDE
+    from .nyitott_sav import raise_sidebar
+
+    window.side_layer = raise_sidebar(window, runtime, SIDE_WIDE)
     if area in ("szabad", "teljes"):
         from PyQt6.QtCore import QTimer
         from ..kezdolap_gyors import QUICK_ACTIONS_KEY

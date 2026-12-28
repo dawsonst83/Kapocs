@@ -243,6 +243,11 @@ def picture(ctrl, size):
     from .prizma_inditas import capture, snapshot
     win = ctrl.window
     target, home = win.central, win.home_page
+    layer = getattr(win, "side_layer", None)
+    if layer is not None and layer.out:                      # a kinyitott sáv előbb a helyére kerül
+        win.side_anim.stop()
+        win._set_side_width(layer.stand.width())
+        layer.home()
     if win.isVisible() and not ctrl.locked and win.stack.currentWidget() is home:
         parts = capture(win)
     else:
