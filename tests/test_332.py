@@ -109,6 +109,7 @@ def test_oldalvaltas_es_gyors_kattintas(shared_ctrl, app):
     previous = win.settings.value("glass/reduced")
     try:
         win.settings.setValue("glass/reduced", False)
+        win.settings.setValue("glass/slide_style", "slide")
         win.show()
         win.select(win.home_index)
         app.processEvents()
@@ -147,6 +148,7 @@ def test_oldalvaltas_es_gyors_kattintas(shared_ctrl, app):
         win.home_btn.click()
         assert win.stack.slide is None and win.home_page.y() == 0
     finally:
+        win.settings.remove("glass/slide_style")
         if previous is None:
             win.settings.remove("glass/reduced")
         else:

@@ -289,6 +289,8 @@ def configure_desktop_presentation(window, handle, area):
     content_row.setSpacing(0)
     right_space = QWidget(central)
     right_space.setFixedWidth(0)
+    right_space.hide()
+    window.desktop_right_space = right_space
     frame = host
     if frame is None:
         frame = GlassFrame(central)
@@ -305,6 +307,7 @@ def configure_desktop_presentation(window, handle, area):
     content_row.addWidget(right_space)
     window.desktop_content_row = content_row
     window.desktop_page_frame = frame
+    window.desktop_page_margins = (margins.left(), 0, margins.right(), GAP)      # bármely lapé a Kezdőlapon kívül
     if web_panel is not None:
         web_panel.apply_style(window.ctrl.opt("glass", True))
     column.addLayout(content_row, 1)
@@ -348,10 +351,11 @@ def configure_desktop_presentation(window, handle, area):
         on_home = window.stack.currentWidget() is page
         screen = handle.screen().geometry()
         # az oldal a megnyitott programok mellett lévő részt kapja (alapból a képernyő felét)
-        half = screen.width() - round(screen.width() * (quick_width(window) or 50) / 100)
+        pct = quick_width(window)
+        half = screen.width() - round(screen.width() * (pct or 50) / 100)
         has_web = web_panel is not None and not web_panel.isHidden()
         limited = (not has_web and not on_home and not window.ctrl.locked and area in ("teljes", "szabad", "alul")
-                   and is_ultrawide(screen) and central.width() > half)
+                   and (pct or is_ultrawide(screen)) and central.width() > half)
         # a beállított háttér a teljes képernyőt kitölti; a jobb fele ettől még átkattintható az asztalra
         boundary = half if limited and not central.enabled else None
         transparent = area == "szabad" and not window.ctrl.locked and (on_home or central.enabled)
@@ -371,11 +375,12 @@ def configure_desktop_presentation(window, handle, area):
         # fél képernyőnél a hézagot a jobb oldali programablak adja, különben kétszer lenne meg
         right = 0 if on_home or limited else margins.right()
         bottom = 0 if on_home else GAP
-        if content_row.contentsMargins().left() != left or content_row.contentsMargins().bottom() != bottom:
+        if content_row.getContentsMargins() != (left, 0, right, bottom):
             content_row.setContentsMargins(left, 0, right, bottom)
         right_width = min(central.width(), screen.width()) - half if limited else 0
         if right_space.width() != right_width:
             right_space.setFixedWidth(right_width)
+        right_space.setVisible(bool(limited))
         if has_web:
             web_panel.align()
         if central.transparent_home != transparent or central.page_boundary != boundary:

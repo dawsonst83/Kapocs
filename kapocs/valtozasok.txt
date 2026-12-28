@@ -10,6 +10,14 @@ Homokvihar, egyszerűbb színválasztás és az asztali háttér javítása
 
 - A Beállítások → Üveghatás részen egyetlen színválasztó látszik. Mindig a kiválasztott effekthez tartozó színeket mutatja. A Parázs, a Fénycsövek és a többi saját palettás effekt megőrzi a korábbi színét.
 - Szabad asztali módban a Kapocs a főablak és a kinyíló oldalsáv mögé ugyanazt a KDE-háttérképet rajzolja, ha a kép elérhető.
+- Új lapváltás a bal oldalon: a Ferde fény. A fény balról jobbra söpör végig, mögötte már az új lap látszik. A Beállítások → Üveghatás részen, az „Animált lapváltás” alatt visszaállítható a korábbi, alulról becsúszó változat. A sebességét az „Animációk sebessége” csúszka is szabályozza.
+- Öt további lapváltási effekt: az Üveglap-átfordítás, az Üveglap-karusszel, az Áttekintő nézet, a Fényél és a Mélység. A karusszelben és az áttekintőben a már megnyitott lapok a legutóbbi képükkel látszanak, a többi az ikonjával és a nevével.
+- Négy fénytöréses lapváltás: a Prizmás színszóródás, a Tükörfényes átváltozás, a Körkörös prizmasöprés és a Polarizált üveg-interferencia. A prizmások alapból a teljes színképet mutatják, de egyetlen szín is választható hozzájuk.
+- A Beállítások → Üveghatás részen a Kipróbálás gomb mentés előtt megmutatja a kiválasztott lapváltást: egy mintalapra vált, majd vissza. A fény színe is választható, egyéni színnel és szivárvánnyal együtt.
+- A jobb oldali webkártyák váltásánál is a választott effekt látszik. Külön kikapcsolható.
+- Javítva: lapváltáskor a Kapocs néha magától bezáródott. Mostantól egy rajzolási hiba sem állítja le a programot, csak üzenet jön róla.
+- Javítva: a Beállítások mentése 7–10 másodpercre megállította a Kapcsot. Ha a kinézet nem változott, a mentés most egy pillanat.
+- Javítva: nyitott lap mellett a webkártya először a bal oldalt felezte meg. Most rögtön a jobb oldalon nyílik meg, ugrás nélkül.
 
 ## 3.4.20
 Öt új effekt, és a programok fölött nyíló oldalsáv

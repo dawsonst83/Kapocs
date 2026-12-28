@@ -3,6 +3,8 @@ import html
 from . import biztonsag as security
 import subprocess
 
+from PyQt6.QtCore import QThread
+
 from . import fajlikonok as _art
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
@@ -950,15 +952,31 @@ class Controller:
         return any(page.ops.busy or page.ops.queued for page in (self.window.files_page, built_page(self.window, "ftp_page")) if page is not None)
 
     # --- világos / sötét mód
-    def system_is_dark(self) -> bool:
+    def _system_scheme(self):
+        """Sötét-e a rendszer témája; None, ha a Qt nem tudja megmondani."""
         hints = self.app.styleHints()
-        if hasattr(hints, "colorScheme"):
-            cs = hints.colorScheme()
-            if cs == Qt.ColorScheme.Dark:
-                return True
-            if cs == Qt.ColorScheme.Light:
-                return False
-        return self.app.palette().window().color().lightness() < 128
+        scheme = hints.colorScheme() if hasattr(hints, "colorScheme") else None
+        return {Qt.ColorScheme.Dark: True, Qt.ColorScheme.Light: False}.get(scheme) if scheme is not None else None
+
+    def system_is_dark(self) -> bool:
+        known = self._system_scheme()
+        return known if known is not None else self.app.palette().window().color().lightness() < 128
+
+    # Az egész program átöltöztetése több másodperc, ezért csak akkor fut, ha ezek közül változott valami.
+    LOOK_GROUPS = ("look/", "glass/", "extra/", "ui/")
+    # Ezeket csak az effektek olvassák, az öltözék nem függ tőlük.
+    EFFECT_KEYS = ("glass/slide_", "glass/sand_", "glass/effect", "glass/speed", "glass/intro_choice", "glass/classic_intro",
+                   "glass/profiles", "ui/motion")
+
+    def _look_state(self):
+        """Minden, amitől a program öltözéke függ. None: a rendszer témája csak a visszaöltöztetés után derülne ki."""
+        if getattr(self, "_forced", False) and self._system_scheme() is None:
+            return None
+        values = ((key, self.settings.value(key)) for key in sorted(self.settings.allKeys())
+                  if key.startswith(self.LOOK_GROUPS) and not key.startswith(self.EFFECT_KEYS))
+        # a fájlból olvasott "true" és a most mentett True ugyanaz
+        return (self.system_is_dark(), getattr(self, "desktop_area", None),
+                tuple((key, str(value).lower() if isinstance(value, bool) else str(value)) for key, value in values))
 
     def _decide_dark(self) -> bool:
         mode = str(self.settings.value("look/mode", "system") or "system")
@@ -974,18 +992,21 @@ class Controller:
 
     def apply_look(self):
         """Rendszer szerint / Világos / Sötét. Ha a választás eltér a rendszer témájától,
-        a Kapocs saját (Fusion) palettát kap; különben a rendszer (Breeze) marad."""
+        a Kapocs saját (Fusion) palettát kap; különben a rendszer (Breeze) marad.
+        Ha a legutóbbi óta semmi nem változott, a stílus, a paletta és a stíluslap marad, csak az üveg frissül."""
         from PyQt6.QtGui import QPalette
         mode = str(self.settings.value("look/mode", "system") or "system")
-        if getattr(self, "_forced", False):            # előbb vissza a rendszer palettájára
+        state = self._look_state()
+        same = state is not None and state == getattr(self, "_look_now", None)
+        if getattr(self, "_forced", False) and not same:            # előbb vissza a rendszer palettájára
             self.app.setStyle(self._orig_style)
             self.app.setPalette(QPalette())
             self._forced = False
-        sys_dark = self.system_is_dark()
+        sys_dark = self._sys_dark if same else self.system_is_dark()
         self._sys_dark = sys_dark
         dark = sys_dark if mode == "system" else (mode == "dark")
         set_dark(dark)
-        if dark != sys_dark:
+        if dark != sys_dark and not same:
             self._forced = True
             self.app.setStyle("Fusion")
             self.app.setPalette(dark_palette() if dark else self.app.style().standardPalette())
@@ -1001,7 +1022,10 @@ class Controller:
         install_controls(self.app)
         from .uveguzenet import install as install_messages
         install_messages()
-        self.app.setStyleSheet(button_qss(dark))         # türkiz gombok mindenhol
+        buttons = button_qss(dark)                       # türkiz gombok mindenhol
+        if not same or self.app.styleSheet() != buttons:             # a Beállítások előnézete is átírhatta
+            self.app.setStyleSheet(buttons)
+        self._look_now = self._look_state()
         if hasattr(self, "window"):
             self.window.apply_glass()
 
@@ -1399,16 +1423,21 @@ def install_error_handlers(log_path: str = ERROR_LOG):
         sys.__stderr__.write(text)
         if issubclass(etype, KeyboardInterrupt):
             return
-        if QApplication.instance() is not None and not getattr(hook, "showing", False):
+        app = QApplication.instance()
+        if app is not None and app.thread() == QThread.currentThread() and not getattr(hook, "showing", False):
             hook.showing = True
-            try:
-                box = QMessageBox(QMessageBox.Icon.Warning, APP_NAME,
-                                  f"Hiba történt, de a Kapocs fut tovább.\n\n{etype.__name__}: {value}\n\n"
-                                  f"A részletek: {short_path(log_path)}")
-                box.setDetailedText(text)
-                box.exec()
-            finally:
-                hook.showing = False
+            # Rajzolás közben megnyitott ablaktól a Qt összeomlana, ezért az üzenet csak a mostani esemény után jön.
+            QTimer.singleShot(0, lambda: report(f"{etype.__name__}: {value}", text))
+
+    def report(summary, text):
+        try:
+            box = QMessageBox(QMessageBox.Icon.Warning, APP_NAME,
+                              f"Hiba történt, de a Kapocs fut tovább.\n\n{summary}\n\n"
+                              f"A részletek: {short_path(log_path)}")
+            box.setDetailedText(text)
+            box.exec()
+        finally:
+            hook.showing = False
     sys.excepthook = hook
     return hook
 

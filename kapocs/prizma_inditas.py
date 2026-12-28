@@ -74,12 +74,12 @@ def layers(p, parts, w, h, t):
     p.restore()
 
 
-def snapshot(widget):
+def snapshot(widget, flags=QWidget.RenderFlag.DrawChildren):
     dpr = widget.devicePixelRatioF()
     pix = QPixmap(widget.size() * dpr)
     pix.setDevicePixelRatio(dpr)
     pix.fill(Qt.GlobalColor.transparent)
-    widget.render(pix, QPoint(), QRegion(), QWidget.RenderFlag.DrawChildren)
+    widget.render(pix, QPoint(), QRegion(), flags)
     return pix
 
 

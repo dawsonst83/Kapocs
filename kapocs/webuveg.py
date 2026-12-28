@@ -113,7 +113,7 @@ class WebGlass(QObject):
             layer = QImage(area.size(), QImage.Format.Format_ARGB32_Premultiplied)
             layer.fill(Qt.GlobalColor.transparent)
             spot = QRect(tabs.mapTo(widget, QPoint(0, 0)), tabs.size())
-            widget.render(layer, QPoint(0, 0), QRegion(spot), QWidget.RenderFlag(0))
+            widget.render(layer, QPoint(0, 0), QRegion(spot), QWidget.RenderFlag.IgnoreMask)     # lapváltás közben a kártya takarva van
             p.drawImage(0, 0, layer)
         p.end()
         return image

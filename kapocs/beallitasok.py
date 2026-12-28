@@ -336,9 +336,53 @@ class SettingsDialog(QDialog):
         self.intro = QCheckBox("Indítási animáció (kattintással átugorható)")
         self.intro.setChecked(ctrl.opt("intro", True))
         look.addWidget(self.intro)
-        self.slide_pages = QCheckBox("Lapváltáskor bal oldalt alulról, jobb oldalt felülről csússzon be az új oldal")
+        from .oldalvaltas import STYLES, slide_style
+        self.slide_pages = QCheckBox("Animált lapváltás")
         self.slide_pages.setChecked(ctrl.settings.value("glass/slide_pages", True, type=bool))
         look.addWidget(self.slide_pages)
+        row = QHBoxLayout()
+        row.setContentsMargins(24, 0, 0, 0)
+        row.addWidget(QLabel("A bal oldali lapok effektje:"))
+        self.slide_style = QComboBox()
+        for key, title in STYLES:
+            self.slide_style.addItem(title, key)
+        self.slide_style.setCurrentIndex(self.slide_style.findData(slide_style(ctrl.settings)))
+        self.slide_style.setAccessibleName("A bal oldali lapok effektje")
+        row.addWidget(self.slide_style)
+        self.slide_try = QPushButton("Kipróbálás")
+        self.slide_try.setToolTip("Mentés előtt is megmutatja: egy mintalapra vált, majd vissza a Beállításokra")
+        self.slide_try.clicked.connect(self._try_slide)
+        row.addWidget(self.slide_try)
+        row.addStretch(1)
+        look.addLayout(row)
+        row = QHBoxLayout()
+        row.setContentsMargins(24, 0, 0, 0)
+        row.addWidget(QLabel("A lapváltás fényének színe:"))
+        from .nyelv import tr
+        from .oldalvaltas import COLOR_KEY, WEB_KEY, colors
+        from .prizmavaltas import SPECTRAL, SPECTRUM
+        self.slide_color = self._color_box(row, "A lapváltás fényének színe", COLOR_KEY, colors(), "#7fe6ff", "#7fe6ff")
+        self.slide_color.setToolTip("A Kipróbálás gomb mentés előtt is ezzel a színnel mutatja")
+        row.addStretch(1)
+        look.addLayout(row)
+        row = QHBoxLayout()
+        row.setContentsMargins(24, 0, 0, 0)
+        self.slide_web = QCheckBox("A jobb oldali webkártyák váltásánál is ez az effekt")
+        self.slide_web.setChecked(ctrl.settings.value(WEB_KEY, True, type=bool))
+        row.addWidget(self.slide_web)
+        look.addLayout(row)
+
+        def sync_slide(*_):
+            on = self.slide_pages.isChecked()
+            for one in (self.slide_style, self.slide_color, self.slide_try):
+                one.setEnabled(on)
+            self.slide_web.setEnabled(on and self.slide_style.currentData() != "slide")
+            spectral = self.slide_style.currentData() in SPECTRAL            # a prizmás effektek alapból a teljes színképet mutatják
+            self.slide_color.setItemText(0, tr("Szivárványos (alap)") if spectral else tr("Jégkék (alap)"))
+            self.slide_color.setItemIcon(0, self._shades_icon([tone.name() for tone in SPECTRUM] if spectral else ["#7fe6ff"]))
+        self.slide_pages.toggled.connect(sync_slide)
+        self.slide_style.currentIndexChanged.connect(sync_slide)
+        sync_slide()
         self.classic_intro = QCheckBox("Korábbi szétcsúszás használata az üvegeffekt helyett")
         self.classic_intro.setChecked(ctrl.settings.value("glass/classic_intro", False, type=bool))
         look.addWidget(self.classic_intro)
@@ -605,6 +649,22 @@ class SettingsDialog(QDialog):
         v.addWidget(note)
         t.addWidget(box)
 
+        self.quick_actions = QuickActionsCard(ctrl.settings, ctrl.window.home_page.c_rgb,
+                                              on_changed=ctrl.window.rebuild_quick_actions,
+                                              window=ctrl.window, on_split=self._show_quick_width)
+        t.addWidget(self.quick_actions)
+
+        box = QGroupBox("Ellenőrzések és figyelmeztetések")
+        v = QVBoxLayout(box)
+        self.check_updates = QCheckBox("Rendszerfrissítések ellenőrzése (kétóránként, a dátum mellett látszik)")
+        self.check_updates.setChecked(ctrl.opt("check_updates", True))
+        v.addWidget(self.check_updates)
+        self.alerts = QCheckBox("Értesítés, ha egy meghajtón 10% alá csökken a szabad hely, egy NVMe 70 °C\n"
+                                "fölé melegszik, egy lemez romlik, vagy egy program percekig sok processzort használ")
+        self.alerts.setChecked(ctrl.opt("alerts", True))
+        v.addWidget(self.alerts)
+        t.addWidget(box)
+
         box = QGroupBox("Ventilátorok – fordulatszám (RPM) a Kezdőlap kártyáin")
         v = QVBoxLayout(box)
         self.fans = board_fans()
@@ -638,20 +698,6 @@ class SettingsDialog(QDialog):
         v.addWidget(hint)
         t.addWidget(box)
 
-        box = QGroupBox("Ellenőrzések és figyelmeztetések")
-        v = QVBoxLayout(box)
-        self.check_updates = QCheckBox("Rendszerfrissítések ellenőrzése (kétóránként, a dátum mellett látszik)")
-        self.check_updates.setChecked(ctrl.opt("check_updates", True))
-        v.addWidget(self.check_updates)
-        self.alerts = QCheckBox("Értesítés, ha egy meghajtón 10% alá csökken a szabad hely, egy NVMe 70 °C\n"
-                                "fölé melegszik, egy lemez romlik, vagy egy program percekig sok processzort használ")
-        self.alerts.setChecked(ctrl.opt("alerts", True))
-        v.addWidget(self.alerts)
-        t.addWidget(box)
-        self.quick_actions = QuickActionsCard(ctrl.settings, ctrl.window.home_page.c_rgb,
-                                              on_changed=ctrl.window.rebuild_quick_actions,
-                                              window=ctrl.window, on_split=self._show_quick_width)
-        t.addWidget(self.quick_actions)
         t.addStretch(1)
 
         # ---------------------------------------------------- Üzenetküldés
@@ -1569,6 +1615,18 @@ class SettingsDialog(QDialog):
         rows.addStretch(1)
         return rows
 
+    @staticmethod
+    def _shades_icon(shades) -> QIcon:
+        """Színminta: az árnyalatok egymás mellett."""
+        pix = QPixmap(96, 32)
+        pix.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pix)
+        for n, shade in enumerate(shades):
+            left = 96 * n // len(shades)
+            p.fillRect(left, 0, 96 * (n + 1) // len(shades) - left, 32, QColor(shade))
+        p.end()
+        return QIcon(pix)
+
     def _color_box(self, row, title, key, colors, plain, first):
         """Színválasztó egyéni színnel. plain: az árnyalat nélküli alap mintája (egy vagy több szín), first: innen indul az egyéni szín."""
         from .porszallas import tones
@@ -1577,15 +1635,7 @@ class SettingsDialog(QDialog):
         box.setToolTip("A Kipróbálás gombjai mentés előtt is ezzel a színnel mutatják")
         box.setIconSize(QSize(48, 16))
         for name, label, shades in colors:
-            shades = shades or ((plain,) if isinstance(plain, str) else plain)
-            pix = QPixmap(96, 32)
-            pix.fill(Qt.GlobalColor.transparent)
-            p = QPainter(pix)
-            for n, shade in enumerate(shades):
-                left = 96 * n // len(shades)
-                p.fillRect(left, 0, 96 * (n + 1) // len(shades) - left, 32, QColor(shade))
-            p.end()
-            box.addItem(QIcon(pix), label, name)
+            box.addItem(self._shades_icon(shades or ((plain,) if isinstance(plain, str) else plain)), label, name)
         saved = str(self.ctrl.settings.value(key, "") or colors[0][0])
         custom = box.count()
         box.addItem("Egyéni szín…", None)
@@ -1619,6 +1669,11 @@ class SettingsDialog(QDialog):
         """A választott úthoz tartozó szín árnyalatai, mentés előtt is."""
         from .porszallas import color_key, tones
         return tones(self.dust_boxes[color_key(self.dust_style.currentData())].currentData())
+
+    def _try_slide(self):
+        from .oldalvaltas import try_effect
+        from .porszallas import tones
+        try_effect(self.ctrl.window, self.slide_style.currentData(), tones(self.slide_color.currentData()))
 
     def _try_dust(self, how):
         from .porszallas import Proba, whirl_of
@@ -1864,6 +1919,11 @@ class SettingsDialog(QDialog):
             st.setValue("ui/" + key, slider.value())
         self.effects.save(st)
         st.setValue("glass/slide_pages", self.slide_pages.isChecked())
+        from .oldalvaltas import COLOR_KEY, WEB_KEY
+        from .oldalvaltas import STYLE_KEY as SLIDE_KEY
+        st.setValue(SLIDE_KEY, self.slide_style.currentData())
+        st.setValue(COLOR_KEY, self.slide_color.currentData())
+        st.setValue(WEB_KEY, self.slide_web.isChecked())
         st.setValue("glass/classic_intro", self.classic_intro.isChecked())
         st.setValue("opt/intro", self.intro.isChecked())
         st.setValue("opt/intro_sound", self.intro_sound.isChecked())

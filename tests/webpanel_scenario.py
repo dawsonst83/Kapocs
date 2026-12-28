@@ -61,6 +61,7 @@ def test_web_panel(ctrl_home, monkeypatch):
         view.page().runJavaScript("[document.querySelector('input').value,scrollY]",result.append)
         wait_for(lambda: bool(result))
         assert result == [["megmaradt",320]]
+        w.settings.setValue("glass/slide_web", False)      # a rövid becsúszás; a választható effekteket a test_lapeffektek nézi
         p.choose(p.choices.findData(bi))
         assert p.card is b and b.isVisible()
         assert p.slide is not None

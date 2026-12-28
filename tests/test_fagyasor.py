@@ -260,6 +260,7 @@ def test_sok_hiba_sem_noveli_a_naplot(app, log, monkeypatch):
         hook = main.install_error_handlers(str(log))
         for i in range(100):
             hook(ValueError, ValueError(f"{i}. próba"), None)
+        app.processEvents()                 # az üzenet késleltetve jön: még a próba alatt fusson le
     finally:
         sys.excepthook = old
         faulthandler.disable()

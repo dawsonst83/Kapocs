@@ -158,13 +158,54 @@ def test_hibafogo_naplozza_es_nem_allitja_le_a_programot(app, tmp, monkeypatch):
             raise ValueError("próba hiba")
         except ValueError:
             hook(*sys.exc_info())
+            hook(ValueError, ValueError("második"), None)
+            assert not shown                # rajzolás közben nem nyílhat ablak, attól a Qt összeomlik
+        app.processEvents()
+        assert len(shown) == 1              # egyszerre csak egy üzenet
+        hook(ValueError, ValueError("harmadik"), None)
+        app.processEvents()
     finally:
         sys.excepthook = old
         import faulthandler
         faulthandler.disable()
     with open(log, encoding="utf-8") as f:
         assert "ValueError: próba hiba" in f.read()
-    assert shown and "a Kapocs fut tovább" in shown[0]
+    assert len(shown) == 2 and "a Kapocs fut tovább" in shown[0] and "ValueError: próba hiba" in shown[0]
+
+
+def test_rajzolas_kozbeni_hibatol_nem_all_le(app, tmp, monkeypatch):
+    """2026-12-28: a lapváltó effekt rajzolási hibája a rajzolás közben nyíló üzenettől bezárta a Kapcsot."""
+    import faulthandler
+    import sys
+    from PyQt6.QtWidgets import QWidget
+    from kapocs import main as km
+    painting, shown = [], []
+
+    class Hibas(QWidget):
+        def paintEvent(self, event):
+            painting.append(1)
+            try:
+                raise AttributeError("yoffset")
+            finally:
+                painting.append(0)
+
+    def exec_(self):
+        shown.append(painting[-1])
+        return 0
+    monkeypatch.setattr(km.QMessageBox, "exec", exec_)
+    old = sys.excepthook
+    widget = Hibas()
+    try:
+        km.install_error_handlers(os.path.join(tmp, "hibanaplo.txt"))
+        widget.resize(60, 40)
+        widget.grab()
+        assert painting and not shown
+        app.processEvents()
+        assert shown == [0]
+    finally:
+        sys.excepthook = old
+        widget.deleteLater()
+        faulthandler.disable()
 
 
 def test_leallt_rclone_csatolas_nem_jelenik_meg(app, monkeypatch):
