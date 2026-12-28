@@ -61,7 +61,7 @@ class Glass(Scene):
 
 
 class Prism(Glass):
-    """A régi lap színeire bomlik, a sugarak szétnyílnak, majd az új lapba fókuszálódnak."""
+    """A régi lap színeire bomlik, átdereng rajta az új lap három színe, majd azok éles képpé állnak össze."""
     seconds = 1.4
 
     def _take(self):
@@ -126,19 +126,7 @@ class Prism(Glass):
         burst = min(out, back) * math.sin(math.pi * min(1.0, k)) ** .5
         if burst > .01:
             tones = hues(self.light)
-            start = QPointF(0 if way > 0 else w, h / 2)
-            wide = math.degrees(math.atan2(h * .62 * burst, w))      # ennyi fokra nyílik szét a legyező a két oldalán
-            g = QConicalGradient(start, (0 if way > 0 else 180) - wide)
-            g.setColorAt(0, faded(tones[-1], 0))
-            for n, tone in enumerate(tones):
-                g.setColorAt((n + 1) / (len(tones) + 1) * 2 * wide / 360, faded(tone, 112 * burst))
-            g.setColorAt(2 * wide / 360, faded(tones[-1], 0))
-            g.setColorAt(1, faded(tones[-1], 0))
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(g)
             p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)      # fehér lapon is színes maradjon, ne égjen ki
-            end = w if way > 0 else 0
-            p.drawPolygon(QPolygonF([start, QPointF(end, h * (.5 - .62 * burst)), QPointF(end, h * (.5 + .62 * burst))]))
             p.setBrush(Qt.BrushStyle.NoBrush)
             outline = self.shape()
             for n, tone in enumerate(tones):                 # az üveg széle is színekre válik szét

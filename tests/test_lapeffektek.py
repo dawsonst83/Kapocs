@@ -169,6 +169,35 @@ def test_a_prizma_szinei_fedesben_az_eredetit_adjak(win):  # noqa: F811
     assert len(slide._ghosts(pix)) == 3
 
 
+def test_a_prizmas_kozepen_atfedes_van_sugar_nelkul(win):  # noqa: F811
+    from PyQt6.QtGui import QColor, QImage, QPainter, QPixmap
+    win.settings.setValue("glass/slide_style", "prism")
+    win.downloads_btn.click()
+    slide = win.stack.slide
+    slide.timer.stop()
+
+    def middle(old, new):
+        """Az effekt közepe a megadott két lapképpel: milyen fényes a régi, az új és az üres része."""
+        for name, color, left in (("old", old, .2), ("new", new, .6)):
+            pix = QPixmap(slide.size())
+            pix.fill(QColor(0, 0, 0, 0))
+            if color:
+                p = QPainter(pix)
+                p.fillRect(round(slide.width() * left), round(slide.height() * .4), round(slide.width() * .2), round(slide.height() * .2), QColor(color))
+                p.end()
+            setattr(slide, name, pix)
+        slide.split, slide.t = {}, slide.seconds * .5
+        image = QImage(slide.size(), QImage.Format.Format_RGB32)
+        image.fill(0)                                            # fekete alapon csak a fény látszik
+        p = QPainter(image)
+        slide.paint(p)
+        p.end()
+        return [image.pixelColor(round(slide.width() * x), round(slide.height() * .5)).lightness() for x in (.3, .7, .9)]
+    assert middle(None, None) == [0, 0, 0]                       # nincs sugár: üres lapok között nem rajzol semmit középre
+    old, new, empty = middle("white", "white")
+    assert old > 60 and new > 60 and empty == 0                                 # egyszerre látszik a régi és az új lap
+
+
 def test_kiprobalas_kattintasra_vege(win, form):  # noqa: F811
     from PyQt6.QtCore import QPoint, Qt
     from PyQt6.QtTest import QTest
