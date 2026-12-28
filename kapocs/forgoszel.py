@@ -125,6 +125,42 @@ def pour(bins, grains, src, dst, road, t, fill, drain, offset):
         bins[i % tones + (tones if depth > 0 else 0)].append(QPointF(px, py))
 
 
+def silk(p, road, t, fill, drain, palette):
+    """Két áttetsző szálköteg, a néző felé forduló szakaszok erősebb fényt kapnak."""
+    p.save()
+    p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
+    sin,cos,pi=math.sin, math.cos, math.pi
+    for i in range(40):
+        f=(i%20+.5)/20-.5
+        phase=f*1.24+(3.32 if i>=20 else 0)
+        off=.045*(1+sin(i*4.375))
+        a=max(.008,drain+off*.65)
+        b=min(.992,fill-off*.65)
+        if b<=a:continue
+        line=QPolygonF()
+        n=max(3,round(138*(b-a)))
+        col=QColor(palette[int(i*len(palette)/40)]).lighter(127)
+        for j in range(n+1):
+            z=a+(b-a)*j/n
+            c,s=cos(pi*z),sin(pi*z)
+            turn=15.4*z-3.85*t+.54*sin(8*z-2*t)+phase+.28*sin(9*z-2.7*t+phase*2)
+            r=road.radius*(.88+.20*f+.085*cos(i*4.3)+.09*sin(11*z-2*t+phase))
+            cross=r*cos(turn)
+            along=.24*r*sin(turn)
+            u=-(road.span+cross)*c+along*s
+            v=(road.deep+cross)*s+along*c
+            point=QPointF(road.x+road.ex*u+road.nx*v,road.y+road.ey*u+road.ny*v)
+            line.append(point)
+            if j and (j%4==0 or j==n):
+                depth=.5+.5*sin(turn-.18)
+                alpha=(.19+.81*depth)*min(1.,(b-a)*9)*min(1.,z*14,(1-z)*14)
+                col.setAlpha(round((47+13*sin(i*1.77))*alpha))
+                p.setPen(QPen(col,.75+.68*depth,cap=Qt.PenCapStyle.FlatCap,join=Qt.PenJoinStyle.RoundJoin))
+                p.drawPolyline(line)
+                line=QPolygonF([point])
+    p.restore()
+
+
 def shine(p, bins, palette, power=1.):
     """A sűrűbb örvénykarokban a szemcsék fénye összeadódik."""
     p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
@@ -255,8 +291,9 @@ class Forgoszel(porszallas.Folyam):
         palette = self.shades or DUNE
         bins = [QPolygonF() for _ in range(2 * len(palette))]
         road = self._road()
+        silk(p, road, self.t, fill, drain, palette)
         pour(bins, self.particles, self.src, self.dst, road, self.t, fill, drain, max(0., self.t - self.ended - 1.35) / 2.35)
-        shine(p, bins, palette)
+        shine(p, bins, palette, .25)
         p.end()
 
 
@@ -460,8 +497,9 @@ class Csomagolo(Forgoszel):
             # rövid úton kevesebb szem is elég, különben a szalag fehér csíkká áll össze
             share = min(1., 3.4 * (2 * road.span + road.deep) / max(1, len(spots.grains)))
             grains = spots.grains if share == 1. else [g for i, g in enumerate(spots.grains) if i * .618034 % 1. < share]
+            silk(p, road, self.t + .37 * n, fill, drain, palette)
             pour(bins, grains, src, front, road, self.t + .37 * n, fill, drain, offset + .21 * n)
-        shine(p, bins, palette)
+        shine(p, bins, palette, .25)
         p.end()
 
 
