@@ -1,7 +1,7 @@
 """Effekt a Meghajtók böngészésekor: mappa, meghajtó és a Meghajtók lap között.
 
 Az effektek ugyanazok, mint a bal oldali lapoknál (oldalvaltas.py), de egy fájlpanelen belül futnak és gyorsabbak.
-Saját effektje és színe van; alapból ki van kapcsolva."""
+Saját effektje és színe van, és ki is kapcsolható."""
 
 import os
 
@@ -17,13 +17,14 @@ from .prizma_inditas import snapshot
 
 STYLE_KEY, COLOR_KEY = "glass/slide_files", "glass/slide_files_color"
 PACE = 1.8                                                   # böngészés közben ennyiszer gyorsabb, mint a lapoknál
-CHOICES = (("", "Nincs (alap)"), *((key, title) for key, title in STYLES if key != "slide"))
+NONE = "none"
+CHOICES = ((NONE, "Nincs"), *((key, title) for key, title in STYLES if key != "slide"))
 
 
 def files_style(settings) -> str:
-    """A választott effekt; üres, ha nincs."""
+    """A választott effekt, vagy NONE. Alapból ugyanaz, mint a bal oldali lapoknál."""
     style = str(settings.value(STYLE_KEY, "") or "")
-    return style if style in dict(CHOICES) else ""
+    return style if style in dict(CHOICES) else STYLES[0][0]
 
 
 def files_light(settings) -> Light:
@@ -41,7 +42,8 @@ class PaneEffect:
         settings = self.ctrl.settings
         if settings.value("glass/reduced", False, type=bool) or felulet.quiet_motion():
             return ""
-        return files_style(settings)
+        style = files_style(settings)
+        return "" if style == NONE else style
 
     # --- amit az effekt kérdez
     @property
@@ -79,6 +81,13 @@ class PaneEffect:
         if picker is not None:
             picker.clearMask()
         self.clip_files()
+
+    def effect_hit(self, event) -> bool:
+        """A még nem látszó fájlokat érte-e. Ami fölöttük lebeg (előnézet, Kuka, mappafa), az maga intézi a kattintását,
+        és onnan továbbjuthat ide is: azt nem szabad még egyszer elküldeni."""
+        page, spot = self.main, self.mapTo(self.main, event.position().toPoint())
+        under = page.childAt(spot)
+        return self.effect_area().contains(event.position().toPoint()) and (under is None or under.isAncestorOf(self.frame))
 
     def effect_input(self, event):
         """Futás közben kattintott vagy görgetett: az effekt már véget ért, a mozdulat a fájloké."""

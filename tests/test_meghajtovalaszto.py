@@ -61,6 +61,7 @@ def test_minden_meghajto_latszik(page, places, monkeypatch):  # noqa: F811
 
 def test_teljesen_attetszo(page, places, monkeypatch):  # noqa: F811
     """A lap üres részén pontosan az látszik, ami mögötte van: se festék, se átsejlő fájl."""
+    monkeypatch.setattr(type(page), "effect_style", lambda _self: "")           # a váltás effektje nélkül, rögtön a végállapot
     def render():
         image = QImage(page.size(), QImage.Format.Format_RGB32)
         image.fill(QColor("#205a6e"))

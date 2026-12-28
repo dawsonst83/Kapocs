@@ -402,7 +402,7 @@ class SettingsDialog(QDialog):
         def sync_files(*_):
             style = self.files_style.currentData()
             for one in (self.files_color, self.files_try):
-                one.setEnabled(bool(style))
+                one.setEnabled(style != mappavaltas.NONE)
             first_shade(self.files_color, style)
         self.files_style.currentIndexChanged.connect(sync_files)
         sync_files()

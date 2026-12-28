@@ -239,8 +239,9 @@ def test_uveg_emlekezet_visszalepeskor(lab):
     assert changed(ring, page.icons.viewport().grab().toImage(), lab.cell("Projekt"))
 
 
-def test_belemerules(lab):
+def test_belemerules(lab, monkeypatch):
     page, fx = lab.page, lab.page.fx
+    monkeypatch.setattr(type(page), "effect_style", lambda _self: "")          # a mappaváltás effektje mellett nem fut
     lab("fDive")
     page._open_path(lab.path("Projekt"))
     assert page.current() == lab.path("Projekt") and len(fx.dives) == 1 and fx.isVisible()

@@ -27,9 +27,10 @@ HOLD = 0.6                       # kipróbáláskor ennyi ideig áll a mintalap,
 LARGE, COARSE = 3_000_000, .6    # ennyi képponttól rajzol a nehezebb effekt mozgás közben 60%-os felbontásban
 THUMB = 480                      # a többi lap kis képe legfeljebb ilyen széles (képpont)
 STYLE_KEY, COLOR_KEY, WEB_KEY = "glass/slide_style", "glass/slide_color", "glass/slide_web"
-STYLES = (("sweep", "Ferde fény hozza be az új lapot"), ("flip", "Üveglap-átfordítás"), ("carousel", "Üveglap-karusszel"),
+STYLES = (("prism", "Színszóródás"),                         # az első az alapértelmezett
+          ("sweep", "Ferde fény hozza be az új lapot"), ("flip", "Üveglap-átfordítás"), ("carousel", "Üveglap-karusszel"),
           ("overview", "Áttekintő nézet"), ("edge", "Fényél húzza elő az új lapot"), ("depth", "Mélység: a régi hátralép, az új előrejön"),
-          ("prism", "Színszóródás"), ("mirror", "Tükörfényes átváltozás"), ("radial", "Körkörös prizmasöprés"),
+          ("mirror", "Tükörfényes átváltozás"), ("radial", "Körkörös prizmasöprés"),
           ("polar", "Polarizált üveg-interferencia"), ("focus", "Elmosódik, majd az új lap élesedik ki"),
           ("colorfocus", "Színes elmosódás"), ("streaks", "Fénycsíkok"),
           ("slide", "Alulról csúszik be, utána fénysáv"))
@@ -207,10 +208,13 @@ class Slide(QWidget):
         # a még nem látszó részre kattintva azonnal kész a lap, a kattintás nem vész a semmibe
         if watched is self.stack:
             through = getattr(self.stack, "effect_input", None)
-            if event.type() == QEvent.Type.MouseButtonPress or through is not None and event.type() == QEvent.Type.Wheel:
-                self.stop()
-                if through is not None:                      # fájlok között a kattintás rögtön érvényes is
+            if through is not None:                          # fájlok között a kattintás rögtön érvényes is
+                if event.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.Wheel) and self.stack.effect_hit(event):
+                    self.stop()
                     through(event)
+                    return True
+            elif event.type() == QEvent.Type.MouseButtonPress:
+                self.stop()
                 return True
         return False
 

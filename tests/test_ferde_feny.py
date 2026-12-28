@@ -23,7 +23,12 @@ def win(shared_ctrl, app):
     win.select(start)
 
 
-def test_a_feny_mogott_az_uj_lap_latszik(win):
+@pytest.fixture
+def sweep(win):
+    win.settings.setValue("glass/slide_style", "sweep")
+
+
+def test_a_feny_mogott_az_uj_lap_latszik(win, sweep):
     from PyQt6.QtCore import QPoint
 
     from kapocs.oldalvaltas import SLANT, SWEEP_SECONDS, Sweep
@@ -50,8 +55,8 @@ def test_a_feny_mogott_az_uj_lap_latszik(win):
     assert win.stack.slide is None and page.mask().isEmpty()
 
 
-def test_gyors_valtas_es_kikapcsolas_utan_nem_marad_takaras(win):
-    from kapocs.oldalvaltas import Slide, Sweep
+def test_gyors_valtas_es_kikapcsolas_utan_nem_marad_takaras(win, sweep):
+    from kapocs.oldalvaltas import EFFECTS, Slide, Sweep
     win.downloads_btn.click()
     win.stack.slide.frame(.4)
     win.clean_btn.click()
@@ -66,13 +71,13 @@ def test_gyors_valtas_es_kikapcsolas_utan_nem_marad_takaras(win):
     win.stack.slide.stop()
     win.settings.setValue("glass/slide_style", "ismeretlen")
     win.clean_btn.click()
-    assert type(win.stack.slide) is Sweep
+    assert type(win.stack.slide) is EFFECTS["prism"]      # ismeretlen helyett az alapértelmezett
     win.settings.setValue("glass/slide_pages", False)
     win.home_btn.click()
     assert win.stack.slide is None and win.clean_page.mask().isEmpty()
 
 
-def test_a_meg_nem_latszo_reszre_kattintva_rogton_kesz(win, app):
+def test_a_meg_nem_latszo_reszre_kattintva_rogton_kesz(win, sweep, app):
     from PyQt6.QtCore import QPoint, Qt
     from PyQt6.QtTest import QTest
     win.downloads_btn.click()
@@ -104,16 +109,18 @@ def test_az_animaciok_sebessege_a_fenyre_is_hat(win, monkeypatch):
 def test_beallitas_valaszto(win, shared_ctrl):
     from PyQt6.QtCore import QSettings
 
+    from kapocs.mappavaltas import files_style
     from kapocs.oldalvaltas import STYLES, slide_style
     st = QSettings("kapocs-teszt", "lapvaltas")
     st.clear()
-    assert slide_style(st) == "sweep"
+    assert slide_style(st) == "prism" and files_style(st) == "prism"      # alapból mindkettő a Színszóródás
     from kapocs.beallitasok import SettingsDialog
     dialog = SettingsDialog(shared_ctrl)
     try:
         box = dialog.slide_style
         assert [box.itemData(i) for i in range(box.count())] == [key for key, _ in STYLES]
-        assert box.currentData() == "sweep" and box.isEnabled()
+        assert box.currentData() == "prism" and box.isEnabled()
+        assert dialog.slide_color.itemText(0) == "Szivárványos (alap)"
         dialog.slide_pages.setChecked(False)
         assert not box.isEnabled()
     finally:

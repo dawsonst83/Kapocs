@@ -5,7 +5,7 @@ import pytest
 
 from test_ferde_feny import win  # noqa: F401  – ugyanaz a főablak, visszaállított beállításokkal
 
-STYLES = ("sweep", "flip", "carousel", "overview", "edge", "depth", "prism", "mirror", "radial", "polar", "focus", "colorfocus", "streaks")
+STYLES = ("prism", "sweep", "flip", "carousel", "overview", "edge", "depth", "mirror", "radial", "polar", "focus", "colorfocus", "streaks")
 
 
 @pytest.fixture
@@ -67,16 +67,17 @@ def test_mappavaltaskor_a_valasztott_effekt_fut_a_fajlok_helyen(win, files, styl
 
 
 def test_kikapcsolva_es_csokkentett_mozgasnal_nem_fut(win, files):  # noqa: F811
-    from kapocs.mappavaltas import STYLE_KEY, files_style
-    for key, value in ((STYLE_KEY, ""), (STYLE_KEY, "ismeretlen"), (STYLE_KEY, "slide")):
-        win.settings.setValue(key, value)
-        assert files_style(win.settings) == ""
-        files.go(files.one.path + "/egy")
-        assert rest(files)
-        files.back()
-        assert rest(files)
+    from kapocs.mappavaltas import NONE, STYLE_KEY, files_style
+    win.settings.setValue(STYLE_KEY, NONE)
+    files.go(files.one.path + "/egy")
+    assert rest(files)
+    files.back()
+    assert rest(files)
+    for value in ("", "ismeretlen", "slide"):
+        win.settings.setValue(STYLE_KEY, value)
+        assert files_style(win.settings) == "prism"
     win.settings.remove(STYLE_KEY)
-    assert files_style(win.settings) == ""                   # alapból nincs
+    assert files_style(win.settings) == files.effect_style() == "prism"      # alapból ugyanaz, mint a lapoknál
     win.settings.setValue(STYLE_KEY, "focus")
     win.settings.setValue("glass/reduced", True)
     files.go(files.one.path + "/egy")
@@ -172,6 +173,31 @@ def test_kozben_kattintva_rogton_a_fajloke_a_kattintas(win, files, app):  # noqa
     assert rest(files) and got == [QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease]
 
 
+def test_a_fajlok_folott_lebego_ablakra_kattintva_egyszer_kattint(files):
+    """Az előnézetre kattintva a mozdulat a FilesPage-hez is továbbjut: nem szabad még egyszer elküldeni."""
+    from PyQt6.QtCore import QPoint, Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QWidget
+    got = []
+
+    class Floating(QWidget):
+        def mousePressEvent(self, event):
+            got.append(event.button())
+            event.ignore()
+    area = files.effect_area()
+    files.go(files.one.path + "/egy")
+    files.slide.timer.stop()
+    top = Floating(files)
+    top.setGeometry(area.center().x() - 40, area.center().y() - 40, 80, 80)
+    top.show()
+    try:
+        QTest.mouseClick(top, Qt.MouseButton.LeftButton, pos=QPoint(40, 40))
+        assert got == [Qt.MouseButton.LeftButton] and files.slide is not None    # az effekt közben nyugodtan fut tovább
+    finally:
+        top.setParent(None)
+        top.deleteLater()
+
+
 def test_a_lassan_betoltodo_mappat_ujra_lefenykepezi(files):
     files.go(files.one.path + "/egy")
     slide = files.slide
@@ -194,7 +220,7 @@ def test_a_beallitasokban_egy_effekt_es_egy_szin_valaszthato(win, files):  # noq
     win.gear_btn.click()
     form = win.settings_form
     try:
-        assert [form.files_style.itemData(n) for n in range(form.files_style.count())] == [key for key, _title in CHOICES] == ["", *STYLES]
+        assert [form.files_style.itemData(n) for n in range(form.files_style.count())] == [key for key, _title in CHOICES] == ["none", *STYLES]
         assert form.files_style.currentData() == "focus"
         form.files_style.setCurrentIndex(0)
         assert not form.files_color.isEnabled() and not form.files_try.isEnabled()
