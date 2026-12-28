@@ -29,7 +29,7 @@ THUMB = 480                      # a többi lap kis képe legfeljebb ilyen szél
 STYLE_KEY, COLOR_KEY, WEB_KEY = "glass/slide_style", "glass/slide_color", "glass/slide_web"
 STYLES = (("sweep", "Ferde fény hozza be az új lapot"), ("flip", "Üveglap-átfordítás"), ("carousel", "Üveglap-karusszel"),
           ("overview", "Áttekintő nézet"), ("edge", "Fényél húzza elő az új lapot"), ("depth", "Mélység: a régi hátralép, az új előrejön"),
-          ("prism", "Prizmás színszóródás"), ("mirror", "Tükörfényes átváltozás"), ("radial", "Körkörös prizmasöprés"),
+          ("prism", "Színszóródás"), ("mirror", "Tükörfényes átváltozás"), ("radial", "Körkörös prizmasöprés"),
           ("polar", "Polarizált üveg-interferencia"), ("focus", "Elmosódik, majd az új lap élesedik ki"),
           ("colorfocus", "Színes elmosódás"), ("streaks", "Fénycsíkok"),
           ("slide", "Alulról csúszik be, utána fénysáv"))
@@ -96,13 +96,14 @@ class Pane:
 
 
 class Way:
-    """Honnan hová megy a váltás. forward: a bal sávon lefelé. sample: kipróbáláskor az új lap képe, after: ami utána jön."""
+    """Honnan hová megy a váltás. forward: a bal sávon lefelé. sample: kipróbáláskor az új lap képe, after: ami utána jön.
+    pace: ennyiszer gyorsabb a szokásosnál."""
 
-    def __init__(self, light=None, forward=True, panes=None, start=0, end=1, sample=None, after=None):
+    def __init__(self, light=None, forward=True, panes=None, start=0, end=1, sample=None, after=None, pace=1.0):
         self.light = light or Light()
         self.forward = forward
         self.panes, self.start, self.end = panes or [Pane(), Pane()], start, end
-        self.sample, self.after = sample, after
+        self.sample, self.after, self.pace = sample, after, pace
 
 
 class Slide(QWidget):
@@ -110,7 +111,7 @@ class Slide(QWidget):
 
     def __init__(self, stack, previous, way=None):
         super().__init__(stack)
-        self.stack = stack                                   # az oldalak helye, vagy a webkártyák panelje
+        self.stack = stack                                   # az oldalak helye, a webkártyák panelje vagy egy fájlpanel (mappavaltas.py)
         self.page = self._current()
         self.previous = previous
         self.way = way or Way()
@@ -146,17 +147,24 @@ class Slide(QWidget):
 
     def away(self):
         """Az élő lap láthatatlanul vár a helyén, csak a képe mozog. Elvinni nem szabad: a weboldal a helye szerint kapja a hátterét."""
-        self.page.setMask(NOWHERE)
+        self.mask(NOWHERE)
+
+    def mask(self, region):
+        """Az élő lapból csak ez a rész látszik."""
+        self.page.setMask(region)
+        if hasattr(self.stack, "effect_parts"):              # a fájlpanel fölött álló Meghajtók lap
+            for one in self.stack.effect_parts():
+                one.setMask(region.translated(self.page.mapToGlobal(QPoint()) - one.mapToGlobal(QPoint())))
 
     def tick(self):
         if self._current() is not self.page or not self.stack.isVisible():
             self.stop()
             return
-        self.frame(self.elapsed.elapsed() * felulet.speed() / 1000)
+        self.frame(self.elapsed.elapsed() * felulet.speed() * self.way.pace / 1000)
 
     def frame(self, t):
         if t >= self.seconds:
-            if self.sample is not None and t < self.seconds + HOLD:
+            if self.sample is not None and t < self.seconds + HOLD * self.way.pace:
                 if not self.resting:
                     self.resting = True
                     self.update()
@@ -184,7 +192,9 @@ class Slide(QWidget):
         self.stack.removeEventFilter(self)
         if not sip.isdeleted(self.page):
             self.page.clearMask()
-            if self._current() is self.page:
+            if hasattr(self.stack, "effect_done"):           # a fájlpanel az elrendezésében marad, nem kell a helyére tenni
+                self.stack.effect_done()
+            elif self._current() is self.page:
                 self.page.move(self._area().topLeft())
             else:
                 self.page.move(0, 0)
@@ -195,9 +205,13 @@ class Slide(QWidget):
 
     def eventFilter(self, watched, event):
         # a még nem látszó részre kattintva azonnal kész a lap, a kattintás nem vész a semmibe
-        if event.type() == QEvent.Type.MouseButtonPress and watched is self.stack:
-            self.stop()
-            return True
+        if watched is self.stack:
+            through = getattr(self.stack, "effect_input", None)
+            if event.type() == QEvent.Type.MouseButtonPress or through is not None and event.type() == QEvent.Type.Wheel:
+                self.stop()
+                if through is not None:                      # fájlok között a kattintás rögtön érvényes is
+                    through(event)
+                return True
         return False
 
     def paintEvent(self, event):
@@ -255,7 +269,7 @@ class Sweep(Slide):
         lean = self.height() * SLANT
         self.front = self.curve.valueForProgress(self.t / self.seconds) * (self.width() + lean)
         if self.front >= 1 and self.sample is None:
-            self.page.setMask(self._band(-1, self.front))
+            self.mask(self._band(-1, self.front))
         if resized:
             self.update()
             return
@@ -319,7 +333,7 @@ class Edge(Slide):
         before, h = self.front, self.height()
         self.front = h * smooth(self.t / self.seconds)
         if self.front >= 1 and self.sample is None:
-            self.page.setMask(QRegion(self._new()))
+            self.mask(QRegion(self._new()))
         if resized:
             self.update()
             return
@@ -368,7 +382,9 @@ class Scene(Slide):
 
     def _shoot(self):
         """Az új lap képe. blank: a weboldal még nem rajzolódott ki, addig a karusszelben a neve látszik."""
-        self.new = self._fit(self.sample if self.sample is not None else snapshot(self.page, HIDDEN))
+        picture = getattr(self.stack, "effect_picture", None)
+        self.state = self.stack.effect_state() if picture is not None else None
+        self.new = self._fit(self.sample if self.sample is not None else picture() if picture is not None else snapshot(self.page, HIDDEN))
         self.taken, self.shots = self.t, self.shots + 1
         small = self.new.scaled(16, 16).toImage() if self.web else None
         self.blank = small is not None and sum(small.pixelColor(x, y).alpha() > 200 for x in range(2, 16) for y in range(4, 16)) < 20
@@ -389,8 +405,11 @@ class Scene(Slide):
     def step(self, resized):
         if resized:
             self._take()
-        elif self.sample is None and self.shots < (6 if self.web else 2) and self.t - self.taken >= self.FRESH:
-            self._shoot()
+        elif self.sample is None and self.shots < (6 if self.web else getattr(self.stack, "effect_shots", 2)) and self.t - self.taken >= self.FRESH:
+            if self.state is None or self.state != self.stack.effect_state():
+                self._shoot()
+            else:
+                self.taken = self.t
         self.update()
 
     def draw(self, p):
@@ -704,6 +723,9 @@ def select_side(win, index):
     win.select(win.first_send_index() if index == win.remote_index else index)
     if outgoing is None or win.ctrl.locked:
         return
+    files = getattr(win, "files_page", None)
+    if stack.currentWidget() is old is files and files.pane().slide is not None:
+        return                                               # a meghajtók között a saját effektjük fut (mappavaltas.py)
     if stack.currentWidget() is not old or previous_view != _drive_view(win):
         style = slide_style(win.settings)
         way = _way(win, style, start, _spot(win), slide_light(win.settings))
@@ -773,7 +795,7 @@ def sample_page(widget, size):
     return pix
 
 
-def try_effect(win, style, shades):
+def try_effect(win, style, shades, pace=1.0):
     """A Beállítások Kipróbálás gombja: a választott effekttel egy mintalapra vált, majd vissza. Semmit nem ment, és nem lapoz el."""
     stack = win.stack
     if getattr(stack, "slide", None):
@@ -786,9 +808,9 @@ def try_effect(win, style, shades):
 
     def back():
         if stack.currentWidget() is win.settings_page and stack.isVisible():
-            stack.slide = effect(stack, minta, _way(win, style, home, win.settings_index, light))
+            stack.slide = effect(stack, minta, _way(win, style, home, win.settings_index, light, pace=pace))
 
-    stack.slide = effect(stack, here, _way(win, style, win.settings_index, home, light, sample=minta, after=back))
+    stack.slide = effect(stack, here, _way(win, style, win.settings_index, home, light, sample=minta, after=back, pace=pace))
     return True
 
 

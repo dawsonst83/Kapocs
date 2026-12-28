@@ -1,4 +1,4 @@
-"""Fénytörésre épülő lapváltási effektek: prizmás színszóródás, tükörfényes átváltozás, körkörös prizmasöprés, polarizált üveg,
+"""Fénytörésre épülő lapváltási effektek: színszóródás, tükörfényes átváltozás, körkörös prizmasöprés, polarizált üveg,
 élességváltás, színes elmosódás, fénycsíkok.
 
 A közös alapjuk az oldalvaltas.py; ez a modul a végén oda jegyzi be magát (EFFECTS)."""

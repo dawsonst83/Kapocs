@@ -193,17 +193,19 @@ def test_elveszett_videokartya_utan_a_rajzolt_folytatja(app):
 def test_beallitasok(app):
     st = QSettings("kapocs-teszt", "homok")
     st.clear()
-    assert homokfuvas.options(st) == ("little", 60) and len(EFFECTS) == 9 and EFFECTS[6] == "Homokfúvás"
+    assert homokfuvas.options(st) == ("little", 60) and EFFECTS[6] == SAND == "Homokfúvás"
     st.setValue("glass/sand_seconds", "x")
     st.setValue("glass/sand_grain", "x")
     assert homokfuvas.options(st) == ("little", 60)
     panel = EffectPanel(st)
     panel.show()
+    assert len(panel.effects.buttons()) == len(EFFECTS) == len(set(EFFECTS))                 # minden effektnek saját gombja van
     assert panel.sand_row.isHidden() and not panel.speeds.button(0).isHidden()
     panel.effects.button(6).click()
     assert not panel.sand_row.isHidden() and panel.speeds.button(0).isHidden()
     assert panel.slider.maximum() == 60000 + SHINE and panel.timer.isActive() and panel.timer.interval() == 10
-    for i, seconds in enumerate((5, 10, 15, 30, 60, 120)):
+    assert homokfuvas.SECONDS == (5, 10, 15, 30, 60, 90, 120) and len(panel.lengths.buttons()) == 7
+    for i, seconds in enumerate(homokfuvas.SECONDS):
         panel.lengths.button(i).click()
         assert panel.slider.maximum() == 1000 * seconds + SHINE == duration(SAND, seconds)
     assert not panel.preview.veils and not panel.veils.isChecked()

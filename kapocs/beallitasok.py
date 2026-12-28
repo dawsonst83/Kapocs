@@ -371,15 +371,48 @@ class SettingsDialog(QDialog):
         self.slide_web.setChecked(ctrl.settings.value(WEB_KEY, True, type=bool))
         row.addWidget(self.slide_web)
         look.addLayout(row)
+        from . import mappavaltas
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Meghajtók és mappák effektje:"))
+        self.files_style = QComboBox()
+        for key, title in mappavaltas.CHOICES:
+            self.files_style.addItem(title, key)
+        self.files_style.setCurrentIndex(self.files_style.findData(mappavaltas.files_style(ctrl.settings)))
+        self.files_style.setAccessibleName("Meghajtók és mappák effektje")
+        self.files_style.setToolTip("Mappa megnyitásakor, visszalépéskor és meghajtóváltáskor látszik, a lapváltásnál gyorsabban")
+        row.addWidget(self.files_style)
+        self.files_try = QPushButton("Kipróbálás")
+        self.files_try.setToolTip("Mentés előtt is megmutatja: egy mintalapra vált, majd vissza a Beállításokra")
+        self.files_try.clicked.connect(self._try_files)
+        row.addWidget(self.files_try)
+        row.addStretch(1)
+        look.addLayout(row)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Meghajtók és mappák effektjének színe:"))
+        self.files_color = self._color_box(row, "Meghajtók és mappák effektjének színe", mappavaltas.COLOR_KEY, colors(), "#7fe6ff", "#7fe6ff")
+        self.files_color.setToolTip("A Kipróbálás gomb mentés előtt is ezzel a színnel mutatja")
+        row.addStretch(1)
+        look.addLayout(row)
+
+        def first_shade(box, style):
+            spectral = style in SPECTRAL                     # a színekre bontó effektek alapból a teljes színképet mutatják
+            box.setItemText(0, tr("Szivárványos (alap)") if spectral else tr("Jégkék (alap)"))
+            box.setItemIcon(0, self._shades_icon([tone.name() for tone in SPECTRUM] if spectral else ["#7fe6ff"]))
+
+        def sync_files(*_):
+            style = self.files_style.currentData()
+            for one in (self.files_color, self.files_try):
+                one.setEnabled(bool(style))
+            first_shade(self.files_color, style)
+        self.files_style.currentIndexChanged.connect(sync_files)
+        sync_files()
 
         def sync_slide(*_):
             on = self.slide_pages.isChecked()
             for one in (self.slide_style, self.slide_color, self.slide_try):
                 one.setEnabled(on)
             self.slide_web.setEnabled(on and self.slide_style.currentData() != "slide")
-            spectral = self.slide_style.currentData() in SPECTRAL            # a prizmás effektek alapból a teljes színképet mutatják
-            self.slide_color.setItemText(0, tr("Szivárványos (alap)") if spectral else tr("Jégkék (alap)"))
-            self.slide_color.setItemIcon(0, self._shades_icon([tone.name() for tone in SPECTRUM] if spectral else ["#7fe6ff"]))
+            first_shade(self.slide_color, self.slide_style.currentData())
         self.slide_pages.toggled.connect(sync_slide)
         self.slide_style.currentIndexChanged.connect(sync_slide)
         sync_slide()
@@ -1675,6 +1708,12 @@ class SettingsDialog(QDialog):
         from .porszallas import tones
         try_effect(self.ctrl.window, self.slide_style.currentData(), tones(self.slide_color.currentData()))
 
+    def _try_files(self):
+        from .mappavaltas import PACE
+        from .oldalvaltas import try_effect
+        from .porszallas import tones
+        try_effect(self.ctrl.window, self.files_style.currentData(), tones(self.files_color.currentData()), PACE)
+
     def _try_dust(self, how):
         from .porszallas import Proba, whirl_of
         window = self.window()
@@ -1924,6 +1963,9 @@ class SettingsDialog(QDialog):
         st.setValue(SLIDE_KEY, self.slide_style.currentData())
         st.setValue(COLOR_KEY, self.slide_color.currentData())
         st.setValue(WEB_KEY, self.slide_web.isChecked())
+        from . import mappavaltas
+        st.setValue(mappavaltas.STYLE_KEY, self.files_style.currentData())
+        st.setValue(mappavaltas.COLOR_KEY, self.files_color.currentData())
         st.setValue("glass/classic_intro", self.classic_intro.isChecked())
         st.setValue("opt/intro", self.intro.isChecked())
         st.setValue("opt/intro_sound", self.intro_sound.isChecked())

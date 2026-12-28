@@ -247,7 +247,9 @@ def test_a_homok_utja_a_beallitasokban(app, shared_ctrl):
             form = shared_ctrl.window.settings_form
             app.processEvents()
             box = form.dust_style
-            assert box.count() == 10 and box.currentData() == ("tube" if style == "wind" else "wind")
+            offered = [box.itemData(i) for i in range(box.count())]
+            assert offered == [key for key, _label in porszallas.STYLES] and len(set(offered)) == len(offered)       # mind választható
+            assert box.currentData() == ("tube" if style == "wind" else "wind")
             form.move_dust.setChecked(False)
             assert not box.isEnabled()
             form.move_dust.setChecked(True)

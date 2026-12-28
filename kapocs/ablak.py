@@ -1223,8 +1223,9 @@ class MainWindow(QMainWindow):
         files = self.files_page
         if files.pane().drive is None:                      # a lista bezárása után is legyen mögötte mappa
             self._open_any(files.pane())
+        here = self.stack.currentIndex() == self.files_index
         self.stack.setCurrentIndex(self.files_index)
-        files.drive_picker.open()
+        files.drive_picker.open(effect=here)
         self._mark_pane_drive()
         self.settings.setValue("last", self.files_index)
 

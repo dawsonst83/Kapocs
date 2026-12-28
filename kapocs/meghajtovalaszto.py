@@ -375,9 +375,13 @@ class DrivePicker(QWidget):
         else:
             self.open()
 
-    def open(self):
+    def open(self, effect=True):
+        """effect: a fájlok helyén a böngészés effektjével jelenjen meg; más oldalról jövet nem kell."""
         if self.isVisible():
             return
+        pane = self.page.pane()
+        if effect:
+            pane.leave_view()
         self.sig = None
         self.style_ink()
         self.refresh()
@@ -388,15 +392,18 @@ class DrivePicker(QWidget):
         self.ask_facts()
         here = next((card for card in self.cards if card.here), self.cards[0] if self.cards else self)
         here.setFocus()
+        pane.arrive_view()
 
     def close_picker(self):
         if self.isVisible():
-            self.dismiss()
             pane = self.page.pane()
+            pane.leave_view()
+            self.dismiss()
             pane.view.setFocus()
             # A fókuszváltás és az eszköztár átrendezése után az aktuális mérettel rajzoljunk.
             pane.clip_files()
             pane.view.viewport().update()
+            pane.arrive_view(forward=True)
 
     def dismiss(self):
         self.hide()
@@ -470,9 +477,12 @@ class DrivePicker(QWidget):
             self.page.pane()._update_status()
 
     def choose(self, drive):
+        pane = self.page.pane()
         if drive.usable:                                     # a még nem csatoltnál a lista marad, amíg elkészül
+            pane.leave_view()
             self.dismiss()
         self.page.ctrl.window.open_any_drive(drive)
+        pane._left = None                                    # ha mégsem nyílt meg, a képe ne maradjon a következő váltásra
 
     def menu(self, pane) -> QMenu:
         """Az útvonalsáv „/” gombjának listája: minden meghajtó, a végén a rendszer gyökérmappája."""

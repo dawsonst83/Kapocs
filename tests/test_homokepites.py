@@ -8,7 +8,7 @@ from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QScrollArea
 
 from kapocs import homokepites, homokfuvas
-from kapocs.prizma import BUILD, EFFECTS, LAYERED, SAND, SHINE, EffectPanel, GlassIntro, duration, sand_maker
+from kapocs.prizma import BUILD, EFFECTS, GUST, LAYERED, SAND, SHINE, EffectPanel, GlassIntro, duration, sand_maker
 from test_homokfuvas import _parts, _seen
 
 SIZE = QSize(600, 400)
@@ -162,9 +162,10 @@ def test_valaszto(app):
     panel.show()
     app.processEvents()
     button = panel.effects.button(8)
-    others = [panel.effects.button(i) for i in range(8)]
-    assert all(button.y() < one.y() for one in others) and button.width() > others[0].width() * 1.8      # legfelül
-    assert len({(one.x(), one.y()) for one in others}) == 8
+    top = panel.effects.button(EFFECTS.index(GUST))
+    others = [panel.effects.button(i) for i in range(len(EFFECTS)) if EFFECTS[i] != GUST]
+    assert all(top.y() < one.y() for one in others) and top.width() > others[0].width() * 1.8            # a kiemelt effekt legfelül
+    assert button in others and len({(one.x(), one.y()) for one in others}) == len(others) == len(EFFECTS) - 1    # nem takarják egymást
     button.click()
     assert not panel.sand_row.isHidden() and panel.veils.isHidden() and panel.speeds.button(0).isHidden()
     panel.lengths.button(1).click()                              # a hossz átállítása nem vált át a Homokfúvásra

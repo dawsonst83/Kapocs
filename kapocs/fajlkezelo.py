@@ -41,6 +41,7 @@ from .fajlutvonal import PathDrawer  # noqa: E402
 from .fajlnaplo import SyncPulse, Traces  # noqa: E402
 from .porszallas import Porhid  # noqa: E402
 from .nyelv import tr  # noqa: E402
+from .mappavaltas import PaneEffect  # noqa: E402
 from .meghajtovalaszto import DrivePicker  # noqa: E402
 from .fajllegyezo import FolderFan, WheelFan  # noqa: E402
 from .fajlnagyito import GlassLens, LensWatch  # noqa: E402
@@ -1483,7 +1484,7 @@ class _Toolbar(QWidget):
         self.fit()
 
 
-class FilesPage(QWidget):
+class FilesPage(PaneEffect, QWidget):
     """Egyszerű fájlkezelő: böngészés, megnyitás, küldés, másolás, átnevezés, kuka.
 
     Két panelnél a második egy másik FilesPage (main=az első): saját mappája, nézete és előzményei
@@ -1683,6 +1684,7 @@ class FilesPage(QWidget):
         self.results.icons.viewport().installEventFilter(self)       # Ctrl + görgő: ikonméret
         self.results.set_icon_size(self.icons.iconSize(), self.icons.gridSize())
         self.thumb_loader.ready.connect(self.results.model.thumb_ready)
+        self.thumb_loader.ready.connect(self.effect_news)
         self.thumb_loader.views = [self.tree, self.icons, self.results.tree, self.results.icons]
         inside.addWidget(self.results, 1)
         for v in (self.results.icons, self.results.tree):
@@ -2206,13 +2208,16 @@ class FilesPage(QWidget):
         p = os.path.normpath(path)
         return root == "/" or p == root or p.startswith(root + os.sep)
 
-    def go(self, path: str, remember=True):
+    def go(self, path: str, remember=True, forward=None):
+        """forward: a mappaváltás effektje beljebb vagy kijjebb menjen; magától a mappákból derül ki."""
         if not path or not os.path.isdir(path):
             self._set_status(f"⚠ Nem található mappa: {path}")
             self.path.setText(self.current())
             self.crumb.set_path(self.current())
             return
         path = os.path.normpath(path)
+        if self.model.rootPath() and (path != os.path.normpath(self.current()) or self.effect_parts()):
+            self.leave_view()
         if remember and self.model.rootPath() and path != self.current():
             self.history.append(self.current())
             self.future.clear()
@@ -2244,6 +2249,7 @@ class FilesPage(QWidget):
                                                                   label=self.drive.label, path=path))
         elif self.drive is not None:
             self.ctrl.settings.setValue(f"files/last/{self.drive.key}", path)
+        self.arrive_view(forward)
 
     def reveal(self, path: str):
         """A mappa betöltése után kijelöli és középre görgeti a fájlt (a letöltések „Mappa” gombjához)."""
@@ -2261,12 +2267,12 @@ class FilesPage(QWidget):
     def back(self):
         if self.history:
             self.future.append(self.current())
-            self.go(self.history.pop(), remember=False)
+            self.go(self.history.pop(), remember=False, forward=False)
 
     def forward(self):
         if self.future:
             self.history.append(self.current())
-            self.go(self.future.pop(), remember=False)
+            self.go(self.future.pop(), remember=False, forward=True)
 
     def up(self):
         cur = self.current()
@@ -2348,7 +2354,8 @@ class FilesPage(QWidget):
         if os.path.exists(path):
             self.traces.opened(path)
         if os.path.isdir(path):
-            self.fx.dive(self, path)
+            if not self.effect_style():                      # különben a választott effekt mutatja a belépést
+                self.fx.dive(self, path)
             self.go(path)
             return
         if not os.path.exists(path):

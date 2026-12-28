@@ -20,11 +20,12 @@ Tizenhárom új lapváltás, új homokos és fényes effektek, és a programok f
 - Szabad asztali módban a Kapocs a főablak és a kinyíló oldalsáv mögé ugyanazt a KDE-háttérképet rajzolja, ha a kép elérhető.
 - Új lapváltás a bal oldalon: a Ferde fény. A fény balról jobbra söpör végig, mögötte már az új lap látszik. A Beállítások → Üveghatás részen, az „Animált lapváltás” alatt visszaállítható a korábbi, alulról becsúszó változat. A sebességét az „Animációk sebessége” csúszka is szabályozza.
 - Öt további lapváltási effekt: az Üveglap-átfordítás, az Üveglap-karusszel, az Áttekintő nézet, a Fényél és a Mélység. A karusszelben és az áttekintőben a már megnyitott lapok a legutóbbi képükkel látszanak, a többi az ikonjával és a nevével.
-- Négy fénytöréses lapváltás: a Prizmás színszóródás, a Tükörfényes átváltozás, a Körkörös prizmasöprés és a Polarizált üveg-interferencia. A prizmások alapból a teljes színképet mutatják, de egyetlen szín is választható hozzájuk.
+- Négy fénytöréses lapváltás: a Színszóródás, a Tükörfényes átváltozás, a Körkörös prizmasöprés és a Polarizált üveg-interferencia. A Tükörfényes kivételével alapból a teljes színképet mutatják, de egyetlen szín is választható hozzájuk.
 - Három lágy lapváltás: „Elmosódik, majd az új lap élesedik ki”, „Színes elmosódás” (a homályosodó lap közben színeire
   bomlik) és „Fénycsíkok” (a lap oldalra elhúzódik, mint egy hosszan exponált fotón, és a csíkokból áll össze az új).
 - A Beállítások → Üveghatás részen a Kipróbálás gomb mentés előtt megmutatja a kiválasztott lapváltást: egy mintalapra vált, majd vissza. A fény színe is választható, egyéni színnel és szivárvánnyal együtt.
 - A jobb oldali webkártyák váltásánál is a választott effekt látszik. Külön kikapcsolható.
+- A Meghajtók böngészéséhez is választható lapváltási effekt: mappa megnyitásakor, visszalépéskor, meghajtóváltáskor és a Meghajtók lap nyitásakor látszik, gyorsabban, mint a lapoknál. Saját effekt- és színválasztója van a Beállítások → Üveghatás részen, alapból ki van kapcsolva.
 - A kinyitott bal sávban a hosszú név is végig olvasható: ha rámutatsz, a gomb jobbra megnyúlik, ahogy a fájlneveknél megszoktad.
 - Javítva: lapváltáskor a Kapocs néha magától bezáródott. Mostantól egy rajzolási hiba sem állítja le a programot, csak üzenet jön róla.
 - Javítva: a Beállítások mentése 7–10 másodpercre megállította a Kapcsot. Ha a kinézet nem változott, a mentés most egy pillanat.
