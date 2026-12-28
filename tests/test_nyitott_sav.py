@@ -19,6 +19,10 @@ def layer(ctrl, app):
     w.select(w.home_index)
     w.show()
     app.processEvents()
+    # A képernyő nélküli Qt egere a sáv fölött áll: egy korábbi, hosszabb próba közben a sáv kinyílhatott.
+    for running in (w.side_open_timer, w.side_close_timer, w.side_anim):
+        running.stop()
+    w._set_side_width(SIDE_NARROW)
     layer = OpenSidebar(w, lambda *a: calls.append(a) or True, SIDE_WIDE)
     layer.early.stop()
     layer.calls = calls
