@@ -3,7 +3,7 @@ import pytest
 
 from test_ferde_feny import win  # noqa: F401  – ugyanaz a főablak, visszaállított beállításokkal
 
-NEW = ("flip", "carousel", "overview", "edge", "depth", "prism", "mirror", "radial", "polar")
+NEW = ("flip", "carousel", "overview", "edge", "depth", "prism", "mirror", "radial", "polar", "focus", "colorfocus", "streaks")
 
 
 def pixels(slide):
@@ -196,6 +196,95 @@ def test_a_prizmas_kozepen_atfedes_van_sugar_nelkul(win):  # noqa: F811
     assert middle(None, None) == [0, 0, 0]                       # nincs sugár: üres lapok között nem rajzol semmit középre
     old, new, empty = middle("white", "white")
     assert old > 60 and new > 60 and empty == 0                                 # egyszerre látszik a régi és az új lap
+
+
+def test_elmosodik_majd_az_uj_lap_elesedik_ki(win):  # noqa: F811
+    from PyQt6.QtGui import QColor, QImage, QPainter, QPixmap
+    win.settings.setValue("glass/slide_style", "focus")
+    win.downloads_btn.click()
+    slide = win.stack.slide
+    slide.timer.stop()
+
+    def stripes(color):
+        """Sűrű függőleges csíkok: élesen erős a szomszédos képpontok különbsége, elmosva eltűnik."""
+        pix = QPixmap(slide.size())
+        pix.fill(QColor("black"))
+        p = QPainter(pix)
+        for x in range(0, slide.width(), 8):
+            p.fillRect(x, 0, 4, slide.height(), QColor(color))
+        p.end()
+        return pix
+    slide.old, slide.new, slide.steps = stripes("#ff0000"), stripes("#0000ff"), {}
+
+    def look(k):
+        slide.t = slide.seconds * k
+        image = QImage(slide.size(), QImage.Format.Format_RGB32)
+        image.fill(0)
+        p = QPainter(image)
+        slide.paint(p)
+        p.end()
+        y, middle = slide.height() // 2, slide.width() // 2
+        row = [image.pixelColor(x, y) for x in range(middle, middle + 64)]
+        return max(c.red() for c in row), max(c.blue() for c in row), max(c.lightness() for c in row) - min(c.lightness() for c in row)
+    red, blue, sharp = look(0)
+    assert red > 240 and blue < 10 and sharp > 110                # a régi, élesen
+    red, blue, sharp = look(.5)
+    assert red > 15 and blue > 15 and sharp < 12                  # középen mindkettő, teljesen elmosva
+    red, blue, sharp = look(1)
+    assert red < 10 and blue > 240 and sharp > 110                # az új, élesen
+    assert look(.25)[1] < 10 and look(.8)[0] < 10                 # homályosodáskor még csak a régi, élesedéskor már csak az új
+
+
+@pytest.mark.parametrize("style", ("colorfocus", "streaks"))
+def test_szines_elmosodas_es_fenycsikok(win, style):  # noqa: F811
+    from PyQt6.QtGui import QColor, QImage, QPainter, QPixmap
+    win.settings.setValue("glass/slide_style", style)
+    win.downloads_btn.click()
+    slide = win.stack.slide
+    slide.timer.stop()
+
+    def page(top):
+        """Egy fehér négyzet a megadott magasságban."""
+        pix = QPixmap(slide.size())
+        pix.fill(QColor(0, 0, 0, 0))
+        p = QPainter(pix)
+        p.fillRect(slide.width() // 2 - 30, top, 60, 60, QColor("white"))
+        p.end()
+        return pix
+    first, second = slide.height() // 4, slide.height() * 3 // 5
+    slide.old, slide.new, slide.steps, slide.split = page(first), page(second), {}, {}
+
+    def look(k, pix=None):
+        slide.t = slide.seconds * k
+        image = QImage(slide.size(), QImage.Format.Format_RGB32)
+        image.fill(QColor("#204060"))
+        p = QPainter(image)
+        if pix is None:
+            slide.paint(p)
+        else:
+            p.drawPixmap(0, 0, pix)
+        p.end()
+        return image
+    row = lambda image, top: [image.pixelColor(x, top + 30) for x in range(20, slide.width() - 20)]  # noqa: E731
+    assert row(look(0), first) == row(look(0, slide.old), first)          # az elején pontosan a régi, a végén pontosan az új lap
+    assert row(look(1), second) == row(look(1, slide.new), second)
+    assert row(look(0), second) == row(look(0, slide.old), second) and row(look(1), first) == row(look(1, slide.new), first)
+    middle, base = look(.5), QColor("#204060")
+    lit = {top: [c for c in row(middle, top) if c.lightness() > base.lightness() + 6] for top in (first, second)}
+    assert len(lit[first]) > 60 and len(lit[second]) > 60                  # középen mindkét lap fénye látszik, szélesebben, mint élesen
+    if style == "colorfocus":
+        early = row(look(.36), first)
+        assert any(c.red() > c.blue() + 40 for c in early) and any(c.blue() > c.red() + 90 for c in early)      # két oldalán más szín
+        slide.new = QPixmap(slide.size())                                  # fehér weboldal: a szélén sem marad színes csík
+        slide.new.fill(QColor("white"))
+        slide.old = slide.new
+        white = look(.5)
+        for x in (24, slide.width() // 2, slide.width() - 24):
+            c = white.pixelColor(x, slide.height() // 2)
+            assert max(c.red(), c.green(), c.blue()) - min(c.red(), c.green(), c.blue()) < 40, (x, c.name())
+    else:
+        assert len(lit[first]) > slide.width() * .2
+        assert abs(middle.pixelColor(slide.width() // 2, first - 20).lightness() - base.lightness()) < 4        # csak oldalra húzódik, felfelé nem
 
 
 def test_kiprobalas_kattintasra_vege(win, form):  # noqa: F811

@@ -30,7 +30,9 @@ STYLE_KEY, COLOR_KEY, WEB_KEY = "glass/slide_style", "glass/slide_color", "glass
 STYLES = (("sweep", "Ferde fény hozza be az új lapot"), ("flip", "Üveglap-átfordítás"), ("carousel", "Üveglap-karusszel"),
           ("overview", "Áttekintő nézet"), ("edge", "Fényél húzza elő az új lapot"), ("depth", "Mélység: a régi hátralép, az új előrejön"),
           ("prism", "Prizmás színszóródás"), ("mirror", "Tükörfényes átváltozás"), ("radial", "Körkörös prizmasöprés"),
-          ("polar", "Polarizált üveg-interferencia"), ("slide", "Alulról csúszik be, utána fénysáv"))
+          ("polar", "Polarizált üveg-interferencia"), ("focus", "Elmosódik, majd az új lap élesedik ki"),
+          ("colorfocus", "Színes elmosódás"), ("streaks", "Fénycsíkok"),
+          ("slide", "Alulról csúszik be, utána fénysáv"))
 WITH_PANES = ("carousel", "overview")                        # ezeknél a többi lap is látszik
 
 

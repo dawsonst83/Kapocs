@@ -212,7 +212,8 @@ class SideOrder:
 
 class SideButton(QToolButton):
     """Bal sávos ikon. Ha `on_drop` meg van adva, fájlt is lehet rá húzni.
-    Saját rajzolás: egér alatt narancs háttér; ha a sáv kicsúszott, az ikon mellett a név."""
+    Saját rajzolás: egér alatt narancs háttér; ha a sáv kicsúszott, az ikon mellett a név.
+    Ha a név nem fér ki, rámutatáskor a gomb jobbra megnyúlik, és a teljes név olvasható (savnev.py)."""
 
     def __init__(self, icon: QIcon, tooltip: str, on_drop=None, parent=None, label=None):
         super().__init__(parent)
@@ -231,19 +232,78 @@ class SideButton(QToolButton):
         self.setToolTip(tooltip)
         self.setAcceptDrops(on_drop is not None)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.whole = None                    # a teljes név rétege, amíg látszik (savnev.SideName)
+        self.whole_timer = QTimer(self, singleShot=True, interval=140)
+        self.whole_timer.timeout.connect(self._show_whole)
 
     def text_label(self) -> str:
         return self.label or side_label(self.toolTip())
 
+    def _name_font(self, bold) -> QFont:
+        f = QFont(self.font())
+        ps = f.pointSizeF()
+        if ps > 0:
+            f.setPointSizeF(ps * 1.05)
+        elif f.pixelSize() > 0:                          # pixelben megadott betű (ott nincs pontméret)
+            f.setPixelSize(round(f.pixelSize() * 1.05))
+        if bold:
+            f.setWeight(QFont.Weight.DemiBold)
+        return f
+
+    def _show_whole(self):
+        """Ha a kicsúszott sávban nem fér ki a név, a gomb megnyúlik."""
+        room = self.width() - SIDE_ICON_COL - 10
+        need = QFontMetrics(self._name_font(True)).horizontalAdvance(self.text_label()) + 4
+        if (self.whole is not None or room <= 12 or need <= room or self.moving or self.isDown()
+                or not self.underMouse() or not self.isVisible()):
+            return
+        from .savnev import SideName
+        screen = self.screen().availableGeometry()
+        most = screen.right() - 8 - self.mapToGlobal(QPoint(0, 0)).x()
+        self.whole = SideName(self, max(self.width(), min(SIDE_ICON_COL + 10 + need, most)))
+
+    def _hide_whole(self):
+        self.whole_timer.stop()
+        if self.whole is not None:
+            whole, self.whole = self.whole, None
+            whole.hide()
+            whole.deleteLater()
+
     def enterEvent(self, e):
         super().enterEvent(e)
+        self.whole_timer.start()
         self.update()
 
     def leaveEvent(self, e):
         super().leaveEvent(e)
+        self._hide_whole()
         self.update()
 
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._hide_whole()
+        if self.underMouse():                            # a sáv most csúszik ki: a név akkor jöjjön, ha már megállt
+            self.whole_timer.start()
+
+    def moveEvent(self, e):
+        super().moveEvent(e)
+        self._hide_whole()
+
+    def hideEvent(self, e):
+        super().hideEvent(e)
+        self._hide_whole()
+
+    def wheelEvent(self, e):
+        self._hide_whole()                               # a sáv elgördül a név alól; megállva újra megjelenik
+        self.whole_timer.start()
+        super().wheelEvent(e)
+
+    def contextMenuEvent(self, e):
+        self._hide_whole()
+        super().contextMenuEvent(e)
+
     def mousePressEvent(self, e):
+        self._hide_whole()
         if e.button() == Qt.MouseButton.LeftButton and self.order is not None:
             self._pressed_at = e.globalPosition().toPoint()
         super().mousePressEvent(e)
@@ -327,8 +387,12 @@ class SideButton(QToolButton):
     def paintEvent(self, _e):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        hot = (self.underMouse() or self._drag or self.moving) and self.isEnabled()
+        self.paint_row(p, self.width(), (self.underMouse() or self._drag or self.moving) and self.isEnabled())
+        p.end()
+
+    def paint_row(self, p, width, hot):
+        """A gomb a megadott szélességben: a sávban a sajátjában, a teljes névhez szélesebben."""
+        r = QRectF(0, 0, width, self.height()).adjusted(0.5, 0.5, -0.5, -0.5)
         liquid = icon_style() == "liquid"
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, liquid)
         if liquid:
@@ -352,24 +416,16 @@ class SideButton(QToolButton):
             off = (SIDE_ICON_COL - isz) // 2
             styled_icon(self.icon()).paint(p, QRect(off, (self.height() - isz) // 2, isz, isz))
         # név: csak ha a gomb szélesebb az ikonoszlopnál (kicsúszott sáv)
-        room = self.width() - SIDE_ICON_COL - 10
+        room = width - SIDE_ICON_COL - 10
         if room > 12:
             col = ink if liquid else QColor("#FFFFFF") if hot else self.palette().color(QPalette.ColorRole.WindowText)
             col.setAlphaF(min(1.0, room / 90))           # becsúszás közben fokozatosan jelenik meg
             p.setPen(col)
-            f = QFont(self.font())
-            ps = f.pointSizeF()
-            if ps > 0:
-                f.setPointSizeF(ps * 1.05)
-            elif f.pixelSize() > 0:                      # pixelben megadott betű (ott nincs pontméret)
-                f.setPixelSize(round(f.pixelSize() * 1.05))
-            if hot or self.isChecked():
-                f.setWeight(QFont.Weight.DemiBold)
+            f = self._name_font(hot or self.isChecked())
             p.setFont(f)
             text = QFontMetrics(f).elidedText(self.text_label(), Qt.TextElideMode.ElideRight, room)
             p.drawText(QRect(SIDE_ICON_COL + 2, 0, room, self.height()),
                        Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
-        p.end()
 
     def dragEnterEvent(self, event):
         if self.on_drop and local_paths_from_mime(event.mimeData()):

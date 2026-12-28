@@ -1,4 +1,5 @@
-"""Fénytörésre épülő lapváltási effektek: prizmás színszóródás, tükörfényes átváltozás, körkörös prizmasöprés, polarizált üveg.
+"""Fénytörésre épülő lapváltási effektek: prizmás színszóródás, tükörfényes átváltozás, körkörös prizmasöprés, polarizált üveg,
+élességváltás, színes elmosódás, fénycsíkok.
 
 A közös alapjuk az oldalvaltas.py; ez a modul a végén oda jegyzi be magát (EFFECTS)."""
 
@@ -47,8 +48,12 @@ class Glass(Scene):
         p.setBrush(g)
         p.drawPolygon(QPolygonF([QPointF(max(0.0, min(w, at)), y) for at, y in
                                  ((x - reach, 0), (x + reach + lean, 0), (x + reach, h), (x - reach - lean, h))]))
+        self.edge(p, shape, much)
+
+    def edge(self, p, shape, much):
+        """Csak a felragyogó körvonal."""
         p.setBrush(Qt.BrushStyle.NoBrush)
-        a, b = QPointF(0, 0), QPointF(w, h)
+        a, b = QPointF(0, 0), QPointF(self.width(), self.height())
         for wide, white, alpha in ((16, .2, 40), (6, .4, 100), (2, .85, 240)):
             p.setPen(QPen(self.light.along(a, b, white, alpha * much, self.t * .3), wide))
             p.drawPath(shape)
@@ -59,6 +64,12 @@ class Glass(Scene):
             p.drawPixmap(0, 0, pix)
             p.setOpacity(1)
 
+    def tints(self):
+        """Vörös, zöld és kék: fedésben pontosan a lap eredeti színeit adják ki. Választott színnél annak három árnyalata."""
+        if self.light.tones and not self.light.several:
+            return [QColor(*(value * 5 // 12 for value in self.light.at(0, white).getRgb()[:3])) for white in (0, .35, .7)]
+        return [QColor(255, 0, 0), QColor(0, 255, 0), QColor(0, 0, 255)]
+
 
 class Prism(Glass):
     """A régi lap színeire bomlik, átdereng rajta az új lap három színe, majd azok éles képpé állnak össze."""
@@ -67,12 +78,6 @@ class Prism(Glass):
     def _take(self):
         self.split = {}
         super()._take()
-
-    def tints(self):
-        """Vörös, zöld és kék: fedésben pontosan a lap eredeti színeit adják ki. Választott színnél annak három árnyalata."""
-        if self.light.tones and not self.light.several:
-            return [QColor(*(value * 5 // 12 for value in self.light.at(0, white).getRgb()[:3])) for white in (0, .35, .7)]
-        return [QColor(255, 0, 0), QColor(0, 255, 0), QColor(0, 0, 255)]
 
     def _ghosts(self, pix):
         """A lap három színre bontott, fél méretű képe."""
@@ -354,5 +359,195 @@ class Polar(Glass):
         p.restore()
 
 
-SPECTRAL = ("prism", "radial", "polar")                      # ezek alapból a teljes színképet mutatják
-EFFECTS.update(prism=Prism, mirror=Mirror, radial=Radial, polar=Polar)
+class Focus(Glass):
+    """A régi lap elhalványul és elmosódik, és mire a kép kiélesedik, már az új lap van a helyén."""
+    seconds = 1.3
+    DEPTH = 4                                                # ennyi, egyre homályosabb képe van egy lapnak az éles mellett
+
+    def _take(self):
+        self.steps = {}
+        super()._take()
+
+    def _soft(self, pix):
+        """A lap képei az élestől a teljesen elmosódottig. Felezve kicsinyít, majd duplázva nagyít vissza, így nem kockás."""
+        key = pix.cacheKey()
+        if key not in self.steps:
+            if len(self.steps) > 2:
+                self.steps.clear()
+            sharp = pix.toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+            sharp.setDevicePixelRatio(1)
+
+            def scaled(image, part_of):
+                return image.scaled(max(1, sharp.width() // part_of), max(1, sharp.height() // part_of), Qt.AspectRatioMode.IgnoreAspectRatio,
+                                    Qt.TransformationMode.SmoothTransformation)
+            out, small = [sharp], sharp
+            for n in range(1, self.DEPTH + 1):
+                small = scaled(small, 2 ** n)
+                back = small
+                for m in range(n - 1, 1, -1):                # legfeljebb negyed méretig, onnan a rajzolás simítja tovább
+                    back = scaled(back, 2 ** m)
+                out.append(back)
+            self.steps[key] = out
+        return self.steps[key]
+
+    def _blend(self, level, change, stretch=0.0):
+        """A két lap a kért homályossággal egy rétegen (self.small). stretch: ennyivel nyúlik meg a réteg szélességéhez képest,
+        a régi lap a menetirányba, az új onnan húzódik vissza a helyére."""
+        low = min(self.DEPTH - 1, int(level))
+        # élesnél teljes, homályosnál fél méretű rétegen adódik össze a két szomszédos fokozat
+        size = self.new.size() if level < 1 else self.new.size() / 2
+        if self.small is None or self.small.size() != size:
+            self.small = QImage(size, QImage.Format.Format_ARGB32_Premultiplied)
+        self.small.fill(0)
+        q = QPainter(self.small)
+        q.setCompositionMode(PLUS)
+        q.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        full = QRectF(self.small.rect())
+        longer = full.adjusted(0, 0, stretch * full.width(), 0)
+        for pix, much, onward in ((self.old, 1 - change, self.way.forward), (self.new, change, not self.way.forward)):
+            place = longer if onward else longer.translated(-stretch * full.width(), 0)
+            for n, share in ((low, 1 - (level - low)), (low + 1, level - low)):
+                if much * share > .004:
+                    q.setOpacity(much * share)
+                    image = self._soft(pix)[n]
+                    q.drawImage(place, image, QRectF(image.rect()))
+        q.end()
+
+    def paint(self, p):
+        w, h, k = self.width(), self.height(), self.t / self.seconds
+        soft = part(k, 0, .5) if k < .5 else 1 - part(k, .5, 1)
+        self._blend(soft * self.DEPTH, part(k, .36, .64))
+        p.save()
+        p.setRenderHints(QPainter.RenderHint.SmoothPixmapTransform | QPainter.RenderHint.Antialiasing)
+        p.setOpacity(1 - .4 * soft)
+        p.drawImage(QRectF(0, 0, w, h), self.small, QRectF(self.small.rect()))
+        p.setOpacity(1)
+        if soft > .02:
+            self.edge(p, self.shape(), .55 * soft)
+        p.restore()
+
+
+class ColorFocus(Focus):
+    """Mint az élességváltás, de a homályosodó lap közben színeire bomlik, és az új lap ezekből a színekből élesedik ki."""
+    seconds = 1.4
+
+    def _take(self):
+        self.split = {}
+        super()._take()
+
+    def _colored(self, pix, n):
+        """A lap n. homályos képe három színre bontva, fekete alapon: ami átlátszó, az a fényhez semmit nem ad hozzá."""
+        key = pix.cacheKey(), n
+        if key not in self.split:
+            if len(self.split) > 9:
+                self.split.clear()
+            soft = self._soft(pix)[n]
+            images = []
+            for tone in self.tints():
+                image = QImage(soft.size(), QImage.Format.Format_RGB32)
+                image.fill(0)
+                q = QPainter(image)
+                q.drawImage(0, 0, soft)
+                q.setCompositionMode(QPainter.CompositionMode.CompositionMode_Multiply)
+                q.fillRect(image.rect(), tone)
+                q.end()
+                images.append(image)
+            self.split[key] = images
+        return self.split[key]
+
+    def paint(self, p):
+        w, h, k, way = self.width(), self.height(), self.t / self.seconds, 1 if self.way.forward else -1
+        soft = part(k, 0, .5) if k < .5 else 1 - part(k, .5, 1)
+        change, apart, level = part(k, .34, .66), part(soft, 0, .3), 1 + soft * (self.DEPTH - 1.02)
+        self._blend(soft * self.DEPTH, change)
+        if apart > .004:                                     # a színes képek veszik át a lap fényét; a takarása (az alfa) megmarad
+            q = QPainter(self.small)
+            q.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceAtop)
+            q.fillRect(self.small.rect(), QColor(0, 0, 0, round(255 * apart)))
+            q.end()
+        p.save()
+        p.setRenderHints(QPainter.RenderHint.SmoothPixmapTransform | QPainter.RenderHint.Antialiasing)
+        p.setOpacity(1 - .25 * soft)
+        p.drawImage(QRectF(0, 0, w, h), self.small, QRectF(self.small.rect()))
+        if apart > .004:
+            large = self.new.width() * self.new.height() >= LARGE              # a széles Kezdőlapon durvább réteg is elég, úgyis homályos
+            layer = QImage(self.new.size() / (3 if large else 2), QImage.Format.Format_RGB32)
+            layer.fill(0)
+            q = QPainter(layer)
+            q.setCompositionMode(PLUS)
+            q.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            low, full = int(level), QRectF(layer.rect())
+            for pix, much, side in ((self.old, 1 - change, way), (self.new, change, -way)):
+                for n, share in ((low, 1 - (level - low)), (low + 1, level - low)):
+                    if much * share > .004:
+                        q.setOpacity(much * share)
+                        for i, image in enumerate(self._colored(pix, n)):
+                            # nem eltolja, hanem az egyik szélétől nyújtja: így fehér lapnál sem marad színes csík a peremen
+                            x, y = side * (i - 1) * .084 * soft * full.width(), (i - 1) * .02 * soft * full.height()
+                            q.drawImage(full.adjusted(min(0.0, x), min(0.0, y), max(0.0, x), max(0.0, y)), image, QRectF(image.rect()))
+            q.end()
+            p.setCompositionMode(PLUS)
+            p.setOpacity((1 - .25 * soft) * apart)
+            p.drawImage(QRectF(0, 0, w, h), layer, full)
+            p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+        p.setOpacity(1)
+        if soft > .02:
+            self.edge(p, self.shape(), .5 * soft)
+        p.restore()
+
+
+class Streaks(Focus):
+    """A régi lap oldalra elhúzódik, mint egy hosszan exponált fotón, és a fénycsíkok az új lappá húzódnak össze."""
+    seconds = 1.4
+
+    def _soft(self, pix):
+        """A lap képei egyre hosszabbra elhúzva. Minden lépés két eltolt példány átlaga, így a csík hossza mindig duplázódik."""
+        key = pix.cacheKey()
+        if key not in self.steps:
+            if len(self.steps) > 2:
+                self.steps.clear()
+            sharp = pix.toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+            sharp.setDevicePixelRatio(1)
+            image = sharp.scaled(max(1, sharp.width() // 2), max(1, sharp.height() // 2), Qt.AspectRatioMode.IgnoreAspectRatio,
+                                 Qt.TransformationMode.SmoothTransformation)
+            out, step = [sharp], image.width() * .275
+            shifts = []
+            while step >= 2:
+                step /= 2
+                shifts.insert(0, max(1, round(step)))
+            for n, shift in enumerate(shifts):
+                longer = QImage(image.size(), QImage.Format.Format_ARGB32_Premultiplied)
+                longer.fill(0)
+                q = QPainter(longer)
+                q.setCompositionMode(PLUS)
+                q.setOpacity(.5)
+                q.drawImage(-(shift // 2), 0, image)
+                q.drawImage(shift - shift // 2, 0, image)
+                q.end()
+                image = longer
+                if len(shifts) - n in (5, 3, 2, 1):          # a teljes hossz tizenhatoda, negyede, fele és maga a teljes hossz
+                    out.append(image)
+            while len(out) <= self.DEPTH:                    # nagyon keskeny lapnál kevesebb lépés is elég
+                out.append(image)
+            self.steps[key] = out
+        return self.steps[key]
+
+    def paint(self, p):
+        w, h, k = self.width(), self.height(), self.t / self.seconds
+        soft = part(k, 0, .5) if k < .5 else 1 - part(k, .5, 1)
+        self._blend(soft * self.DEPTH, part(k, .38, .62), .15 * soft)
+        p.save()
+        p.setRenderHints(QPainter.RenderHint.SmoothPixmapTransform | QPainter.RenderHint.Antialiasing)
+        p.drawImage(QRectF(0, 0, w, h), self.small, QRectF(self.small.rect()))
+        if soft > .02:
+            p.setCompositionMode(PLUS)                       # az elhúzott fény felragyog
+            p.setOpacity(.8 * soft)
+            p.drawImage(QRectF(0, 0, w, h), self.small, QRectF(self.small.rect()))
+            p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+            p.setOpacity(1)
+            self.edge(p, self.shape(), .5 * soft)
+        p.restore()
+
+
+SPECTRAL = ("prism", "radial", "polar", "colorfocus")        # ezek alapból a teljes színképet mutatják
+EFFECTS.update(prism=Prism, mirror=Mirror, radial=Radial, polar=Polar, focus=Focus, colorfocus=ColorFocus, streaks=Streaks)
