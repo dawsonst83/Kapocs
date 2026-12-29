@@ -701,3 +701,25 @@ def test_uj_segedfuggveny_mindenhol_elerheto(app):
                                   ("_html", r"(?<![\w.])_html\.escape\(")):
                 if _re.search(pattern, text) and not _re.search(r"(?m)^\s+import html$", text):
                     assert hasattr(importlib.import_module("kapocs." + name[:-3]), used), (name, used)
+
+
+def test_bongeszo_korlatai(web, tmp, monkeypatch):
+    from kapocs import kapocs_connect
+    _, token, _ = login()
+    key = web.check_session(token)
+    sessions = web.sessions()
+    sessions[key]["rights"] = ["home", "upload"]
+    web.save_sessions(sessions)
+    headers = {"Cookie": f"kapocs={token}", "X-CSRF": web.csrf(key)}
+    assert req("GET", "/", headers=headers)[0] == 200
+    assert req("GET", "/fajlok", headers=headers)[0] == 403
+    assert req("GET", "/api/vagolap", headers=headers)[0] == 403
+    assert req("POST", "/api/media?action=Next", headers=headers)[0] == 403
+    assert req("PUT", "/feltoltes?p=" + tmp + "/gyoker&name=x", b"x", headers)[0] == 403
+    sessions[key]["rights"] = ["remote"]
+    web.save_sessions(sessions)
+    monkeypatch.setattr(kapocs_connect, "media", lambda action: action == "Next")
+    assert req("POST", "/api/media?action=Next", headers=headers)[0] == 200
+    assert req("POST", "/api/media?action=Other", headers=headers)[0] == 409
+    web.ctrl.locked = True
+    assert req("POST", "/api/media?action=Next", headers=headers)[0] == 403

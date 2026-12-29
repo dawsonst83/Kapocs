@@ -41,7 +41,7 @@ PALETTE += [(f"{tone} {name}", QColor.fromHsl(hue, sat, light).name())
                               ("kék", 212), ("lila", 268), ("rózsa", 330))]
 
 # ---------------------------------------------------------------- mentés / visszatöltés
-_SKIP_KEYS = ("local_profiles/", "extra/", "vpn/", "tailscale/", "geometry", "last", "lock/", "weather/last", "weather/geo/", "files/last/", "files/last_sub/", "shelf/items",
+_SKIP_KEYS = ("session/", "phone_sync/", "local_profiles/", "extra/", "vpn/", "tailscale/", "geometry", "last", "lock/", "weather/last", "weather/geo/", "files/last/", "files/last_sub/", "shelf/items",
               "app/last_version", "update/", "history", "web/tabs/",
               # titkok és bizalmi adatok: ne kerüljenek a mentésbe, és idegen mentésből se jöjjenek be
               "security/", "opt/firefox_cookies", "opt/lock_hide", "web/pin", "web/sessions", "coolercontrol/", "ls/trusted", "ls/trusted_ips", "ls/list_peers",
@@ -85,7 +85,7 @@ def import_settings(st, path: str, password=None) -> int:
 # ================================================================ beállítások
 class SettingsDialog(QDialog):
     own_frame = True                                       # a főablak oldalaként látszik, nem külön ablakban
-    TABS = ("general", "home", "messaging", "send", "drives", "glass", "effects", "security", "extras", "about")
+    TABS = ("general", "home", "messaging", "send", "drives", "glass", "effects", "security", "extras", "components", "about")
     TAB_ALIASES = {"messenger": "messaging", "remote": "send", "nearby": "send",      # régi nevek
                    "vpn": "send"}                          # a Fájlküldés lap egyik része (show_tab odagörget)
     _vpn_pending = False                                   # lapnév nélkül is megnyitható (a tálca menüjéből)
@@ -124,6 +124,8 @@ class SettingsDialog(QDialog):
 
         # ---------------------------------------------------- Általános
         t = new_tab(QIcon.fromTheme("configure", ctrl.gear_icon), "Általános")
+        from . import profil
+        profil.controls(self, t)
         from .firefox_ablak import launch
         box = QGroupBox("Webkártya")
         v = QVBoxLayout(box)
@@ -1124,9 +1126,7 @@ class SettingsDialog(QDialog):
         self.files_thumbs.setChecked(ctrl.opt("files_thumbs", True))
         v.addWidget(self.files_thumbs)
         if video_tool_missing():
-            w = QLabel("A videók előképéhez kell az ffmpegthumbnailer: "
-                       + ("sudo apt install ffmpegthumbnailer" if shutil.which("apt-get")
-                          else "sudo pacman -S ffmpegthumbnailer"))
+            w = QLabel("A videók előképéhez kell az ffmpegthumbnailer: sudo pacman -S ffmpegthumbnailer")
             w.setWordWrap(True)
             w.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             w.setStyleSheet("color: palette(placeholder-text);")
@@ -1224,6 +1224,9 @@ class SettingsDialog(QDialog):
         security.security_tab(self, new_tab(QIcon.fromTheme("security-high", ctrl.gear_icon), "Biztonság"))
         from .extrak import settings_tab
         settings_tab(self, new_tab(ctrl.gear_icon, "Extrák"))
+        from .osszetevok import Manager
+        self.components = Manager()
+        new_tab(QIcon.fromTheme("package-x-generic", ctrl.gear_icon), "Összetevők").addWidget(self.components)
         t = new_tab(ctrl.app_icon, "Névjegy")
         row = QHBoxLayout()
         from .onellenorzes import check_logo
@@ -2075,6 +2078,8 @@ class SettingsDialog(QDialog):
         else:
             self.ctrl.stop_nearby()
         extrak.save_options(self)
+        from . import profil
+        profil.save(self)
         self.ctrl.window.update_sidebar()
         self.ctrl.apply_look()                     # téma + üveg egyszerre
         page = getattr(self.ctrl.window, "files_page", None)

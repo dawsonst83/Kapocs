@@ -1,5 +1,6 @@
-KAPOCS 3.4.0 – ASZTALI MÓD (KDE PLASMA WAYLAND)
+KAPOCS 3.5.0 – ASZTALI MÓD (KDE PLASMA WAYLAND)
 
+Összetevők és profilok: docs/osszetevok.md. A profilok kapcsolói --minimal, --normal (alapértelmezett) és --full.
 Asztali telepítés: bash install.sh --desktop
 Automatikus indítással: bash install.sh --desktop --autostart
 A Kapocs menüindítója így a szabad asztali nézetet nyitja meg.
@@ -12,7 +13,7 @@ A Kapocs futás közben tízpercenként ellenőrzi az új programverziót.
 
 TELEPÍTÉS ÉS PÓTLÁS CACHYOS-EN
 ------------------------------
-A Kapocs ajánlott környezete a CachyOS, KDE Plasma 6 és Wayland. A letöltött csomag mappájában futtasd a bash install.sh --desktop parancsot. A telepítő először a szükséges programokat ellenőrzi, és csak ezután másolja a Kapocsot a saját mappádba.
+A Kapocs kizárólag Arch alapú Linuxra telepíthető (CachyOS, Arch, EndeavourOS, Manjaro). Ajánlott környezete a CachyOS, KDE Plasma 6 és Wayland. A letöltött csomag mappájában futtasd a bash install.sh --desktop parancsot. A telepítő először a szükséges programokat ellenőrzi, és csak ezután másolja a Kapocsot a saját mappádba.
 
 Ha már használod a Kapocsot, telepítsd az aláírt frissítést. Az új verzió első megnyitásakor minden gép külön ellenőrzi, mi hiányzik. Az Igen választásával megnyílik a terminál. Nézd át a pacman csomaglistáját, majd hagyd jóvá a telepítést. A sudo jelszavát csak a saját gépeden add meg.
 

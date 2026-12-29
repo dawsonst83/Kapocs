@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Kapocs telepítő CachyOS / Arch Linuxra (és más elterjedt rendszerekre).
+# Kapocs telepítő, kizárólag Arch alapú Linuxra (CachyOS, Arch, EndeavourOS, Manjaro).
 # Csak a hivatalos tárolóból telepít csomagot, AUR-t nem használ.
 #
 # Használat:   bash install.sh               telepítés vagy frissítés
@@ -17,18 +17,20 @@ ICONDIR="$HOME/.local/share/icons/hicolor"
 LS_PORT=53317     # a „Fájlküldés wifin” (LocalSend-kompatibilis) portja
 WEB_PORT=53318    # „Kapocs a telefon böngészőjében” (csak ha bekapcsolod)
 
+profile=normal
 desktop_mode=0
 force_window=0
 autostart=0
 uninstall=0
 for option in "$@"; do
     case "$option" in
+        --minimal|--normal|--full) profile="${option#--}" ;;
         --desktop) desktop_mode=1; force_window=0 ;;
         --window) desktop_mode=0; force_window=1 ;;
         --autostart) autostart=1 ;;
         --uninstall) uninstall=1 ;;
         -h|--help)
-            echo "Használat: bash install.sh [--desktop|--window] [--autostart] | --uninstall"
+            echo "Használat: bash install.sh [--minimal|--normal|--full] [--desktop|--window] [--autostart] | --uninstall"
             exit 0 ;;
         *) echo "Ismeretlen kapcsoló: $option" >&2; exit 2 ;;
     esac
@@ -51,57 +53,36 @@ if (( uninstall )); then
     exit 0
 fi
 
-echo "==> Függőségek telepítése a rendszer hivatalos tárolójából (sudo jelszót kérhet)"
-# A magic-wormhole a fájlküldéshez neten kell. Ha egy rendszeren nem települne,
-# a Kapocs akkor is működik, csak a fájlküldés neten nem.
-warn_wormhole() {
-    echo "FIGYELEM: a magic-wormhole nem települt, a fájlküldés neten nem lesz elérhető." >&2
-}
-# A libtorrent a torrent letöltéshez kell (magnet link, .torrent). Nélküle minden más működik.
-warn_torrent() {
-    echo "FIGYELEM: a libtorrent nem települt, torrentet nem tud letölteni a Kapocs." >&2
-}
-# A yt-dlp és az ffmpeg a YouTube-videók letöltéséhez kell (MP4 / MP3). Nélkülük minden más működik.
-# Az rclone és a fuse3 az FTP / SFTP szerverekhez (pl. NAS) kell. Nélkülük minden más működik.
-warn_ftp() {
-    echo "FIGYELEM: az rclone / fuse3 nem települt, FTP / SFTP szerverhez nem tud csatlakozni a Kapocs." >&2
-}
-warn_video() {
-    echo "FIGYELEM: a yt-dlp / ffmpeg nem települt, YouTube-videót nem tud letölteni a Kapocs." >&2
-}
-if command -v pacman >/dev/null; then          # CachyOS, Arch, Manjaro, EndeavourOS
-    [[ -x /usr/bin/python3 ]] || sudo pacman -S --needed python
-    /usr/bin/python3 -I kapocs/fuggosegek.py --repair
-elif command -v apt-get >/dev/null; then       # Linux Mint, Debian, Pop!_OS
-    sudo apt-get update
-    sudo apt-get install -y python3-pyqt6 python3-pyqt6.qtwebengine python3-pyqt6.qtsvg openssl iw
-    sudo apt-get install -y magic-wormhole || warn_wormhole
-    sudo apt-get install -y 7zip python3-qrcode || sudo apt-get install -y p7zip-full python3-qrcode || true
-    sudo apt-get install -y ffmpegthumbnailer || true      # videók előnézete a duplikátumkeresőben
-    sudo apt-get install -y python3-libtorrent || warn_torrent
-    sudo apt-get install -y yt-dlp ffmpeg || warn_video
-    sudo apt-get install -y rclone fuse3 || warn_ftp
-    sudo apt-get install -y python3-nacl || echo "A fájlszéfhez PyNaCl szükséges." >&2
-elif command -v dnf >/dev/null; then           # Fedora
-    sudo dnf install -y python3-pyqt6 python3-pyqt6-webengine qt6-qtsvg openssl iw
-    sudo dnf install -y magic-wormhole || warn_wormhole
-    sudo dnf install -y rb_libtorrent-python3 || warn_torrent
-    sudo dnf install -y yt-dlp ffmpeg || warn_video
-    sudo dnf install -y rclone fuse3 || warn_ftp
-    sudo dnf install -y python3-pynacl || echo "A fájlszéfhez PyNaCl szükséges." >&2
-elif command -v zypper >/dev/null; then        # openSUSE
-    sudo zypper install -y python3-PyQt6 python3-PyQt6-WebEngine qt6-svg openssl iw
-    sudo zypper install -y python3-magic-wormhole || warn_wormhole
-    sudo zypper install -y python3-libtorrent-rasterbar || warn_torrent
-    sudo zypper install -y yt-dlp ffmpeg || warn_video
-    sudo zypper install -y rclone fuse3 || warn_ftp
-    sudo zypper install -y python3-PyNaCl || echo "A fájlszéfhez PyNaCl szükséges." >&2
-else
-    echo "Ismeretlen csomagkezelő. Telepítsd kézzel a PyQt6 és a PyQt6 WebEngine csomagot." >&2
+# Az eltávolítás más rendszeren is működjön. A pacman önmagában nem azonosítja a rendszert.
+arch_system() (
+    local release=/etc/os-release ID="" ID_LIKE="" family
+    [[ -f "$release" ]] || release=/usr/lib/os-release
+    [[ -r "$release" ]] || return 1
+    source "$release" || return 1
+    for family in "$ID" $ID_LIKE; do
+        case "$family" in
+            arch|cachyos|endeavouros|manjaro) return 0 ;;
+        esac
+    done
+    return 1
+)
+
+if ! command -v pacman >/dev/null || [[ ! -x /usr/bin/pacman ]] || ! arch_system; then
+    echo "A Kapocs csak Arch alapú Linuxra telepíthető (CachyOS, Arch, EndeavourOS, Manjaro)." >&2
+    echo "Arch alapú rendszer és a /usr/bin/pacman szükséges. Semmi nem változott." >&2
     exit 1
 fi
 
-if (( ! desktop_mode && ! force_window )) && [[ "${XDG_SESSION_TYPE:-}" == "wayland" && "${XDG_CURRENT_DESKTOP:-}" == *KDE* ]]; then
+if [[ "$profile" == minimal && "$desktop_mode" == 1 ]]; then
+    echo "Az asztali módhoz válaszd a --normal vagy --full profilt." >&2
+    exit 2
+fi
+echo "==> Profil: $profile"
+echo "==> Függőségek telepítése a rendszer hivatalos tárolójából (sudo jelszót kérhet)"
+[[ -x /usr/bin/python3 ]] || sudo /usr/bin/pacman -S --needed python
+/usr/bin/python3 -I kapocs/fuggosegek.py --repair --profile "$profile"
+
+if [[ "$profile" != minimal ]] && (( ! desktop_mode && ! force_window )) && [[ "${XDG_SESSION_TYPE:-}" == "wayland" && "${XDG_CURRENT_DESKTOP:-}" == *KDE* ]]; then
     saved_area=$(PYTHONDONTWRITEBYTECODE=1 python3 -c 'from kapocs.desktop import saved_desktop_area; print(saved_desktop_area() or "")')
     if [[ -n "$saved_area" ]]; then
         desktop_mode=1
@@ -122,7 +103,7 @@ echo "==> Program másolása: $APPDIR"
 rm -rf "$APPDIR/kapocs"                   # tiszta másolat: ne maradjon régi, törölt modul
 mkdir -p "$APPDIR"
 cp -r kapocs "$APPDIR/"
-find "$APPDIR/kapocs" -type d -name __pycache__ -prune -exec rm -rf {} +
+find "$APPDIR/kapocs" -mindepth 1 \( -name __pycache__ -o -name '.*' \) -prune -exec rm -rf {} +
 
 echo "==> Indító létrehozása: $BIN"
 mkdir -p "$(dirname "$BIN")"

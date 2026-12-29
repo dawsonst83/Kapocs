@@ -126,3 +126,133 @@ def test_offer_declined(app, monkeypatch):
     monkeypatch.setattr(QMessageBox, "question", lambda *a: QMessageBox.StandardButton.No)
     monkeypatch.setattr(rendszer, "open_terminal", lambda cmd: pytest.fail(cmd))
     deps.offer(None)
+
+
+def test_profiles_and_catalog():
+    from kapocs.osszetevok import PURPOSE
+    assert set(deps.CORE) < set(deps.NORMAL) < set(deps.ALL) == set(PURPOSE)
+    assert set(deps.DESKTOP) <= set(deps.NORMAL)
+    assert PURPOSE["ffmpeg"] == "Médiaátalakítás"
+    assert PURPOSE["libtorrent-rasterbar"] == "Torrent"
+
+
+def test_minimal_keeps_scope_after_retry(monkeypatch):
+    pc = Gep(monkeypatch, ["openssl", "ffmpeg", "openrgb"], [], "igen", db=True, timer=True)
+    pc.after_update = list(pc.packages)
+    deps.repair("minimal")
+    assert pc.calls == [SYU, S + ["openssl"]]
+    assert pc.packages == ["ffmpeg", "openrgb"]
+
+
+def test_selected_only(monkeypatch):
+    pc = Gep(monkeypatch, ["ffmpeg", "openrgb"], ["ffmpeg", "openrgb"])
+    deps.install_selection(["ffmpeg", "ffmpeg", "yt-dlp"])
+    assert pc.calls == [S + ["ffmpeg"]]
+    assert pc.packages == ["openrgb"]
+
+
+@pytest.mark.parametrize("names", [[], ["--overwrite"], ["unknown"], ["ffmpeg", "-Sy"]])
+def test_bad_names(monkeypatch, names):
+    pc = Gep(monkeypatch, ["ffmpeg"], ["ffmpeg"])
+    with pytest.raises(ValueError):
+        deps.install_selection(names)
+    assert not pc.calls
+
+
+def test_failed_selection_no_upgrade(monkeypatch):
+    pc = Gep(monkeypatch, ["ffmpeg"], ["ffmpeg"], "igen")
+    pc.fail.add("-S")
+    with pytest.raises(RuntimeError):
+        deps.install_selection(["ffmpeg"])
+    assert pc.calls == [S + ["ffmpeg"]] and not pc.questions
+
+
+def test_repair_only_antivirus(monkeypatch):
+    pc = Gep(monkeypatch, ["openrgb"], ["openrgb"])
+    deps.install_selection(["clamav"], antivirus=True)
+    assert pc.calls == [FRESHCLAM, TIMER]
+
+
+def test_components_panel(app, monkeypatch):
+    from kapocs.osszetevok import Manager, CHECK
+    panel = Manager()
+    panel.render(dict(missing=["openssl", "ffmpeg", "openrgb", "solaar"],
+                      available=["openssl", "ffmpeg", "openrgb"], timer=False, database=False))
+    calls = []
+    monkeypatch.setattr(panel, "request", lambda names, *flags: calls.append(names))
+    for i in range(3):
+        panel.profile.setCurrentIndex(i)
+        panel.checked()
+    assert calls == [["openssl"], ["openssl","ffmpeg"], ["openssl","ffmpeg","openrgb"]]
+    assert panel.rows["openrgb"].checkState(0) == CHECK
+    assert "solaar" not in panel.rows
+    panel.core()
+    assert calls[-1] == ["openssl"]
+    panel.deleteLater()
+
+
+def test_async_install_recheck(app, tmp_path, monkeypatch):
+    from kapocs import osszetevok as ui
+    from PyQt6.QtTest import QTest
+    helper = tmp_path / "fake.py"
+    helper.write_text("""import json,sys
+from pathlib import Path
+marker = Path(__file__).with_suffix('.done')
+if '--status' in sys.argv:
+    print(json.dumps(dict(missing=[] if marker.exists() else ['ffmpeg'], available=['ffmpeg'], database=False, timer=False)))
+else:
+    marker.touch()
+""")
+    cmd = ["/usr/bin/python3", "-I", str(helper)]
+    monkeypatch.setattr(ui, "HELPER", cmd)
+    monkeypatch.setattr(ui, "terminal", lambda names, av: cmd)
+    monkeypatch.setattr(ui.QMessageBox, "question", lambda *args: ui.QMessageBox.StandardButton.Yes)
+    panel = ui.Manager(("ffmpeg",))
+    def wait():
+        for _ in range(200):
+            QTest.qWait(20)
+            if not panel.busy:
+                return
+        pytest.fail(panel.status.text())
+    panel.show()
+    wait()
+    assert "ffmpeg" in panel.rows
+    panel.checked()
+    wait()
+    assert not panel.rows and "telepítve" in panel.status.text()
+    panel.close()
+
+
+def test_no_install_on_cancel(app, monkeypatch):
+    from kapocs import osszetevok as ui
+    panel = ui.Manager()
+    monkeypatch.setattr(ui, "terminal", lambda *args: ["never"])
+    monkeypatch.setattr(ui.QMessageBox, "question", lambda *a: ui.QMessageBox.StandardButton.No)
+    monkeypatch.setattr(panel, "run", lambda *a: pytest.fail("nem indulhat"))
+    panel.request(["ffmpeg"])
+
+
+def test_manager_tab(shared_ctrl, app):
+    from kapocs.beallitasok import SettingsDialog
+    from PyQt6.QtTest import QTest
+    form = SettingsDialog(shared_ctrl, None, "components")
+    assert not form.components.loaded
+    form.show()
+    for _ in range(200):
+        QTest.qWait(20)
+        if form.components.loaded and not form.components.busy:
+            break
+    assert form.components.loaded and not form.components.busy
+    assert form.components.table.topLevelItemCount() == len(deps.ALL) or "Sikertelen" in form.components.status.text()
+    form.reject()
+
+
+def test_component_names_translated():
+    """Az Összetevők lap minden funkcióneve megvan angolul és németül is."""
+    import json
+    from pathlib import Path
+    from kapocs import osszetevok
+    assert set(osszetevok.PURPOSE) == set(deps.ALL)
+    for language in ("en", "de"):
+        texts = json.loads(Path(osszetevok.__file__).with_name(f"ui_{language}.json").read_text(encoding="utf-8"))
+        assert [name for name in osszetevok.PURPOSE.values() if not texts.get(name)] == [], language

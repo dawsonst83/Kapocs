@@ -325,6 +325,20 @@ def glass_qss(dark: bool) -> str:
             + "; border: 1px solid rgba(255,255,255,210); border-radius: 10px; }")
 
 
+BAR_GROUND = "/* görgetősáv */"
+
+
+def keep_bar_ground(view):
+    """A Breeze a lista alapszínével festi ki a görgetősáv helyét, kivéve, ha a listának saját stíluslapja van.
+    Az áttetsző üvegtől ez a szín üres, és a sáv fekete lenne: ilyenkor a lista egy hatástalan stíluslapot kap."""
+    port = view.viewport()
+    empty = port.palette().brush(port.backgroundRole()).style() == Qt.BrushStyle.NoBrush
+    if empty and not view.styleSheet():
+        view.setStyleSheet(BAR_GROUND)
+    elif not empty and view.styleSheet() == BAR_GROUND:
+        view.setStyleSheet("")
+
+
 # ================================================================ főablak
 class PageStack(QStackedWidget):
     """Osztott nézetben a látható oldal helyigénye számít."""
@@ -1140,7 +1154,8 @@ class MainWindow(QMainWindow):
         set_crystal(glass_clear() / 100, light and not is_dark(), fill, framed=self.page_host is not None)
 
     def apply_glass(self):
-        on = self.ctrl.opt("glass", True)
+        from .profil import active
+        on = self.ctrl.opt("glass", True) and active(self.settings) != "eco"
         st = self.settings
         mode = str(st.value("glass/mode", "theme") or "theme")
         desktop_behind = getattr(self.ctrl, "desktop_area", None) == "szabad"
@@ -1192,6 +1207,8 @@ class MainWindow(QMainWindow):
         self.side_line.setVisible(not on)
         for card in self.home_page.web_cards.values():       # a lapok mögötti kép a téma után
             card.glass.settle.start()
+        for view in self.findChildren(QAbstractItemView):    # az üveg ki- és bekapcsolásakor a látható listák is
+            keep_bar_ground(view)
 
     def drive_list(self, everything=False) -> list:
         """A bal sávba választott meghajtók és minden külső; everything: a nem kiválasztott belsők is."""
@@ -1686,6 +1703,8 @@ class MainWindow(QMainWindow):
                 and obj.isWindow() and obj is not self
                 and (isinstance(obj, QDialog) or obj.windowType() == Qt.WindowType.Popup)):
             self._keep_theme_colors(obj)
+        if t == QEvent.Type.Show and isinstance(obj, QAbstractItemView):
+            keep_bar_ground(obj)
         if t in (QEvent.Type.MouseButtonPress, QEvent.Type.FocusIn) and isinstance(obj, QWidget):
             self.web_panel.remember(obj)
         if t in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease):

@@ -176,15 +176,16 @@ class Quiet:
 
 
 class Gep:
-    def __init__(self, tmp, name, port):
+    def __init__(self, tmp, name):
         from kapocs.localsend import LocalSendCore, LSDevice
         self.window, self.notes, self.locked = QWidget(), Notes(), False
         self.settings = QSettings(os.path.join(tmp, name + ".ini"), QSettings.Format.IniFormat)
-        self.ls_core = LocalSendCore(name, tmp, os.path.join(tmp, name), Quiet(), port=port, multicast=False)
+        self.ls_core = LocalSendCore(name, tmp, os.path.join(tmp, name), Quiet(), port=0, multicast=False)
         self.shared = self.notes.listener = k.KozosLista(self)
         self.ls_core.lists = self.shared
         self.ls_core.start()
-        self.dev = LSDevice(dict(alias=name, deviceType="desktop", fingerprint=self.ls_core.fingerprint, port=port,
+        assert self.ls_core.server_ok
+        self.dev = LSDevice(dict(alias=name, deviceType="desktop", fingerprint=self.ls_core.fingerprint, port=self.ls_core.port,
                                  protocol="https"), "127.0.0.1")
 
     def opt(self, key, default): return self.settings.value("opt/" + key, default, type=bool)
@@ -212,7 +213,7 @@ def gepek(app, tmp, monkeypatch):
     monkeypatch.setattr(k.KozosLista.later, "__defaults__", (60,))
     monkeypatch.setattr(k, "AGAIN_MS", 300)
     monkeypatch.setattr(k, "MOST_MS", 1000)
-    both = [Gep(tmp, "asztali", 53431), Gep(tmp, "laptop", 53432)]
+    both = [Gep(tmp, "asztali"), Gep(tmp, "laptop")]
     yield both
     for gep in both:
         gep.close()
@@ -284,7 +285,7 @@ def test_beallitasban_kikapcsolhato(app, gepek):
 def test_idegen_gep_nem_olvashatja_es_nem_irhatja(app, gepek, tmp):
     from kapocs.localsend import ls_http_json
     a, b = gepek
-    idegen = Gep(tmp, "idegen", 53433)
+    idegen = Gep(tmp, "idegen")
     try:
         a.add("tej"), b.add("tej")
         a.shared.tick(b.dev, True), b.shared.tick(a.dev, True)
@@ -299,7 +300,7 @@ def test_idegen_gep_nem_olvashatja_es_nem_irhatja(app, gepek, tmp):
             return box[0]
         assert ask(idegen.ls_core.info()) == (403, None)              # nincs kipipálva
         assert ask(b.ls_core.info()) == (403, None)                   # a másik gépnek adja ki magát: az nem ismeri el a kérést
-        assert ask(dict(b.ls_core.info(), port=53433)) == (403, None)      # és a saját kapuján sem fogadja el a visszakérdezést
+        assert ask(dict(b.ls_core.info(), port=idegen.ls_core.port)) == (403, None)      # és a saját kapuján sem fogadja el a visszakérdezést
         assert ask(dict(b.ls_core.info(), protocol="http")) == (403, None)
         a.ls_core.policy = {b.ls_core.fingerprint.upper(): "deny"}
         assert ask(b.ls_core.info()) == (403, None)

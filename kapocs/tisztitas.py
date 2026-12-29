@@ -163,15 +163,6 @@ def measure() -> list:
                                 + ", ".join(names[:8]) + (" …" if len(names) > 8 else "")) if names
                           else "Nincs árva csomag.",
                           size=size, default=False, detail=names))
-    elif shutil.which("apt-get"):
-        items.append(dict(key="aptcache", group="system", name="Csomag-gyorsítótár",
-                          desc="Letöltött .deb csomagok a /var/cache/apt/archives-ben",
-                          size=dir_usage("/var/cache/apt/archives"), default=True))
-        rm = re.findall(r"^Remv (\S+)", _run(["apt-get", "-s", "autoremove"]), re.M)
-        items.append(dict(key="autoremove", group="system", name=f"Nem használt csomagok ({len(rm)} db)",
-                          desc=("Függőségként települtek, már semmi sem kell nekik: "
-                                + ", ".join(rm[:8]) + (" …" if len(rm) > 8 else "")) if rm
-                          else "Nincs ilyen csomag.", size=None, default=False, detail=rm))
     if shutil.which("journalctl"):
         items.append(dict(key="journal", group="system", name="Régi rendszernaplók",
                           desc=f"A 2 hétnél régebbi naplók törlése (most összesen {human_size(journal_usage())})",
@@ -233,10 +224,6 @@ def system_script(keys, detail) -> str:
     if "orphans" in keys and detail.get("orphans"):
         names = " ".join(re.sub(r"[^A-Za-z0-9@._+-]", "", n) for n in detail["orphans"])
         cmds.append(f"pacman -Rns --noconfirm {names}")
-    if "aptcache" in keys:
-        cmds.append("apt-get clean")
-    if "autoremove" in keys and detail.get("autoremove"):
-        cmds.append("DEBIAN_FRONTEND=noninteractive apt-get -y autoremove")
     if "journal" in keys:
         cmds.append(f"journalctl --vacuum-time={JOURNAL_KEEP}")
     return " && ".join(cmds)              # az első hibánál megáll, és annak az oka látszik

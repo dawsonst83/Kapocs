@@ -604,6 +604,10 @@ def remote_html(msg=""):
             '<textarea id=t placeholder="Szöveg vagy link…"></textarea><p style="display:flex;gap:8px">'
             '<button class=pri onclick="send()">Küldés a gépre</button>'
             '<button onclick="getc()">Gép vágólapja</button></p><div id=pc class=mut></div></div>'
+            """<div class=card><b>Média a gépen</b><p>
+            <button onclick="act('/api/media?action=Previous')">Előző</button>
+            <button onclick="act('/api/media?action=PlayPause')">Lejátszás / szünet</button>
+            <button onclick="act('/api/media?action=Next')">Következő</button></p></div>"""
             '<div class=card><b>A gép</b><p style="display:flex;gap:8px;flex-wrap:wrap">'
             '<button onclick="act(\'/api/zar\')">Kapocs zárolása</button>'
             '<button onclick="act(\'/api/kepernyozar\')">Képernyő zárolása</button></p>'
@@ -633,7 +637,7 @@ def login_html(pin="", err=""):
 # melyik címhez melyik engedély kell (Tailscale-en; a házi hálózaton minden engedélyezett)
 GET_RIGHTS = {"/": "home", "/api/kartyak": "home", "/listak": "lists", "/api/listak": "lists", "/letoltesek": "downloads", "/api/letoltesek": "downloads",
               "/fajlok": "files", "/letoltes": "files", "/tavvezerlo": "remote", "/api/vagolap": "remote"}
-POST_RIGHTS = {"/api/letoltes": "downloads", "/api/listak": "lists", "/api/vagolap": "remote", "/api/zar": "remote",
+POST_RIGHTS = {"/api/media": "remote", "/api/letoltes": "downloads", "/api/listak": "lists", "/api/vagolap": "remote", "/api/zar": "remote",
                "/api/kepernyozar": "remote"}
 NOT_ALLOWED = ("<div class=card><b>Ez Tailscale-en nincs engedélyezve.</b><p class=mut>A gépen, a Kapocsban: "
                "Telefon és tablet → Tailscale.</p></div>")
@@ -670,6 +674,10 @@ class _WebHandler(BaseHTTPRequestHandler):
     def _rights(self) -> frozenset:
         """Mihez férhet hozzá ez a kérés: a házi hálózatról mindenhez, Tailscale-en a beállítottakhoz."""
         return away_rights(self.app.st()) if self._away() else ALL_RIGHTS
+
+    def _device_rights(self, auth, allowed):
+        from .kapocs_connect import rights
+        return rights(self.app.sessions().get(auth[0]), allowed)
 
     def _roots(self):
         return self.app.away_roots() if self._away() else self.app.roots()
@@ -737,6 +745,7 @@ class _WebHandler(BaseHTTPRequestHandler):
         auth = self._auth()
         if not auth:
             return self._redirect("/parositas")
+        rights = self._device_rights(auth, rights)
         if path == "/" and "home" not in rights:         # az első engedélyezett lap nyíljon meg
             first = next((href for href, _n, _i, right in TABS if right in rights), "")
             if first:
@@ -834,9 +843,16 @@ class _WebHandler(BaseHTTPRequestHandler):
                 return self._redirect("/parositas", {"Set-Cookie": f"{COOKIE}=; Max-Age=0; Path=/; Secure; HttpOnly"})
             if not self._csrf_ok(auth):
                 return self._send(403, "Nincs jogosultság.")
+            rights = self._device_rights(auth, rights)
             need = POST_RIGHTS.get(path)
             if need and need not in rights:
-                return self._send(403, "Tailscale-en ez nincs engedélyezve.")
+                return self._send(403, "Ez a művelet ezen az eszközön nincs engedélyezve.")
+            if path == "/api/media":
+                from .kapocs_connect import media
+                if getattr(self.app.ctrl, "locked", False):
+                    return self._send(403, "A Kapocs zárolva van.")
+                ok = media(q.get("action"))
+                return self._send(200 if ok else 409, "ok" if ok else "Nincs aktív lejátszó.", "text/plain")
             if path == "/api/vagolap":
                 text = self._body(1024 * 1024).decode("utf-8", "replace")
                 self.app.bridge.call(lambda: QApplication.clipboard().setText(text))
@@ -865,7 +881,7 @@ class _WebHandler(BaseHTTPRequestHandler):
             return self._send(403, "Csak a helyi hálózatról vagy Tailscale-en érhető el.")
         path, q = self._query()
         auth = self._auth()
-        if not auth or not self._csrf_ok(auth) or path != "/feltoltes" or "upload" not in self._rights():
+        if not auth or not self._csrf_ok(auth) or path != "/feltoltes" or "upload" not in self._device_rights(auth, self._rights()):
             return self._send(403, "Nincs jogosultság.")
         folder = self.app.allowed(q.get("p", ""), self._roots())
         name = os.path.basename(_unquote(q.get("name", "")).replace("\\", "/")).strip()

@@ -351,7 +351,7 @@ def about_html() -> str:
     return (f"<h2 style='margin-bottom:0'>{APP_NAME} {APP_VERSION}</h2>"
             "<p style='margin-top:4px'>Csevegés, fájlküldés és fájlkezelés egy ablakban, CachyOS-re és KDE Plasmára.</p>"
             f"<p><b>Amire szükség van:</b> {APP_PLATFORM} 6, Wayland munkamenettel. "
-            "Más Linuxon a működése nem garantált.</p>"
+            "Csak Arch alapú Linuxra telepíthető (CachyOS, Arch, EndeavourOS, Manjaro).</p>"
             f"<p><b>Készítette:</b> Pezo<br>"
             f"<b>Forráskód és frissítések:</b> <a href='{gh}'>{gh.replace('https://', '')}</a><br>"
             f"<b>Licenc:</b> MIT – szabadon használható és terjeszthető</p>"

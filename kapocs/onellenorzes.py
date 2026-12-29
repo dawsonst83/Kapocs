@@ -29,6 +29,8 @@ class CheckDialog(QDialog):
         self.status = QLabel()
         self.status.setStyleSheet("font-size: 17px; font-weight: bold;")
         layout.addWidget(self.status)
+        from .eroforras import attach
+        attach(self, layout)
         modes = QHBoxLayout()
         layout.addLayout(modes)
         self.modes = {}
@@ -202,7 +204,7 @@ class CheckDialog(QDialog):
 
     def report(self):
         from .common import APP_VERSION
-        lines = [f"Kapocs {APP_VERSION} · {MODES[self.mode]}", self.status.text(), ""]
+        lines = [f"Kapocs {APP_VERSION} · {MODES[self.mode]}", self.status.text(), self.monitor.held, ""]
         for title, state, detail, timing in self.rows:
             lines.append(f"{state} · {title}  {timing}\n{detail}\n")
         return "\n".join(lines)

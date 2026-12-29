@@ -104,6 +104,8 @@ class PhoneCard(HCard):
         self.connection.setProperty("muted", True)
         self.connection.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.lay.addWidget(self.connection)
+        self.input_status = QLabel()
+        self.lay.addWidget(self.input_status)
         self.media = MediaStrip(page.kdc)
         self.lay.addWidget(self.media)
         row = QHBoxLayout()
@@ -145,6 +147,8 @@ class PhoneCard(HCard):
         address = connection_text(d)
         self.connection.setText(address)
         self.connection.setVisible(bool(address))
+        self.input_status.setVisible("mousepad" in d)
+        self.input_status.setText("Távoli bevitel aktív" if d.get("mousepad") else "Távoli bevitel nem aktív")
         self.clipboard_btn.setVisible(bool(d.get("clipboard")))
         self.sms_btn.setVisible(bool(d.get("sms")))
         self.media.set(self.did, d.get("media"))
@@ -257,6 +261,16 @@ class PhonePage(QWidget):
 
         # --- KDE Connect
         lay.addWidget(QLabel("<b>Telefonom (KDE Connect)</b>"))
+        guide = QLabel("Érintőpad és billentyűzet: a KDE Connectben engedélyezd a távoli bevitelt a párosított telefonhoz, "
+                       "majd a telefonon válaszd a Távoli bevitel funkciót.")
+        guide.setWordWrap(True)
+        lay.addWidget(guide)
+        control = QPushButton("KDE Connect · beviteli bővítmények…")
+        control.clicked.connect(self._input_settings)
+        lay.addWidget(control, 0, Qt.AlignmentFlag.AlignLeft)
+        sync = QPushButton("Telefon → gép · automatikus mappaszinkron…")
+        sync.clicked.connect(self._sync_settings)
+        lay.addWidget(sync, 0, Qt.AlignmentFlag.AlignLeft)
         self.kdc_row = QHBoxLayout()
         self.kdc_row.setSpacing(14)
         lay.addLayout(self.kdc_row)
@@ -331,6 +345,9 @@ class PhonePage(QWidget):
         self.sess_list.setMaximumHeight(130)
         self.sess_list.setStyleSheet("QListWidget { background: transparent; }")
         wl.addWidget(self.sess_list)
+        permissions = QPushButton("Kijelölt böngésző jogosultságai…")
+        permissions.clicked.connect(self._permissions)
+        wl.addWidget(permissions, 0, Qt.AlignmentFlag.AlignLeft)
         b = QPushButton("Kijelölt eszköz eltávolítása")
         b.clicked.connect(self._remove_session)
         wl.addWidget(b, 0, Qt.AlignmentFlag.AlignLeft)
@@ -393,6 +410,14 @@ class PhonePage(QWidget):
             self.kdc_hint_text.setText(
                 "Most nincs csatlakozott eszköz. Nyisd meg a KDE Connect appot a telefonon "
                 "(ugyanazon a wifin), és ha még nincs párosítva, párosítsd a géppel.")
+
+    def _sync_settings(self):
+        from .telefon_szinkron import setup
+        setup(self)
+
+    def _input_settings(self):
+        if not (shutil.which("systemsettings") and QProcess.startDetached("systemsettings", ["kcm_kdeconnect"])):
+            self._open_kdc()
 
     def _open_kdc(self):
         for cmd in (["kdeconnect-app"], ["systemsettings", "kcm_kdeconnect"]):
@@ -461,13 +486,19 @@ class PhonePage(QWidget):
             it.setFlags(Qt.ItemFlag.NoItemFlags)
             self.sess_list.addItem(it)
 
+    def _permissions(self):
+        from .kapocs_connect import edit
+        item = self.sess_list.currentItem()
+        if item and item.data(Qt.ItemDataRole.UserRole):
+            edit(self, self.ctrl.web, item.data(Qt.ItemDataRole.UserRole))
+        else:
+            QMessageBox.information(self, APP_NAME, "Előbb jelölj ki egy párosított böngészőt.")
+
     def _remove_session(self):
         it = self.sess_list.currentItem()
         key = it.data(Qt.ItemDataRole.UserRole) if it else None
         if key:
-            d = self.ctrl.web.sessions()
-            d.pop(key, None)
-            self.ctrl.web.save_sessions(d)
+            self.ctrl.web.logout(key)
             self.refresh_web()
 
 

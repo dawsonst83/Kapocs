@@ -1,5 +1,20 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.5.0
+Kizárólag Arch alapú Linuxra
+
+- Beállítások → Összetevők: háttérellenőrzés, három telepítési profil és egyenként választható csomagok.
+- Torrent, videóletöltés, távoli fájlküldés és FTP/SFTP indításakor a hiányzó eszközök közvetlenül pótolhatók.
+- A Beállítások Általános lapján teljesítményprofil és összeomlás utáni munkamenet-helyreállítás választható.
+- A diagnosztika jelzi a Kapocs és a böngészőfolyamatok memória- és processzorhasználatát.
+- Telefononként beállítható böngészőjogok, médialejátszás és automatikus másolás a csatolt telefonról.
+- A torrentkönyvtár csak használatkor töltődik be. A forrásból Arch-csomag is készíthető.
+- A telepítő a rendszer azonosítóját és Arch-származását is ellenőrzi.
+- A Wayland-próbák a KWin ablakpozícióit mérik, a közös lista tesztjei szabad portokat használnak.
+
+- A Kapocs mostantól csak Arch alapú Linuxra telepíthető: CachyOS, Arch, EndeavourOS, Manjaro. Más rendszeren a telepítő rögtön szól, és semmit nem változtat.
+- A Linux Mint, a Debian, a Fedora és az openSUSE részei kikerültek a telepítőből, a rendszerfrissítések ellenőrzéséből, a Tisztításból és a telepítési tanácsokból. CachyOS-en minden ugyanúgy működik, mint eddig.
+
 ## 3.4.21
 Pipálható listák a telefonon
 

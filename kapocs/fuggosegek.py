@@ -1,6 +1,6 @@
 """CachyOS / KDE Plasma. A telepítő Qt nélkül is futtatja ezt a modult."""
 from pathlib import Path
-import shlex
+import json
 import subprocess
 import sys
 
@@ -8,7 +8,7 @@ PACMAN = "/usr/bin/pacman"
 SYSTEMCTL = "/usr/bin/systemctl"
 SERVICE = "clamav-freshclam.service"
 TIMER = "clamav-freshclam-once.timer"
-CORE = ("python-pyqt6", "python-pyqt6-webengine", "qt6-svg", "openssl", "clamav")
+CORE = ("python", "python-pyqt6", "python-pyqt6-webengine", "qt6-svg", "openssl", "clamav")
 TOOLS = ("magic-wormhole", "pacman-contrib", "7zip", "python-qrcode", "iw", "ffmpegthumbnailer",
          "libtorrent-rasterbar", "yt-dlp", "ffmpeg", "rclone", "fuse3", "python-pynacl",
          "udisks2", "konsole", "clamui", "kdeconnect", "scrcpy", "android-tools", "kio-gdrive",
@@ -17,6 +17,20 @@ TOOLS = ("magic-wormhole", "pacman-contrib", "7zip", "python-qrcode", "iw", "ffm
          "wireproxy", "wireguard-tools", "restic", "borg", "solaar", "openrgb", "coolercontrol",
          "scx-scheds", "scx-tools", "python-twisted", "poppler")
 DESKTOP = ("gcc", "pkgconf", "qt6-base", "qt6-wayland", "layer-shell-qt")
+
+
+ALL = CORE + TOOLS + DESKTOP
+NORMAL = CORE + DESKTOP + ("magic-wormhole", "pacman-contrib", "7zip", "python-qrcode",
+    "ffmpegthumbnailer", "libtorrent-rasterbar", "yt-dlp", "ffmpeg", "rclone", "fuse3",
+    "python-pynacl", "udisks2", "konsole", "kdeconnect", "kio", "kwallet", "spectacle",
+    "xdg-utils", "libnotify", "libarchive", "curl", "openssh", "poppler")
+PROFILES = {"minimal": CORE, "normal": NORMAL, "full": ALL}
+
+
+def selected(names):
+    if not names or not set(names).issubset(ALL):
+        raise ValueError("Érvénytelen csomagválasztás.")
+    return [name for name in ALL if name in names]
 
 
 def missing():
@@ -48,7 +62,7 @@ def plan():
 def repo_packages():
     """A tárolókban elérhető csomagok a gépen lévő csomaglista szerint (friss gépen üres is lehet)."""
     result = subprocess.run([PACMAN, "-Sql"], capture_output=True, text=True, timeout=30)
-    return set(result.stdout.splitlines())
+    return set(result.stdout.splitlines()) if result.returncode == 0 else set()
 
 
 def confirm(question):
@@ -60,6 +74,7 @@ def confirm(question):
 
 def install(packages):
     """Igaz, ha a pacman hiba nélkül végzett. Egy hiányzó kiegészítő nem akadályozza a többit."""
+    packages = selected(packages)
     available = repo_packages()
     if not available or not available.issuperset(name for name in packages if name in CORE + DESKTOP):
         return False
@@ -74,8 +89,10 @@ def install_missing(packages):
               "A lista frissítése az egész rendszert is frissíti (sudo pacman -Syu).", file=sys.stderr, flush=True)
         if confirm("Frissüljön a rendszer, és utána újrapróbálja?"):
             if subprocess.run(["sudo", PACMAN, "-Syu"]).returncode == 0:
-                install(missing())
-    remaining = missing()
+                retry = [name for name in missing() if name in packages]
+                if retry:
+                    install(retry)
+    remaining = [name for name in missing() if name in packages]
     if remaining:
         print("Nem települt:", ", ".join(remaining), file=sys.stderr)
         if set(remaining).intersection(CORE + DESKTOP):
@@ -91,8 +108,9 @@ def update_database():
               "A napi frissítés később pótolhatja, vagy indítsd el kézzel: sudo freshclam", file=sys.stderr)
 
 
-def repair():
+def repair(profile="full"):
     packages, database, timer = plan()
+    packages = [name for name in packages if name in PROFILES[profile]]
     if packages:
         print("Hiányzó csomagok:", ", ".join(packages), flush=True)
         install_missing(packages)
@@ -102,6 +120,7 @@ def repair():
         print("FIGYELEM: a napi FreshClam-frissítés nem kapcsolódott be. Kézzel: "
               f"sudo systemctl enable --now {TIMER}", file=sys.stderr)
     remaining, db_missing, timer_missing = plan()
+    remaining = [name for name in remaining if name in PROFILES[profile]]
     if remaining:
         print("Hiányzó kiegészítők: " + ", ".join(remaining), file=sys.stderr)
     if remaining or db_missing or timer_missing:
@@ -111,40 +130,61 @@ def repair():
     print("A csomagok és a ClamAV adatbázisfájljai rendelkezésre állnak.")
 
 
+def install_selection(names, antivirus=False):
+    """Csak a kiválasztott hiányzó csomagok. Nincs automatikus rendszerfrissítés."""
+    wanted = selected(names)
+    if antivirus and "clamav" not in wanted:
+        raise ValueError("A vírusvédelem javításához jelöld ki a ClamAV csomagot.")
+    absent = set(missing())
+    pending = [name for name in wanted if name in absent]
+    if pending and not install(pending):
+        raise RuntimeError("A telepítés megszakadt. Ellenőrizd a tárolókat és a pacman üzenetét.")
+    remaining = [name for name in missing() if name in wanted]
+    if remaining:
+        raise RuntimeError("Nem települt: " + ", ".join(remaining))
+    if antivirus:
+        _, database, timer = plan()
+        if database:
+            update_database()
+        if timer:
+            subprocess.run(["sudo", SYSTEMCTL, "enable", "--now", TIMER], check=True)
+        if any(plan()[1:]):
+            raise RuntimeError("A vírusvédelem még nem teljes. Ellenőrizd a FreshClam állapotát.")
+
+
 def offer(parent, automatic=False):
-    from PyQt6.QtWidgets import QMessageBox
-    from .rendszer import open_terminal
-    title = "Kapocs – szükséges összetevők"
-    try:
+    from .osszetevok import open_manager
+    open_manager(parent, automatic)
+
+
+def cli(args):
+    import argparse
+    parser = argparse.ArgumentParser()
+    actions = parser.add_mutually_exclusive_group()
+    actions.add_argument("--repair", action="store_true")
+    actions.add_argument("--status", action="store_true")
+    actions.add_argument("--selected", nargs="+", choices=ALL)
+    parser.add_argument("--profile", choices=PROFILES, default="full")
+    parser.add_argument("--antivirus", action="store_true")
+    options = parser.parse_args(args)
+    if options.status:
         packages, database, timer = plan()
-    except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
-        QMessageBox.warning(parent, title, str(exc))
-        return
-    lines = []
-    if packages:
-        lines.append("Hiányzó csomagok: " + ", ".join(packages))
-    if database:
-        lines.append("A ClamAV vírusadatbázisának letöltése szükséges.")
-    if timer:
-        lines.append("A napi FreshClam-frissítés bekapcsolása szükséges.")
-    if not lines:
-        if not automatic:
-            QMessageBox.information(parent, title, "Minden szükséges összetevő rendelkezésre áll.")
-        return
-    message = "\n\n".join(lines) + "\n\nIndulhat a pótlás a terminálban? A rendszer jelszót kérhet."
-    if QMessageBox.question(parent, title, message, QMessageBox.StandardButton.Yes |
-                            QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
-        return
-    cmd = shlex.join(["/usr/bin/python3", "-I", str(Path(__file__).resolve()), "--repair"])
-    if not open_terminal(cmd):
-        QMessageBox.warning(parent, title, "Nem nyílt meg a terminál. Futtasd kézzel:\n" + cmd)
+        available = repo_packages() if packages else set()
+        print(json.dumps(dict(missing=packages, available=sorted(available.intersection(ALL)),
+                              database=database, timer=timer)))
+    elif options.repair:
+        repair(options.profile)
+    elif options.selected:
+        install_selection(options.selected, options.antivirus)
+    else:
+        print(plan())
 
 
 if __name__ == "__main__":
     try:
-        if "--repair" in sys.argv:
-            repair()
-        else:
-            print(plan())
-    except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
-        sys.exit(f"A pótlás nem sikerült: {exc}")
+        cli(sys.argv[1:])
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        print(f"A pótlás nem sikerült: {exc}", file=sys.stderr)
+        if "--selected" in sys.argv and sys.stdin.isatty():
+            input("Enter a bezáráshoz…")
+        sys.exit(1)

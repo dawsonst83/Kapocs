@@ -1,4 +1,8 @@
-# Kapocs 3.4.16
+# Kapocs 3.5.0
+
+[A 3.5.0 funkciói és használata](docs/3.5.0.md)
+
+[Összetevők és telepítési profilok](docs/osszetevok.md)
 
 [Magyar](README.md) · [English](docs/README-en.md) · [Deutsch](docs/README-de.md)
 
@@ -98,7 +102,7 @@ A **Beállítások → Névjegy** lapon kattints a Kapocs logójára. A gyors el
 
 ## Telepítés és pótlás CachyOS-en
 
-A Kapocs ajánlott környezete a CachyOS, KDE Plasma 6 és Wayland. A letöltött csomag mappájában futtasd a bash install.sh --desktop parancsot. A telepítő először a szükséges programokat ellenőrzi, és csak ezután másolja a Kapocsot a saját mappádba.
+A Kapocs kizárólag Arch alapú Linuxra telepíthető (CachyOS, Arch, EndeavourOS, Manjaro). Ajánlott környezete a CachyOS, KDE Plasma 6 és Wayland. A letöltött csomag mappájában futtasd a bash install.sh --desktop parancsot. A telepítő először a szükséges programokat ellenőrzi, és csak ezután másolja a Kapocsot a saját mappádba.
 
 Ha már használod a Kapocsot, telepítsd az aláírt frissítést. Az új verzió első megnyitásakor minden gép külön ellenőrzi, mi hiányzik. Az Igen választásával megnyílik a terminál. Nézd át a pacman csomaglistáját, majd hagyd jóvá a telepítést. A sudo jelszavát csak a saját gépeden add meg.
 

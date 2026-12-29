@@ -34,23 +34,11 @@ def video_available() -> bool:
 
 
 def video_install_hint() -> str:
-    if shutil.which("pacman"):
-        return "sudo pacman -S yt-dlp ffmpeg"
-    if shutil.which("apt-get"):
-        return "sudo apt install yt-dlp ffmpeg"
-    if shutil.which("dnf"):
-        return "sudo dnf install yt-dlp ffmpeg"
-    if shutil.which("zypper"):
-        return "sudo zypper install yt-dlp ffmpeg"
-    return "a yt-dlp és az ffmpeg csomag"
+    return "sudo pacman -S yt-dlp ffmpeg"
 
 
 def video_update_hint() -> str:
-    if shutil.which("pacman"):
-        return "sudo pacman -Syu yt-dlp"
-    if shutil.which("apt-get"):
-        return "sudo apt update && sudo apt install --only-upgrade yt-dlp"
-    return "frissítsd a yt-dlp csomagot"
+    return "sudo pacman -Syu yt-dlp"
 
 
 def valid_video_link(url) -> bool:

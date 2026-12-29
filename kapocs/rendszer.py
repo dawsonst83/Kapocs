@@ -540,30 +540,21 @@ def is_removable(path, dev):
 # ---------------------------------------------------------------- rendszerfrissítések
 def check_updates():
     """Elérhető frissítések: (csomaglista, hibaüzenet). Nem változtat a rendszeren, jelszó nem kell.
-    Arch/CachyOS: checkupdates (pacman-contrib); Debian: apt; Fedora: dnf; + Flatpak."""
+    A csomagokhoz a checkupdates kell (pacman-contrib), mellette a Flatpak frissítései is látszanak."""
     pkgs, err = [], ""
 
     def run(cmd, timeout=180):
         return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     try:
-        if shutil.which("pacman"):
-            if shutil.which("checkupdates"):
-                r = run(["checkupdates"])
-                if r.returncode in (0, 2):              # 2 = nincs frissítés
-                    pkgs += [ln.split()[0] + "  " + " ".join(ln.split()[1:])
-                             for ln in r.stdout.splitlines() if ln.strip()]
-                else:
-                    err = "A frissítések ellenőrzése nem sikerült (nincs internet?)."
+        if shutil.which("checkupdates"):
+            r = run(["checkupdates"])
+            if r.returncode in (0, 2):                  # 2 = nincs frissítés
+                pkgs += [ln.split()[0] + "  " + " ".join(ln.split()[1:])
+                         for ln in r.stdout.splitlines() if ln.strip()]
             else:
-                err = "Telepítsd a pacman-contrib csomagot: sudo pacman -S pacman-contrib"
-        elif shutil.which("apt"):
-            r = run(["apt", "list", "--upgradable"])
-            pkgs += [ln.split("/")[0] for ln in r.stdout.splitlines() if "/" in ln and "upgradable" in ln]
-        elif shutil.which("dnf"):
-            r = run(["dnf", "-q", "check-update"])
-            if r.returncode == 100:
-                pkgs += [ln.split()[0] for ln in r.stdout.splitlines() if ln and not ln.startswith(" ")
-                         and len(ln.split()) >= 3]
+                err = "A frissítések ellenőrzése nem sikerült (nincs internet?)."
+        else:
+            err = "Telepítsd a pacman-contrib csomagot: sudo pacman -S pacman-contrib"
         if shutil.which("flatpak"):
             r = run(["flatpak", "remote-ls", "--updates", "--columns=application"], timeout=120)
             pkgs += ["flatpak: " + ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
@@ -574,16 +565,7 @@ def check_updates():
 
 def update_command() -> str:
     """A frissítés parancsa a terminálban (a jelszót a felhasználó írja be)."""
-    parts = []
-    if shutil.which("pacman"):
-        parts.append("sudo pacman -Syu")
-    elif shutil.which("apt"):
-        parts.append("sudo apt update && sudo apt upgrade")
-    elif shutil.which("dnf"):
-        parts.append("sudo dnf upgrade")
-    if shutil.which("flatpak"):
-        parts.append("flatpak update")
-    return "; ".join(parts) or "echo 'Ismeretlen csomagkezelő'"
+    return "sudo pacman -Syu" + ("; flatpak update" if shutil.which("flatpak") else "")
 
 
 # ---------------------------------------------------------------- külső eszközök akkuja
@@ -914,7 +896,7 @@ def power_action(action: str) -> bool:
     old = {"logout": (0, 0, 0), "reboot": (0, 1, 0), "shutdown": (0, 2, 0)}[action]     # Plasma 5
     if _dbus_call("org.kde.ksmserver", "/KSMServer", "org.kde.KSMServerInterface", "logout", *old):
         return True
-    if action == "logout":                                       # Cinnamon (Mint), GNOME, MATE, Xfce
+    if action == "logout":                                       # Cinnamon, GNOME, MATE, Xfce
         for cmd in (["cinnamon-session-quit", "--logout", "--no-prompt"],
                     ["gnome-session-quit", "--logout", "--no-prompt"],
                     ["mate-session-save", "--logout"], ["xfce4-session-logout", "--logout"]):

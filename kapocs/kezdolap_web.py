@@ -901,10 +901,8 @@ class WebCard(HCard):
     def _background_state(self, state):
         page = self.sender()
         # Csak a Chromium szerint is felfüggeszthető háttérlapokat állítjuk meg.
-        if state == page.LifecycleState.Active:
-            page.setLifecycleState(state)
-        elif not page.isVisible() and page.lifecycleState() == page.LifecycleState.Active:
-            page.setLifecycleState(page.LifecycleState.Frozen)
+        from .profil import active, background
+        background(page, state, active(self.settings))
 
     def _route_download(self, request):
         page = request.page()

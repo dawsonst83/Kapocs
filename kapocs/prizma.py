@@ -66,6 +66,7 @@ def duration(effect, seconds=homokfuvas.DEFAULT):
 
 
 def options(st, desktop=False):
+    from .profil import active
     effect = st.value("glass/effect", EFFECTS[3])
     if desktop and not st.contains("glass/intro_choice"):
         effect = EFFECTS[5]
@@ -73,7 +74,7 @@ def options(st, desktop=False):
     return (
         effect if effect in EFFECTS else EFFECTS[3],
         next((v for v in SPEEDS if str(v) == str(speed)), 1.0),
-        st.value("glass/reduced", False, type=bool),
+        active(st) == "eco" or st.value("glass/reduced", False, type=bool),
     )
 
 

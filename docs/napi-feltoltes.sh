@@ -80,7 +80,7 @@ titok_keres() {
 }
 
 feltolt() {
-    local proba="$1" mappak=() mappa titok
+    local proba="$1" mappak=() mappa titok kimarad
     cd "$PROJEKT" 2>/dev/null || hiba "Nincs meg a projekt mappája: $PROJEKT"
     [[ "$(git rev-parse --show-toplevel 2>/dev/null)" == "$(pwd -P)" ]] || hiba "Ez nem Git-tároló: $PROJEKT"
     local git_dir; git_dir=$(git rev-parse --git-dir)
@@ -96,8 +96,11 @@ feltolt() {
     if [[ -f "$git_dir/index" ]]; then cp "$git_dir/index" "$index"; else rm -f "$index"; fi
     export GIT_INDEX_FILE="$index"
     git add -u || hiba "A változások nem vehetők fel."
-    for mappa in kapocs tests docs .github; do [[ -d "$mappa" ]] && mappak+=("$mappa"); done
+    for mappa in kapocs tests docs .github PKGBUILD; do [[ -e "$mappa" ]] && mappak+=("$mappa"); done
     git add -- "${mappak[@]}" ':(exclude,glob)**/__pycache__/**' || hiba "A változások nem vehetők fel."
+    # máshol lévő új fájl nem kerül fel magától (lehet véletlen is), de látszódjon, hogy kimaradt
+    kimarad=$(git -c core.quotePath=false ls-files --others --exclude-standard | head -20)
+    [[ -z "$kimarad" ]] || printf 'Új fájlok, amelyek NEM kerülnek fel (ha kellenek: git add "fájl"):\n%s\n' "$kimarad"
 
     if titok=$(titok_keres); then
         hiba "Titkos kulcs kerülne fel, ezért nem töltök fel semmit:

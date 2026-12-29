@@ -47,13 +47,7 @@ def ftp_available() -> bool:
 
 
 def ftp_install_hint() -> str:
-    if shutil.which("pacman"):
-        return "sudo pacman -S rclone fuse3"
-    if shutil.which("apt-get"):
-        return "sudo apt install rclone fuse3"
-    if shutil.which("dnf"):
-        return "sudo dnf install rclone fuse3"
-    return "az rclone és a fuse3 csomag"
+    return "sudo pacman -S rclone fuse3"
 
 
 # ---------------------------------------------------------------- mentett szerverek

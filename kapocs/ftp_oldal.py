@@ -1918,9 +1918,8 @@ class FtpPage(QWidget):
             QMessageBox.information(self, APP_NAME, f"Már van „{s['name']}” nevű szerver; adj más nevet.")
             return None
         if dlg.password and dlg.remember.isChecked():
-            if not ftp_available():
-                QMessageBox.information(self, APP_NAME, "Az FTP / SFTP-hez telepíteni kell:\n\n"
-                                        + ftp_install_hint())
+            from .osszetevok import ensure
+            if not ensure(self, ("rclone", "fuse3"), ftp_available):
                 return None
             try:
                 from .ftp import store_secret
@@ -1976,9 +1975,8 @@ class FtpPage(QWidget):
         s = server or self.server()
         if s is None or self.busy:
             return
-        if not ftp_available():
-            QMessageBox.information(self, APP_NAME, "Az FTP / SFTP-hez telepíteni kell:\n\n" + ftp_install_hint()
-                                    + "\n\nUtána indítsd újra a Kapocsot.")
+        from .osszetevok import ensure
+        if not ensure(self, ("rclone", "fuse3"), ftp_available):
             return
         if s.get("secret") and not s["secret"].startswith("kwallet:"):
             from .ftp import store_secret

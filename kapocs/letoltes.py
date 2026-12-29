@@ -2401,9 +2401,8 @@ class DownloadsPage(QWidget):
     def add_torrent(self, source: str):
         """Magnet link vagy .torrent: előbb a mappa, aztán (több fájlnál) a fájlok, majd indul."""
         source = str(source or "").strip()
-        if not torrent_available():
-            QMessageBox.information(self, APP_NAME, "A torrenthez telepíteni kell a libtorrent csomagot:\n\n"
-                                    + torrent_install_hint() + "\n\nUtána indítsd újra a Kapocsot.")
+        from .osszetevok import ensure
+        if not ensure(self, ("libtorrent-rasterbar",), torrent_available):
             return None
         name, files, count = "", [], 0
         if is_torrent_file(source):
@@ -2512,9 +2511,8 @@ class DownloadsPage(QWidget):
             self.video_link.clear()
 
     def add_video(self, url: str, fmt: str = ""):
-        if not video_available():
-            QMessageBox.information(self, APP_NAME, "A videó letöltéséhez telepíteni kell a yt-dlp és az "
-                                    "ffmpeg csomagot:\n\n" + video_install_hint())
+        from .osszetevok import ensure
+        if not ensure(self, ("yt-dlp", "ffmpeg"), video_available):
             return None
         fmt = fmt or self.ask_video_format()
         if not fmt:

@@ -2,7 +2,7 @@
 Kapocs – csevegés, fájlküldés és fájlkezelés egy ablakban, CachyOS-re és KDE Plasmára.
 Created by Pezo
 
-Amire szükség van: CachyOS, KDE Plasma 6, Wayland munkamenet. Más Linuxon a működése nem garantált.
+Amire szükség van: CachyOS, KDE Plasma 6, Wayland munkamenet. Csak Arch alapú Linuxra telepíthető (CachyOS, Arch, EndeavourOS, Manjaro).
 
 Csak hivatalos Arch/CachyOS csomagokat használ:
     sudo pacman -S --needed python-pyqt6 python-pyqt6-webengine magic-wormhole openssl

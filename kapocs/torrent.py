@@ -1,6 +1,6 @@
 """Torrent letöltés (libtorrent): magnet linkek és .torrent fájlok a Letöltések között.
 
-A libtorrent választható csomag (Arch: libtorrent-rasterbar, Debian: python3-libtorrent).
+A libtorrent választható csomag (libtorrent-rasterbar).
 Ha nincs fent, a Kapocs ugyanúgy működik, csak torrentet nem tölt.
 
 Egy torrent állapotai: running (adatok lekérése, ellenőrzés, letöltés), paused, seeding (kész,
@@ -13,10 +13,14 @@ from .common import *  # noqa: F401,F403
 import shutil as _shutil
 from urllib.parse import parse_qs as _parse_qs
 
-try:                                           # választható: nélküle nincs torrent, minden más megy
-    import libtorrent as lt
-except Exception:                              # noqa: BLE001 – ImportError, vagy rossz bináris
-    lt = None
+class _TorrentModule:
+    """A közös importok is ugyanazt a helyettest kapják."""
+    def __getattr__(self, attr):
+        import libtorrent
+        return getattr(libtorrent, attr)
+
+
+lt = _TorrentModule()
 
 TORRENT_DIR = os.path.join(DATA_DIR, "torrentek")
 LISTEN_PORT = 6881
@@ -37,19 +41,14 @@ PRIO_SKIP, PRIO_NORMAL = 0, 4
 
 # ---------------------------------------------------------------- segédek (libtorrent nélkül is)
 def torrent_available() -> bool:
-    return lt is not None
+    try:
+        return lt is not None and bool(lt.__version__)
+    except (ImportError, OSError, AttributeError, RuntimeError, SystemError):
+        return False
 
 
 def torrent_install_hint() -> str:
-    if shutil.which("pacman"):
-        return "sudo pacman -S libtorrent-rasterbar"
-    if shutil.which("apt-get"):
-        return "sudo apt install python3-libtorrent"
-    if shutil.which("dnf"):
-        return "sudo dnf install rb_libtorrent-python3"
-    if shutil.which("zypper"):
-        return "sudo zypper install python3-libtorrent-rasterbar"
-    return "a libtorrent Python-csomagja (python3-libtorrent / libtorrent-rasterbar)"
+    return "sudo pacman -S libtorrent-rasterbar"
 
 
 def is_magnet(text) -> bool:
@@ -395,7 +394,7 @@ class TorrentEngine(QObject):
 
     def __init__(self, mgr, data_dir: str = TORRENT_DIR, port: int = None):
         super().__init__(mgr)
-        if lt is None:
+        if not torrent_available():
             raise RuntimeError("Nincs telepítve a libtorrent.")
         self.mgr = mgr
         self.data_dir = data_dir

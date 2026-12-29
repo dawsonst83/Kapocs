@@ -362,7 +362,8 @@ class KisMerok(QObject):
         if not self.saved:
             self.timer.stop()
             return
-        pace = 10000 if self.settings.value("extra/eco", False, type=bool) else 2000
+        from .profil import pace as interval
+        pace = interval(self.settings)
         if not self.timer.isActive() or self.timer.interval() != pace:
             self.timer.start(pace)
 

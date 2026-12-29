@@ -48,7 +48,8 @@ def selected(st):
 
 def active(st, key) -> bool:
     """Él-e egy hatás a fájlkezelőben. Energiatakarékos módban egyik sem."""
-    if st.value("extra/eco", False, type=bool):
+    from .profil import eco
+    if eco(st):
         return False
     chosen = selected(st)
     return key in (DEFAULT if chosen is None else chosen)

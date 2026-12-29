@@ -1,4 +1,4 @@
-# Kapocs 3.4.16
+# Kapocs 3.5.0
 
 [Magyar](../README.md) · [English](README-en.md) · [Deutsch](README-de.md)
 
@@ -45,7 +45,7 @@ Für systemweite Tastenkürzel gibt es diese Befehle: `kapocs --polc`, `kapocs -
 
 ## Installation unter CachyOS
 
-Verwende KDE Plasma 6 mit Wayland. Diese Befehle installieren den Desktop-Modus. Für den Fenstermodus ersetze die letzte Zeile durch `bash install.sh --autostart`.
+Kapocs lässt sich nur auf Arch-basiertem Linux installieren (CachyOS, Arch, EndeavourOS, Manjaro). Verwende KDE Plasma 6 mit Wayland. Diese Befehle installieren den Desktop-Modus. Für den Fenstermodus ersetze die letzte Zeile durch `bash install.sh --autostart`.
 
 ```bash
 git clone https://github.com/dawsonst83/Kapocs.git

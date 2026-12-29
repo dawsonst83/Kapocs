@@ -9,9 +9,63 @@ STATS = dict(verb="Áthelyezés", move=True, n=1, count=1, dest="/mnt/b", src="/
              done=53, total=100, speed=1, avg=1, eta=9)
 
 
+def _distance(dialog, page):
+    """Waylanden csak a kompozitor ismeri a két ablak közös koordinátáit."""
+    import os
+    from PyQt6.QtCore import QObject, QPoint, QRect, pyqtSlot
+    from PyQt6.QtWidgets import QApplication
+    if not QApplication.platformName().startswith("wayland"):
+        area = QRect(page.mapToGlobal(QPoint()), page.size())
+        return (dialog.geometry().center() - area.center()).manhattanLength()
+
+    from PyQt6.QtDBus import QDBusConnection
+    from PyQt6.QtTest import QTest
+    from kapocs.desktop.programablak import _run_script, _unload
+
+    class Probe(QObject):
+        @pyqtSlot(str)
+        def report(self, data):
+            positions.extend(json.loads(data))
+
+    positions = []
+    probe = Probe()
+    bus = QDBusConnection.sessionBus()
+    path = "/KapocsTest"
+    name = f"kapocs-test-{os.getpid()}"
+    assert bus.registerObject(path, "local.Geometry", probe, QDBusConnection.RegisterOption.ExportAllSlots)
+    try:
+        QTest.qWait(150)  # a KWin 80 ms múlva még egyszer igazít
+        source = f"""
+const windows = workspace.windowList().filter(w => w.pid === {os.getpid()});
+const data = windows.map(w => {{
+    const c = w.clientGeometry, f = w.frameGeometry;
+    return [c.x, c.y, c.width, c.height, f.x + f.width / 2, f.y + f.height / 2];
+}});
+callDBus("{bus.baseService()}", "{path}", "local.Geometry", "report", JSON.stringify(data));
+"""
+        assert _run_script(name, source)
+        for _ in range(100):
+            if positions:
+                break
+            QTest.qWait(10)
+    finally:
+        _unload(name)
+        bus.unregisterObject(path)
+
+    def geometry(widget):
+        matches = [p for p in positions if abs(p[2] - widget.width()) <= 2 and abs(p[3] - widget.height()) <= 2]
+        assert len(matches) == 1, (widget.size(), positions)
+        return matches[0]
+
+    main = page.window()
+    x, y, *_ = geometry(main)
+    cx, cy = geometry(dialog)[4:]
+    origin = page.mapTo(main, QPoint())
+    return abs(cx - x - origin.x() - page.width() / 2) + abs(cy - y - origin.y() - page.height() / 2)
+
+
 @pytest.mark.parametrize("which", ["files", "ftp"])
 def test_az_oldal_kozepen_nyilik(shared_ctrl, app, which):
-    from PyQt6.QtCore import QPoint, QRect
     w = shared_ctrl.window
     if which == "files":
         page, panel = w.files_page, w.files_page.transfer
@@ -25,9 +79,8 @@ def test_az_oldal_kozepen_nyilik(shared_ctrl, app, which):
     assert not panel.isVisible()
     panel.to_front()
     app.processEvents()
-    area = QRect(page.mapToGlobal(QPoint(0, 0)), page.size())
     assert panel.isVisible()
-    assert (panel.geometry().center() - area.center()).manhattanLength() <= 4
+    assert _distance(panel, page) <= 4
     panel.finish("⛔ Áthelyezés megszakítva")
     panel._hide_now()
     w.select(w.home_index)
@@ -35,7 +88,7 @@ def test_az_oldal_kozepen_nyilik(shared_ctrl, app, which):
 
 
 def test_a_kerdesek_is_az_oldal_kozepen(shared_ctrl, app, tmp_path):
-    from PyQt6.QtCore import QPoint, QRect, Qt, QTimer
+    from PyQt6.QtCore import Qt, QTimer
     from PyQt6.QtTest import QTest
     from PyQt6.QtWidgets import QApplication, QMessageBox
     from kapocs.elemek import confirm
@@ -48,9 +101,10 @@ def test_a_kerdesek_is_az_oldal_kozepen(shared_ctrl, app, tmp_path):
 
     def look():
         box = next(x for x in QApplication.topLevelWidgets() if isinstance(x, (QMessageBox, GlassConfirm)) and x.isVisible())
-        area = QRect(page.mapToGlobal(QPoint(0, 0)), page.size())
-        off.append((box.geometry().center() - area.center()).manhattanLength())
-        QTest.keyClick(box, Qt.Key.Key_Escape)
+        try:
+            off.append(_distance(box, page))
+        finally:
+            QTest.keyClick(box, Qt.Key.Key_Escape)
     QTimer.singleShot(100, look)
     assert not confirm(w, "Áthelyezed ide: /run/media/valaki/Egy hosszabb nevű meghajtó/Filmek?", True, center=page)
     for folder in ("a", "b"):                                     # ütközésnél feltett kérdés

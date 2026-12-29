@@ -23,8 +23,8 @@ def read(settings, key):
 def load(settings):
     from .folyekony_uveg import button_style
     VALUES.update({key: read(settings, key) for key in OPTIONS})
-    VALUES["quiet"] = any(settings.value(key, False, type=bool)
-                          for key in ("glass/reduced", "extra/eco"))
+    from .profil import eco
+    VALUES["quiet"] = eco(settings) or settings.value("glass/reduced", False, type=bool)
     button_style.cache_clear()
 
 

@@ -134,6 +134,7 @@ class KDEConnect:
             d["sftp"] = self._has_plugin(did, "kdeconnect_sftp")
             d["photo"] = self._has_plugin(did, "kdeconnect_photo")
             d["clipboard"] = self._has_plugin(did, "kdeconnect_clipboard")
+            d["mousepad"] = self._has_plugin(did, "kdeconnect_mousepad")
             d["sms"] = self._has_plugin(did, "kdeconnect_sms")
             out.append(d)
         return out

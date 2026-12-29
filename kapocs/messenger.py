@@ -68,12 +68,8 @@ def viber_command():
 
 def viber_install_hint() -> str:
     lines = ["A Vibernek nincs webes változata, ezért külön programként kell telepíteni:", ""]
-    lines.append("• Flatpakkal (minden rendszeren):\n    flatpak install flathub com.viber.Viber")
-    if shutil.which("apt-get"):
-        lines.append("• Linux Mint: a viber.com-ról letöltött .deb csomag:\n"
-                     "    sudo apt install ./viber.deb")
-    if shutil.which("pacman"):
-        lines.append("• CachyOS: Flatpakkal (fent), vagy az AUR-ból:  paru -S viber")
+    lines.append("• Flatpakkal:\n    flatpak install flathub com.viber.Viber")
+    lines.append("• Vagy az AUR-ból:\n    paru -S viber")
     lines.append("\nTelepítés után a Kapocs bal sávjában lévő Viber ikon elindítja.")
     return "\n".join(lines)
 

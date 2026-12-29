@@ -340,6 +340,8 @@ class LocalSendCore:
                 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
                 ctx.load_cert_chain(cert[0], cert[1])
             srv = _LSServer(("0.0.0.0", self.port), _LSHandler)
+            if self.port == 0:
+                self.port = srv.server_address[1]  # az operációs rendszer által kiosztott port
             srv.core = self
             if ctx is not None:
                 srv.socket = ctx.wrap_socket(srv.socket, server_side=True,

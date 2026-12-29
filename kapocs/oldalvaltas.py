@@ -634,7 +634,8 @@ def slide_light(settings):
 
 
 def slides_enabled(settings):
-    return (settings.value("glass/slide_pages", True, type=bool)
+    from .profil import active
+    return (active(settings) != "eco" and settings.value("glass/slide_pages", True, type=bool)
             and not settings.value("glass/reduced", False, type=bool))
 
 

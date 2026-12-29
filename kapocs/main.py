@@ -200,6 +200,8 @@ class Controller:
         self.window = MainWindow(self)
         from .kenyelem import Comfort
         self.comfort = Comfort(self)
+        from .telefon_szinkron import Sync
+        self.phone_sync = Sync(self)
         from .extrak import Extras
         self.extras = Extras(self)
         from .jegyzetek import Jegyzetek
@@ -451,14 +453,10 @@ class Controller:
         return self.window if self.window.isVisible() else None
 
     def _wormhole(self):
-        exe = find_wormhole()
-        if not exe:
-            QMessageBox.warning(
-                self._dialog_parent(), APP_NAME,
-                "A fájlküldéshez neten telepíteni kell a magic-wormhole csomagot.\n\n"
-                f"Terminálban:\n{wormhole_install_hint()}\n\n"
-                "(vagy futtasd újra a Kapocs telepítőjét: bash install.sh)")
-        return exe
+        from .osszetevok import ensure
+        if ensure(self._dialog_parent(), ("magic-wormhole",), find_wormhole):
+            return find_wormhole()
+        return None
 
     def send_path(self, path: str = None, folder: bool = False):
         self.show_window(self.window.remote_index)
@@ -1046,6 +1044,8 @@ class Controller:
         if not self.lock_enabled():
             return
         self.locked = True
+        if hasattr(self, "phone_sync"):
+            self.phone_sync.stop.set()
         if hasattr(self, "comfort"):
             self.comfort.clear()
         if hasattr(self, "shelf"):
@@ -1198,7 +1198,7 @@ class Controller:
         last = str(self.settings.value("app/last_version", "") or "")
         if last == APP_VERSION:
             return
-        if is_installed_copy() and os.path.isfile("/usr/bin/pacman") and not self.locked:
+        if (is_installed_copy() or os.path.abspath(__file__).startswith("/usr/lib/kapocs/")) and os.path.isfile("/usr/bin/pacman") and not self.locked:
             from .fuggosegek import offer
             offer(self._dialog_parent(), automatic=True)
         self.settings.setValue("app/last_version", APP_VERSION)
@@ -1323,6 +1323,10 @@ class Controller:
     def shutdown(self):
         """Az oldalakat a profilok előtt kell törölni, különben a QtWebEngine figyelmeztet."""
         self.closing = True
+        self.phone_sync.stop.set()
+        if hasattr(self, "profile_timer"):
+            self.profile_timer.stop()
+            self.settings.remove("session/checkpoint")
         self.saver.shutdown()
         self.window.home_page.minis.shutdown()
         self.shelf.shutdown()
@@ -1547,6 +1551,8 @@ def main():
     elif "--hidden" not in argv or ctrl.tray is None:
         ctrl.show_window()
     ctrl.comfort.restore(cmd == "show")
+    from . import profil
+    profil.start(ctrl)
 
     code = app.exec()
     if guard is not None:

@@ -239,7 +239,7 @@ class Comfort:
         dialog.deleteLater()
 
 
-    def remember(self):
+    def remember(self, key="session/resume"):
         from .kezdolap_web import WebCard
         w = self.ctrl.window
         for card in w.findChildren(WebCard):
@@ -252,16 +252,23 @@ class Comfort:
                      "ftp", "phone", "router") if getattr(w, name+"_index", None) == index), "")
         service = next((s.key for s in self.ctrl.services if w.stack.widget(index) == s.view), "")
         folder = fp.current() if fp.drive else ""
-        self.ctrl.settings.setValue("session/resume", dict(page=page, service=service, folder=folder,
+        self.ctrl.settings.setValue(key, dict(page=page, service=service, folder=folder,
             root=fp.drive.path if fp.drive else "", history=fp.history[-15:], future=fp.future[-15:]))
         self.ctrl.settings.sync()
 
     def restore(self, normal):
         c = self.ctrl
         st = c.settings
-        data = st.value("session/resume", {}, type=dict)
+        data = {}
+        if st.value("performance/recover", False, type=bool):      # összeomlás után ez a frissebb
+            data = st.value("session/checkpoint", {}, type=dict)
+        data = data or st.value("session/resume", {}, type=dict)
         st.remove("session/resume")
-        if not normal or not data or not c.opt("restore_session", True):
+        st.remove("session/checkpoint")
+        if not data or not c.opt("restore_session", True):
+            return
+        if not normal:                         # jegyzettel, kereséssel vagy magnet linkkel indult: a következő rendes indításé
+            st.setValue("session/resume", data)
             return
         if c.locked:
             self.after_unlock = data

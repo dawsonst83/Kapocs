@@ -63,8 +63,7 @@ def capture(region=False, out=None, timeout=90) -> tuple:
     out = out or new_path()
     cmds = commands(out, region)
     if not cmds:
-        return "", ("Nem találok képernyőkép-készítőt. KDE: sudo pacman -S spectacle · "
-                    "Mint: sudo apt install gnome-screenshot")
+        return "", "Nem találok képernyőkép-készítőt. Telepítsd: sudo pacman -S spectacle"
     last = ""
     for cmd in cmds:
         try:

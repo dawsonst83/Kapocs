@@ -234,7 +234,8 @@ class Extras(QObject):
         home = self.w.home_page
         if hasattr(home, "search_btn"):
             home.search_btn.setVisible(enabled(self.st, "search"))
-        eco = enabled(self.st, "eco")
+        from .profil import eco as saving
+        eco = saving(self.st)
         for part in (home, getattr(home, "minis", None)):          # a gépadatok és a kis mérők üteme
             if hasattr(part, "set_pace"):
                 part.set_pace()

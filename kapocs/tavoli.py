@@ -8,12 +8,6 @@ from .elo_beszelgetes import LiveChat
 # ================================================================ Magic Wormhole – segédek
 # A wormhole-kód formája: szám-szó-szó (pl. 7-crossover-clockwork), néha több szóval.
 WORMHOLE_CODE_RE = re.compile(r"\d+(?:-[a-z]+){2,}")
-INSTALL_HINT = {
-    "pacman": "sudo pacman -S --needed magic-wormhole",
-    "apt-get": "sudo apt-get install magic-wormhole",
-    "dnf": "sudo dnf install magic-wormhole",
-    "zypper": "sudo zypper install python3-magic-wormhole",
-}
 
 
 def find_wormhole():
@@ -21,10 +15,7 @@ def find_wormhole():
 
 
 def wormhole_install_hint() -> str:
-    for tool, cmd in INSTALL_HINT.items():
-        if shutil.which(tool):
-            return cmd
-    return "telepítsd a magic-wormhole csomagot"
+    return "sudo pacman -S --needed magic-wormhole"
 
 
 def extract_code(text: str):

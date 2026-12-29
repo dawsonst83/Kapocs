@@ -1013,14 +1013,16 @@ class HomePage(QWidget):
         self.timer.stop()
 
     def _eco(self) -> bool:
-        return self.ctrl.settings.value("extra/eco", False, type=bool)
+        from .profil import eco
+        return eco(self.ctrl.settings)
 
     def run(self, *_):
         """A gépadatok mérése csak addig jár, amíg a Kezdőlap tényleg látszik, és nincs szüneteltetve."""
         if self.paused or not on_screen(self):
             self.timer.stop()
             return
-        pace = PACE_MS[self._eco()]
+        from .profil import pace as interval
+        pace = interval(self.ctrl.settings)
         if not self.timer.isActive():
             self.tick()
             self.timer.start(pace)
