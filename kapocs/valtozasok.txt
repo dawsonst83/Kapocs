@@ -27,7 +27,8 @@ Tizenhárom új lapváltás, új homokos és fényes effektek, és a programok f
 - A jobb oldali webkártyák váltásánál is a választott effekt látszik. Külön kikapcsolható.
 - A Meghajtók böngészéséhez is választható lapváltási effekt: mappa megnyitásakor, visszalépéskor, meghajtóváltáskor és a Meghajtók lap nyitásakor látszik, gyorsabban, mint a lapoknál. Alapból ez is a Színszóródás. Saját effekt- és színválasztója van a Beállítások → Üveghatás részen, ott ki is kapcsolható. Kikapcsolva mappa megnyitásakor a Belemerülés üveghatás látszik, ha be van kapcsolva.
 - A kinyitott bal sávban a hosszú név is végig olvasható: ha rámutatsz, a gomb jobbra megnyúlik, ahogy a fájlneveknél megszoktad.
-- Javítva: ha a Kapocs épp nagyon elfoglalt volt, a Firefoxból átadott letöltés vagy egy második indítás két másodperc után hibát jelzett, pedig a kérés megérkezett. Mostantól tovább vár.
+- Javítva: a Firefoxból átadott letöltés vagy a már futó Kapocsnak átadott fájl ritkán, véletlenszerűen elveszett. Ha pedig a Kapocs épp elfoglalt volt, a küldő két másodperc után hibát jelzett; mostantól tovább vár.
+- Javítva: a weboldalak által helyben előállított fájlok mentése után néha elmaradt a „Letöltés kész” jelzés és a víruskeresés.
 - Javítva: lapváltáskor a Kapocs néha magától bezáródott. Mostantól egy rajzolási hiba sem állítja le a programot, csak üzenet jön róla.
 - Javítva: a Beállítások mentése 7–10 másodpercre megállította a Kapcsot. Ha a kinézet nem változott, a mentés most egy pillanat.
 - Javítva: nyitott lap mellett a webkártya először a bal oldalt felezte meg. Most rögtön a jobb oldalon nyílik meg, ugrás nélkül.

@@ -479,3 +479,30 @@ def test_bongeszomotor_felkesz_fajljat_atnevezik_a_meghajton(app, tmp, server, m
     assert len(_Handler.seen) == asked                                   # nem töltötte le még egyszer
     assert sorted(n for n in os.listdir(tmp) if n != "dl.json") == ["masnev.bin"]
     mgr.shutdown()
+
+
+def test_oldal_altal_keszitett_fajl_jelzese_takaritaskor_sem_vesz_el(app, tmp, monkeypatch):
+    """A böngésző letöltésére csak a kezelője hivatkozott, ezért a szemétgyűjtő a „kész” jelzéssel együtt elvitte."""
+    import gc
+    from types import SimpleNamespace
+    from PyQt6.QtCore import QUrl
+    from PyQt6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile
+    from kapocs import main
+    monkeypatch.setattr(main, "save_dir", lambda: tmp)
+    scanned, told = [], []
+    ctrl = SimpleNamespace(scanner=SimpleNamespace(submit=scanned.append), app_icon=None, page_downloads=set(),
+                           _notify=lambda *args: told.append(args[0]))
+    profile = QWebEngineProfile()
+    page = QWebEnginePage(profile)
+    # a lambda nem ad vissza és nem őriz meg semmit: a kérésre innentől csak a program hivatkozik
+    profile.downloadRequested.connect(lambda request: main.Controller.on_download(ctrl, request))
+    page.setHtml("<a id=a download='jegyzet.txt'>x</a><script>a.href=URL.createObjectURL(new Blob(['tej']))</script>")
+    end = time.monotonic() + 20
+    page.loadFinished.connect(lambda _ok: page.runJavaScript("document.getElementById('a').click()"))
+    while not told and time.monotonic() < end:
+        app.processEvents()
+        gc.collect()
+        time.sleep(.005)
+    page.deleteLater()
+    app.processEvents()
+    assert told == ["Letöltés kész"] and scanned == [os.path.join(tmp, "jegyzet.txt")] and not ctrl.page_downloads

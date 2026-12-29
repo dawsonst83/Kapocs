@@ -106,6 +106,7 @@ class Controller:
         # letöltéskezelő (a Firefox-bővítménytől vagy kézzel); a félbemaradtakat folytatja
         self.downloads_icon = mac_tile_icon("download", "#6366F1")
         self.scanner = security.Scanner(self)
+        self.page_downloads = set()                 # a futó böngészős mentések, hogy a szemétgyűjtő ne vigye el őket
         if not os.environ.get("KAPOCS_NO_PHISHING_LISTS"):   # a próbák ne töltsék le
             from .adathalasz import ListUpdater
             self.phishing_lists = ListUpdater(self.settings, app)
@@ -393,10 +394,12 @@ class Controller:
             dl.setDownloadFileName(web_download_name(dl))
 
             def done():
+                self.page_downloads.discard(dl)
                 if dl.state() == QWebEngineDownloadRequest.DownloadState.DownloadCompleted:
                     self.scanner.submit(os.path.join(dl.downloadDirectory(), dl.downloadFileName()))
                     self._notify("Letöltés kész", dl.downloadFileName(), self.app_icon, 4000)
 
+            self.page_downloads.add(dl)
             dl.isFinishedChanged.connect(done)
             dl.accept()
             return

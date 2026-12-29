@@ -1,4 +1,5 @@
 """A helyi biztonsági központ és a vírusvizsgálat próbái."""
+import gc
 import os
 from pathlib import Path
 import shutil
@@ -71,16 +72,17 @@ def test_expire(app, tmp_path, monkeypatch):
     assert len(entries) == 1 and [i.state for i in items] == ["paused", "running"]
 
 
-@pytest.mark.parametrize("busy", (0, 2.6))
-def test_ipc(app, socket_dir, monkeypatch, busy):
-    """Akkor is átadja az üzenetet, ha a futó Kapocs a kézfogás után épp nem ér rá."""
+@pytest.mark.parametrize("meanwhile", (None, lambda: time.sleep(2.6), gc.collect), ids=("sima", "foglalt", "takaritas"))
+def test_ipc(app, socket_dir, monkeypatch, meanwhile):
+    """Akkor is átadja az üzenetet, ha a kézfogás után a futó Kapocs épp nem ér rá, vagy lefut a szemétgyűjtő:
+    az a kapcsolat kezelőjét is elvitte, és az üzenet válasz nélkül elveszett (ettől bukott el a GitHubon)."""
     from PyQt6.QtCore import QTimer
     from kapocs import helyi_kapcsolat as ipc
     real = ipc.mac
 
     def mac(key, data):
-        if busy and data[:1] == b"S":
-            QTimer.singleShot(0, lambda: QTimer.singleShot(0, lambda: time.sleep(busy)))
+        if meanwhile and data[:1] == b"S":
+            QTimer.singleShot(0, lambda: QTimer.singleShot(0, meanwhile))
         return real(key, data)
 
     monkeypatch.setattr(ipc, "mac", mac)

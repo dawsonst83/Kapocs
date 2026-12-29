@@ -77,11 +77,15 @@ def listen(server, dispatch, rejected):
     if not server.listen(path):
         raise OSError(server.errorString())
     key = new_key()
+    alive = set()                    # az élő kapcsolatok: hivatkozás nélkül a szemétgyűjtő a kezelőjüket is elvinné, és az
+                                     # üzenet válasz nélkül elveszne
 
     def incoming():
         conn = server.nextPendingConnection()
         if conn is None:
             return
+        alive.add(conn)
+        conn.disconnected.connect(lambda: alive.discard(conn))
         conn.setReadBufferSize(MAX_SIZE + 68)
         timer = QTimer(conn)
         timer.setSingleShot(True)
