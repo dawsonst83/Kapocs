@@ -1,4 +1,9 @@
 {
+ "Pipálható lista a telefon böngészőjében…": "Abhakbare Liste im Handy-Browser…",
+ "Listák pipálása és bővítése (a szöveges jegyzetek nem látszanak)": "Listen abhaken und ergänzen (Textnotizen werden nicht angezeigt)",
+ "Telefon és tablet megnyitása": "Telefon und Tablet öffnen",
+ "Ehhez a telefont egyszer párosítani kell: a Telefon és tablet oldalon kapcsold be a „Kapocs a telefon böngészőjében” részt, és olvasd be a QR-kódot. Utána a telefonon a Listák lapon látod a listáidat.": "Das Telefon muss einmal gekoppelt werden: Schalte auf der Seite Telefon und Tablet „Kapocs im Handy-Browser“ ein und scanne den QR-Code. Danach findest du deine Listen auf dem Telefon auf der Seite Listák.",
+ "Olvasd be a telefonnal: a lista megnyílik a böngészőben. Ott pipálhatsz és új tételt is írhatsz, minden változás magától ide is bekerül.": "Scanne ihn mit dem Telefon: Die Liste öffnet sich im Browser. Dort kannst du abhaken und neue Einträge schreiben, jede Änderung erscheint automatisch auch hier.",
  "A fül elrejtve. A polc a bal sávból vagy a Ctrl+Alt+Shift+P billentyűkkel nyílik meg; a fül a Beállítások → Meghajtók lapon hozható vissza.": "Der Reiter ist ausgeblendet. Die Ablage öffnet sich über die Seitenleiste oder mit Ctrl+Alt+Shift+P; der Reiter lässt sich unter Einstellungen → Laufwerke wieder einblenden.",
  "(kisebb)": "(kleiner)",
  "(metaadatok nélkül)": "(ohne Metadaten)",
@@ -1784,7 +1789,7 @@
  "KWin-szkript a közös billentyűkhöz: a lenyomást a Kapocsnak jelzi.": "KWin-Skript für Common Keys: Der Eindruck wird von Kapocs markiert.",
  "Kapcsolat bontása:": "Trennen:",
  "Kapcsolatok, eszközök és a helyi eseménynapló.": "Beziehungen, Tools und lokales Incident Log.",
- "Kapcsold be, és a telefonod vagy tableted böngészőjéből eléred a Kapocs Kezdőlapját, a gép fájljait (letöltés és feltöltés is), és egy kis távirányítót (zárolás, vágólap), és linkről letöltést indíthatsz a gépen. A házi wifin működik, PIN-kóddal; házon kívül a Tailscale programmal.": "Schalten Sie es ein, und Sie können von Ihrem Telefon- oder Tablet-Browser aus auf die Kapocs-Homepage zugreifen, auf die Computerdateien (Download und Upload) und eine kleine Fernbedienung (Sperre, Zwischenablage), und starten Sie einen Link-Download auf dem Computer. Das Home-Wiffin funktioniert mit PIN-Code; außerhalb des Tailscale-Programms.",
+ "Kapcsold be, és a telefonod vagy tableted böngészőjéből eléred a Kapocs Kezdőlapját, a pipálható listáidat, a gép fájljait (letöltés és feltöltés is), és egy kis távirányítót (zárolás, vágólap), és linkről letöltést indíthatsz a gépen. A házi wifin működik, PIN-kóddal; házon kívül a Tailscale programmal.": "Schalte es ein, und du erreichst im Browser von Telefon oder Tablet die Kapocs-Startseite, deine abhakbaren Listen und die Dateien dieses Computers (Herunter- und Hochladen), eine kleine Fernbedienung (Sperren, Zwischenablage) und kannst Downloads per Link auf dem Computer starten. Es funktioniert im Heim-WLAN mit PIN-Code, unterwegs mit Tailscale.",
  "Kapcsolódás": "Anschluss",
  "Kapcsolódás a CoolerControlhoz…": "Verbindungen zu CoolerControl",
  "Kapcsolódás a küldőhöz…": "Verbindung zum Absender",
@@ -3634,5 +3639,17 @@
  "Villám": "Blitz",
  "A villám színe": "Farbe des Blitzes",
  "A villám színe:": "Farbe des Blitzes:",
- "Kék (alap)": "Blau (Standard)"
+ "Kék (alap)": "Blau (Standard)",
+ "Felcsukás a Kapocs felső sávjába": "In die obere Kapocs-Leiste einklappen",
+ "Visszacsukás a felső sávba": "Zurück in die obere Leiste einklappen",
+ "A Kapocs felső sávjában": "In der oberen Kapocs-Leiste",
+ "Ez legyen a két gép közös listája": "Diese Liste mit dem anderen Computer teilen",
+ "Egy közös bevásárlólista a két gépen. A másik gépen is be kell pipálni.": "Eine gemeinsame Einkaufsliste auf beiden Computern. Sie muss auch auf dem anderen Computer angehakt werden.",
+ "A másik gépen is pipáld be": "Auch am anderen PC anhaken",
+ "A másik gépen 3.4.21 kell": "Anderer PC braucht 3.4.21",
+ "Nem elérhető, később egyeztet": "Nicht erreichbar, folgt später",
+ "Közös lista: ami az egyik gépen változik, a másikon is megjelenik.": "Gemeinsame Liste: Änderungen auf einem Computer erscheinen auch auf dem anderen.",
+ "Közös bevásárlólista": "Gemeinsame Einkaufsliste",
+ "Egy közös bevásárlólista a Wi-Fi-n összekapcsolt gépekkel": "Eine gemeinsame Einkaufsliste mit den per WLAN verbundenen Computern",
+ "A gépeket a Fájlküldés wifin oldalon, a másik gép kártyáján lehet kipipálni, mindkét gépen. Kikapcsolva semmi nem megy át, a listád megmarad.": "Die Computer werden auf der Seite zum Senden per WLAN auf der Karte des anderen Computers angehakt, auf beiden Computern. Ausgeschaltet wird nichts übertragen, deine Liste bleibt."
 }

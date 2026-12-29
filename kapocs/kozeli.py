@@ -233,7 +233,9 @@ class DeviceList(QListWidget):
 
     def fit_cards(self):
         width = self.viewport().width()
-        columns = min(3, max(1, width // 310))
+        cards = [self.itemWidget(self.item(i)) for i in range(self.count())]
+        need = max([310] + [card.minimumSizeHint().width() + 18 for card in cards if card is not None])     # a pipa is férjen ki
+        columns = min(3, max(1, width // need))
         size = QSize(max(100, width // columns - 18), 76)
         for i in range(self.count()):
             if self.item(i).sizeHint() != size:
@@ -400,8 +402,7 @@ class NearbyPage(QFrame):
         info = QVBoxLayout()
         info.setSpacing(0)
         for text, style in ((("Megbízható eszköz" if trusted else ""), "color:#9e3941;font-size:10px;"),
-                            (dev.alias, "font-weight:700;"), (dev.describe(), "color:#40516a;"),
-                            ("Húzz ide fájlt a küldéshez", "font-size:10px;color:#536578;")):
+                            (dev.alias, "font-weight:700;"), (dev.describe(), "color:#40516a;")):
             if text:
                 label = QLabel()
                 label.setTextFormat(Qt.TextFormat.PlainText)
@@ -409,6 +410,7 @@ class NearbyPage(QFrame):
                 themed(label, style)
                 label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
                 info.addWidget(label)
+        info.addLayout(self._last_line(card, dev))
         row.addLayout(info, 1)
         send = QPushButton("Küldés")
         accent(send, tone)
@@ -426,6 +428,45 @@ class NearbyPage(QFrame):
             self.list.setCurrentItem(item)
         self._highlight()
         self._update_buttons()
+
+    def _last_line(self, card, dev):
+        """„Húzz ide fájlt a küldéshez • ☑ Bevásárlólista”; a pipa csak másik számítógépnél."""
+        from .atvitel_stilus import themed
+        line, style = QHBoxLayout(), "font-size:10px;color:#536578;"
+        line.setSpacing(6)
+        hint = QLabel("Húzz ide fájlt a küldéshez")
+        themed(hint, style)
+        line.addWidget(hint)
+        card.share, sharing = None, getattr(self.ctrl, "shared_list", None)
+        if sharing is not None and sharing.possible(dev):
+            dot = QLabel("•")
+            themed(dot, style)
+            line.addWidget(dot)
+            card.share, card.hint, card.dot, card.dev = QCheckBox("Bevásárlólista"), hint, dot, dev
+            themed(card.share, style)
+            self._show_share(card, sharing)
+            card.share.toggled.connect(lambda on: sharing.tick(dev, on))
+            line.addWidget(card.share)
+        line.addStretch(1)
+        return line
+
+    @staticmethod
+    def _show_share(card, sharing):
+        words, tip = sharing.words(card.dev)
+        card.share.blockSignals(True)
+        card.share.setChecked(sharing.ticked(card.dev))
+        card.share.blockSignals(False)
+        card.hint.setText(words if sharing.on else "Húzz ide fájlt a küldéshez")
+        card.share.setToolTip(tip)
+        for part in (card.dot, card.share):              # Beállítások → Általános
+            part.setVisible(sharing.on)
+
+    def show_sharing(self):
+        for i in range(self.list.count()):
+            card = self.list.itemWidget(self.list.item(i))
+            if card is not None and card.share is not None:
+                self._show_share(card, self.ctrl.shared_list)
+        self.list.fit_cards()
 
     def clear_devices(self):
         self.list.clear()

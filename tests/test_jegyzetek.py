@@ -245,6 +245,93 @@ def test_asztali_modban_az_ablakban_es_csak_a_kezdolapon(notes, app, shared_ctrl
 
 
 # ---------------------------------------------------------------- törlés
+def test_felso_savba_csukhato_es_lefele_nyilik(notes, app, shared_ctrl):
+    window, home = shared_ctrl.window, shared_ctrl.window.home_page
+    window.resize(1500, 900)
+    window.select(window.home_index)
+    window.show()
+    home.home_scroll.verticalScrollBar().setValue(0)                  # egy korábbi próba legörgetve hagyhatta
+    mouse = dict(name="MX Keys S", kind="keyboard", pct=70, charging=False, full=False)
+    home._periph_done([mouse], kdc_devs=[])
+    try:
+        card = notes.new("shop", text="kenyér\ntej")
+        nid = card.note["id"]
+        QTest.mouseClick(card.roll, Qt.MouseButton.LeftButton)
+        app.processEvents()
+        tab = notes.tabs[nid]
+        assert nid not in notes.cards and tab.isVisibleTo(window) and tab.sum == "0/2"
+        assert [w for row in home.periph_groups for w in row] == [tab, home.periph_chips["MX Keys S"]]     # az akku előtt
+        assert on_disk(notes)[0]["top"] is True                       # újraindítás után is a sávban lesz
+
+        QTest.mouseClick(tab, Qt.MouseButton.LeftButton)              # lefelé kinyílik, és lehet bele írni
+        app.processEvents()
+        card = notes.cards[nid]
+
+        def corner():
+            return tab.mapTo(window, QPoint(tab.width(), 0))          # a kinyitott jegyzet jobb felső sarka is itt van
+
+        wait(app, lambda: not notes.settle.isActive() and card.spot + QPoint(card.width(), 0) == corner())
+        assert card.isVisibleTo(window)
+        assert card.height() > tab.height() * 3
+        card.body.moveCursor(QTextCursor.MoveOperation.End)
+        QTest.keyClick(card.body, Qt.Key.Key_Return)
+        QTest.keyClicks(card.body, "vaj")
+        card.body.mark(0, True)                                       # a telefonról jövő pipa is ezen az úton érkezik
+        assert card.note["text"] == "kenyér\ntej\nvaj" and tab.sum == "1/3" == card.count.text()
+        home._periph_done([mouse, dict(mouse, name="MX Master 3S")], kdc_devs=[])                    # új eszköznél a füllel együtt mozog
+        wait(app, lambda: not notes.settle.isActive() and card.spot + QPoint(card.width(), 0) == corner())
+        before = corner()
+        home.periph_rows.setContentsMargins(60, 0, 0, 0)              # a fejléc szélességétől függetlenül biztosan arrébb megy
+        wait(app, lambda: card.spot + QPoint(card.width(), 0) == corner() != before)
+        spot = QPoint(card.spot)
+        QTest.mousePress(card.title, Qt.MouseButton.LeftButton, pos=QPoint(20, 8))
+        QTest.mouseMove(card.title, QPoint(120, 200))
+        QTest.mouseRelease(card.title, Qt.MouseButton.LeftButton, pos=QPoint(120, 200))
+        assert card.spot == spot                                      # innen nem húzható el
+
+        QTest.mouseClick(card.roll, Qt.MouseButton.LeftButton)        # vissza a sávba
+        app.processEvents()
+        assert nid not in notes.cards and notes.tabs[nid] is tab and tab.isVisibleTo(window)
+        notes.from_phone([dict(id="p1", list=nid, kind="add", text="alma", n=None, done=False)])      # csukva is frissül
+        assert tab.sum == "1/4"
+        QTest.mouseClick(tab, Qt.MouseButton.LeftButton)
+        QTest.keyClick(notes.cards[nid], Qt.Key.Key_Escape)
+        assert nid not in notes.cards
+        notes.drop_done(nid)
+        assert tab.sum == "0/3" and notes.notes[nid]["text"] == "tej\nvaj\nalma"
+
+        shared_ctrl.locked = True                                     # zárolva a címe se látszódjon
+        notes.apply()
+        assert not notes.tabs and not home.note_tabs
+        shared_ctrl.locked = False
+        notes.apply()
+        assert list(notes.tabs) == [nid]
+        notes.set(nid, level=jegyzetek.DESKTOP, top=False)            # vissza az asztalra
+        assert not notes.tabs and nid in notes.cards and not home.note_tabs
+    finally:
+        shared_ctrl.locked = False
+        notes.notes = {}
+        notes.apply()
+        home.periph_rows.setContentsMargins(0, 0, 0, 0)
+        home._periph_done([], kdc_devs=[])
+
+
+def test_felso_sav_helye_a_menuben(notes, app):
+    first, second = notes.new("shop", text="tej"), notes.new("todo", text="posta")
+    level = next(a.menu() for a in notes.menu(first).actions() if a.menu() and a.text() == "Hol látszódjon?")
+    level.actions()[0].trigger()
+    notes.fold(second.note["id"])
+    assert list(notes.tabs) == [first.note["id"], second.note["id"]]
+    notes.show(first.note["id"])
+    notes.show(second.note["id"])                                     # egyszerre egy lóg le
+    assert list(notes.cards) == [second.note["id"]]
+    level = next(a.menu() for a in notes.menu(notes.tabs[first.note["id"]]).actions() if a.menu() and a.text() == "Hol látszódjon?")
+    assert [a.isChecked() for a in level.actions()] == [True, False, False, False]
+    level.actions()[-1].trigger()
+    assert not notes.notes[first.note["id"]]["top"] and list(notes.tabs) == [second.note["id"]]
+    assert jegyzetek.checked({"id": "régi", "text": "x"})["top"] is False
+
+
 def test_torles_visszahozas_es_vegleges(notes, monkeypatch):
     card = notes.new(text="megbántam")
     nid = card.note["id"]

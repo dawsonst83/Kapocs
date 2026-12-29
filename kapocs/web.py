@@ -6,6 +6,7 @@ párosítás egyszer használatos, 10 percig élő PIN-kóddal (a QR-kód a gép
 csak a lenyomatával tárolt munkamenet-süti; minden módosító kérés CSRF-tokennel."""
 from .naptar import *  # noqa: F401,F403
 from . import rejtett
+from .telefon_listak import MOST_BYTES, lists_html, read_ops
 
 import html as _html
 import fcntl as _fcntl
@@ -23,6 +24,7 @@ TAILSCALE_NET = _ip.ip_network("100.64.0.0/10")      # ebből a tartományból k
 AWAY_KEY, AWAY_FOLDERS_KEY = "tailscale/enabled", "tailscale/folders"
 AWAY_RIGHTS = (("downloads", True, "Letöltés indítása és a letöltések állapota"),
                ("home", True, "Kezdőlap (csak a kipipált kártyák)"),
+               ("lists", True, "Listák pipálása és bővítése (a szöveges jegyzetek nem látszanak)"),
                ("remote", False, "Távirányító (vágólap olvasása és írása, zárolás)"),
                ("files", False, "Fájlok megnézése és letöltése, csak ezekből a mappákból:"),
                ("upload", False, "Feltöltés is a telefonról ezekbe a mappákba"))
@@ -382,6 +384,10 @@ class WebCompanion:
         from .telefon_kartyak import phone_cards
         return self.bridge.call(lambda: phone_cards(self.ctrl, away))
 
+    def lists(self, ops=()):
+        """A pipálható listák, előtte a telefonon tett változások beírva; None: a Kapocs nem válaszolt."""
+        return self.bridge.call(lambda: self.ctrl.notes.from_phone(ops))
+
 
 LINK_RE = re.compile(r"(?:https?://|magnet:\?)\S+", re.I)
 
@@ -468,7 +474,7 @@ background:#e8f5e9;color:#1e6b33;margin-bottom:10px}.err{background:#fdecea;colo
 """
 
 
-TABS = (("/", "Kezdőlap", "house", "home"), ("/letoltesek", "Letöltések", "download", "downloads"),
+TABS = (("/", "Kezdőlap", "house", "home"), ("/listak", "Listák", "list-checks", "lists"), ("/letoltesek", "Letöltések", "download", "downloads"),
         ("/fajlok", "Fájlok", "folder", "files"), ("/tavvezerlo", "Távirányító", "radio", "remote"))
 
 
@@ -625,9 +631,9 @@ def login_html(pin="", err=""):
 
 # ---------------------------------------------------------------- kéréskezelő
 # melyik címhez melyik engedély kell (Tailscale-en; a házi hálózaton minden engedélyezett)
-GET_RIGHTS = {"/": "home", "/api/kartyak": "home", "/letoltesek": "downloads", "/api/letoltesek": "downloads",
+GET_RIGHTS = {"/": "home", "/api/kartyak": "home", "/listak": "lists", "/api/listak": "lists", "/letoltesek": "downloads", "/api/letoltesek": "downloads",
               "/fajlok": "files", "/letoltes": "files", "/tavvezerlo": "remote", "/api/vagolap": "remote"}
-POST_RIGHTS = {"/api/letoltes": "downloads", "/api/vagolap": "remote", "/api/zar": "remote",
+POST_RIGHTS = {"/api/letoltes": "downloads", "/api/listak": "lists", "/api/vagolap": "remote", "/api/zar": "remote",
                "/api/kepernyozar": "remote"}
 NOT_ALLOWED = ("<div class=card><b>Ez Tailscale-en nincs engedélyezve.</b><p class=mut>A gépen, a Kapocsban: "
                "Telefon és tablet → Tailscale.</p></div>")
@@ -745,6 +751,10 @@ class _WebHandler(BaseHTTPRequestHandler):
             if data is None:
                 return self._send(503, "A Kapocs most nem válaszol.", "text/plain; charset=utf-8")
             return self._send(200, json.dumps(data, ensure_ascii=False), "application/json; charset=utf-8")
+        if path == "/listak":
+            return self._send(200, page("Listák", lists_html(), "/listak", csrf=auth[1], rights=rights))
+        if path == "/api/listak":
+            return self._lists()
         if path == "/fajlok":
             body = files_html(self.app, q.get("p", ""), self._roots(), "upload" in rights)
             return self._send(200, page("Fájlok", body, "/fajlok", csrf=auth[1], rights=rights))
@@ -764,6 +774,12 @@ class _WebHandler(BaseHTTPRequestHandler):
             return self._send(405, "A kijelentkezéshez POST kérés szükséges.", headers={"Allow": "POST"})
         return self._send(404, page("Nincs ilyen", "<div class=card>Nincs ilyen oldal.</div>", csrf=auth[1],
                                     rights=rights))
+
+    def _lists(self, ops=()):
+        data = self.app.lists(ops)
+        if data is None:
+            return self._send(503, "A Kapocs most nem válaszol.", "text/plain; charset=utf-8")
+        return self._send(200, json.dumps(data, ensure_ascii=False), "application/json; charset=utf-8")
 
     def _download(self, p):
         real = self.app.allowed(p, self._roots())
@@ -832,6 +848,8 @@ class _WebHandler(BaseHTTPRequestHandler):
                 name, err = self.app.add_download(str(data.get("link") or ""), str(data.get("format") or "mp4"))
                 return self._send(200, json.dumps(dict(name=name, error=err), ensure_ascii=False),
                                   "application/json; charset=utf-8")
+            if path == "/api/listak":
+                return self._lists(read_ops(self._body(MOST_BYTES)))
             if path == "/api/zar":
                 self.app.bridge.call(self.app.ctrl.lock)
                 return self._send(200, "ok", "text/plain")

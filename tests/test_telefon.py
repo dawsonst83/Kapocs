@@ -203,7 +203,7 @@ def test_tailscale_jogosultsagok(web, tmp):
     def codes(h):
         return [req("GET", p, headers=h)[0] for p in ("/", "/letoltesek", "/tavvezerlo", "/api/vagolap", "/fajlok",
                                                       "/letoltes?p=" + file)]
-    # alapból: csak a Kezdőlap és a letöltések
+    # alapból: csak a Kezdőlap, a listák és a letöltések
     assert codes(away) == [200, 200, 403, 403, 403, 403]
     assert b'href="/fajlok"' not in req("GET", "/", headers=away)[2]
     for p in ("/api/vagolap", "/api/zar", "/api/kepernyozar"):
@@ -243,7 +243,7 @@ def test_tailscale_jogosultsagok(web, tmp):
     st.setValue("tailscale/home", False)
     st.sync()
     code, headers, _ = req("GET", "/", headers=away)
-    assert code == 303 and headers["Location"] == "/letoltesek"
+    assert code == 303 and headers["Location"] == "/listak"
     st.setValue("tailscale/enabled", False)
     st.sync()
     assert codes(away) == [403] * 6 and req("GET", "/parositas", headers=away)[0] == 403
@@ -322,7 +322,7 @@ def test_tailscale_a_telefon_oldalon(shared_ctrl, app, tmp, monkeypatch):
         assert d.away_list.isEnabled()
         d.away_list.rows[1].setChecked(True)
         app.processEvents()                                               # nincs Mentés gomb: magától mentődik
-        assert away_rights(st) == {"downloads", "home", "files"}
+        assert away_rights(st) == {"downloads", "home", "lists", "files"}
         assert away_folders(st) == ["/nincs/Filmek", "/nincs/kihuzott"]   # a kihúzott meghajtó pipája megmaradt
         assert st.value("tailscale/cards") is None                        # a kártyákhoz nem nyúltunk
         extra = os.path.join(tmp, "Sorozatok")

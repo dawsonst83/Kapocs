@@ -1,5 +1,15 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.4.21
+Pipálható listák a telefonon
+
+- A Kapocs telefonos weboldalán új lap a Listák: a lebegő jegyzetek bevásárlólistái és tennivalói a telefonon is pipálhatók és bővíthetők. Minden pipa és új tétel visszakerül a gépen lévő jegyzetbe, és amit a gépen írsz bele, pár másodperc múlva a telefonon is látszik.
+- Ha a boltban megszakad a kapcsolat, tovább pipálhatsz: a telefon megjegyzi, és amint lehet, magától elküldi. Ehhez a lapot hagyd nyitva. Kétszer semmi nem kerül be, akkor sem, ha a válasz elveszett.
+- A lista a jegyzet menüjéből is átvihető: Küldés telefonra → „Pipálható lista a telefon böngészőjében…”, és egy QR-kóddal rögtön az a lista nyílik meg.
+- A jegyzet felcsukható a Kapocs felső sávjába, az eszközök töltöttsége mellé, így mindig szem előtt van. Kattintásra lefelé kinyílik, írhatsz bele és pipálhatsz, utána a felfelé nyíllal, a fülre kattintva vagy Esc-kel visszacsukódik.
+- Közös bevásárlólista két gépen: a Fájlküldés wifin oldalon a másik gép kártyáján a „Húzz ide fájlt a küldéshez” mellett pipáld be a Bevásárlólistát, mindkét gépen. Ami egyforma, egyszer szerepel, ami eltér, abból mindkettő megmarad. Ha az egyik gép ki van kapcsolva, később egyeztetnek. Kikapcsolható: Beállítások → Általános.
+- Házon kívül Tailscale-lel működik, és a Telefon és tablet oldalon, a Tailscale részben kikapcsolható. A szöveges jegyzetek nem látszanak a telefonon. Zárolt Kapocsnál is működik, mert a telefon külön párosítva van.
+
 ## 3.4.20
 Tizenhárom új lapváltás, új homokos és fényes effektek, és a programok fölött nyíló oldalsáv
 

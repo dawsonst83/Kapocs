@@ -274,6 +274,10 @@ class _LSHandler(BaseHTTPRequestHandler):
             elif path == LS_API + "/cancel":
                 core._cancel_remote(q.get("sessionId"), ip)
                 self._reply(200)
+            elif core.lists is not None and path == "/api/kapocs/lista":        # közös bevásárlólista (kozos_lista.py)
+                self._reply(*core.lists.answer(core, self._json_body(1024 * 1024), ip))
+            elif core.lists is not None and path == "/api/kapocs/lista/tole":
+                self._reply(*core.lists.mine(self._json_body(4096)))
             else:
                 self._reply(404)
         except (ValueError, KeyError, TypeError, AttributeError):
@@ -309,6 +313,7 @@ class LocalSendCore:
         self.deny_unknown = False
         self.trusted = set()            # megbízható eszközök ujjlenyomatai (nagybetűvel)
         self.trusted_ips = {}           # ujjlenyomat → a cím, ahonnan jóváhagytad
+        self.lists = None               # a közös bevásárlólista (kozos_lista.py)
 
     # --- adatok rólunk
     def info(self, full=True) -> dict:

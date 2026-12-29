@@ -9,11 +9,12 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
+from ipaddress import ip_address
 
 from PyQt6.QtCore import QDateTime, QObject, QPoint, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import (QAction, QActionGroup, QColor, QFontMetrics, QGuiApplication, QIcon, QLinearGradient, QPainter,
                          QPainterPath, QPalette, QPen, QSyntaxHighlighter, QTextCharFormat, QTextCursor)
-from PyQt6.QtWidgets import (QApplication, QDateTimeEdit, QDialog, QDialogButtonBox, QFileDialog, QGridLayout, QHBoxLayout,
+from PyQt6.QtWidgets import (QAbstractButton, QApplication, QDateTimeEdit, QDialog, QDialogButtonBox, QFileDialog, QGridLayout, QHBoxLayout,
                              QLabel, QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QToolButton, QVBoxLayout, QWidget)
 
 from . import common
@@ -28,6 +29,7 @@ GRIP = 14                                       # a jobb alsó sarok fogója
 BOX = 26                                        # a jelölőnégyzetek sávja
 SAVE_MS, REMIND_MS = 700, 60000
 MOST_LINKS = 20
+MOST_HEARD = 200                                # a telefonról utoljára beírt változások jele: kétszer ne kerüljön be
 COLORS = {"glass": ("Üveg", (44, 58, 70)), "yellow": ("Sárga", (112, 88, 18)), "green": ("Zöld", (22, 88, 56)),
           "blue": ("Kék", (22, 70, 124)), "pink": ("Rózsaszín", (122, 38, 78)), "purple": ("Lila", (76, 48, 130))}
 CLEAR = ((95, "Nagyon áttetsző"), (160, "Áttetsző"), (232, "Alig áttetsző"))
@@ -45,8 +47,8 @@ def fresh(kind="text", **more) -> dict:
     title = {"todo": tr("Tennivalók"), "shop": tr("Bevásárlólista")}.get(kind, "")
     return {"id": uuid.uuid4().hex[:12], "title": title, "text": "", "done": [], "list": kind != "text", "links": [],
             "color": {"todo": "blue", "shop": "green"}.get(kind, "glass"), "clear": CLEAR[1][0], "level": DESKTOP,
-            "w": USUAL.width(), "h": USUAL.height(), "open": True, "remind": "", "due": False, "deleted": 0,
-            "changed": time.time(), **more}
+            "top": False, "w": USUAL.width(), "h": USUAL.height(), "open": True, "remind": "", "due": False, "deleted": 0,
+            "heard": [], "shared": False, "items": [], "changed": time.time(), **more}
 
 
 def checked(row):
@@ -62,6 +64,7 @@ def checked(row):
     note["done"] = [n for n in note["done"] if isinstance(n, int)]
     note["links"] = [x for x in note["links"] if isinstance(x, dict) and isinstance(x.get("path"), str)
                      and os.path.isabs(x["path"])][:MOST_LINKS]
+    note["heard"] = [x for x in note["heard"] if isinstance(x, str)][-MOST_HEARD:]
     note["color"] = note["color"] if note["color"] in COLORS else "glass"
     note["level"] = note["level"] if note["level"] in dict(LEVELS) else DESKTOP
     note["clear"] = max(60, min(245, int(note["clear"])))
@@ -134,6 +137,11 @@ def as_text(note) -> str:
         done = set(note["done"])
         lines = [("☑ " if n in done else "☐ ") + line for n, line in enumerate(lines) if line.strip()]
     return "\n".join(filter(None, [note["title"].strip(), "\n".join(lines).strip()]))
+
+
+def last_row(lines) -> int:
+    """Az utolsó kitöltött sor száma; -1, ha mind üres."""
+    return max((n for n, line in enumerate(lines) if line.strip()), default=-1)
 
 
 def moment(at) -> str:
@@ -248,6 +256,63 @@ class Editor(QPlainTextEdit):
         self.side.update()
         self.edited.emit()
 
+    # --- kívülről, a telefonról: közben a gépen is írhatnak bele, ezért a kurzor a helyén marad
+    def mark(self, n, on):
+        block = self.document().findBlockByNumber(n)
+        if block.isValid() and (block.userState() == 1) != on:
+            self.toggle(block)
+
+    def add_row(self, text):
+        """Új sor az utolsó kitöltött sor után."""
+        n = last_row(self.toPlainText().split("\n"))
+        block = self.document().findBlockByNumber(max(n, 0))
+        at, state = QTextCursor(block), max(0, block.userState())
+        if n < 0:
+            at.insertText(text + "\n")                     # üres lista: a gépelés a következő sorban folytatódhat
+            block, state = self.document().firstBlock(), 0
+        else:
+            at.movePosition(QTextCursor.MoveOperation.EndOfBlock)
+            end, own = at.position(), self.textCursor()
+            ends = [own.anchor(), own.position()]
+            at.insertText("\n" + text)
+            if end in ends:                                # a sor végén álló kurzort a beszúrás magával vitte
+                anchor, place = (p if p <= end else p + len(text) + 1 for p in ends)
+                own.setPosition(anchor)
+                own.setPosition(place, QTextCursor.MoveMode.KeepAnchor)
+                self.setTextCursor(own)
+            block = self.document().findBlockByNumber(n)
+        block.setUserState(state)
+        block.next().setUserState(0)
+        self.marks.rehighlight()
+        self.side.update()
+        self.edited.emit()
+
+    def drop_row(self, n):
+        block = self.document().findBlockByNumber(n)
+        if not block.isValid():
+            return
+        states = [b.userState() for b in self._blocks() if b.blockNumber() != n]
+        at = QTextCursor(block)
+        if block.next().isValid():
+            at.movePosition(QTextCursor.MoveOperation.NextBlock, QTextCursor.MoveMode.KeepAnchor)
+        else:
+            at.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
+            if n:
+                at.setPosition(block.position() - 1)
+                at.movePosition(QTextCursor.MoveOperation.End, QTextCursor.MoveMode.KeepAnchor)
+        at.removeSelectedText()
+        for b, state in zip(self._blocks(), states or [0]):
+            b.setUserState(state)
+        self.marks.rehighlight()
+        self.side.update()
+        self.edited.emit()
+
+    def _blocks(self):
+        block = self.document().firstBlock()
+        while block.isValid():
+            yield block
+            block = block.next()
+
     # --- billentyűk
     def keyPressEvent(self, event):
         key, alt = event.key(), event.modifiers() == Qt.KeyboardModifier.AltModifier
@@ -331,9 +396,107 @@ def own_look(widget):
     return widget
 
 
+def tally(note) -> tuple:
+    """(kipipált, összes) tétel; szöveges vagy üres jegyzetnél (0, 0)."""
+    rows = {n for n, line in enumerate(note["text"].split("\n")) if line.strip()} if note["list"] else set()
+    return len(rows & set(note["done"])), len(rows)
+
+
+def paint_sheet(p, rect, note, radius, solid=False) -> None:
+    """A jegyzet színes üveglapja. solid: szövegek fölé nyílik, ezért alig látszik át."""
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    shape = QPainterPath()
+    shape.addRoundedRect(rect, radius, radius)
+    r, g, b = COLORS[note["color"]][1]
+    alpha = max(note["clear"], 225) if solid else note["clear"]
+    fill = QLinearGradient(rect.topLeft(), rect.bottomRight())
+    fill.setColorAt(0, QColor(min(255, r + 34), min(255, g + 34), min(255, b + 34), alpha))
+    fill.setColorAt(1, QColor(r // 2, g // 2, b // 2, min(255, alpha + 20)))
+    p.fillPath(shape, fill)
+    edge = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+    edge.setColorAt(0, QColor(255, 255, 255, 170))
+    edge.setColorAt(.5, QColor(255, 255, 255, 60))
+    edge.setColorAt(1, QColor(255, 255, 255, 120))
+    p.setPen(QPen(QColor("#FFB21E"), 2.6) if note["due"] else QPen(edge, 1.3))
+    p.drawPath(shape)
+
+
+class NoteTab(QAbstractButton):
+    """A Kapocs felső sávjába csukott jegyzet: cím és számláló. Kattintásra a jegyzet lefelé kinyílik."""
+
+    def __init__(self, owner, note):
+        super().__init__()
+        self.owner, self.note, self.words, self.sum = owner, note, "", ""
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.clicked.connect(lambda: owner.unfold(note["id"]))
+        self.refresh()
+
+    def _font(self, bold):
+        font = self.font()
+        font.setPixelSize(14 if bold else 11)
+        font.setBold(bold)
+        return font
+
+    def refresh(self) -> bool:
+        """Igaz, ha a szélessége is változott."""
+        note, before = self.note, self.sizeHint()
+        done, rows = tally(note)
+        self.words = QFontMetrics(self._font(True)).elidedText(name_of(note), Qt.TextElideMode.ElideRight, 150)
+        self.sum = f"{done}/{rows}" if rows else ""
+        self.setAccessibleName(f"{name_of(note)} {self.sum}".strip())
+        self.setToolTip("\n".join(as_text(note).split("\n")[:20])[:600])
+        self.updateGeometry()
+        self.update()
+        return self.sizeHint() != before
+
+    def sizeHint(self):
+        width = QFontMetrics(self._font(True)).horizontalAdvance(self.words) + 42
+        return QSize(width + (QFontMetrics(self._font(False)).horizontalAdvance(self.sum) + 8 if self.sum else 0), 34)
+
+    minimumSizeHint = sizeHint
+
+    def moveEvent(self, event):
+        super().moveEvent(event)
+        self.owner.settle.start()
+
+    def paintEvent(self, _event):
+        if self.owner.down == self.note["id"]:                        # kinyitva a jegyzet ül a helyén: ne látszódjon át alatta
+            return
+        p = QPainter(self)
+        rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        paint_sheet(p, rect, self.note, 11)
+        if self.underMouse() or self.hasFocus():
+            shape = QPainterPath()
+            shape.addRoundedRect(rect, 11, 11)
+            p.fillPath(shape, QColor(255, 255, 255, 34))
+        p.setPen(QColor(INK))
+        p.setFont(self._font(True))
+        p.drawText(rect.adjusted(11, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.words)
+        p.setFont(self._font(False))
+        p.drawText(rect.adjusted(0, 0, -27, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, self.sum)
+        mark = lucide_pixmap("chevron-down", 32, INK, 2.2, raw=True)
+        if mark is not None:
+            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            p.drawPixmap(QRectF(self.width() - 25, self.height() / 2 - 8, 16, 16), mark, QRectF(mark.rect()))
+
+    def enterEvent(self, event):
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self.update()
+        super().leaveEvent(event)
+
+    def contextMenuEvent(self, event):
+        menu = self.owner.menu(self)
+        menu.aboutToHide.connect(menu.deleteLater)
+        menu.popup(event.globalPos())
+
+
 class NoteCard(Lebego):
-    def __init__(self, owner, note, screen, floater, host):
-        super().__init__(screen, note["w"], note["level"], floater, host, keys=True)
+    def __init__(self, owner, note, screen, floater, host, level):
+        super().__init__(screen, note["w"], level, floater, host, keys=True)
         self.setMinimumSize(SMALLEST)
         self.setMaximumSize(16777215, 16777215)
         self.resize(note["w"], note["h"])
@@ -358,9 +521,13 @@ class NoteCard(Lebego):
         head.addWidget(self.title, 1)
         self.count = QLabel()
         head.addWidget(self.count)
+        self.roll = self._button("chevron-up", "Visszacsukás a felső sávba" if note["top"] else "Felcsukás a Kapocs felső sávjába",
+                                 lambda: owner.fold(note["id"]))
+        head.addWidget(self.roll)
         self.more = self._button("ellipsis-vertical", "A jegyzet beállításai", self.show_menu)
         head.addWidget(self.more)
-        head.addWidget(self._button("x", "Levétel az asztalról (a jegyzet megmarad)", lambda: owner.hide(note["id"])))
+        if not note["top"]:
+            head.addWidget(self._button("x", "Levétel az asztalról (a jegyzet megmarad)", lambda: owner.hide(note["id"])))
         lay.addLayout(head)
         self.body = own_look(Editor())
         self.body.setAccessibleName(tr("A jegyzet szövege"))
@@ -409,8 +576,7 @@ class NoteCard(Lebego):
         note = self.note
         self.setWindowTitle(f"Kapocs – {name_of(note)}")
         self.setAccessibleName(name_of(note))
-        rows = [n for n, line in enumerate(note["text"].split("\n")) if line.strip()]
-        self.count.setText(f"{len(set(rows) & set(note['done']))}/{len(rows)}" if note["list"] and rows else "")
+        self.refresh_count()
         at = when(note)
         self.bell.setVisible(at is not None)
         if at is not None:
@@ -445,9 +611,8 @@ class NoteCard(Lebego):
         self.owner.later()
 
     def refresh_count(self):
-        note = self.note
-        rows = [n for n, line in enumerate(note["text"].split("\n")) if line.strip()]
-        self.count.setText(f"{len(set(rows) & set(note['done']))}/{len(rows)}" if note["list"] and rows else "")
+        done, rows = tally(self.note)
+        self.count.setText(f"{done}/{rows}" if rows else "")
 
     def focus(self):
         """Írásra készen: új jegyzetnél a cím vagy a szöveg, különben a szöveg vége."""
@@ -473,21 +638,7 @@ class NoteCard(Lebego):
     # --- rajz
     def paintEvent(self, _event):
         p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        shape = QPainterPath()
-        shape.addRoundedRect(rect, 14, 14)
-        r, g, b = COLORS[self.note["color"]][1]
-        alpha, fill = self.note["clear"], QLinearGradient(rect.topLeft(), rect.bottomRight())
-        fill.setColorAt(0, QColor(min(255, r + 34), min(255, g + 34), min(255, b + 34), alpha))
-        fill.setColorAt(1, QColor(r // 2, g // 2, b // 2, min(255, alpha + 20)))
-        p.fillPath(shape, fill)
-        edge = QLinearGradient(rect.topLeft(), rect.bottomLeft())
-        edge.setColorAt(0, QColor(255, 255, 255, 170))
-        edge.setColorAt(.5, QColor(255, 255, 255, 60))
-        edge.setColorAt(1, QColor(255, 255, 255, 120))
-        p.setPen(QPen(QColor("#FFB21E"), 2.6) if self.note["due"] else QPen(edge, 1.3))
-        p.drawPath(shape)
+        paint_sheet(p, QRectF(self.rect()).adjusted(1, 1, -1, -1), self.note, 14, solid=self.note["top"])
         p.setPen(QPen(QColor(255, 255, 255, 130), 1.4))
         right, bottom = self.width() - 5, self.height() - 5
         for step in (4, 8):
@@ -534,7 +685,8 @@ class NoteCard(Lebego):
         elif self.press is not None:
             self._drag(here, event.globalPosition().toPoint(), event.modifiers())
         else:
-            self.setCursor(Qt.CursorShape.SizeFDiagCursor if self._on_grip(here) else Qt.CursorShape.OpenHandCursor)
+            self.setCursor(Qt.CursorShape.SizeFDiagCursor if self._on_grip(here) else
+                           Qt.CursorShape.ArrowCursor if self.note["top"] else Qt.CursorShape.OpenHandCursor)
 
     def mouseReleaseEvent(self, event):
         if event.button() != Qt.MouseButton.LeftButton:
@@ -556,6 +708,8 @@ class NoteCard(Lebego):
         return self.owner.fit(self, self.press[2] + moved, not modifiers & Qt.KeyboardModifier.ShiftModifier)
 
     def _drag(self, here, there, modifiers):
+        if self.note["top"]:                               # a felső sávból kinyitva a helye kötött
+            return
         if not self.begun:
             if (there - self.press[1]).manhattanLength() < 5 and (here - self.press[0]).manhattanLength() < 5:
                 return
@@ -615,7 +769,9 @@ class NoteCard(Lebego):
         menu.popup(where if isinstance(where, QPoint) else self.more.mapToGlobal(QPoint(0, self.more.height() + 2)))
 
     def keyPressEvent(self, event):
-        if event.key() == Qt.Key.Key_Escape:
+        if event.key() == Qt.Key.Key_Escape and self.note["top"]:
+            self.owner.fold(self.note["id"])
+        elif event.key() == Qt.Key.Key_Escape:
             self.setFocus()
         else:
             super().keyPressEvent(event)
@@ -657,6 +813,7 @@ class Jegyzetek(QObject):
         self.ctrl, self.settings, self.path = ctrl, ctrl.settings, store_path()
         self.notes = {n["id"]: n for n in load_notes(self.path)}
         self.cards, self.floater, self.ghosts, self.asked = {}, None, None, False
+        self.tabs, self.down = {}, None                               # a felső sávba csukottak, és amelyik épp nyitva van
         self.saved, self.pen, self.last = packed(self.notes.values()), None, None
         self.over = self.broken = False
         self.timer = QTimer(self, singleShot=True, interval=SAVE_MS)
@@ -665,6 +822,9 @@ class Jegyzetek(QObject):
         self.clock.timeout.connect(self.remind)
         self.again = QTimer(self, singleShot=True, interval=400)      # képernyő ki- és bedugásakor, együtt
         self.again.timeout.connect(self.rebuild)
+        self.settle = QTimer(self, singleShot=True, interval=30)      # a lenyílt jegyzet kövesse a fülét
+        self.settle.timeout.connect(self._under_tab)
+        ctrl.window.home_page.periph_panel.installEventFilter(self)
         app = QGuiApplication.instance()
         app.screenAdded.connect(self.again.start)
         app.screenRemoved.connect(self.again.start)
@@ -689,6 +849,10 @@ class Jegyzetek(QObject):
     # --- mentés
     def later(self):
         self.timer.start()
+        self._show_tabs()
+        shared = getattr(self.ctrl, "shared_list", None)
+        if shared is not None:
+            shared.later()
 
     def store(self, purge=False):
         """Háttérszálon ír, sorban: nagy másolás közben a lemezre várva sem akad meg a gépelés."""
@@ -750,13 +914,19 @@ class Jegyzetek(QObject):
 
     def apply(self):
         """Kiteszi, aminek látszania kell, és beveszi a többit."""
-        show = self.enabled() and not self.over and not self.ctrl.locked and not getattr(self.ctrl, "closing", False)
+        show = self._visible()
+        self.down = self.down if show else None
         for nid in list(self.cards):
             note = self.notes.get(nid)
-            if not show or note is None or note["deleted"] or not note["open"]:
+            if not show or note is None or note["deleted"] or not note["open"] or note["top"] and nid != self.down:
                 self._close(nid)
+        self._show_tabs()
         for note in reversed(self.alive() if show else []):
             if not note["open"] or note["id"] in self.cards:
+                continue
+            if note["top"]:
+                if note["id"] == self.down:
+                    self._drop_down(note)
                 continue
             screens = QGuiApplication.screens()
             screen = next((s for s in screens if s.name() == note.get("screen")), None) or (
@@ -768,7 +938,8 @@ class Jegyzetek(QObject):
                 spot = self._free(screen, QSize(note["w"], note["h"]), host)
                 note.update(x=spot.x(), y=spot.y(), screen=screen.name())
                 self.later()
-            card = self.cards[note["id"]] = NoteCard(self, note, screen, self._floaters() if host is None else None, host)
+            card = self.cards[note["id"]] = NoteCard(self, note, screen, self._floaters() if host is None else None, host,
+                                                     note["level"])
             card.put(self._inside(QPoint(note["x"], note["y"]), card.size(), area))
             if host is None or self._home():
                 card.show()
@@ -776,6 +947,70 @@ class Jegyzetek(QObject):
         watcher = getattr(self.ctrl.window, "desktop_input", None)
         if watcher is not None:
             watcher.later()
+
+    # --- a Kapocs felső sávja
+    def _visible(self) -> bool:
+        return self.enabled() and not self.over and not self.ctrl.locked and not getattr(self.ctrl, "closing", False)
+
+    def _show_tabs(self):
+        """A felcsukott jegyzetek füle a külső eszközök akkuja elé kerül; a régebbi elöl, hogy íráskor ne cserélődjenek."""
+        home = self.ctrl.window.home_page
+        want = [n for n in self.notes.values() if n["top"] and n["open"] and not n["deleted"]] if self._visible() else []
+        changed = list(self.tabs) != [n["id"] for n in want]
+        old, self.tabs = self.tabs, {n["id"]: self.tabs.get(n["id"]) or NoteTab(self, n) for n in want}
+        for tab in self.tabs.values():
+            changed |= tab.refresh()
+        if changed:
+            home.show_notes(list(self.tabs.values()))
+        for nid, tab in old.items():
+            if nid not in self.tabs:
+                tab.hide()
+                tab.deleteLater()
+
+    def _drop_down(self, note):
+        """A kinyitott jegyzet a füle helyén kezdődik, és lefelé lóg le. Asztali módban az ablakok fölé kerül, mert
+        a fejléc alatt programok is lehetnek; különben a Kapocs ablakában marad."""
+        window, nid = self.ctrl.window, note["id"]
+        screen = window.screen()
+        floater = self._floaters() if self._host(screen, DESKTOP) is not None else None
+        host = None if floater is not None else window
+        area = window.size() if host is not None else screen.geometry().size()
+        note["w"] = max(SMALLEST.width(), min(int(note["w"]), area.width()))
+        note["h"] = max(SMALLEST.height(), min(int(note["h"]), area.height()))
+        card = self.cards[nid] = NoteCard(self, note, screen, floater, host, WINDOWS)
+        self._under_tab()
+        card.show()
+        self.settle.start()                                           # ha a fül csak most került a sávba, addigra áll a helyén
+
+    def _under_tab(self):
+        """Jobbra igazítva a füléhez: a mellette lévő akku így nyitva is látszik."""
+        card, tab, window = self.cards.get(self.down), self.tabs.get(self.down), self.ctrl.window
+        if self.over or card is None or tab is None or card.grip is not None:
+            return
+        area = window.size() if card.host is not None else card.screen().geometry().size()
+        spot = self._inside(tab.mapTo(window, QPoint(tab.width() - card.width(), 0)), card.size(), area)
+        if spot != card.spot or not card.isVisible():
+            card.put(spot)
+
+    def eventFilter(self, _panel, event):
+        if event.type() in (event.Type.Move, event.Type.Resize) and self.down:
+            self.settle.start()
+        return False
+
+    def unfold(self, nid):
+        """A fülre kattintva: lenyílik, vagy ha már nyitva van, visszacsukódik."""
+        self.fold(nid) if self.down == nid else self.show(nid)
+
+    def fold(self, nid):
+        """A jegyzet felkerül a Kapocs felső sávjába, illetve visszacsukódik oda."""
+        note = self.notes.get(nid)
+        if note is None:
+            return
+        self.down = None if self.down == nid else self.down
+        note.update(top=True, open=True)
+        self._close(nid)
+        self.apply()
+        self.store()
 
     def _home(self):
         window = self.ctrl.window
@@ -803,7 +1038,7 @@ class Jegyzetek(QObject):
         self.store()
         self.finish()
         self.over = True
-        for timer in (self.clock, self.again, self.timer):
+        for timer in (self.clock, self.again, self.timer, self.settle):
             timer.stop()
         for nid in list(self.cards):
             self._close(nid)
@@ -873,6 +1108,8 @@ class Jegyzetek(QObject):
         if note is None or note["deleted"] or self.ctrl.locked:
             return None
         note["open"] = True
+        if note["top"]:
+            self.down = nid                                # egyszerre egy lóg le
         self.apply()
         self.later()
         card = self.cards.get(nid)
@@ -892,7 +1129,7 @@ class Jegyzetek(QObject):
         if note is None:
             return
         note["open"] = False
-        if not note["text"].strip() and not note["links"] and note["title"] in ("", tr("Tennivalók"), tr("Bevásárlólista")):
+        if not note["text"].strip() and not note["links"] and not note["shared"] and note["title"] in ("", tr("Tennivalók"), tr("Bevásárlólista")):
             del self.notes[nid]
         self.apply()
         self.store()
@@ -928,7 +1165,7 @@ class Jegyzetek(QObject):
     def set(self, nid, **values):
         note = self.notes[nid]
         note.update(values, changed=time.time())
-        if "level" in values:
+        if {"level", "top"} & set(values):
             self.rebuild(nid)
         elif nid in self.cards:
             card = self.cards[nid]
@@ -1053,6 +1290,73 @@ class Jegyzetek(QObject):
                 self.later()
         self._pace()
 
+    # --- a telefon böngészőjéből (telefon_listak.py)
+    def phone_lists(self) -> list:
+        """A pipálható listák, a legutóbb módosított elöl; a szöveges jegyzetek nem mennek ki."""
+        out = []
+        for note in self.alive() if self.enabled() else ():
+            if note["list"]:
+                done = set(note["done"])
+                out.append({"id": note["id"], "title": note["title"].strip() or "Lista",
+                            "color": "rgb({},{},{})".format(*COLORS[note["color"]][1]),
+                            "rows": [[n, line.strip(), n in done] for n, line in enumerate(note["text"].split("\n")) if line.strip()]})
+        return out
+
+    def from_phone(self, ops=()):
+        """Beírja a telefonon tett változásokat, és visszaadja a listák mostani állapotát; None, ha a Kapocs épp kilép."""
+        if self.over:
+            return None
+        missed = 0
+        for op in ops if self.enabled() else ():
+            note = self.notes.get(op["list"])
+            if note is None or note["deleted"] or not note["list"]:
+                missed += 1
+            elif op["id"] not in note["heard"]:            # a válasz elveszhetett, és a telefon újraküldte
+                missed += not self._from_phone(note, op)
+                note["heard"] = [*note["heard"], op["id"]][-MOST_HEARD:]
+        if ops:
+            self.store()
+        return {"lists": self.phone_lists(), "off": not self.enabled(), "missed": missed}
+
+    def arrange(self, nid, ticks, drop, add):
+        """A másik gépről jött változások (kozos_lista.py): pipák, törölt sorok, új tételek. Nyitott kártyán a kurzor marad."""
+        note, card = self.notes[nid], self.cards.get(nid)
+        if card is not None:
+            for n, on in ticks.items():
+                card.body.mark(n, on)
+            for n in reversed(drop):
+                card.body.drop_row(n)
+            for text, on in add:
+                card.body.add_row(text)
+                card.body.mark(last_row(note["text"].split("\n")), on)
+        elif ticks or drop or add:
+            done = set(note["done"]) | {n for n, on in ticks.items() if on}
+            rows = [[line, n in done and ticks.get(n, True)] for n, line in enumerate(note["text"].split("\n")) if n not in drop]
+            n = last_row([line for line, _on in rows]) + 1
+            rows[n:n] = [[text, on] for text, on in add]
+            self.set(nid, text="\n".join(line for line, _on in rows), done=[n for n, (_line, on) in enumerate(rows) if on])
+
+    def _from_phone(self, note, op) -> bool:
+        lines, card, text = note["text"].split("\n"), self.cards.get(note["id"]), op["text"]
+        if op["kind"] == "add":
+            if not text:
+                return False
+            if card is not None:
+                card.body.add_row(text)
+            else:
+                n = last_row(lines)
+                self.set(note["id"], text="\n".join([*lines[:n + 1], text, *lines[n + 1:]]), done=[k for k in note["done"] if k <= n])
+            return True
+        same = [n for n, line in enumerate(lines) if line.strip() == text]     # a gépen közben elcsúszhattak a sorok
+        if not same:
+            return False
+        n = same[-1] if op["n"] is None else min(same, key=lambda k: abs(k - op["n"]))
+        if card is not None:
+            card.body.mark(n, op["done"])
+        elif op["done"] != (n in note["done"]):
+            self.set(note["id"], done=sorted(set(note["done"]) ^ {n}))
+        return True
+
     # --- küldés
     def send_menu(self, menu, nid):
         ctrl, note = self.ctrl, self.notes[nid]
@@ -1065,16 +1369,60 @@ class Jegyzetek(QObject):
         if ctrl.ls_core is not None and not near:
             menu.addAction("Wi-Fi-n: most nincs a közelben LocalSend").setEnabled(False)
         menu.addAction(lucide_icon("qr-code", "#5D6166"), "QR-kód a telefon kamerájához…", lambda: self.show_code(nid))
-        menu.setEnabled(bool(text))
+        menu.setEnabled(bool(text) or note["list"])
+        if note["list"]:
+            menu.addSeparator()
+            menu.addAction(lucide_icon("list-checks", "#5D6166"), "Pipálható lista a telefon böngészőjében…",
+                           lambda: self.show_web(nid))
 
     def show_code(self, nid):
         """A telefon kamerája külön alkalmazás nélkül is beolvassa a jegyzet szövegét."""
-        from .web import qr_pixmap
         text = as_text(self.notes[nid])
+        code = self._code(text)
+        if code is None:
+            QApplication.clipboard().setText(text)
+        self._code_dialog(nid, code, "Irányítsd rá a telefon kameráját: a jegyzet szövege megjelenik, és kimásolható."
+                          if code is not None else
+                          "Ez a jegyzet QR-kódnak túl hosszú, vagy hiányzik a python-qrcode csomag. A szövege a vágólapra került.")
+
+    def show_web(self, nid):
+        """A lista címe a telefon böngészőjéhez: ott pipálható és bővíthető, és minden visszakerül ide."""
+        web = self.ctrl.web
+        paired = sorted(web.sessions().values(), key=lambda s: -s.get("last", 0)) if web.httpd is not None else []
+        if not paired:
+            box = QMessageBox(QMessageBox.Icon.Information, name_of(self.notes[nid]), tr(
+                "Ehhez a telefont egyszer párosítani kell: a Telefon és tablet oldalon kapcsold be a „Kapocs a telefon "
+                "böngészőjében” részt, és olvasd be a QR-kódot. Utána a telefonon a Listák lapon látod a listáidat."),
+                parent=self.ctrl.window)
+            go = box.addButton(tr("Telefon és tablet megnyitása"), QMessageBox.ButtonRole.AcceptRole)
+            box.addButton(tr("Bezárás"), QMessageBox.ButtonRole.RejectRole)
+            box.exec()
+            if box.clickedButton() is go:
+                self.ctrl.show_window()
+                self.ctrl.window.select(self.ctrl.window.phone_index)
+            box.deleteLater()
+            return
+        from .web import TAILSCALE_NET, away_rights, lan_url
+        # Amelyik címen a telefont legutóbb használták: a két cím a böngészőnek két külön, külön párosított oldal.
+        away = web.tailscale_url() if "lists" in away_rights(self.ctrl.settings) else ""
         try:
-            code = qr_pixmap(text, 420) if len(text.encode()) <= 2000 else None
+            away = away if ip_address(paired[0].get("ip", "")) in TAILSCALE_NET else ""
+        except ValueError:
+            away = ""
+        url = f"{away or lan_url(web.port)}/listak"
+        self._code_dialog(nid, self._code(f"{url}#{nid}"), tr(
+            "Olvasd be a telefonnal: a lista megnyílik a böngészőben. Ott pipálhatsz és új tételt is írhatsz, "
+            "minden változás magától ide is bekerül.") + f"\n\n{url}")
+
+    @staticmethod
+    def _code(text):
+        from .web import qr_pixmap
+        try:
+            return qr_pixmap(text, 420) if len(text.encode()) <= 2000 else None
         except Exception:                                  # noqa: BLE001 – a qrcode saját hibája, ha mégsem fér bele
-            code = None
+            return None
+
+    def _code_dialog(self, nid, code, text):
         dialog = QDialog(self.ctrl.window)
         dialog.setWindowTitle(name_of(self.notes[nid]))
         lay = QVBoxLayout(dialog)
@@ -1082,10 +1430,8 @@ class Jegyzetek(QObject):
             picture = QLabel()
             picture.setPixmap(code)
             lay.addWidget(picture, 0, Qt.AlignmentFlag.AlignCenter)
-        words = QLabel("Irányítsd rá a telefon kameráját: a jegyzet szövege megjelenik, és kimásolható." if code is not None
-                       else "Ez a jegyzet QR-kódnak túl hosszú, vagy hiányzik a python-qrcode csomag. A szövege a vágólapra került.")
-        if code is None:
-            QApplication.clipboard().setText(text)
+        words = QLabel(text)
+        words.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         words.setWordWrap(True)
         lay.addWidget(words)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
@@ -1102,6 +1448,9 @@ class Jegyzetek(QObject):
         if note["list"]:
             menu.addAction("Pipák levétele", lambda: self.set(nid, done=[])).setEnabled(bool(note["done"]))
             menu.addAction("Kipipáltak törlése", lambda: self.drop_done(nid)).setEnabled(bool(note["done"]))
+            shared = getattr(self.ctrl, "shared_list", None)
+            if shared is not None and shared.on and shared.peers and not note["shared"]:
+                menu.addAction("Ez legyen a két gép közös listája", lambda: shared.share(nid))
         menu.addAction("Átalakítás szöveggé" if note["list"] else "Átalakítás pipálható listává",
                        lambda: self.set(nid, list=not note["list"]))
         menu.addSeparator()
@@ -1123,15 +1472,18 @@ class Jegyzetek(QObject):
                        lambda: QApplication.clipboard().setText(as_text(note)))
         menu.addSeparator()
         for title, rows, key in (("Szín", [(k, label) for k, (label, _rgb) in COLORS.items()], "color"),
-                                 ("Áttetszőség", CLEAR, "clear"), ("Hol látszódjon?", LEVELS, "level")):
+                                 ("Áttetszőség", CLEAR, "clear"),
+                                 ("Hol látszódjon?", ((None, "A Kapocs felső sávjában"), *LEVELS), "level")):
             part = menu.addMenu(title)
             group = QActionGroup(part)
             for value, label in rows:
-                action = QAction(tr(label), part, checkable=True, checked=note[key] == value)
-                action.triggered.connect(lambda _=False, k=key, v=value: self.set(nid, **{k: v}))
+                on = value == (None if key == "level" and note["top"] else note[key])
+                action = QAction(tr(label), part, checkable=True, checked=on)
+                action.triggered.connect(lambda _=False, k=key, v=value: self.fold(nid) if v is None else
+                                         self.set(nid, **{k: v}, **({"top": False} if k == "level" else {})))
                 group.addAction(action)
                 part.addAction(action)
-        screens = [s for s in QGuiApplication.screens() if s is not card.screen()]
+        screens = [s for s in QGuiApplication.screens() if s is not card.screen()] if not note["top"] else []
         for screen in screens:
             menu.addAction(f"{tr('Áthelyezés ide:')} {screen.name()}", lambda s=screen: self._to_screen(nid, s))
         menu.addSeparator()

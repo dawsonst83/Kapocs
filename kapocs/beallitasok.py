@@ -44,7 +44,7 @@ PALETTE += [(f"{tone} {name}", QColor.fromHsl(hue, sat, light).name())
 _SKIP_KEYS = ("local_profiles/", "extra/", "vpn/", "tailscale/", "geometry", "last", "lock/", "weather/last", "weather/geo/", "files/last/", "files/last_sub/", "shelf/items",
               "app/last_version", "update/", "history", "web/tabs/",
               # titkok és bizalmi adatok: ne kerüljenek a mentésbe, és idegen mentésből se jöjjenek be
-              "security/", "opt/firefox_cookies", "opt/lock_hide", "web/pin", "web/sessions", "coolercontrol/", "ls/trusted", "ls/trusted_ips",
+              "security/", "opt/firefox_cookies", "opt/lock_hide", "web/pin", "web/sessions", "coolercontrol/", "ls/trusted", "ls/trusted_ips", "ls/list_peers",
               "router/trusted_certificates", "cal/cache")
 
 
@@ -172,6 +172,16 @@ class SettingsDialog(QDialog):
         security_link = QPushButton("Jelszó, zárolás és biztonság…")
         security_link.clicked.connect(lambda: self.show_tab("security"))
         v.addWidget(security_link)
+        t.addWidget(box)
+        box = QGroupBox("Közös bevásárlólista")
+        v = QVBoxLayout(box)
+        self.shared_list = QCheckBox("Egy közös bevásárlólista a Wi-Fi-n összekapcsolt gépekkel")
+        self.shared_list.setChecked(ctrl.opt("shared_list", True))
+        v.addWidget(self.shared_list)
+        info = QLabel("A gépeket a Fájlküldés wifin oldalon, a másik gép kártyáján lehet kipipálni, mindkét gépen. "
+                      "Kikapcsolva semmi nem megy át, a listád megmarad.")
+        info.setWordWrap(True)
+        v.addWidget(info)
         t.addWidget(box)
         self.lock_box = box = QGroupBox("Jelszó és automatikus zárolás")
         v = QVBoxLayout(box)
@@ -2055,6 +2065,7 @@ class SettingsDialog(QDialog):
             dl._torrents.apply_limits(st)
             dl._torrents.apply_network(st)
         st.setValue("opt/clip_auto", self.clip_auto.isChecked())
+        self.ctrl.shared_list.switch(self.shared_list.isChecked())
         alias = self.alias.text().strip()
         if alias and alias != self.ctrl.ls_alias():
             st.setValue("ls/alias", alias)

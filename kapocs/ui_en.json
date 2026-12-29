@@ -1,4 +1,9 @@
 {
+ "Pipálható lista a telefon böngészőjében…": "Checkable list in the phone browser…",
+ "Listák pipálása és bővítése (a szöveges jegyzetek nem látszanak)": "Checking off and extending lists (text notes are not shown)",
+ "Telefon és tablet megnyitása": "Open Telephone and tablet",
+ "Ehhez a telefont egyszer párosítani kell: a Telefon és tablet oldalon kapcsold be a „Kapocs a telefon böngészőjében” részt, és olvasd be a QR-kódot. Utána a telefonon a Listák lapon látod a listáidat.": "The phone has to be paired once: on the Telephone and tablet page, turn on “Kapocs in the phone browser” and scan the QR code. After that, your lists are on the Listák page on the phone.",
+ "Olvasd be a telefonnal: a lista megnyílik a böngészőben. Ott pipálhatsz és új tételt is írhatsz, minden változás magától ide is bekerül.": "Scan it with the phone: the list opens in the browser. You can check items off and add new ones there, and every change appears here automatically.",
  "A fül elrejtve. A polc a bal sávból vagy a Ctrl+Alt+Shift+P billentyűkkel nyílik meg; a fül a Beállítások → Meghajtók lapon hozható vissza.": "The tab is hidden. The shelf opens from the sidebar or with Ctrl+Alt+Shift+P; the tab can be restored under Settings → Drives.",
  "(kisebb)": "(smaller)",
  "(metaadatok nélkül)": "(no metadata)",
@@ -1784,7 +1789,7 @@
  "KWin-szkript a közös billentyűkhöz: a lenyomást a Kapocsnak jelzi.": "KWin script for common keys: the impression is marked by Kapocs.",
  "Kapcsolat bontása:": "Disconnect:",
  "Kapcsolatok, eszközök és a helyi eseménynapló.": "Relationships, tools and local incident log.",
- "Kapcsold be, és a telefonod vagy tableted böngészőjéből eléred a Kapocs Kezdőlapját, a gép fájljait (letöltés és feltöltés is), és egy kis távirányítót (zárolás, vágólap), és linkről letöltést indíthatsz a gépen. A házi wifin működik, PIN-kóddal; házon kívül a Tailscale programmal.": "Turn it on, and you can access Kapocs's Home page from your phone or tablet browser, the computer files (download and upload), and a small remote control (lock, clipboard), and start a link download on the machine. The home wiffin works with PIN code; outside the Tailscale program.",
+ "Kapcsold be, és a telefonod vagy tableted böngészőjéből eléred a Kapocs Kezdőlapját, a pipálható listáidat, a gép fájljait (letöltés és feltöltés is), és egy kis távirányítót (zárolás, vágólap), és linkről letöltést indíthatsz a gépen. A házi wifin működik, PIN-kóddal; házon kívül a Tailscale programmal.": "Turn it on, and from your phone or tablet browser you can open the Kapocs home page, your checkable lists and the files on this computer (download and upload), use a small remote control (lock, clipboard), and start downloads on the computer from a link. It works on your home Wi-Fi with a PIN code, and away from home with Tailscale.",
  "Kapcsolódás": "Connection",
  "Kapcsolódás a CoolerControlhoz…": "Connections to CoolerControl",
  "Kapcsolódás a küldőhöz…": "Connection to the sender",
@@ -3633,5 +3638,17 @@
  "Villám": "Lightning",
  "A villám színe": "Lightning colour",
  "A villám színe:": "Lightning colour:",
- "Kék (alap)": "Blue (default)"
+ "Kék (alap)": "Blue (default)",
+ "Felcsukás a Kapocs felső sávjába": "Fold into the Kapocs top bar",
+ "Visszacsukás a felső sávba": "Fold back into the top bar",
+ "A Kapocs felső sávjában": "In the Kapocs top bar",
+ "Ez legyen a két gép közös listája": "Make this the list shared between the two computers",
+ "Egy közös bevásárlólista a két gépen. A másik gépen is be kell pipálni.": "One shared shopping list on both computers. It has to be ticked on the other computer too.",
+ "A másik gépen is pipáld be": "Tick it on the other PC too",
+ "A másik gépen 3.4.21 kell": "The other PC needs 3.4.21",
+ "Nem elérhető, később egyeztet": "Unreachable, will sync later",
+ "Közös lista: ami az egyik gépen változik, a másikon is megjelenik.": "Shared list: whatever changes on one computer appears on the other.",
+ "Közös bevásárlólista": "Shared shopping list",
+ "Egy közös bevásárlólista a Wi-Fi-n összekapcsolt gépekkel": "One shopping list shared with the computers connected over Wi-Fi",
+ "A gépeket a Fájlküldés wifin oldalon, a másik gép kártyáján lehet kipipálni, mindkét gépen. Kikapcsolva semmi nem megy át, a listád megmarad.": "Tick the computers on the Wi-Fi file sending page, on the other computer's card, on both computers. When switched off nothing is sent and your list stays."
 }

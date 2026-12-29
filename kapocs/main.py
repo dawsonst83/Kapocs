@@ -206,6 +206,10 @@ class Controller:
         from .polc import Polc
         self.shelf = Polc(self)
         self.notes = Jegyzetek(self)
+        from .kozos_lista import KozosLista
+        self.shared_list = KozosLista(self)
+        self.shared_list.changed.connect(self.window.nearby_page.show_sharing)
+        self.ls_bridge.sig_device.connect(self._until_exit(self.shared_list.seen))
         from .mediaeszkozok import MediaTools
         self.media = MediaTools(self)
         chat = self.window.remote_page.chat
@@ -511,7 +515,9 @@ class Controller:
         self.ls_core.trusted_ips = self.trusted_ips()
         self.ls_core.policy = security.device_policy(self.settings)
         self.ls_core.deny_unknown = self.settings.value("security/unknown", False, type=bool)
+        self.ls_core.lists = self.shared_list
         self.ls_core.start()
+        self.shared_list.later(5000)
         self.window.nearby_page.clear_devices()
         self.window.nearby_page.refresh()
         self.window.nearby_page._update_buttons()
@@ -1320,6 +1326,7 @@ class Controller:
         self.saver.shutdown()
         self.window.home_page.minis.shutdown()
         self.shelf.shutdown()
+        self.shared_list.shutdown()
         self.notes.shutdown()
         self.media.shutdown()
         self.comfort.timer.stop()

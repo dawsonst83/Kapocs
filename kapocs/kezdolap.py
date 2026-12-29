@@ -200,7 +200,7 @@ class HomePage(QWidget):
         self.periph_panel.hide()
         head.addWidget(self.periph_panel)
         head.addStretch(1)
-        self.periph_chips = {}
+        self.periph_chips, self.note_tabs = {}, []   # és előttük a felső sávba csukott jegyzetek (jegyzetek.py)
         self.laptop = None                       # a gép saját akkuja; asztali gépen None marad
         self.power_watch = False                 # figyeljük-e már a rendszer jelzését a töltőről
         self.periph_timer = QTimer(self)
@@ -1725,11 +1725,16 @@ class HomePage(QWidget):
                 _LOW_WARNED.discard(key)
         self._layout_peripherals(self._home_width())
 
+    def show_notes(self, tabs):
+        self.note_tabs = tabs
+        self._layout_peripherals(self._home_width())
+
     def _layout_peripherals(self, width):
         devices = {d["name"]: d for d in getattr(self, "periph_last", [])}
         chips = [self.periph_chips[name] for name in devices]
         for name, chip in zip(devices, chips):
             chip.set(devices[name], compact=width < 200)
+        chips = self.note_tabs + chips
 
         gap = 8
         chip_widths = [chip.sizeHint().width() for chip in chips]

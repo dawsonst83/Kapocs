@@ -430,7 +430,7 @@ class PhonePage(QWidget):
             self.qr.clear()
             self.qr.setText("")
             self.web_text.setText("Kapcsold be, és a telefonod vagy tableted böngészőjéből eléred a Kapocs "
-                                  "Kezdőlapját, a gép fájljait (letöltés és feltöltés is), és egy kis "
+                                  "Kezdőlapját, a pipálható listáidat, a gép fájljait (letöltés és feltöltés is), és egy kis "
                                   "távirányítót (zárolás, vágólap), és linkről letöltést indíthatsz a gépen. "
                                   "A házi wifin működik, PIN-kóddal; házon kívül a Tailscale programmal.")
         else:
