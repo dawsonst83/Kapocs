@@ -1,4 +1,10 @@
 {
+ "A Tolmács telepítése vagy eltávolítása folyamatban van.": "Interpreter installation or removal is in progress.",
+ "A Tolmács mappája szimbolikus hivatkozás.": "The interpreter folder is a symbolic link.",
+ "Hivatkozott vagy csatolt könyvtár nem távolítható el.": "A linked or mounted directory cannot be removed.",
+ "Tolmácsmotor (frissítendő)": "Interpreter engine (update required)",
+ "A gépteszthez szükséges: ": "Required for the benchmark: ",
+ ". Pótlás: Összetevők → Minden elérhető telepítése, vagy Élő tolmács → AI-modellek.": ". Install via Components → Install all available, or Live interpreter → AI models.",
  "Élő tolmács: PipeWire parancsok": "Live interpreter: PipeWire commands",
  "Hangeszközök (pactl)": "Audio devices (pactl)",
  "Hálózatkezelés (nmcli)": "Network management (nmcli)",

@@ -1,4 +1,10 @@
 {
+ "A Tolmács telepítése vagy eltávolítása folyamatban van.": "Der Dolmetscher wird gerade installiert oder entfernt.",
+ "A Tolmács mappája szimbolikus hivatkozás.": "Der Dolmetscher-Ordner ist ein symbolischer Link.",
+ "Hivatkozott vagy csatolt könyvtár nem távolítható el.": "Ein verknüpftes oder eingebundenes Verzeichnis kann nicht entfernt werden.",
+ "Tolmácsmotor (frissítendő)": "Dolmetscher-Engine (Aktualisierung erforderlich)",
+ "A gépteszthez szükséges: ": "Für den Leistungstest erforderlich: ",
+ ". Pótlás: Összetevők → Minden elérhető telepítése, vagy Élő tolmács → AI-modellek.": ". Installation über Komponenten → Alle verfügbaren installieren oder Live-Dolmetscher → KI-Modelle.",
  "Élő tolmács: PipeWire parancsok": "Live-Dolmetscher: PipeWire-Befehle",
  "Hangeszközök (pactl)": "Audiogeräte (pactl)",
  "Hálózatkezelés (nmcli)": "Netzwerkverwaltung (nmcli)",
