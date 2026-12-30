@@ -1049,6 +1049,8 @@ class MainWindow(QMainWindow):
         self.viber_btn.setVisible(self.ctrl.opt("viber", False))
         if self.built("vacuum_page") is not None:
             self.vacuum_page.setVisible(self.ctrl.opt("show_vacuum", True))
+        SideButton.drop_name()
+        SideButton.names_alone = self.side_names() == "one"
         # A sáv mindig látszik: alul ott a fogaskerék (beállítások).
         self.sep.setVisible(want_remote or want_nearby or want_dl)
         self.rebuild_drives(force=True)
@@ -1366,7 +1368,7 @@ class MainWindow(QMainWindow):
         self.drive_ids.clear()
         for n, d in enumerate(drives):
             btn = SideButton(drive_icon_for(d), d.describe(), on_drop=lambda paths, d=d: self._drop_on_drive(d, paths),
-                             parent=self.drive_box, label=f"{d.label}  {d.path}")
+                             parent=self.drive_box, label=d.label)
             if d.external or d.usable:
                 btn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
                 btn.customContextMenuRequested.connect(
@@ -1738,16 +1740,23 @@ class MainWindow(QMainWindow):
                     win = self._mouse_window(obj)
                     if win is self or (win is not None and hasattr(win, "view")):
                         return True
-        if obj is self.side and self.ctrl.opt("side_expand", True):
-            t = event.type()
-            if t == QEvent.Type.Enter:
+        if obj is self.side and t in (QEvent.Type.Enter, QEvent.Type.Leave):
+            if t == QEvent.Type.Enter and self.side_names() == "all":
                 self.side_close_timer.stop()
                 if self.side.width() < SIDE_WIDE:
                     self.side_open_timer.start()
             elif t == QEvent.Type.Leave:
                 self.side_open_timer.stop()
-                self.side_close_timer.start()
+                if self.side.width() > SIDE_NARROW:
+                    self.side_close_timer.start()
         return super().eventFilter(obj, event)
+
+    def side_names(self) -> str:
+        """A bal sáv nevei: "one" – csak a rámutatott ikoné, "all" – kicsúszó sáv, "none" – csak ikonok."""
+        chosen = str(self.ctrl.settings.value("opt/side_names", "") or "")
+        if chosen in ("one", "all", "none"):
+            return chosen
+        return "one" if self.ctrl.opt("side_expand", True) else "none"      # a 3.5.4 előtti ki-be kapcsoló
 
     def _slide_side(self, wide: bool):
         if wide and not self.side.underMouse():

@@ -1,4 +1,4 @@
-# Kapocs 3.5.3
+# Kapocs 3.5.4
 
 [A 3.5.2 újdonságai: Élő tolmács](docs/3.5.2.md) · [A 3.5.1 újdonságai](docs/3.5.1.md) · [A 3.5.0 funkciói és használata](docs/3.5.0.md)
 

@@ -98,7 +98,7 @@ class CardList(QScrollArea):
 
 
 from PyQt6.QtGui import QLinearGradient, QFontMetrics, QPalette  # noqa: E402
-from PyQt6.QtCore import QRect, QRectF  # noqa: E402
+from PyQt6.QtCore import QEvent, QRect, QRectF  # noqa: E402
 
 SIDE_ICON_COL = 44          # a sáv ikonoszlopának szélessége (összecsukva ennyi a gomb)
 SIDE_HOVER = ("#EEB04A", "#E07D2C")   # az egér alatti gomb háttere: narancs színátmenet
@@ -214,6 +214,8 @@ class SideButton(QToolButton):
     """Bal sávos ikon. Ha `on_drop` meg van adva, fájlt is lehet rá húzni.
     Saját rajzolás: egér alatt narancs háttér; ha a sáv kicsúszott, az ikon mellett a név.
     Ha a név nem fér ki, rámutatáskor a gomb jobbra megnyúlik, és a teljes név olvasható (savnev.py)."""
+    names_alone = False                      # a sáv keskeny marad: csak a rámutatott ikon neve nyílik ki, a két szomszédjáé halványan
+    named = None                             # az a gomb, amelyiknek a teljes neve látszik; egyszerre csak egy
 
     def __init__(self, icon: QIcon, tooltip: str, on_drop=None, parent=None, label=None):
         super().__init__(parent)
@@ -234,6 +236,7 @@ class SideButton(QToolButton):
         self.setAcceptDrops(on_drop is not None)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.whole = None                    # a teljes név rétege, amíg látszik (savnev.SideName)
+        self.near = []                       # a felette és az alatta lévő ikon halvány neve
         self.whole_timer = QTimer(self, singleShot=True, interval=140)
         self.whole_timer.timeout.connect(self._show_whole)
 
@@ -252,27 +255,59 @@ class SideButton(QToolButton):
         return f
 
     def _show_whole(self):
-        """Ha a kicsúszott sávban nem fér ki a név, a gomb megnyúlik."""
+        """Ha a kicsúszott sávban nem fér ki a név, vagy a sáv keskeny marad, a gomb megnyúlik."""
         room = self.width() - SIDE_ICON_COL - 10
-        need = QFontMetrics(self._name_font(True)).horizontalAdvance(self.text_label()) + 4
-        if (self.whole is not None or room <= 12 or need <= room or self.moving or self.isDown()
+        need = self._name_width(True)
+        alone = self.names_alone and room <= 12
+        if (self.whole is not None or not alone and (room <= 12 or need <= room) or self.moving or self.isDown()
                 or not self.underMouse() or not self.isVisible()):
             return
         from .savnev import SideName
+        SideButton.drop_name()
+        SideButton.named = self
         screen = self.screen().availableGeometry()
         most = screen.right() - 8 - self.mapToGlobal(QPoint(0, 0)).x()
-        self.whole = SideName(self, max(self.width(), min(SIDE_ICON_COL + 10 + need, most)))
+        margin = SIDE_ICON_COL + 10 + 8 * alone
+        self.whole = SideName(self, max(self.width(), min(margin + need, most)))
+        if alone:
+            self.near = [SideName(b, min(margin + b._name_width(b.isChecked()), most), near=True) for b in self._neighbours()]
+
+    def _name_width(self, bold) -> int:
+        return QFontMetrics(self._name_font(bold)).horizontalAdvance(self.text_label()) + 4
+
+    def _neighbours(self) -> list:
+        """A közvetlenül felette és alatta lévő, teljesen látszó gomb (a sáv túlsó végén lévő már nem szomszéd)."""
+        top = self.mapToGlobal(QPoint(0, 0)).y()
+        gaps = [(b.mapToGlobal(QPoint(0, 0)).y() - top, b) for b in self.window().findChildren(SideButton)
+                if b is not self and b.isVisible() and b.visibleRegion().boundingRect().height() == b.height()]
+        gaps = [(gap, b) for gap, b in gaps if 0 < abs(gap) < 2 * self.height()]
+        above = max((g for g in gaps if g[0] < 0), key=lambda g: g[0], default=None)
+        below = min((g for g in gaps if g[0] > 0), key=lambda g: g[0], default=None)
+        return [g[1] for g in (above, below) if g is not None]
+
+    @staticmethod
+    def drop_name():
+        """A kint lévő név (és a két halvány szomszédja) eltüntetése, bármelyik gombé is."""
+        button, SideButton.named = SideButton.named, None
+        if button is not None and not sip.isdeleted(button):
+            button._hide_whole()
 
     def _hide_whole(self):
         self.whole_timer.stop()
-        if self.whole is not None:
-            whole, self.whole = self.whole, None
-            whole.hide()
-            whole.deleteLater()
+        names, self.whole, self.near = [self.whole, *self.near], None, []
+        for name in names:
+            if name is not None:
+                name.hide()
+                name.deleteLater()
+
+    def event(self, e):
+        if e.type() == QEvent.Type.ToolTip and self.names_alone:
+            return True                                  # a név kinyílik; a buboréksúgó a következő ikont takarná
+        return super().event(e)
 
     def enterEvent(self, e):
         super().enterEvent(e)
-        self.whole_timer.start()
+        self.whole_timer.start(60 if self.names_alone else 140)
         self.update()
 
     def leaveEvent(self, e):
@@ -293,6 +328,7 @@ class SideButton(QToolButton):
     def hideEvent(self, e):
         super().hideEvent(e)
         self._hide_whole()
+        SideButton.drop_name()                           # lehet, hogy egy szomszéd halvány neve volt kint
 
     def wheelEvent(self, e):
         self._hide_whole()                               # a sáv elgördül a név alól; megállva újra megjelenik
@@ -423,7 +459,7 @@ class SideButton(QToolButton):
         room = width - SIDE_ICON_COL - 10
         if room > 12:
             col = ink if liquid else QColor("#FFFFFF") if hot else self.palette().color(QPalette.ColorRole.WindowText)
-            col.setAlphaF(min(1.0, room / 90))           # becsúszás közben fokozatosan jelenik meg
+            col.setAlphaF(min(1.0, room / (40 if self.names_alone else 90)))   # becsúszás közben fokozatosan jelenik meg
             p.setPen(col)
             f = self._name_font(hot or self.isChecked())
             p.setFont(f)

@@ -16,7 +16,7 @@ THEME = UI_KEYS + ("glass/clear", "glass/shade", "glass/theme", "glass/page_text
 DESK = ("home/layout", "desktop/quick_width", "workspace/ratios") + tuple("home/" + mode + "_card_positions" + suffix
                                 for mode in ("desktop", "window") for suffix in ("", "_pinned", "_moved"))
 # Csak megjelenítés és kezelőfelület. A jogosultságok és a hitelesítés nem állíthatók vissza profillal.
-HISTORY = THEME + DESK + ("opt/fancy_charts", "opt/side_expand", "opt/start_home",
+HISTORY = THEME + DESK + ("opt/fancy_charts", "opt/side_expand", "opt/side_names", "opt/start_home",
                           "opt/show_downloads", "opt/files_tree", "opt/files_thumbs", "extra/eco")
 KEYS = {"themes": THEME, "spaces": DESK, "history": HISTORY}
 MAX_FILE = 15 * 1024 * 1024

@@ -1,5 +1,13 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.5.4
+Átláthatóbb bal sáv
+
+- A bal sáv keskeny marad, és csak annak az ikonnak a neve nyílik ki, amelyikre rámutatsz. A felette és az alatta lévő ikon neve félig áttetszően látszik, a többinél csak az ikon.
+- A név a megnyitott programok fölött is olvasható, és az ikonoknál már nem ugrik fel buboréksúgó.
+- A meghajtók ikonjánál csak a meghajtó neve látszik, az elérési út nem.
+- A korábbi, minden nevet mutató kicsúszó sáv visszaválasztható: Beállítások → Általános → Ablak → A bal sáv nevei. Aki a neveket korábban kikapcsolta, annál kikapcsolva maradnak.
+
 ## 3.5.3
 Javítás
 
