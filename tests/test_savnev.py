@@ -120,10 +120,11 @@ def shown(buttons):
 
 def test_csak_a_ramutatott_neve_es_a_szomszedoke(column, app):
     gmail, downloads, drive, firefox, gear = column
-    for button, near in ((gmail, ["Letöltések"]), (downloads, ["Gmail", "Google Drive"]), (firefox, ["Google Drive"]), (gear, [])):
+    for button, near in ((gmail, ["Letöltések"]), (downloads, ["Gmail", "Google Drive"]), (firefox, ["Google Drive", "Beállítások"]),
+                         (gear, ["Firefox"])):
         point(app, button)
         assert wait(lambda: button.whole is not None and button.whole.reach == button.whole.width())
-        assert shown(column) == ([button.text_label()], near)            # a sáv alján lévő fogaskerék nem szomszéd
+        assert shown(column) == ([button.text_label()], near)            # a sáv alján, távolabb lévő fogaskerék is szomszéd
         room = button.whole.width() - SIDE_ICON_COL - 10
         assert QFontMetrics(button._name_font(True)).elidedText(button.text_label(), Qt.TextElideMode.ElideRight, room) == button.text_label()
         assert all(b.width() == SIDE_ICON_COL for b in column)           # a sáv közben nem szélesedik ki
@@ -155,6 +156,66 @@ def test_egyszerre_csak_egy_nev_akkor_is_ha_elmarad_az_elhagyas(column, app):
     assert shown(column) == (["Google Drive"], ["Letöltések", "Firefox"])
 
 
+def test_a_most_elhagyott_szomszed_neve_is_megjelenik(column, app):
+    from kapocs.extrak import ButtonLift
+    gmail, downloads, drive, *_ = column
+    drive.setGraphicsEffect(ButtonLift(drive))                           # „Lebegő gombok”: az elhagyott gomb még ereszkedik
+    point(app, downloads)
+    assert wait(lambda: downloads.whole is not None)
+    assert shown(column) == (["Letöltések"], ["Gmail", "Google Drive"])
+
+
+def test_a_kigordult_ikon_nem_szomszed(app, monkeypatch):
+    from PyQt6.QtWidgets import QScrollArea, QVBoxLayout
+    monkeypatch.setattr(SideButton, "names_alone", True)
+    holder, box, area = QWidget(), QWidget(), QScrollArea()
+    holder.resize(SIDE_NARROW + 20, 260)
+    layout = QVBoxLayout(holder)
+    layout.addWidget(area)
+    box.setFixedSize(SIDE_ICON_COL, 600)
+    area.setWidget(box)
+    icons = [SideButton(QIcon(), "gomb", parent=box, label=f"{n}. ikon") for n in range(10)]
+    for n, icon in enumerate(icons):
+        icon.move(0, 60 * n)
+    gear = SideButton(QIcon(), "gomb", parent=holder, label="Beállítások")
+    layout.addWidget(gear)
+    holder.show()
+    app.processEvents()
+    try:
+        seen = [icon for icon in icons if not icon.visibleRegion().isEmpty()]
+        assert 1 < len(seen) < len(icons)
+        assert seen[-1]._neighbours() == [seen[-2], gear] and gear._neighbours() == [seen[-1]]
+    finally:
+        holder.hide()
+        holder.deleteLater()
+        app.processEvents()
+
+
+def test_a_keskeny_sav_ikonja_nem_emelkedik_ki_a_neve_mogul(shared_ctrl, app):
+    from PyQt6.QtGui import QEnterEvent
+    from kapocs.extrak import ButtonLift, Extras
+    w, st = shared_ctrl.window, shared_ctrl.settings
+    old, mode = st.value("extra/lift"), SideButton.names_alone
+    st.setValue("extra/lift", True)
+    extras = Extras(shared_ctrl)
+    here = QPointF(10, 10)
+    event = lambda: QEnterEvent(here, here, QPointF(w.home_btn.mapToGlobal(QPoint(10, 10))))
+    try:
+        assert extras.lift
+        for alone in (True, False):
+            SideButton.names_alone = alone
+            w.home_btn.setGraphicsEffect(None)
+            extras.eventFilter(w.home_btn, event())
+            assert isinstance(w.home_btn.graphicsEffect(), ButtonLift) == (not alone)
+    finally:
+        SideButton.names_alone = mode
+        w.home_btn.setGraphicsEffect(None)
+        app.removeEventFilter(extras)
+        w.removeEventFilter(extras)
+        extras.deleteLater()
+        st.remove("extra/lift") if old is None else st.setValue("extra/lift", old)
+
+
 def test_eltuno_szomszeddal_a_nevek_is_eltunnek(column, app):
     gmail, downloads, drive, *_ = column
     point(app, downloads)
@@ -164,7 +225,7 @@ def test_eltuno_szomszeddal_a_nevek_is_eltunnek(column, app):
     leave(app, downloads)
     point(app, downloads)
     assert wait(lambda: downloads.whole is not None)
-    assert shown(column)[1] == ["Gmail"]                                 # az eltűnt gomb helyén nincs név
+    assert shown(column)[1] == ["Gmail", "Firefox"]                      # az eltűnt gomb helyett az alatta lévő a szomszéd
 
 
 def test_buboreksugo_nem_takarja_a_kovetkezo_ikont(column, app, monkeypatch):

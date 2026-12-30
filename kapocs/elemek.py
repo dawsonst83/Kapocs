@@ -276,11 +276,10 @@ class SideButton(QToolButton):
         return QFontMetrics(self._name_font(bold)).horizontalAdvance(self.text_label()) + 4
 
     def _neighbours(self) -> list:
-        """A közvetlenül felette és alatta lévő, teljesen látszó gomb (a sáv túlsó végén lévő már nem szomszéd)."""
+        """A felette és az alatta lévő gomb, a sáv alján lévő Beállítások is; amelyik kigördült a sávból, az nem számít."""
         top = self.mapToGlobal(QPoint(0, 0)).y()
         gaps = [(b.mapToGlobal(QPoint(0, 0)).y() - top, b) for b in self.window().findChildren(SideButton)
-                if b is not self and b.isVisible() and b.visibleRegion().boundingRect().height() == b.height()]
-        gaps = [(gap, b) for gap, b in gaps if 0 < abs(gap) < 2 * self.height()]
+                if b is not self and b.isVisible() and not b.visibleRegion().isEmpty()]
         above = max((g for g in gaps if g[0] < 0), key=lambda g: g[0], default=None)
         below = min((g for g in gaps if g[0] > 0), key=lambda g: g[0], default=None)
         return [g[1] for g in (above, below) if g is not None]

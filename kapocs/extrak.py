@@ -338,7 +338,9 @@ class Extras(QObject):
                 if self.rim:
                     self.show_glow(obj, compact=True)
                 # A párbeszédablak alsó gombsorán az emelést levághatja a szülő.
+                # A bal sáv ikonjából a neve nyílik ki; a megemelt gomb kilógna a név lapja mögül.
                 if (self.lift and button and not isinstance(obj.parentWidget(), QDialogButtonBox)
+                        and not getattr(obj, "names_alone", False)
                         and (obj.graphicsEffect() is None or isinstance(obj.graphicsEffect(), ButtonLift))):
                     self.clear_button()
                     self.button = obj
