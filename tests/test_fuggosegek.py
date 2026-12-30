@@ -183,7 +183,8 @@ def test_repair_only_antivirus(monkeypatch):
 
 
 def test_components_panel(app, monkeypatch):
-    from kapocs.osszetevok import Manager, CHECK
+    from kapocs.osszetevok import Manager, CHECK, modellek
+    monkeypatch.setattr(modellek, "state", lambda key: "kesz")
     panel = Manager()
     panel.render(dict(missing=["openssl", "ffmpeg", "openrgb", "solaar"],
                       available=["openssl", "ffmpeg", "openrgb"], timer=False, database=False))
@@ -214,7 +215,7 @@ else:
 """)
     cmd = ["/usr/bin/python3", "-I", str(helper)]
     monkeypatch.setattr(ui, "HELPER", cmd)
-    monkeypatch.setattr(ui, "terminal", lambda names, av: cmd)
+    monkeypatch.setattr(ui, "terminal", lambda names, av, models=(): cmd)
     monkeypatch.setattr(ui.QMessageBox, "question", lambda *args: ui.QMessageBox.StandardButton.Yes)
     panel = ui.Manager(("ffmpeg",))
     def wait():
@@ -252,7 +253,8 @@ def test_manager_tab(shared_ctrl, app):
         if form.components.loaded and not form.components.busy:
             break
     assert form.components.loaded and not form.components.busy
-    assert form.components.table.topLevelItemCount() == len(deps.ALL) or "Sikertelen" in form.components.status.text()
+    from kapocs.tolmacs import modellek
+    assert form.components.table.topLevelItemCount() == len(deps.ALL) + len(modellek.MODELS) or "Sikertelen" in form.components.status.text()
     form.reject()
 
 

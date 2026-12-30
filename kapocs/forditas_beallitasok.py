@@ -286,7 +286,10 @@ class TranslationSettings(QObject):
         missing = [tr(name) for name, ok in (("Tolmácsmotor", modellek.usable("motor")),
                    ("Whisper felismerő", ready), ("magyar hang", voices)) if not ok]
         if missing:
-            self.result.setText(tr("A gépteszthez telepítsd az Élő tolmácsban: ") + ", ".join(missing))
+            if modellek.state("motor") == "regi":
+                missing[0] = tr("Tolmácsmotor (frissítendő)")
+            self.result.setText(tr("A gépteszthez szükséges: ") + ", ".join(missing) +
+                                tr(". Pótlás: Összetevők → Minden elérhető telepítése, vagy Élő tolmács → AI-modellek."))
             return
         from .tolmacs.vezerlo import Vezerlo
         self.tested = "whisper-small" if "whisper-small" in ready else ready[0]

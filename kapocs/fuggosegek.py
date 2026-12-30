@@ -18,7 +18,9 @@ TOOLS = ("magic-wormhole", "pacman-contrib", "7zip", "python-qrcode", "iw", "ffm
          "wireproxy", "wireguard-tools", "restic", "borg", "solaar", "openrgb", "coolercontrol",
          "scx-scheds", "scx-tools", "python-twisted", "poppler",
          "tesseract", "tesseract-data-hun", "tesseract-data-eng", "tesseract-data-deu",
-         "pipewire-audio", "wireplumber", "mpv", "fd", "kde-cli-tools")
+         "pipewire-audio", "wireplumber", "mpv", "fd", "kde-cli-tools",
+         "pipewire", "libpulse", "networkmanager", "grim", "slurp", "gtk3", "glib2",
+         "systemsettings", "util-linux", "coreutils", "systemd")
 DESKTOP = ("gcc", "pkgconf", "qt6-base", "qt6-wayland", "layer-shell-qt")
 
 
@@ -187,6 +189,7 @@ def cli(args):
     actions.add_argument("--selected", nargs="+", choices=ALL)
     parser.add_argument("--profile", choices=PROFILES, default="full")
     parser.add_argument("--antivirus", action="store_true")
+    parser.add_argument("--models", nargs="+")
     options = parser.parse_args(args)
     if options.status:
         packages, database, timer = plan()
@@ -195,8 +198,14 @@ def cli(args):
                               database=database, timer=timer)))
     elif options.repair:
         repair(options.profile)
-    elif options.selected:
-        install_selection(options.selected, options.antivirus)
+    elif options.selected or options.models:
+        if options.selected:
+            install_selection(options.selected, options.antivirus)
+        if options.models:
+            # A modelltelepítő felhasználói jogosultsággal fut, a pacmantól elkülönítve.
+            script = Path(__file__).resolve().parent / "tolmacs" / "modellek.py"
+            if subprocess.run([sys.executable, "-I", str(script), "--telepit", *options.models]).returncode:
+                raise RuntimeError("A tolmács telepítése nem fejeződött be.")
     else:
         print(plan())
 
@@ -206,6 +215,6 @@ if __name__ == "__main__":
         cli(sys.argv[1:])
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         print(say("A pótlás nem sikerült:"), exc, file=sys.stderr)
-        if "--selected" in sys.argv and sys.stdin.isatty():
+        if ("--selected" in sys.argv or "--models" in sys.argv) and sys.stdin.isatty():
             input(say("Enter a bezáráshoz…"))
         sys.exit(1)

@@ -1,5 +1,13 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.5.6
+Gépteszt, tárhely és a Tolmács kezelése
+
+- Az Általános lapon mérés alapján választhatsz teljesítményprofilt, összevetheted az akkumulátoros és hálózati eredményt, és kereshetsz a gép adatai között.
+- Az internetsebesség mérése külön indítható. A próba 10 MB letöltést és 2 MB véletlen tesztadat feltöltését használja.
+- Az Összetevők lapon a teljes telepítés a Tolmácsot, a beszédfelismerőket, a fordítómodelleket és a magyar hangokat is tartalmazza.
+- Látható a becsült letöltés és a szabad hely. A Tolmács letöltött részei együtt eltávolíthatók az előzmények megtartásával.
+
 ## 3.5.5
 Fordítási profilok és gépteszt
 

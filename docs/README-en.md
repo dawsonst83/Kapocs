@@ -6,7 +6,7 @@
 
 **Your files, websites and phone together on the KDE desktop.**
 
-![Kapocs 3.5.5](https://img.shields.io/badge/Kapocs-3.5.5-0969da) ![Arch Linux](https://img.shields.io/badge/Linux-Arch%20based-167ca5) ![KDE Plasma 6](https://img.shields.io/badge/KDE-Plasma%206-6554c0) [![MIT](https://img.shields.io/badge/License-MIT-21875b)](../LICENSE)
+![Kapocs 3.5.6](https://img.shields.io/badge/Kapocs-3.5.6-0969da) ![Arch Linux](https://img.shields.io/badge/Linux-Arch%20based-167ca5) ![KDE Plasma 6](https://img.shields.io/badge/KDE-Plasma%206-6554c0) [![MIT](https://img.shields.io/badge/License-MIT-21875b)](../LICENSE)
 
 [Magyar](../README.md) · [English](README-en.md) · [Deutsch](README-de.md)
 

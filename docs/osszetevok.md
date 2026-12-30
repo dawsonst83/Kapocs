@@ -1,6 +1,10 @@
-# Kapocs 3.5.5 – Összetevők
+# Kapocs 3.5.6 – Összetevők
 
 ## Már fut a Kapocs
+
+A teljes kijelölés és a **Minden elérhető telepítése** a Tolmács hiányzó és frissítendő részeit is kéri. A teljes AI-katalógus letöltése kb. 10,5 GB, NVIDIA-gyorsítással további kb. 0,6 GB. A letöltési becslés a folytatható fájlokat figyelembe veszi. A szabad helyet a program külön mutatja a rendszer és a Tolmács tárolóján.
+
+A **Tolmács eltávolítása** megerősítés után törli a motort, a modelleket, a hangokat és a részletöltéseket. A beállítások, az előzmények és a közös rendszercsomagok megmaradnak.
 
 1. Nyisd meg a **Beállítások → Összetevők** lapot. Az ellenőrzés a háttérben fut. A hiányzó csomagok kerülnek előre.
 2. Válassz profilt, majd szükség szerint módosítsd a pipákat. Csak a hiányzó és a helyi tárolólistában szereplő csomagokat lehet kijelölni.
@@ -27,7 +31,7 @@ A `pipewire-audio`, a `wireplumber` és (helyi videókhoz) az `mpv` rendszercsom
 
 ## Arch-csomag
 
-A kész x86_64 csomag telepítése a letöltés mappájában a `sudo pacman -U ./kapocs-3.5.5-1-x86_64.pkg.tar.zst` paranccsal lehetséges. A pacman a kötelező függőségeket is ellenőrzi. Az opcionális kiegészítőkhöz használd az Összetevők lapot. A csomagkiadás száma 1, az alkalmazás verziója 3.5.2.
+A kész x86_64 csomag telepítése a letöltés mappájában a `sudo pacman -U ./kapocs-3.5.6-1-x86_64.pkg.tar.zst` paranccsal lehetséges. A pacman a kötelező függőségeket is ellenőrzi. Az opcionális kiegészítőkhöz használd az Összetevők lapot. A csomagkiadás száma 1, az alkalmazás verziója 3.5.2.
 
 A projekt gyökeréből a `makepkg -f` ellenőrzéssel épít. A `makepkg -sif` a hiányzó kötelező függőségek pótlását és a kész csomag telepítését is kéri. A makepkg parancsot normál felhasználóként futtasd. Válassz a rendszerpéldány és a felhasználói telepítés között, mert külön indítót hoznak létre.
 

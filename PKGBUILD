@@ -1,6 +1,6 @@
 # Helyi csomag építése: makepkg -f. Függőségek pótlásával és telepítéssel: makepkg -sif.
 pkgname=kapocs
-pkgver=3.5.5
+pkgver=3.5.6
 pkgrel=1
 pkgdesc='KDE Plasma – fájlok, üzenetek, webkártyák és telefonos kapcsolatok'
 arch=('x86_64')
@@ -8,6 +8,17 @@ url='https://github.com/dawsonst83/Kapocs'
 license=('MIT' 'ISC')
 depends=(python python-pyqt6 python-pyqt6-webengine qt6-svg openssl clamav)
 optdepends=(
+    'pipewire: Élő tolmács: PipeWire parancsok'
+    'libpulse: Hangeszközök (pactl)'
+    'networkmanager: Hálózatkezelés (nmcli)'
+    'grim: Wayland képernyőkép'
+    'slurp: Képernyőterület kijelölése'
+    'gtk3: Alkalmazásindítás (gtk-launch)'
+    'glib2: Fájlműveletek (gio)'
+    'systemsettings: Plasma rendszerbeállítások'
+    'util-linux: Meghajtók és jogosultságok'
+    'coreutils: Rendszerparancsok'
+    'systemd: Rendszerszolgáltatások és napló'
     'magic-wormhole: Internetes fájlküldés'
     'pacman-contrib: Frissítéskeresés'
     '7zip: Archívumok'

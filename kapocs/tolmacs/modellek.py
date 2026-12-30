@@ -5,6 +5,8 @@ folytatást, a kész modell csak hibátlan ellenőrzés után kerül a helyére.
 
     python3 -m kapocs.tolmacs.modellek --telepit ajanlott      (az install.sh --tolmacs is ezt hívja)"""
 import hashlib
+import fcntl
+from contextlib import contextmanager
 import json
 import os
 import re
@@ -234,7 +236,48 @@ def clear_leftovers():
     shutil.rmtree(base() / "letoltes", ignore_errors=True)
 
 
+@contextmanager
+def exclusive():
+    base().mkdir(parents=True, exist_ok=True)
+    fd = os.open(base(), os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError("A Tolmács telepítése vagy eltávolítása folyamatban van.") from None
+        yield
+    finally:
+        os.close(fd)
+
+
+def removable():
+    # Az előzményeket, naplókat és az ismeretlen könyvtárakat nem érintjük.
+    if base().is_symlink():
+        raise RuntimeError("A Tolmács mappája szimbolikus hivatkozás.")
+    targets = []
+    for key in BY_KEY:
+        if key == "cuda":
+            continue
+        for path in (folder(key), folder(key).with_name(key + ".elozo"), base() / "letoltes" / key):
+            if path.parent.is_symlink() or path.is_symlink() or path.is_mount():
+                raise RuntimeError("Hivatkozott vagy csatolt könyvtár nem távolítható el.")
+            if path.is_dir():
+                targets.append(path)
+    return targets
+
+
+def remove_all():
+    with exclusive():
+        for path in removable():
+            shutil.rmtree(path)
+
+
 def remove(key):
+    with exclusive():
+        _remove(key)
+
+
+def _remove(key):
     """Egy rész eltávolítása. A motorral a benne lévő NVIDIA-gyorsítás is megy."""
     if key == "cuda":
         _pip("uninstall", "-y", *(p.split("==")[0] for p in CUDA))
@@ -362,6 +405,10 @@ class Install:
             raise Cancelled
 
     def run(self):
+        with exclusive():
+            self._install()
+
+    def _install(self):
         """Hibánál RuntimeError a felhasználónak szóló szöveggel; megszakításkor Cancelled."""
         try:
             base().mkdir(parents=True, exist_ok=True)

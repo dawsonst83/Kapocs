@@ -52,6 +52,16 @@ def controls(form, layout):
     info.setText(info.text() + tr(" A Fordítás fülön az Élő tolmácsot is ehhez a profilhoz kapcsolhatod."))
     info.setWordWrap(True)
     v.addWidget(info)
+    from .profil_meres import ProfileTest
+    v.addWidget(ProfileTest(combo))
+    from .gepadatok import open_configuration
+    from PyQt6.QtWidgets import QPushButton
+    configuration = QPushButton("A gép részletes konfigurációja")
+    configuration.setAutoDefault(False)
+    configuration.clicked.connect(lambda: open_configuration(group))
+    v.addWidget(configuration)
+    from .halozat_meres import SpeedTest
+    v.addWidget(SpeedTest())
     form.recovery = QCheckBox("Munkamenet mentése 30 másodpercenként összeomlás esetére")
     form.recovery.setChecked(st.value("performance/recover", False, type=bool))
     v.addWidget(form.recovery)
