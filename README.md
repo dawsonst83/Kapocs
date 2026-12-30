@@ -8,6 +8,16 @@
 
 A Kapocs magyar, angol és német felülettel elérhető Linux-alkalmazás KDE Plasmához. Egy helyen kezelheted a fájlokat, a letöltéseket és a telefonos kapcsolatokat, a Kezdőlapon pedig weboldalakat és rendszeradatokat jeleníthetsz meg kártyákon.
 
+### Előzetes a 3.5.4 és a 3.5.3 változásaiból
+
+**3.5.4 – Keskeny bal sáv.** Ha rámutatsz egy ikonra, megjelenik a neve. A fölötte és alatta lévő ikon neve halványabban látszik, így a sáv keskeny marad. A nevek a nyitott ablakok fölött is olvashatók. A meghajtóknál csak a név jelenik meg, az elérési út rejtve marad.
+
+Ha az összes nevet egyszerre szeretnéd látni, a **Beállítások → Általános → Ablak → A bal sáv nevei** menüpontban visszakapcsolhatod a kicsúszó sávot. Ha korábban kikapcsoltad a neveket, ez a beállítás megmarad.
+
+**3.5.3 – Két ablakkezelési javítás.** A bal sáv gyorsműveleteiből indított programok a Kapocs újraindítása után is jobb oldalon, saját fülön nyílnak meg. Az Élő tolmács részletes leírása egyetlen üvegkeretben jelenik meg, külön rendszercímsor nélkül.
+
+### 3.5.2 – Élő tolmács
+
 Az **Élő tolmács** magyar felirattal és felolvasással fordítja a videók beszédét. Élő hangfordításhoz kiindulásként hatmagos processzort, 16 GB memóriát és SSD-t ajánlunk. Külön videókártya nem szükséges. [Becsült gépigény és kezdő beállítások](docs/3.5.2.md#gépigény)
 
 [Részletes, képes leírás kitalált adatokkal](docs/Kapocs-3.3.6-leiras.html) – letöltés után böngészőben nyisd meg.
