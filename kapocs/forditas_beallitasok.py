@@ -16,7 +16,7 @@ from .tolmacs.beallitasok import BACKS, COLORS, DEVICES, LANGUAGES, MODES, RANGE
 
 class TranslationGuide(GlassDialog):
     def __init__(self, parent):
-        super().__init__(parent)
+        super().__init__(parent, bare=True)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setWindowTitle(tr("Élő tolmács – részletes leírás"))
         layout = QVBoxLayout(self)

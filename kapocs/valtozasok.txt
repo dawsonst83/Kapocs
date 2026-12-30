@@ -1,5 +1,11 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.5.3
+Javítás
+
+- A bal sáv gyorsműveleteiből indított program (például a Firefox) a Kapocs újraindítása után is a képernyő jobb oldalán, saját füllel nyílik meg. Eddig ilyenkor előfordult, hogy minden indításkor máshová, a többi ablak fölé került.
+- Az Élő tolmács részletes leírása is csak a saját üvegkeretében jelenik meg. Eddig a rendszer címsora és kerete is köré került.
+
 ## 3.5.2
 Élő tolmács: idegen nyelvű videók magyar hanggal és felirattal, a saját gépeden
 

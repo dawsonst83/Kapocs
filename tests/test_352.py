@@ -1129,6 +1129,7 @@ def test_forditas_lap(app, shared_ctrl, monkeypatch):
         app.processEvents()
         guide = dialog.findChild(TranslationGuide)
         assert isinstance(guide, GlassDialog) and guide.isVisible()
+        assert guide.windowFlags() & Qt.WindowType.FramelessWindowHint      # csak a saját üvegkerete legyen, a rendszeré ne
         assert "Whisper" in guide.findChild(QTextBrowser).toPlainText()
         guide.reject()
         app.processEvents()

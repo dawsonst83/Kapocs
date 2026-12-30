@@ -152,16 +152,18 @@ def test_jobb_oldalt_sajat_fullel(app, monkeypatch):
         w.deleteLater()
 
 
-def test_a_kwin_foglalt_szamot_is_kioszthat(monkeypatch):
-    """A KWin a szkript számát a darabszámból képezi: egy bezárt program után egy futóét adta, és az új nem indult el."""
+def _kwin(monkeypatch, loaded):
+    """A KWin szkriptkezelője helyett: loaded = [(név, szám)]; visszaadja az elindított szkriptek nevét."""
     from kapocs.desktop import programablak as pa
     from PyQt6.QtDBus import QDBusMessage
-    loaded, ran = [], []                                                        # [(név, szám)], mint a KWinben
+    ran = []
 
     def reply(value):
         return SimpleNamespace(type=lambda: QDBusMessage.MessageType.ReplyMessage, arguments=lambda: [value])
 
     def call(path, _interface, method, *args):
+        if method == "Introspect":
+            return reply("<node>%s</node>" % "".join(f'<node name="Script{own}"/>' for own in {own for _, own in loaded}))
         if method == "loadScript":
             assert args[1] not in dict(loaded)
             loaded.append((args[1], len(loaded)))
@@ -174,6 +176,13 @@ def test_a_kwin_foglalt_szamot_is_kioszthat(monkeypatch):
         return reply(None)
     monkeypatch.setattr(pa, "_kwin_call", call)
     monkeypatch.setattr(pa, "_numbers", {})
+    return pa, ran
+
+
+def test_a_kwin_foglalt_szamot_is_kioszthat(monkeypatch):
+    """A KWin a szkript számát a darabszámból képezi: egy bezárt program után egy futóét adta, és az új nem indult el."""
+    loaded = []                                                                 # [(név, szám)], mint a KWinben
+    pa, ran = _kwin(monkeypatch, loaded)
     for name in ("a", "b", "c"):
         assert pa._run_script(name, "")
     pa._unload("a")
@@ -184,3 +193,33 @@ def test_a_kwin_foglalt_szamot_is_kioszthat(monkeypatch):
     assert sorted(name for name, _ in loaded) == ["c", "d", "e", "f"]           # töltelék nem marad
     numbers = [own for _name, own in loaded]
     assert len(set(numbers)) == len(numbers)
+
+
+def test_idegen_szkriptek_mellett_is_a_friss_indul(monkeypatch):
+    """Újraindítás után az előző Kapocs bent maradt szkriptjei fogták a számot: a bal sávból nyitott Firefox nem a jobb oldalra került."""
+    left = [("regi-1", 1), ("regi-2", 3), ("regi-3", 4), ("regi-4", 5)]         # négy van bent, tehát a 4-es jönne
+    loaded = list(left)
+    pa, ran = _kwin(monkeypatch, loaded)
+    assert pa._run_script("firefox", "") and pa._run_script("dolphin", "")
+    assert ran == ["firefox", "dolphin"]
+    assert loaded[:4] == left and [name for name, _ in loaded[4:]] == ["firefox", "dolphin"]       # a másét nem bántja
+
+
+def test_a_kozepre_igazito_szkript_nem_marad_bent(app, monkeypatch):
+    """A 3 másodpercen belül bezárt párbeszédablak magával vitte az időzítőt, és a szkript a KWinben maradt."""
+    from PyQt6 import sip
+    from PyQt6.QtCore import QRect, QTimer
+    from PyQt6.QtWidgets import QDialog, QWidget
+    loaded = []
+    pa, ran = _kwin(monkeypatch, loaded)
+    main = QWidget()
+    dialog = QDialog(main)
+    dialog.setWindowTitle("Próba ablak")
+    pa.center_dialog(dialog, main, QRect(0, 0, 100, 100))
+    assert len(ran) == len(loaded) == 1
+    sip.delete(dialog)
+    timer = main.findChild(QTimer)
+    assert timer is not None and timer.interval() == 3000
+    timer.timeout.emit()
+    assert not loaded and not pa._numbers
+    sip.delete(main)

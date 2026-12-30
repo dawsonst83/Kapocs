@@ -5,6 +5,7 @@ import html
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import tempfile
 import time
@@ -414,18 +415,27 @@ def _unload(name):
     _kwin_call("/Scripting", "org.kde.kwin.Scripting", "unloadScript", name)
 
 
+def _taken():
+    """A KWinben most foglalt szkriptszámok. A sajátunkon kívül más programé vagy egy korábban kilépett Kapocsé is lehet."""
+    reply = _kwin_call("/Scripting", "org.freedesktop.DBus.Introspectable", "Introspect")
+    args = reply.arguments()
+    found = re.findall(r'<node name="Script(\d+)"', str(args[0])) if (
+        reply.type() == QDBusMessage.MessageType.ReplyMessage and args) else []
+    return {*map(int, found), *_numbers.values()}
+
+
 def _load(name, script, method):
     """A betöltött szkript száma, hibánál None. A KWin a számot a betöltött szkriptek darabszámából képezi, ezért
     egy korábbi szkript törlése után egy még futóét is kioszthatja; azon a számon a régi szkript indulna újra,
     az új soha. Ilyenkor egy el nem indított töltelék foglalja el a számot, és az új a következőt kapja."""
-    fillers = []
+    fillers, taken = [], _taken()
     try:
-        for n in range(40):
+        for n in range(max(taken, default=0) + 2):
             reply = _kwin_call("/Scripting", "org.kde.kwin.Scripting", method, str(script), name)
             args = reply.arguments()
             if reply.type() != QDBusMessage.MessageType.ReplyMessage or not args or args[0] < 0:
                 return None
-            if args[0] not in _numbers.values():
+            if args[0] not in taken:
                 _numbers[name] = args[0]
                 return args[0]
             _unload(name)
@@ -503,7 +513,7 @@ def center_dialog(dialog, main, box):
             os.getpid(), verb, dict(width=main.width(), height=main.height()), rect(box),
             rect(screen) if screen.size() == main.size() else None)):
         return
-    timer = QTimer(dialog, singleShot=True, interval=3000)
+    timer = QTimer(main, singleShot=True, interval=3000)      # nem a párbeszédablaké: ha azt hamarabb bezárják, a szkript bent maradna
     timer.timeout.connect(lambda: _unload(name))
     timer.timeout.connect(timer.deleteLater)
     timer.start()
@@ -988,8 +998,8 @@ for (const window of Array.from(workspace.windowList())) {{
         self.shape_timer.stop()
         if self.players is not None:
             self.players.set_active(False)
-        for token in list(self.entries):
-            _unload(token)
+        for name in {*self.entries, *_numbers}:                 # ami bent maradna, a következő indulásnál foglalná a számot
+            _unload(name)
         self.entries.clear()
         self.bus.unregisterObject(self.path)
 
