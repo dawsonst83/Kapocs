@@ -1,6 +1,59 @@
-# Kapocs 3.5.5
+<div align="center">
+
+<img src="../kapocs.png" width="92" alt="Kapocs">
+
+# Kapocs
+
+**Your files, websites and phone together on the KDE desktop.**
+
+![Kapocs 3.5.5](https://img.shields.io/badge/Kapocs-3.5.5-0969da) ![Arch Linux](https://img.shields.io/badge/Linux-Arch%20based-167ca5) ![KDE Plasma 6](https://img.shields.io/badge/KDE-Plasma%206-6554c0) [![MIT](https://img.shields.io/badge/License-MIT-21875b)](../LICENSE)
 
 [Magyar](../README.md) · [English](README-en.md) · [Deutsch](README-de.md)
+
+**[Download](https://github.com/dawsonst83/Kapocs/releases) · [Installation](#installation) · [Version history](versions.md#english) · [Full guide](#full-guide)**
+
+</div>
+
+![Kapocs 3.5.4 · Home](kapocs-3.5.4.png)
+
+*Home screen in the 3.5.4 development build with fictional data.*
+
+## Live interpreter · 3.5.2
+
+Follow speech from one app with Hungarian subtitles, spoken translation or both. Play an English video in Firefox, open the interpreter from the sidebar and select Firefox as the audio source.
+
+## Web cards and apps in separate tabs
+
+Switch web cards and app tabs independently. The examples show Google and Firefox selected in turn.
+
+![Web cards and apps in separate tabs](kapocs-fulek.png)
+
+| Feature | What you can do |
+| --- | --- |
+| Home | Arrange web pages and system monitors on cards. |
+| Files | Browse folders and mount or eject drives. |
+| Phone | Read notifications or transfer files from your phone’s browser. |
+| Downloads | Pause and resume downloads. |
+| Appearance | Adjust glass effects and colours. |
+
+## Installation
+
+Requires an Arch-based Linux distribution. We recommend CachyOS with KDE Plasma 6 and Wayland. For desktop mode, run the following commands.
+
+```bash
+git clone https://github.com/dawsonst83/Kapocs.git
+cd Kapocs
+bash install.sh --desktop
+```
+
+For window mode, replace the last command with `bash install.sh --window --autostart`.
+
+## Full guide
+
+[Components and installation profiles (Hungarian)](osszetevok.md) · [Version history 3.5](versions.md#english)
+
+<details>
+<summary><strong>Usage, settings and technical documentation</strong></summary>
 
 Kapocs is a Linux desktop app for KDE Plasma. Manage files and downloads, connect your phone, and arrange websites and system monitors on your home screen.
 
@@ -32,8 +85,6 @@ Choose **Home → Edit → ＋ Web card**. The address and name default to `www.
 
 Web cards have light brown tabs. The active web card has a caramel background and a dark border. An active external app has a turquoise tab. Click **×** to hide a web card. Restore it from **Edit → Hidden cards**.
 
-![Google and Firefox selected in turn](kapocs-fulek.png)
-
 ## Shelf, media tools, search and notes
 
 The **Kapocs shelf** collects files temporarily at the edge of the screen. Drag files onto it from several folders, including from Dolphin, then copy, move, send or pack them together. The shelf only remembers the items; the originals stay where they are. Shortcut: **Ctrl+Alt+Shift+P**.
@@ -57,7 +108,7 @@ For system-wide shortcuts use these commands: `kapocs --polc`, `kapocs --kereses
 
 ## Installation on CachyOS
 
-Kapocs can only be installed on Arch-based Linux (CachyOS, Arch, EndeavourOS, Manjaro). Use KDE Plasma 6 with Wayland. Run these commands for desktop mode. For window mode, replace the last line with `bash install.sh --autostart`.
+Kapocs can only be installed on Arch-based Linux (CachyOS, Arch, EndeavourOS, Manjaro). Use KDE Plasma 6 with Wayland. Run these commands for desktop mode. For window mode, replace the last line with `bash install.sh --window --autostart`.
 
 ```bash
 git clone https://github.com/dawsonst83/Kapocs.git
@@ -80,3 +131,7 @@ Kapocs checks signed GitHub updates with the public key shipped since 3.0.4. Ope
 The application lives in `kapocs/`. Install test dependencies with `pip install pytest PyQt6 PyQt6-WebEngine PyNaCl`, then run `python -m pytest -q tests`. See the [Hungarian installation notes](../Telepités.txt).
 
 Created by **Pezo**. [MIT license](../LICENSE). [Lucide icons](https://lucide.dev) under the ISC license.
+
+</details>
+
+**Pezo** · [MIT](../LICENSE) · [Lucide](https://lucide.dev)

@@ -1,6 +1,59 @@
-# Kapocs 3.5.5
+<div align="center">
+
+<img src="../kapocs.png" width="92" alt="Kapocs">
+
+# Kapocs
+
+**Dateien, Webseiten und Smartphone auf deinem KDE-Desktop.**
+
+![Kapocs 3.5.5](https://img.shields.io/badge/Kapocs-3.5.5-0969da) ![Arch Linux](https://img.shields.io/badge/Linux-Arch%20based-167ca5) ![KDE Plasma 6](https://img.shields.io/badge/KDE-Plasma%206-6554c0) [![MIT](https://img.shields.io/badge/License-MIT-21875b)](../LICENSE)
 
 [Magyar](../README.md) · [English](README-en.md) · [Deutsch](README-de.md)
+
+**[Download](https://github.com/dawsonst83/Kapocs/releases) · [Installation](#installation) · [Versionsverlauf](versions.md#deutsch) · [Ausführliche Anleitung](#ausführliche-anleitung)**
+
+</div>
+
+![Kapocs 3.5.4 · Startseite](kapocs-3.5.4.png)
+
+*Startseite der Entwicklungsversion 3.5.4 mit fiktiven Daten.*
+
+## Live-Dolmetscher · 3.5.2
+
+Lass dir die Sprache einer Anwendung als ungarische Untertitel anzeigen, auf Ungarisch vorlesen oder beides. Starte zum Beispiel ein englisches Video in Firefox, öffne den Dolmetscher in der Seitenleiste und wähle Firefox als Audioquelle.
+
+## Webkarten und Programme in eigenen Tabs
+
+Wechsle Webkarten und Programme unabhängig voneinander. Die Beispiele zeigen abwechselnd Google und Firefox als aktive Auswahl.
+
+![Webkarten und Programme in eigenen Tabs](kapocs-fulek.png)
+
+| Funktion | Möglichkeiten |
+| --- | --- |
+| Startseite | Ordne Webseiten und Systemanzeigen auf Karten an. |
+| Dateien | Durchsuche Ordner und binde Laufwerke ein oder hänge sie aus. |
+| Smartphone | Lies Benachrichtigungen oder übertrage Dateien über den mobilen Browser. |
+| Downloads | Pausiere Downloads und setze sie später fort. |
+| Darstellung | Passe Glaseffekte und Farben an. |
+
+## Installation
+
+Kapocs benötigt eine Arch-basierte Linux-Distribution. Empfohlen wird CachyOS mit KDE Plasma 6 und Wayland. Für den Desktop-Modus führe diese Befehle aus.
+
+```bash
+git clone https://github.com/dawsonst83/Kapocs.git
+cd Kapocs
+bash install.sh --desktop
+```
+
+Für den Fenstermodus ersetze den letzten Befehl durch `bash install.sh --window --autostart`.
+
+## Ausführliche Anleitung
+
+[Komponenten und Installationsprofile (Ungarisch)](osszetevok.md) · [Versionsverlauf 3.5](versions.md#deutsch)
+
+<details>
+<summary><strong>Bedienung, Einstellungen und technische Dokumentation</strong></summary>
 
 Kapocs ist eine Linux-Anwendung für KDE Plasma. Verwalte Dateien und Downloads, verbinde dein Smartphone und ordne Webseiten und Systemanzeigen auf der Startseite an.
 
@@ -32,8 +85,6 @@ Nach einem Neustart oder Update versucht Kapocs, laufende HTTP-Downloads fortzus
 
 Webkarten haben hellbraune Tabs. Der aktive Tab ist karamellbraun und dunkel umrandet. Aktive externe Programme sind türkis markiert. Mit **×** blendest du eine Webkarte aus. Unter **Bearbeiten → Ausgeblendete Karten** kannst du sie wieder einblenden.
 
-![Oben ist Google aktiv, unten Firefox](kapocs-fulek.png)
-
 ## Ablage, Medienwerkzeuge, Suche und Notizen
 
 Die **Kapocs-Ablage** sammelt Dateien vorübergehend am Bildschirmrand. Ziehe Dateien aus mehreren Ordnern darauf, auch aus Dolphin, und kopiere, verschiebe, sende oder packe sie dann gemeinsam. Die Ablage merkt sich nur die Elemente; die Originale bleiben an ihrem Ort. Tastenkürzel: **Ctrl+Alt+Shift+P**.
@@ -57,7 +108,7 @@ Für systemweite Tastenkürzel gibt es diese Befehle: `kapocs --polc`, `kapocs -
 
 ## Installation unter CachyOS
 
-Kapocs lässt sich nur auf Arch-basiertem Linux installieren (CachyOS, Arch, EndeavourOS, Manjaro). Verwende KDE Plasma 6 mit Wayland. Diese Befehle installieren den Desktop-Modus. Für den Fenstermodus ersetze die letzte Zeile durch `bash install.sh --autostart`.
+Kapocs lässt sich nur auf Arch-basiertem Linux installieren (CachyOS, Arch, EndeavourOS, Manjaro). Verwende KDE Plasma 6 mit Wayland. Diese Befehle installieren den Desktop-Modus. Für den Fenstermodus ersetze die letzte Zeile durch `bash install.sh --window --autostart`.
 
 ```bash
 git clone https://github.com/dawsonst83/Kapocs.git
@@ -80,3 +131,7 @@ Kapocs prüft signierte GitHub-Updates mit dem seit 3.0.4 enthaltenen öffentlic
 Die Anwendung liegt in `kapocs/`. Installiere die Testpakete mit `pip install pytest PyQt6 PyQt6-WebEngine PyNaCl` und führe `python -m pytest -q tests` aus. Siehe auch die [ungarische Installationsanleitung](../Telepités.txt).
 
 Entwickelt von **Pezo**. [MIT-Lizenz](../LICENSE). [Lucide-Symbole](https://lucide.dev) unter der ISC-Lizenz.
+
+</details>
+
+**Pezo** · [MIT](../LICENSE) · [Lucide](https://lucide.dev)
