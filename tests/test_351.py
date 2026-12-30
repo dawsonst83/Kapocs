@@ -468,8 +468,8 @@ def test_atnevezes_jelei(tmp_path):
 
 def test_potlo_nyelve(app, monkeypatch):
     from kapocs import nyelv, osszetevok
-    monkeypatch.setattr(osszetevok.shutil if hasattr(osszetevok, "shutil") else __import__("shutil"), "which",
-                        lambda name: "/usr/bin/konsole" if name == "konsole" else None)
+    real = Path.is_file                       # a GitHub próbagépén nincs terminál: a Konsole-t itt odaképzeljük
+    monkeypatch.setattr(Path, "is_file", lambda self, **kw: str(self) == "/usr/bin/konsole" or real(self, **kw))
     assert "KAPOCS_NYELV" not in " ".join(osszetevok.terminal(["clamav"], False))
     monkeypatch.setattr(nyelv, "language", "de")
     assert "KAPOCS_NYELV=de" in " ".join(osszetevok.terminal(["clamav"], False))
