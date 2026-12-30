@@ -1,20 +1,61 @@
-# Kapocs 3.5.2
+<div align="center">
 
-[A 3.5.2 újdonságai: Élő tolmács](docs/3.5.2.md) · [A 3.5.1 újdonságai](docs/3.5.1.md) · [A 3.5.0 funkciói és használata](docs/3.5.0.md)
+<img src="kapocs.png" width="92" alt="Kapocs">
 
-[Összetevők és telepítési profilok](docs/osszetevok.md)
+# Kapocs
+
+**A fájljaid, a weboldalaid és a telefonod egy helyen a KDE asztalán.**
+
+![Kapocs 3.5.2](https://img.shields.io/badge/Kapocs-3.5.2-0969da) ![Arch Linux](https://img.shields.io/badge/Linux-Arch%20based-167ca5) ![KDE Plasma 6](https://img.shields.io/badge/KDE-Plasma%206-6554c0) [![MIT](https://img.shields.io/badge/License-MIT-21875b)](LICENSE)
 
 [Magyar](README.md) · [English](docs/README-en.md) · [Deutsch](docs/README-de.md)
 
+**[Letöltés](https://github.com/dawsonst83/Kapocs/releases) · [Telepítés](#telepítés) · [Verziótörténet](docs/versions.md#magyar) · [Részletes útmutató](#részletes-útmutató)**
+
+</div>
+
+![Kapocs 3.4.9 · KDE Plasma](docs/kapocs-3-asztal.png)
+
+*Kapocs 3.4.9 · Asztali mód a Kezdőlappal, rendszermérőkkel és egy webkártyával.*
+
+## Élő tolmács · 3.5.2
+
+Egy kiválasztott alkalmazás beszédét magyar feliratként, felolvasva vagy mindkét módon követheted. Indíts el például egy angol videót a Firefoxban, nyisd meg a tolmácsot a bal sávból, majd válaszd ki a Firefoxot hangforrásként.
+
+## Webkártyák és programok külön füleken
+
+A weboldalt és a megnyitott programot egymástól függetlenül válthatod. A képen a Google webkártyája és a Firefox látható.
+
+![Webkártyák és programok külön füleken](docs/kapocs-fulek.png)
+
+| Funkció | Mire használhatod? |
+| --- | --- |
+| Kezdőlap | Rendezd el a weboldalakat és a rendszermérőket saját kártyákon. |
+| Fájlok | Böngéssz a mappák között, csatolj és válassz le meghajtókat. |
+| Telefon | Nézd meg az értesítéseket, vagy küldj fájlokat a telefonod böngészőjéből. |
+| Letöltések | Szüneteltesd és folytasd a letöltéseket. |
+| Megjelenés | Állítsd be az üveghatást és a színeket. |
+
+## Telepítés
+
+Csak Arch-alapú Linuxra telepíthető. Ajánlott környezet a CachyOS, KDE Plasma 6 és Wayland. Asztali módhoz futtasd az alábbi parancsokat.
+
+```bash
+git clone https://github.com/dawsonst83/Kapocs.git
+cd Kapocs
+bash install.sh --desktop
+```
+
+Ablakos módhoz az utolsó sor helyett ezt futtasd `bash install.sh --window --autostart`.
+
+## Részletes útmutató
+
+[Összetevők és telepítési profilok](docs/osszetevok.md) · [Verziótörténet 3.5](docs/versions.md#magyar)
+
+<details>
+<summary><strong>Használat, beállítások és műszaki dokumentáció</strong></summary>
+
 A Kapocs magyar, angol és német felülettel elérhető Linux-alkalmazás KDE Plasmához. Egy helyen kezelheted a fájlokat, a letöltéseket és a telefonos kapcsolatokat, a Kezdőlapon pedig weboldalakat és rendszeradatokat jeleníthetsz meg kártyákon.
-
-### Előzetes a 3.5.4 és a 3.5.3 változásaiból
-
-**3.5.4 – Keskeny bal sáv.** Ha rámutatsz egy ikonra, megjelenik a neve. A fölötte és alatta lévő ikon neve halványabban látszik, így a sáv keskeny marad. A nevek a nyitott ablakok fölött is olvashatók. A meghajtóknál csak a név jelenik meg, az elérési út rejtve marad.
-
-Ha az összes nevet egyszerre szeretnéd látni, a **Beállítások → Általános → Ablak → A bal sáv nevei** menüpontban visszakapcsolhatod a kicsúszó sávot. Ha korábban kikapcsoltad a neveket, ez a beállítás megmarad.
-
-**3.5.3 – Két ablakkezelési javítás.** A bal sáv gyorsműveleteiből indított programok a Kapocs újraindítása után is jobb oldalon, saját fülön nyílnak meg. Az Élő tolmács részletes leírása egyetlen üvegkeretben jelenik meg, külön rendszercímsor nélkül.
 
 ### 3.5.2 – Élő tolmács
 
@@ -49,8 +90,6 @@ A megszólítás melletti HU, EN vagy DE gombbal választhatsz nyelvet. Mentsd a
 A **Kezdőlap → Szerkesztés → ＋ Weblap kártya** ablakban az alapcím `www.google.hu`, a név `google`. Az új kártya alapból a jobb fél teljes elérhető magasságát kitölti. A szélességét már létrehozáskor megadhatod.
 
 A felső sávban a webkártyák halványbarnák, az aktív kártya karamellbarna. A külső program aktív füle türkiz. A webkártya fülén a **×** elrejti a kártyát. A **Szerkesztés → Rejtett kártyák** menüből visszahozhatod.
-
-![Aktív Google webkártya és aktív Firefox két külön sorban](docs/kapocs-fulek.png)
 
 ## Üveg, fülek és munkaterületek
 
@@ -160,7 +199,7 @@ CachyOS-en, KDE Plasma alatt
 ```bash
 git clone https://github.com/dawsonst83/Kapocs.git
 cd Kapocs
-bash install.sh --autostart
+bash install.sh --window --autostart
 ```
 
 Az `--autostart` kapcsolóval a Kapocs bejelentkezéskor a tálcán indul.
@@ -196,3 +235,7 @@ Készítette **Pezo**.
 ### Aláírt frissítések
 
 A 3.0.4 telepíti a Kapocs nyilvános ellenőrzőkulcsát. Ettől a verziótól a program a GitHub-kiadáshoz csatolt `Kapocs-<verzió>.tar.gz` és `.tar.gz.sig` fájlokat használja. Az OpenSSL ellenőrzi a csomag Ed25519-aláírását, mielőtt a Kapocs kicsomagolja. A régebbi Kapocs a korábbi eljárással éri el a 3.0.4-et. Az ellenőrzőkulcs közvetlen telepítéséhez a 3.0.4-es csomagból is lehet frissíteni.
+
+</details>
+
+**Pezo** · [MIT](LICENSE) · [Lucide](https://lucide.dev)
