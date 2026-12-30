@@ -14,9 +14,9 @@
 
 </div>
 
-![Kapocs 3.4.9 · KDE Plasma](kapocs-3-asztal.png)
+![Kapocs 3.5.4 · Home](kapocs-3.5.4.png)
 
-*Kapocs 3.4.9 · Desktop mode with the home screen, system monitors and a web card.*
+*Home screen in the 3.5.4 development build with fictional data.*
 
 ## Live interpreter · 3.5.2
 

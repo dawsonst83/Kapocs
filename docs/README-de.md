@@ -14,9 +14,9 @@
 
 </div>
 
-![Kapocs 3.4.9 · KDE Plasma](kapocs-3-asztal.png)
+![Kapocs 3.5.4 · Startseite](kapocs-3.5.4.png)
 
-*Kapocs 3.4.9 · Desktop-Modus mit Startseite, Systemanzeigen und einer Webkarte.*
+*Startseite der Entwicklungsversion 3.5.4 mit fiktiven Daten.*
 
 ## Live-Dolmetscher · 3.5.2
 

@@ -14,9 +14,9 @@
 
 </div>
 
-![Kapocs 3.4.9 · KDE Plasma](docs/kapocs-3-asztal.png)
+![Kapocs 3.5.4 · Kezdőlap](docs/kapocs-3.5.4.png)
 
-*Kapocs 3.4.9 · Asztali mód a Kezdőlappal, rendszermérőkkel és egy webkártyával.*
+*A 3.5.4-es fejlesztői változat Kezdőlapja kitalált adatokkal.*
 
 ## Élő tolmács · 3.5.2
 
