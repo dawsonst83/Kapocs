@@ -10,6 +10,14 @@ Kapocs is a Linux desktop app for KDE Plasma. Manage files and downloads, connec
 
 Select HU, EN or DE next to the greeting. Save your work on open web pages before confirming the restart. Kapocs remembers your language. Dates follow the chosen language too. File type names come from the system. The screenshots are in Hungarian.
 
+## Preview of changes in 3.5.4 and 3.5.3
+
+**3.5.4 – Compact left sidebar.** Hover over an icon to see its name. The names directly above and below appear in lighter text, keeping the sidebar narrow. Labels remain visible over open windows. Drive labels show only the drive name.
+
+To see all names at once, restore the sliding panel under **Settings → General → Window → Names on the left bar**. If you previously turned labels off, they stay off.
+
+**3.5.3 – Two window fixes.** Apps launched from quick actions in the left sidebar open on the right in their own tabs, even after you restart Kapocs. The Live Interpreter guide now has a single glass frame with no extra system title bar.
+
 ## New in 3.5.2
 
 **Live interpreter:** open it from the sidebar, the tray menu or the search. It translates the speech of one chosen program, such as a video in Firefox, into Hungarian and gives it back as floating subtitles, a Hungarian voice or both. It understands English, German, French, Spanish and Italian. Local videos can be opened too; they are processed ahead, and existing subtitles can be used.
