@@ -52,8 +52,13 @@ Ablakos módhoz az utolsó sor helyett ezt futtasd `bash install.sh --window --a
 
 [Összetevők és telepítési profilok](docs/osszetevok.md) · [Verziótörténet 3.5](docs/versions.md#magyar)
 
-<details>
-<summary><strong>Használat, beállítások és műszaki dokumentáció</strong></summary>
+**Csevegés, fájlküldés és fájlkezelés egy ablakban – CachyOS-re és KDE Plasmára.**
+
+A Kapocs egy kis asztali program KDE Plasma 6-ra: egy helyen van benne az Üzenetküldés, a fájlküldés neten és wifin, egy egyszerű fájlkezelő, és egy Kezdőlap a gép állapotával.
+
+![A Kapocs 3.4.9 asztali módja: balra a Kezdőlap, középen három kis mérő, jobbra a Google egy webkártyán](docs/kapocs-3-asztal.png)
+
+*A 3.4.9 asztali módja teljes képernyőn, kis mérőkkel. A webkártyán a Google kezdőlapja van nyitva. A gép adatai kitaláltak.*
 
 A Kapocs magyar, angol és német felülettel elérhető Linux-alkalmazás KDE Plasmához. Egy helyen kezelheted a fájlokat, a letöltéseket és a telefonos kapcsolatokat, a Kezdőlapon pedig weboldalakat és rendszeradatokat jeleníthetsz meg kártyákon.
 
@@ -68,14 +73,6 @@ A Letöltések oldalon 1 és 10 között választhatsz párhuzamos letöltési h
 A külső meghajtók felismeréséhez az lsblk, csatolásukhoz és leválasztásukhoz az udisksctl szükséges. A fájlkezelő helyi menüjében a Konsole a kijelölt mappában vagy az aktuális könyvtárban indul. A Shift+Delete megerősítésekor az Enter végleg töröl, az Esc megszakítja a műveletet.
 
 A Kezdőlap rácsikonjára kattintva bármelyik kártyát áthúzhatod, a webkártyákat is. A Shift nyomva tartásával kikapcsolhatod az automatikus igazítást. Az ablakos és az asztali nézet külön menti a kártyák helyét.
-
-**Csevegés, fájlküldés és fájlkezelés egy ablakban – CachyOS-re és KDE Plasmára.**
-
-A Kapocs egy kis asztali program KDE Plasma 6-ra: egy helyen van benne az Üzenetküldés, a fájlküldés neten és wifin, egy egyszerű fájlkezelő, és egy Kezdőlap a gép állapotával.
-
-![A Kapocs 3.4.9 asztali módja: balra a Kezdőlap, középen három kis mérő, jobbra a Google egy webkártyán](docs/kapocs-3-asztal.png)
-
-*A 3.4.9 asztali módja teljes képernyőn, kis mérőkkel. A webkártyán a Google kezdőlapja van nyitva. A gép adatai kitaláltak.*
 
 ## Nyelvválasztás
 
@@ -235,7 +232,5 @@ Készítette **Pezo**.
 ### Aláírt frissítések
 
 A 3.0.4 telepíti a Kapocs nyilvános ellenőrzőkulcsát. Ettől a verziótól a program a GitHub-kiadáshoz csatolt `Kapocs-<verzió>.tar.gz` és `.tar.gz.sig` fájlokat használja. Az OpenSSL ellenőrzi a csomag Ed25519-aláírását, mielőtt a Kapocs kicsomagolja. A régebbi Kapocs a korábbi eljárással éri el a 3.0.4-et. Az ellenőrzőkulcs közvetlen telepítéséhez a 3.0.4-es csomagból is lehet frissíteni.
-
-</details>
 
 **Pezo** · [MIT](LICENSE) · [Lucide](https://lucide.dev)
