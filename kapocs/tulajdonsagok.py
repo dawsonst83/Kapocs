@@ -2,6 +2,7 @@
 tulajdonos és jogosultságok (a sajátjainál módosítható). Több kijelölt elemnél az összesítés."""
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
+from .nyelv import dated, tr
 
 import configparser
 import grp as _grp
@@ -202,7 +203,7 @@ def date_text(iso: str) -> str:
         return ""
     if dt.tzinfo is not None:
         dt = dt.astimezone()
-    return f"{dt.year}. {MONTHS[dt.month - 1]} {dt.day}., {DAYS[dt.weekday()]}, {dt:%H:%M}"
+    return dated("full", dt, f"{dt.year}. {MONTHS[dt.month - 1]} {dt.day}., {DAYS[dt.weekday()]}, {dt:%H:%M}")
 
 
 def _audio_line(a: dict) -> str:
@@ -563,7 +564,7 @@ class PropertiesDialog(QDialog):
     def _on_sized(self, size, files, dirs, done):
         self.size_lab.setText(size_text(size) + ("" if done else "  …"))
         if self.count_lab is not None:
-            self.count_lab.setText(f"{files} fájl, {dirs} mappa" + ("" if done else "  …"))
+            self.count_lab.setText(tr(f"{files} fájl, {dirs} mappa") + ("" if done else "  …"))
 
     def done(self, r):
         self._stop = True

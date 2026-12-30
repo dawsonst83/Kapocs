@@ -1,6 +1,7 @@
 """CachyOS / KDE Plasma. A telepítő Qt nélkül is futtatja ezt a modult."""
 from pathlib import Path
 import json
+import os
 import subprocess
 import sys
 
@@ -15,7 +16,9 @@ TOOLS = ("magic-wormhole", "pacman-contrib", "7zip", "python-qrcode", "iw", "ffm
          "kio-fuse", "kwallet", "kio", "polkit", "spectacle", "xdg-utils", "libnotify", "libarchive",
          "pciutils", "bubblewrap", "curl", "openssh", "unrar", "flatpak", "firefox", "tailscale",
          "wireproxy", "wireguard-tools", "restic", "borg", "solaar", "openrgb", "coolercontrol",
-         "scx-scheds", "scx-tools", "python-twisted", "poppler")
+         "scx-scheds", "scx-tools", "python-twisted", "poppler",
+         "tesseract", "tesseract-data-hun", "tesseract-data-eng", "tesseract-data-deu",
+         "pipewire-audio", "wireplumber", "mpv", "fd", "kde-cli-tools")
 DESKTOP = ("gcc", "pkgconf", "qt6-base", "qt6-wayland", "layer-shell-qt")
 
 
@@ -23,8 +26,26 @@ ALL = CORE + TOOLS + DESKTOP
 NORMAL = CORE + DESKTOP + ("magic-wormhole", "pacman-contrib", "7zip", "python-qrcode",
     "ffmpegthumbnailer", "libtorrent-rasterbar", "yt-dlp", "ffmpeg", "rclone", "fuse3",
     "python-pynacl", "udisks2", "konsole", "kdeconnect", "kio", "kwallet", "spectacle",
-    "xdg-utils", "libnotify", "libarchive", "curl", "openssh", "poppler")
+    "xdg-utils", "libnotify", "libarchive", "curl", "openssh", "poppler", "fd", "kde-cli-tools")
 PROFILES = {"minimal": CORE, "normal": NORMAL, "full": ALL}
+
+
+def _texts():
+    """A felület nyelve, ha a Kapocs indította (KAPOCS_NYELV); a telepítő magyarul beszél."""
+    language = os.environ.get("KAPOCS_NYELV", "")
+    if language not in ("en", "de"):
+        return {}
+    try:
+        return json.loads(Path(__file__).with_name(f"ui_{language}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+TEXTS = _texts() if __name__ == "__main__" else {}
+
+
+def say(text):
+    return TEXTS.get(text, text)
 
 
 def selected(names):
@@ -67,7 +88,7 @@ def repo_packages():
 
 def confirm(question):
     try:
-        return input(question + " [i/N] ").strip().lower() in ("i", "igen", "y", "yes")
+        return input(f"{question} {say('[i/N]')} ").strip().lower() in ("i", "igen", "y", "yes", "j", "ja")
     except EOFError:                      # nincs, aki válaszoljon: a rendszerhez nem nyúl
         return False
 
@@ -85,18 +106,18 @@ def install(packages):
 def install_missing(packages):
     if not install(packages):
         # Csak -Sy után telepíteni részleges frissítés lenne, ezért a teljes rendszer frissül, de csak engedéllyel.
-        print("A csomagok telepítése nem sikerült. Ennek gyakran a régi vagy hiányzó csomaglista az oka.\n"
-              "A lista frissítése az egész rendszert is frissíti (sudo pacman -Syu).", file=sys.stderr, flush=True)
-        if confirm("Frissüljön a rendszer, és utána újrapróbálja?"):
+        print(say("A csomagok telepítése nem sikerült. Ennek gyakran a régi vagy hiányzó csomaglista az oka.\n"
+                  "A lista frissítése az egész rendszert is frissíti (sudo pacman -Syu)."), file=sys.stderr, flush=True)
+        if confirm(say("Frissüljön a rendszer, és utána újrapróbálja?")):
             if subprocess.run(["sudo", PACMAN, "-Syu"]).returncode == 0:
                 retry = [name for name in missing() if name in packages]
                 if retry:
                     install(retry)
     remaining = [name for name in missing() if name in packages]
     if remaining:
-        print("Nem települt:", ", ".join(remaining), file=sys.stderr)
+        print(say("Nem települt:"), ", ".join(remaining), file=sys.stderr)
         if set(remaining).intersection(CORE + DESKTOP):
-            raise RuntimeError("Hiányzik egy alapcsomag. Ellenőrizd a pacman üzeneteit.")
+            raise RuntimeError(say("Hiányzik egy alapcsomag. Ellenőrizd a pacman üzeneteit."))
 
 
 def update_database():
@@ -104,44 +125,44 @@ def update_database():
     if not service_state("is-active", SERVICE):
         subprocess.run(["sudo", "/usr/bin/freshclam"])
     if not database_ready():
-        print("FIGYELEM: a ClamAV vírusadatbázisa most nem töltődött le, addig a víruskeresés nem működik. "
-              "A napi frissítés később pótolhatja, vagy indítsd el kézzel: sudo freshclam", file=sys.stderr)
+        print(say("FIGYELEM: a ClamAV vírusadatbázisa most nem töltődött le, addig a víruskeresés nem működik. "
+                  "A napi frissítés később pótolhatja, vagy indítsd el kézzel: sudo freshclam"), file=sys.stderr)
 
 
 def repair(profile="full"):
     packages, database, timer = plan()
     packages = [name for name in packages if name in PROFILES[profile]]
     if packages:
-        print("Hiányzó csomagok:", ", ".join(packages), flush=True)
+        print(say("Hiányzó csomagok:"), ", ".join(packages), flush=True)
         install_missing(packages)
     if database and not database_ready():
         update_database()
     if timer and subprocess.run(["sudo", SYSTEMCTL, "enable", "--now", TIMER]).returncode:
-        print("FIGYELEM: a napi FreshClam-frissítés nem kapcsolódott be. Kézzel: "
+        print(say("FIGYELEM: a napi FreshClam-frissítés nem kapcsolódott be. Kézzel:"),
               f"sudo systemctl enable --now {TIMER}", file=sys.stderr)
     remaining, db_missing, timer_missing = plan()
     remaining = [name for name in remaining if name in PROFILES[profile]]
     if remaining:
-        print("Hiányzó kiegészítők: " + ", ".join(remaining), file=sys.stderr)
+        print(say("Hiányzó kiegészítők:"), ", ".join(remaining), file=sys.stderr)
     if remaining or db_missing or timer_missing:
-        print("A Kapocs használható. A pótlás megismételhető: Beállítások → Biztonság → "
-              "Összetevők ellenőrzése és pótlása.", file=sys.stderr)
+        print(say("A Kapocs használható. A pótlás megismételhető: Beállítások → Biztonság → "
+                  "Összetevők ellenőrzése és pótlása."), file=sys.stderr)
         return
-    print("A csomagok és a ClamAV adatbázisfájljai rendelkezésre állnak.")
+    print(say("A csomagok és a ClamAV adatbázisfájljai rendelkezésre állnak."))
 
 
 def install_selection(names, antivirus=False):
     """Csak a kiválasztott hiányzó csomagok. Nincs automatikus rendszerfrissítés."""
     wanted = selected(names)
     if antivirus and "clamav" not in wanted:
-        raise ValueError("A vírusvédelem javításához jelöld ki a ClamAV csomagot.")
+        raise ValueError(say("A vírusvédelem javításához jelöld ki a ClamAV csomagot."))
     absent = set(missing())
     pending = [name for name in wanted if name in absent]
     if pending and not install(pending):
-        raise RuntimeError("A telepítés megszakadt. Ellenőrizd a tárolókat és a pacman üzenetét.")
+        raise RuntimeError(say("A telepítés megszakadt. Ellenőrizd a tárolókat és a pacman üzenetét."))
     remaining = [name for name in missing() if name in wanted]
     if remaining:
-        raise RuntimeError("Nem települt: " + ", ".join(remaining))
+        raise RuntimeError(say("Nem települt:") + " " + ", ".join(remaining))
     if antivirus:
         _, database, timer = plan()
         if database:
@@ -149,7 +170,7 @@ def install_selection(names, antivirus=False):
         if timer:
             subprocess.run(["sudo", SYSTEMCTL, "enable", "--now", TIMER], check=True)
         if any(plan()[1:]):
-            raise RuntimeError("A vírusvédelem még nem teljes. Ellenőrizd a FreshClam állapotát.")
+            raise RuntimeError(say("A vírusvédelem még nem teljes. Ellenőrizd a FreshClam állapotát."))
 
 
 def offer(parent, automatic=False):
@@ -184,7 +205,7 @@ if __name__ == "__main__":
     try:
         cli(sys.argv[1:])
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
-        print(f"A pótlás nem sikerült: {exc}", file=sys.stderr)
+        print(say("A pótlás nem sikerült:"), exc, file=sys.stderr)
         if "--selected" in sys.argv and sys.stdin.isatty():
-            input("Enter a bezáráshoz…")
+            input(say("Enter a bezáráshoz…"))
         sys.exit(1)

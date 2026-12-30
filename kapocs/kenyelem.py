@@ -38,6 +38,7 @@ def profiles(form):
     group = QGroupBox("Saját üvegtémák")
     row = QHBoxLayout(group)
     combo = QComboBox()
+    combo.own_text = True                                  # a felhasználó adta a témák nevét
     row.addWidget(combo, 1)
     form.saved_glass = dict(form.ctrl.settings.value("glass/profiles", {}, type=dict))
     combo.addItems(sorted(form.saved_glass))

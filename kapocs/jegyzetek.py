@@ -21,7 +21,7 @@ from . import common
 from .common import local_paths_from_mime, lucide_icon, lucide_pixmap, short_path
 from .elemek import center_over
 from .kis_merok import DESKTOP, EVERYTHING, LEVELS, WINDOWS, Arnyek, Lebego
-from .nyelv import tr
+from .nyelv import Own, date_form, tr
 
 KEEP_DAYS = 30                                  # ennyi napig hozható vissza a törölt jegyzet
 SMALLEST, USUAL = QSize(190, 120), QSize(280, 260)
@@ -785,7 +785,7 @@ class ReminderDialog(QDialog):
         lay.addWidget(QLabel("Mikor szóljon a Kapocs?"))
         self.field = QDateTimeEdit(QDateTime(at.year, at.month, at.day, at.hour, at.minute))
         self.field.setCalendarPopup(True)
-        self.field.setDisplayFormat("yyyy. MM. dd.  HH:mm")
+        self.field.setDisplayFormat(date_form("field", "yyyy. MM. dd.") + "  HH:mm")
         self.field.setMinimumDateTime(QDateTime.currentDateTime())
         lay.addWidget(self.field)
         hint = QLabel("Csak akkor tud szólni, ha a gép és a Kapocs fut; ami közben lejárt, azt induláskor jelzi.")
@@ -1280,7 +1280,7 @@ class Jegyzetek(QObject):
                     self.ctrl._notify("🔔 " + tr("Emlékeztető"), "", self.ctrl.app_icon, 10000)
                 else:
                     text = next((line.strip() for line in note["text"].splitlines() if line.strip()), "")
-                    self.ctrl._notify(f"🔔 {name_of(note)}", text if note["title"].strip() else "", self.ctrl.app_icon, 10000,
+                    self.ctrl._notify(Own(f"🔔 {name_of(note)}"), Own(text if note["title"].strip() else ""), self.ctrl.app_icon, 10000,
                                       page=self.ctrl.window.home_index)
                 note["open"] = True                        # a kártya is előkerül, kiemelt kerettel
                 self.apply()

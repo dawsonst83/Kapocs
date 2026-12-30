@@ -36,6 +36,8 @@ from .rendszer import fmt_uptime, power_action, system_uptime
 from .kezdolap_mentes import BackupStatusCard
 from . import elokeszites, frissitesablak
 from .folyamatok import ProcessSampler, LoadWatcher  # noqa: F401
+from . import nyelv
+from .nyelv import tr
 from PyQt6.QtWidgets import QBoxLayout  # noqa: E402
 
 PACE_MS = (2000, 10000)                      # a gépadatok üteme: (rendes, Energiatakarékos mód)
@@ -143,7 +145,6 @@ class HomePage(QWidget):
         f.setPixelSize(26)
         f.setBold(True)
         self.hello.setFont(f)
-        from . import nyelv
         greeting_row = QHBoxLayout()
         greeting_row.setSpacing(8)
         greeting_row.addWidget(self.hello)
@@ -1089,7 +1090,6 @@ class HomePage(QWidget):
         if on_screen(self.date):
             self.clock_timer.start(60020 - now.second * 1000 - now.microsecond // 1000)
         name = str(self.ctrl.settings.value("home/name", "") or "") or user_first_name()
-        from . import nyelv
         self.hello.setText(f"{nyelv.tr(greeting(now.hour))}{', ' + name if name else ''}!")
         week = now.isocalendar()[1]
         if nyelv.language != "hu":
@@ -1141,7 +1141,7 @@ class HomePage(QWidget):
 
         total, used, cache = memory()
         if total:
-            self.mem_total.setText(f"{human_size(total)} összesen" + (f"  ·  {case_rpm}" if case_rpm else ""))
+            self.mem_total.setText(tr(f"{human_size(total)} összesen") + (f"  ·  {case_rpm}" if case_rpm else ""))
             self.mem_total.setToolTip("RPM: a ház ventilátorai (Beállítások → Kezdőlap)" if case_rpm else "")
             self.mem_big.setText(f"{human_size(used)}")
             rt = ram_temps()
@@ -1469,7 +1469,7 @@ class HomePage(QWidget):
                 it.setToolTip(e["where"])
             self.cal_list.addItem(it)
         if not items:
-            it = QListWidgetItem("Nincs közelgő esemény.")
+            it = QListWidgetItem(tr("Nincs közelgő esemény."))
             it.setFlags(Qt.ItemFlag.NoItemFlags)
             self.cal_list.addItem(it)
         if self.cal_writer.busy:
@@ -1626,6 +1626,9 @@ class HomePage(QWidget):
         wind_text = f"{wind * 3.6:.0f} km/h" if wind is not None else "–"
         if wind is not None and direction is not None:
             compass = ("É", "ÉK", "K", "DK", "D", "DNy", "Ny", "ÉNy")
+            if nyelv.language != "hu":
+                compass = ("N", "NE", "E", "SE", "S", "SW", "W", "NW") if nyelv.language == "en" else (
+                    "N", "NO", "O", "SO", "S", "SW", "W", "NW")
             wind_text += f" ({compass[int((direction + 22.5) % 360 // 45)]})"
         humidity, pressure = data.get("humidity"), data.get("pressure")
         values = {
@@ -1807,7 +1810,7 @@ class HomePage(QWidget):
         keys = page.keys() if page is not None and page.checks else {i["key"] for i in items if i["default"]}
         self.clean_big.setText(human_size(self.cleaner.total(keys)))
         top = sorted((i for i in items if i["key"] in keys and i["size"]), key=lambda i: -i["size"])[:3]
-        self.clean_info.setText(" · ".join(f"{i['name']} {human_size(i['size'])}" for i in top)
+        self.clean_info.setText(" · ".join(f"{tr(i['name'])} {human_size(i['size'])}" for i in top)
                                 or "Nincs mit takarítani. ✨")
 
     def _quick_clean(self):
@@ -1905,7 +1908,7 @@ class HomePage(QWidget):
             text, color = "Nincs fenyegetés", "#17693B"
         text += f" · {dlg.place()}"
         if dlg.running:
-            text += f" · {dlg.count} fájl" if dlg.count else " · előkészítés…"
+            text += tr(f" · {dlg.count} fájl") if dlg.count else tr(" · előkészítés…")
         elif color in ("#17693B", "#56606C"):
             self.scan_hide.start()
         self.scan_chip.setText(text.replace("&", "&&"))

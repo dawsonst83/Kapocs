@@ -12,6 +12,7 @@ from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
 from .common import human_size, human_time
 from .ftp import load_servers, mount_point, pending_uploads, upload_socket
+from .nyelv import tr
 
 POLL = 1000                                    # ennyi ezredmásodpercenként kérdezi
 WINDOW = 10                                    # a sebesség az utolsó ennyi másodperc átlaga
@@ -60,7 +61,7 @@ class Allas:
     def text(self, wide=True) -> str:
         """(63% – 12 MB/s – hátralévő idő: 4 perc)"""
         if self.stuck:
-            return "a szerver nem fogadta, újrapróbálom" + (f" – {self.error}" if self.error else "")
+            return tr("a szerver nem fogadta, újrapróbálom") + (f" – {self.error}" if self.error else "")
         if not self.running and not self.done:
             return f"mindjárt indul, {human_size(self.total)}"
         if self.done >= self.total:                          # minden bájt elment, de a szerver még nem igazolta vissza

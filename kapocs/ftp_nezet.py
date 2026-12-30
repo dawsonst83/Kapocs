@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButt
 from .common import LIST_COVER, glass_css, human_size, on_dark, lucide_icon, lucide_pixmap
 from .elokep import ThumbLoader, kind_of
 from .ftp_fotok import exif_info, gps_text, gps_url
+from .nyelv import date_form, tr
 from .sajat_fajlok import separate_files
 
 ROW_H = 52                                # egy sor magassága a bélyegképes listában
@@ -337,7 +338,7 @@ class RowDelegate(QStyledItemDelegate):
         if not folder:
             p.setFont(option.font)
             p.setPen(QColor(c["muted"]))
-            text = human_size(model.size(index)) + "   " + model.lastModified(index).toString("yyyy.MM.dd. HH:mm")
+            text = human_size(model.size(index)) + "   " + model.lastModified(index).toString(date_form("field", "yyyy.MM.dd.") + " HH:mm")
             p.drawText(QRect(left, int(r.top()) + 27, room, 18), Qt.AlignmentFlag.AlignVCenter,
                        p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, room))
         p.restore()
@@ -491,7 +492,7 @@ class QuickAccess(QFrame):
 
     def set_text(self, key, text, tip=""):
         b = self.buttons[key]
-        b.setText("  " + b.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, 128).replace("&", "&&"))
+        b.setText("  " + b.fontMetrics().elidedText(tr(text), Qt.TextElideMode.ElideRight, 128).replace("&", "&&"))
         b.setToolTip(tip or text)
 
     def set_phone(self, names: list):
@@ -669,7 +670,7 @@ class Preview(QFrame):
             p.drawPixmap(QRectF(area.center().x() - 24, area.center().y() - (34 if text else 24), 48, 48), glyph,
                          QRectF(glyph.rect()))
         p.setPen(QColor(c["muted"]))
-        p.drawText(area.adjusted(6, 0, -6, -18), Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom, text)
+        p.drawText(area.adjusted(6, 0, -6, -18), Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom, tr(text))
         p.end()
         self.image.setPixmap(pm)
 

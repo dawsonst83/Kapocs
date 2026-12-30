@@ -1,6 +1,7 @@
 """Rendszeradatok a Kezdőlaphoz, csak a Linux saját fájljaiból (/proc, /sys) – új csomag nélkül:
 processzor, memória, hálózat, videókártya, NVMe-hőfokok, meghajtók kiadása."""
 from .fajlkezelo import *  # noqa: F401,F403
+from .nyelv import tr
 
 import csv as _csv
 import glob as _glob
@@ -97,7 +98,7 @@ def fmt_uptime(seconds):
         return "–"
     days, minutes = divmod(seconds // 60, 24 * 60)
     hours, minutes = divmod(minutes, 60)
-    return (f"{days} nap · " if days else "") + f"{hours:02d}:{minutes:02d}"
+    return (tr(f"{days} nap · ") if days else "") + f"{hours:02d}:{minutes:02d}"
 
 
 def _hwmons():
@@ -910,7 +911,7 @@ def power_action(action: str) -> bool:
 def open_terminal(command: str, mark: str = "") -> bool:
     """Terminál nyitása a megadott paranccsal (Konsole, GNOME Terminal, … ami van).
     mark: a parancssorba kerülő jel, amelyről a Kapocs felismeri, melyik ablak az övé."""
-    script = f"{command}; echo; read -rp 'Kész. Enter a bezáráshoz… '"
+    script = f"{command}; echo; read -rp '{tr('Kész. Enter a bezáráshoz…')} '"
     tail = [mark] if mark else []                            # a bash -c után ez csak a $0 értéke
     for term, args in (("konsole", ["-e", "bash", "-c", script]),
                        ("kgx", ["--", "bash", "-c", script]),

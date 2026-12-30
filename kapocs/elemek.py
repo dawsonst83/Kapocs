@@ -220,6 +220,7 @@ class SideButton(QToolButton):
         self.on_drop = on_drop
         self.label = label
         self._drag = False
+        self.live = False                    # piros pont az ikonon: most is dolgozik (Élő tolmács)
         self.order = None                    # SideOrder: ha van, a gomb húzással áthelyezhető
         self.order_key = ""
         self.moving = False
@@ -415,6 +416,9 @@ class SideButton(QToolButton):
             isz = self.iconSize().width()
             off = (SIDE_ICON_COL - isz) // 2
             styled_icon(self.icon()).paint(p, QRect(off, (self.height() - isz) // 2, isz, isz))
+        if self.live:
+            from .tolmacs.jelzes import dot
+            dot(p, QRect((SIDE_ICON_COL - 30) // 2, (self.height() - 30) // 2, 30, 30))
         # név: csak ha a gomb szélesebb az ikonoszlopnál (kicsúszott sáv)
         room = width - SIDE_ICON_COL - 10
         if room > 12:

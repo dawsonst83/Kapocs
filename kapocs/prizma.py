@@ -507,7 +507,7 @@ class Preview(QWidget):
                 p.setBrush(QColor(255, 255, 255, 32 if self.dark else 135))
                 p.drawRoundedRect(rect, 13, 13)
                 p.setPen(QColor("#f8faff" if self.dark else "#132340"))
-                p.drawText(rect.adjusted(14, 0, -5, 0), Qt.AlignmentFlag.AlignVCenter, label)
+                p.drawText(rect.adjusted(14, 0, -5, 0), Qt.AlignmentFlag.AlignVCenter, tr(label))
             p.end()
             self.parts = [(r, self.pix.copy(r.toRect())) for r in rects]
         p = QPainter(self)

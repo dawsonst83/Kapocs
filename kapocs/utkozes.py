@@ -7,6 +7,7 @@ from PyQt6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QGridLayout, 
 
 from .common import APP_NAME, local_paths_from_mime
 from .elemek import center_over
+from .nyelv import tr
 from .uveguzenet import question_tile
 
 DOUBLE = (".tar.gz", ".tar.xz", ".tar.bz2", ".tar.zst")
@@ -137,12 +138,12 @@ def ask(parent, path, dest, more, page=None, name=None):
     new = os.path.basename(lettered_path(dest, name, folder))
     text = f"„{name}” már van ebben a mappában:\n{dest}\n\n"
     if same_item(path, target):
-        text += "Ugyanezt az elemet másolod. Felülírásnál marad, ahogy van."
+        text += tr("Ugyanezt az elemet másolod. Felülírásnál marad, ahogy van.")
     elif folder and os.path.isdir(target):
-        text += ("Felülírásnál a két mappa összeolvad: az azonos nevű fájlok helyére a most másoltak kerülnek, "
-                 "a többi megmarad.")
+        text += (tr("Felülírásnál a két mappa összeolvad: az azonos nevű fájlok helyére a most másoltak kerülnek, "
+                 "a többi megmarad."))
     else:
-        text += "Felülírásnál a régi tartalma elvész."
+        text += tr("Felülírásnál a régi tartalma elvész.")
     box = QMessageBox(QMessageBox.Icon.Question, APP_NAME, text, parent=parent)
     rename = box.addButton(f"Átnevezés erre: {new}", QMessageBox.ButtonRole.AcceptRole)
     overwrite = box.addButton("Felülírás", QMessageBox.ButtonRole.DestructiveRole)

@@ -5,6 +5,7 @@
 # Használat:   bash install.sh               telepítés vagy frissítés
 #              bash install.sh --desktop     asztali mód legyen az alapértelmezett indítás
 #              bash install.sh --autostart   indulás bejelentkezéskor
+#              bash install.sh --tolmacs     az Élő tolmács letölthető részei is (kb. 1,6 GB; később a programból is letölthetők)
 #              bash install.sh --uninstall   eltávolítás
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -21,6 +22,7 @@ profile=normal
 desktop_mode=0
 force_window=0
 autostart=0
+interpreter=0
 uninstall=0
 for option in "$@"; do
     case "$option" in
@@ -28,9 +30,10 @@ for option in "$@"; do
         --desktop) desktop_mode=1; force_window=0 ;;
         --window) desktop_mode=0; force_window=1 ;;
         --autostart) autostart=1 ;;
+        --tolmacs) interpreter=1 ;;
         --uninstall) uninstall=1 ;;
         -h|--help)
-            echo "Használat: bash install.sh [--minimal|--normal|--full] [--desktop|--window] [--autostart] | --uninstall"
+            echo "Használat: bash install.sh [--minimal|--normal|--full] [--desktop|--window] [--autostart] [--tolmacs] | --uninstall"
             exit 0 ;;
         *) echo "Ismeretlen kapcsoló: $option" >&2; exit 2 ;;
     esac
@@ -48,6 +51,8 @@ if (( uninstall )); then
     rm -f "$BIN" "$DESKTOP" "$AUTOSTART" "$ICONDIR/256x256/apps/kapocs.png" "$ICONDIR/scalable/apps/kapocs.svg"
     echo "Eltávolítva. A bejelentkezések és beállítások törléséhez:"
     echo "  rm -rf ~/.local/share/kapocs ~/.cache/kapocs ~/.config/kapocs"
+    echo "Csak az Élő tolmács letöltött modelljeinek törléséhez:"
+    echo "  rm -rf ~/.local/share/kapocs/tolmacs"
     echo "A tűzfalszabály törléséhez (ha a telepítő nyitotta meg):"
     echo "  sudo ufw delete allow $LS_PORT/tcp; sudo ufw delete allow $LS_PORT/udp"
     exit 0
@@ -251,6 +256,13 @@ command -v update-desktop-database >/dev/null && \
 for k in kbuildsycoca6 kbuildsycoca5; do
     command -v "$k" >/dev/null && { "$k" >/dev/null 2>&1 || true; break; }
 done
+
+if (( interpreter )); then
+    echo "==> Élő tolmács: letölthető részek"
+    # nem a pacman csomagjai: külön mappába kerülnek (~/.local/share/kapocs/tolmacs), a hibájuk a Kapocsot nem érinti
+    (cd "$APPDIR" && PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -m kapocs.tolmacs.modellek --telepit ajanlott) ||
+        echo "Az Élő tolmács részei nem települtek. A Kapocsban később is letölthetők: Élő tolmács → AI-modellek." >&2
+fi
 
 echo
 echo "Kész! Indítsd a menüből (Kapocs), vagy terminálból:  $BIN"

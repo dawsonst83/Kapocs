@@ -2,6 +2,7 @@
 (csörgetés, fájl küldése) a KDE Connect szolgáltatáson keresztül (D-Bus). Ha a KDE Connect
 nincs telepítve vagy nem fut, minden függvény csendben üres eredményt ad."""
 from .common import *  # noqa: F401,F403
+from .nyelv import tr
 
 try:
     from PyQt6.QtDBus import QDBus, QDBusConnection, QDBusInterface, QDBusMessage
@@ -262,17 +263,17 @@ def network_text(d) -> str:
     if not (_is_int(sig) and sig >= 0 and (has_mobile or sig > 0)):
         return ""
     bars = "▂▄▆█"
-    return f"{net or 'Mobilhálózat'}  " + "".join(bars[i] if i < sig else "·" for i in range(4)) + f"  ({sig}/4)"
+    return f"{net or tr('Mobilhálózat')}  " + "".join(bars[i] if i < sig else "·" for i in range(4)) + f"  ({sig}/4)"
 
 
 def kdc_summary(d) -> str:
     """Rövid szöveg: „87% (tölt) · 4G ▂▄▆_ · 3 értesítés”."""
     parts = []
     if _is_int(d.get("charge")) and d["charge"] >= 0:
-        parts.append(f"{d['charge']}%" + (" (tölt)" if d.get("charging") else ""))
+        parts.append(f"{d['charge']}%" + (tr(" (tölt)") if d.get("charging") else ""))
     if network_text(d):                          # wifis tabletnél nincs térerő
         sig, bars = d["signal"], "▂▄▆█"
-        parts.append(f"{d.get('net') or 'térerő'} " + "".join(bars[i] if i < sig else "·" for i in range(4)))
+        parts.append(f"{d.get('net') or tr('térerő')} " + "".join(bars[i] if i < sig else "·" for i in range(4)))
     n = d.get("notifications")
     if isinstance(n, int):
         parts.append(f"{n} értesítés" if n else "nincs értesítés")

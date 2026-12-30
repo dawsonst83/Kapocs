@@ -10,6 +10,7 @@ onnan folytatja), a megszakításkor pedig egyszerűen törölhető a saját ide
 import hashlib
 
 from .common import *  # noqa: F401,F403
+from .nyelv import tr
 
 VIDEO_DIR = os.path.join(DATA_DIR, "videok")
 VIDEO_FORMATS = ("mp4", "mp3")
@@ -148,16 +149,16 @@ def ytdlp_error_text(text: str) -> str:
     if "premieres in" in low or "live event will begin" in low:
         return "Ez a videó még nem indult el (bemutató vagy élő adás lesz)."
     if "sign in to confirm you" in low and "bot" in low:
-        return ("Az oldal most ellenőrzést kér (azt hiszi, robot vagy). Próbáld újra később; ha tartósan "
-                "így marad, frissítsd a yt-dlp-t: " + video_update_hint())
+        return (tr("Az oldal most ellenőrzést kér (azt hiszi, robot vagy). Próbáld újra később; ha tartósan "
+                "így marad, frissítsd a yt-dlp-t: ") + video_update_hint())
     if "ffmpeg" in low and ("not found" in low or "not installed" in low):
         return "Az átalakításhoz kell az ffmpeg: " + video_install_hint()
     if "no space left" in low:
         return "Elfogyott a hely a lemezen."
     if ("http error 403" in low or "unable to extract" in low
             or "nsig" in low or "signature" in low):
-        return ("A yt-dlp nem tudta letölteni a videót erről az oldalról. "
-                "Frissítsd a yt-dlp-t (" + video_update_hint() + "), aztán nyomd meg az „Újra” gombot.")
+        return (tr("A yt-dlp nem tudta letölteni a videót erről az oldalról. "
+                "Frissítsd a yt-dlp-t (") + video_update_hint() + tr("), aztán nyomd meg az „Újra” gombot."))
     if ("unable to download" in low or "timed out" in low or "connection" in low
             or "name resolution" in low or "network is unreachable" in low):
         return "Nincs internetkapcsolat, vagy megszakadt. Az „Újra” gombbal ott folytatja, ahol abbamaradt."

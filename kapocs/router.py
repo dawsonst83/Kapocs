@@ -14,6 +14,7 @@ import hashlib
 
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
+from .nyelv import tr
 
 from PyQt6.QtNetwork import QAuthenticator  # noqa: E402,F401
 
@@ -131,9 +132,9 @@ def _ask_login(parent, host: str, realm: str):
     dlg = QDialog(parent)
     dlg.setWindowTitle(f"Bejelentkezés – {host}")
     form = QFormLayout(dlg)
-    info = QLabel(f"A(z) <b>{html.escape(host)}</b> felhasználónevet és jelszót kér"
+    info = QLabel(tr(f"A(z) <b>{html.escape(host)}</b> felhasználónevet és jelszót kér")
                   + (f" ({html.escape(realm)})" if realm else "")
-                  + ".<br>A router jelszava gyakran a router alján lévő matricán van.")
+                  + tr(".<br>A router jelszava gyakran a router alján lévő matricán van."))
     info.setWordWrap(True)
     form.addRow(info)
     user = QLineEdit("admin")

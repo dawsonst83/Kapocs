@@ -12,6 +12,7 @@ from .common import open_file_checked, liquid_icon, icon_style
 from .elemek import mac_tile_icon
 from .kezdolap_elemek import HCard
 from .meghajtok import set_places
+from .nyelv import tr
 from .tulajdonsagok import _desktop_dirs, _read_desktop
 
 
@@ -122,15 +123,15 @@ class QuickActionsCard(HCard):
             menu.addAction("Nincs webkártya").setEnabled(False)
 
     def _add_folder(self):
-        path = QFileDialog.getExistingDirectory(self, "Mappa hozzáadása", os.path.expanduser("~"))
+        path = QFileDialog.getExistingDirectory(self, tr("Mappa hozzáadása"), os.path.expanduser("~"))
         if path:
             self.favorites.add(dict(kind="folder", label=os.path.basename(path) or path, target=path))
 
     def _add_application(self):
         directories = _desktop_dirs()
-        dialog = QFileDialog(self, "Alkalmazás hozzáadása",
+        dialog = QFileDialog(self, tr("Alkalmazás hozzáadása"),
                              directories[0] if directories else os.path.expanduser("~"),
-                             "Linux alkalmazásindítók (*.desktop)")
+                             tr("Linux alkalmazásindítók (*.desktop)"))
         dialog.setFileMode(QFileDialog.FileMode.ExistingFile)
         dialog.setOptions(QFileDialog.Option.DontUseNativeDialog)
         set_places(dialog, directories)

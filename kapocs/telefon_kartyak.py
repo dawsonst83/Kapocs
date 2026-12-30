@@ -9,6 +9,7 @@ from PyQt6.QtGui import QTextDocumentFragment
 
 from .common import human_size
 from .idojaras import fmt_temp
+from .nyelv import tr
 
 CARDS_KEY = "tailscale/cards"                        # JSON-lista; ha nincs, az alapértelmezett kártyák
 DEFAULT_CARDS = {"weather", "calendar", "cpu", "mem", "net"}
@@ -19,7 +20,7 @@ _last_tick = {"at": 0.0}
 
 
 def _plain(text) -> str:
-    text = str(text or "")
+    text = tr(str(text or ""))
     if Qt.mightBeRichText(text):
         text = QTextDocumentFragment.fromHtml(text).toPlainText()
     return " ".join(text.split())
@@ -72,7 +73,7 @@ def card_choices(ctrl) -> list:
         elif cid in hidden:
             notes.append("a gépen rejtett")
         name = _plain(home.dash.cards[cid][1])
-        out.append((cid, name + (f" ({', '.join(notes)})" if notes else "")))
+        out.append((cid, name + (f" ({', '.join(tr(n) for n in notes)})" if notes else "")))
     return out
 
 
@@ -81,7 +82,7 @@ def card_choices(ctrl) -> list:
 def _weather(h, _c):
     values = [_of(w) for _label, w in h.weather_values.values()]
     rows = [[d.d["name"], " / ".join(x for x in (fmt_temp(d.d.get("hi")), fmt_temp(d.d.get("lo"))) if x)
-             + (f" · {d.d['rain']}% eső" if d.d.get("rain") is not None else ""), None] for d in h.days if d.d]
+             + (tr(f" · {d.d['rain']}% eső") if d.d.get("rain") is not None else ""), None] for d in h.days if d.d]
     return dict(side=_of(h.w_place), big=_of(h.w_temp), lines=[_of(h.w_desc), " · ".join(values)], rows=rows)
 
 
@@ -97,7 +98,7 @@ def _calendar(h, _c):
                                   and isinstance(e["start"], datetime) and e["start"] < soon):
             continue
         when = "" if e.get("allday") else f" {e['start']:%H:%M}"
-        rows.append([day_label(day) + when, str(e.get("title") or ""), None])
+        rows.append([tr(day_label(day)) + when, str(e.get("title") or ""), None])
         if len(rows) == 8:
             break
     return dict(rows=rows, lines=[] if rows else ["Nincs közelgő esemény."])
@@ -105,15 +106,15 @@ def _calendar(h, _c):
 
 def _cpu(h, _c):
     big = _of(h.cpu_big)
-    rows = [["Hőmérséklet", _of(h.cpu_details.metrics["temp"]), None],
-            ["Üzemidő", _of(h.cpu_details.metrics["uptime"]), None]]
+    rows = [[tr("Hőmérséklet"), _of(h.cpu_details.metrics["temp"]), None],
+            [tr("Üzemidő"), _of(h.cpu_details.metrics["uptime"]), None]]
     return dict(big=big, pct=_percent(big), lines=[_of(h.cpu_name)], rows=rows)
 
 
 def _gpu(h, card):
     big = _of(h.gpu_big)
     names = {"clock": "Órajel", "power": "Fogyasztás", "memory": "Videómemória", "temp": "Hőmérséklet"}
-    rows = [[name, _of(h.gpu_details.metrics[key]), None] for key, name in names.items()]
+    rows = [[tr(name), _of(h.gpu_details.metrics[key]), None] for key, name in names.items()]
     return dict(side=_of(card.side), big=big, pct=_percent(big), lines=[_of(h.gpu_name)],
                 rows=[r for r in rows if r[1] not in ("", "–")])
 
@@ -124,7 +125,7 @@ def _mem(h, card):
 
 
 def _net(_h, card):
-    rows = [["↓ Letöltés", _of(card.down), None], ["↑ Feltöltés", _of(card.up), None]]
+    rows = [[tr("↓ Letöltés"), _of(card.down), None], [tr("↑ Feltöltés"), _of(card.up), None]]
     return dict(lines=[_plain(card.toolTip())], rows=rows)
 
 
@@ -186,12 +187,12 @@ def _clean(h, _c):
 
 
 def _messages(h, _c):
-    rows = [[str(s.name), f"{s.count} olvasatlan" if s.count else "nincs új", None]
+    rows = [[str(s.name), tr(f"{s.count} olvasatlan" if s.count else "nincs új"), None]
             for s in getattr(h.ctrl, "services", [])]
     chat = getattr(getattr(h.ctrl.window, "remote_page", None), "chat", None)
     unread = chat.unread_count() if chat is not None else 0
     if unread:
-        rows.append(["Élő beszélgetés", f"{unread} olvasatlan", None])
+        rows.append([tr("Élő beszélgetés"), tr(f"{unread} olvasatlan"), None])
     return dict(rows=rows, lines=[] if rows else ["Nincs bekapcsolt üzenetküldő."])
 
 
@@ -247,6 +248,6 @@ def phone_cards(ctrl, away: bool) -> dict:
             data.update(reader(home, card))
         except Exception:                            # noqa: BLE001 – egy hibás kártya ne vigye el a többit
             data["lines"] = ["Most nem olvasható."]
-        data["lines"] = [line for line in data["lines"] if line and line != "–"]
+        data["lines"] = [tr(line) for line in data["lines"] if line and line != "–"]
         cards.append(data)
     return dict(hello=_of(home.hello), date=_of(home.date), cards=cards)

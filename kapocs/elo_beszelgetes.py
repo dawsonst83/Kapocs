@@ -23,7 +23,7 @@ from PyQt6.QtWidgets import (QApplication, QBoxLayout, QFrame, QHBoxLayout, QLab
 
 from .common import open_external
 from .elemek import card_frame, confirm
-from .nyelv import tr
+from .nyelv import Own, tr
 from .atvitel_stilus import accent, base_style, panel, solid, themed, translate
 from .kuldes_valaszto import pick
 from .szelfujas import MAX_TILES, Kep, Szelfujas
@@ -125,7 +125,7 @@ class LiveChat(QFrame):
         self.end_button.clicked.connect(self._confirm_stop)
         header.addWidget(self.end_button)
         header.addWidget(QLabel("<b>Élő beszélgetés</b>"))
-        self.peer_name = QLineEdit("Másik fél")
+        self.peer_name = QLineEdit(tr("Másik fél"))
         self.peer_name.setPlaceholderText("Másik fél neve")
         self.peer_name.setMaxLength(40)
         self.peer_name.setMaximumWidth(170)
@@ -236,7 +236,7 @@ class LiveChat(QFrame):
         self.pair_layout.setDirection(QBoxLayout.Direction.LeftToRight if w >= 760 else QBoxLayout.Direction.TopToBottom)
 
     def display_peer_name(self) -> str:
-        return self.peer_name.text().strip() or "Másik fél"
+        return self.peer_name.text().strip() or tr("Másik fél")
 
     def _on_peer_name_edited(self, _text):
         self._peer_name_custom = True
@@ -469,7 +469,7 @@ class LiveChat(QFrame):
                 self._add(identifier, text, False, minutes)
                 preview = not hasattr(self.ctrl, "opt") or self.ctrl.opt("notif_preview", True)
                 locked = getattr(self.ctrl, "locked", False)
-                body = text[:140] if (preview and not locked) else "Új üzenet érkezett."
+                body = Own(text[:140]) if (preview and not locked) else "Új üzenet érkezett."
                 self._notify_user(f"Élő beszélgetés – {self.display_peer_name()}", body)
         elif kind == "file":
             name, code = packet.get("name"), packet.get("code")
@@ -493,6 +493,7 @@ class LiveChat(QFrame):
         themed(stamp, "font-weight:600; font-size:11px; color:#38576a;")
         content.addWidget(stamp)
         label = QLabel(text)
+        label.own_text = True                              # a partner szövege, nem felirat
         label.setTextFormat(Qt.TextFormat.PlainText)
         label.setWordWrap(True)
         label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -739,7 +740,7 @@ class LiveChat(QFrame):
         self.last_heartbeat = 0.0
         self.last_keep_alive = 0.0
         self._peer_name_custom = False
-        self.peer_name.setText("Másik fél")
+        self.peer_name.setText(tr("Másik fél"))
         self.timer.stop()
         self.connection.setText(status)
         self.code.clear()

@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import (QFileDialog, QInputDialog, QLabel, QPushButton, QTo
 from .elemek import mac_tile_icon
 from .kezdolap_elemek import HCard
 from .kezdolap_gyors import FavoriteActions
+from .nyelv import tr
 
 
 class KonsoleCard(HCard):
@@ -91,7 +92,7 @@ class KonsoleCard(HCard):
             self.open_shell.setText("›_  Új terminál indítása")
 
     def _choose_folder(self):
-        path = QFileDialog.getExistingDirectory(self, "A terminál munkamappája", os.path.expanduser("~"))
+        path = QFileDialog.getExistingDirectory(self, tr("A terminál munkamappája"), os.path.expanduser("~"))
         if path:
             if self.terminal is not None and self.terminal.bridge.running:
                 self._launch(path)
@@ -99,13 +100,13 @@ class KonsoleCard(HCard):
                 self._start_embedded(path)
 
     def _add_favorite(self):
-        path = QFileDialog.getExistingDirectory(self, "A kedvenc munkamappája", os.path.expanduser("~"))
+        path = QFileDialog.getExistingDirectory(self, tr("A kedvenc munkamappája"), os.path.expanduser("~"))
         if not path:
             return
         locations = QStandardPaths.standardLocations(QStandardPaths.StandardLocation.GenericDataLocation)
         profiles = sorted({entry.stem for directory in locations
                            for entry in (Path(directory) / "konsole").glob("*.profile")})
-        default = "Alapértelmezett Konsole-profil"
+        default = tr("Alapértelmezett Konsole-profil")
         profile, ok = QInputDialog.getItem(self, "Konsole-kedvenc", "Profil:", [default, *profiles], 0, False)
         if ok:
             label = os.path.basename(path) or path

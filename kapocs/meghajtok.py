@@ -1,4 +1,5 @@
 """Meghajtók: felismerés (helyi, pendrive, Google Drive), betűk, színek, ikonok."""
+from .nyelv import tr
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .messenger import *  # noqa: F401,F403
@@ -50,6 +51,9 @@ class Drive:
         return "?"
 
     def describe(self) -> str:
+        return tr(self._describe())
+
+    def _describe(self) -> str:
         if self.network and not self.usable:
             why = "nem elérhető" if not self.online else "nincs csatolva"
             return f"{self.label} – {why} ({self.network}) – kattints az újracsatoláshoz"

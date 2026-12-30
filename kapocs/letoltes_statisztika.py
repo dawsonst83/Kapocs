@@ -8,6 +8,7 @@ from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QToolTip, QVBoxLayout, QWidget
 
+from .nyelv import tr
 from .common import human_size
 from .elemek import card_frame
 from .kezdolap_elemek import Donut
@@ -188,7 +189,7 @@ class DownloadShareRing(QWidget):
         font.setPixelSize(18)
         p.setFont(font)
         p.setPen(QColor(ink("#4a5a6e")))
-        p.drawText(outer, Qt.AlignmentFlag.AlignCenter, f"{total} db" if total else "—")
+        p.drawText(outer, Qt.AlignmentFlag.AlignCenter, tr(f"{total} db") if total else "—")
 
 
 def gb(value):

@@ -24,6 +24,7 @@ from . import felulet
 from .letoltes_uveg import CardGlass, paint_card, shine_band
 from .lathatosag import on_screen
 from .letoltes_statisztika import DownloadSpeedChart, DownloadStatistics, download_status
+from .nyelv import tr
 from .uveguzenet import dress
 from PyQt6.QtNetwork import (QNetworkAccessManager, QNetworkRequest, QNetworkReply,  # noqa: E402
                              QNetworkCookie, QNetworkCookieJar)
@@ -423,12 +424,12 @@ class Download(QObject):
         ctype = bytes(r.rawHeader(b"Content-Type")).decode("latin-1", "ignore").lower()
         if ctype.startswith("text/html") and (self.resume or self.html_means_error()):
             # folytatás helyett weboldal jött (pl. lejárt link → a letöltőoldal): a .part marad
-            self._fail("A szerver fájl helyett weboldalt küldött" + (self.spent_link_hint(status) or
-                       ". A már letöltött rész megmaradt; a Folytatás gombbal később újrapróbálhatod"))
+            self._fail(tr("A szerver fájl helyett weboldalt küldött") + (self.spent_link_hint(status) or
+                       tr(". A már letöltött rész megmaradt; a Folytatás gombbal később újrapróbálhatod")))
             return
         if self.resume and status != 206 and (self.html_means_error() or self.check_tail or self.saved_resume):
             # fájltárhely: az elölről kezdés eldobná a már letöltött részt (és a link úgyis új kell)
-            self._fail("A szerver nem engedte a folytatást" + self.spent_link_hint(status))
+            self._fail(tr("A szerver nem engedte a folytatást") + self.spent_link_hint(status))
             return
         if self.resume and status != 206:
             self.resume = False                       # a szerver nem tud folytatni: elölről
@@ -630,8 +631,8 @@ class Download(QObject):
     def spent_link_hint(self, status: int) -> str:
         """Kiegészítés a hibához, ha a link valószínűleg egyszer használatos volt."""
         if self.source == "firefox" and self.done == 0 and status in SPENT_LINK_HTTP:
-            return (". Ha a link egyszer használatos volt, a Firefox már felhasználta: "
-                    "kapcsold ki a Kapocs letöltőt a Firefoxban, és töltsd le újra")
+            return (tr(". Ha a link egyszer használatos volt, a Firefox már felhasználta: "
+                    "kapcsold ki a Kapocs letöltőt a Firefoxban, és töltsd le újra"))
         return ""
 
     def _wait_retry(self, msg, delay):
@@ -1329,7 +1330,7 @@ class DownloadBarLabel(QLabel):
     def paintEvent(self, event):
         rect = self.contentsRect()
         painter = QPainter(self)
-        texts = (self.text(), *self.short)
+        texts = (tr(self.text()), *map(tr, self.short))
         text = next((t for t in texts if self.fontMetrics().horizontalAdvance(t) <= rect.width()), texts[-1])
         text = self.fontMetrics().elidedText(text, self.elide, max(0, rect.width()))
         own, card = self.palette().text().color(), self.parentWidget()
@@ -1667,7 +1668,7 @@ class DownloadCard(QFrame):
         current = item.final_name or item.name or name_from_url(item.url)
         dialog = QInputDialog(self)
         dialog.setWindowTitle("Letöltés átnevezése")
-        dialog.setLabelText("A kész fájl neve:")
+        dialog.setLabelText(tr("A kész fájl neve:"))
         dialog.setTextValue(current)
         dress(dialog)
         size = dialog.sizeHint()                          # háromszoros szélesség: a hosszú fájlnevek is kiférjenek
@@ -1864,9 +1865,9 @@ class TorrentCard(DownloadCard):
         size = human_size(d.done) + (f" / {human_size(d.total)}" if d.total else "")
         parts = []
         if running and d.phase == "metadata":
-            parts += ["Adatok lekérése a hálózatról…", "Kapcsolódás"]
+            parts += [tr("Adatok lekérése a hálózatról…"), tr("Kapcsolódás")]
         elif running and d.phase == "checking":
-            parts += [f"Ellenőrzés… {int(100 * getattr(d, 'progress_check', 0.0))}%"]
+            parts += [tr(f"Ellenőrzés… {int(100 * getattr(d, 'progress_check', 0.0))}%")]
         elif running:
             pct = int(100 * d.done / d.total) if d.total else 0
             parts += [f"{pct}%", size, f"↓ {human_size(d.speed)}/s", f"↑ {human_size(d.up_speed)}/s"]
@@ -1875,15 +1876,15 @@ class TorrentCard(DownloadCard):
                 parts.append(clock_time(eta))
 
         elif d.state == "seeding":
-            parts += [{"wait": "Kész, jelentkezik a trackernél…",
-                       "error": "Kész, de a tracker nem fogadja"}.get(d.tracker, "Kész, feltölt"), human_size(d.total), f"↑ {human_size(d.up_speed)}/s"]
+            parts += [{"wait": tr("Kész, jelentkezik a trackernél…"),
+                       "error": tr("Kész, de a tracker nem fogadja")}.get(d.tracker, tr("Kész, feltölt")), human_size(d.total), f"↑ {human_size(d.up_speed)}/s"]
             if cfg["mode"] == "ratio":
-                parts.append(f"arány {fmt_ratio(d.ratio)}" + (f" / {fmt_ratio(cfg['ratio'])}" if cfg["ratio"] else ""))
+                parts.append(tr(f"arány {fmt_ratio(d.ratio)}") + (f" / {fmt_ratio(cfg['ratio'])}" if cfg["ratio"] else ""))
                 left = seed_left(cfg, d.ratio, d.seeded, d.total, d.up_speed)
                 if left >= 0:
                     parts.append(f"a feltöltés még kb. {clock_time(left)}")
             else:
-                parts += [f"arány {fmt_ratio(d.ratio)}", "feltölt, amíg a Kapocs fut"]
+                parts += [tr(f"arány {fmt_ratio(d.ratio)}"), tr("feltölt, amíg a Kapocs fut")]
         elif d.state == "done":
             parts += [human_size(d.total), short_path(d.folder)]
             if d.ended:
@@ -1891,11 +1892,11 @@ class TorrentCard(DownloadCard):
             if d.uploaded:
                 parts.append(f"arány {fmt_ratio(d.ratio or (d.uploaded / d.total if d.total else 0))}")
         elif d.state == "seed_wait":
-            parts += ["Kész · Várakozás visszaosztásra", human_size(d.total)]
+            parts += [tr("Kész · Várakozás visszaosztásra"), human_size(d.total)]
         elif d.state == "queued":
-            parts += ["Sorban áll", size]
+            parts += [tr("Sorban áll"), size]
         elif d.state == "paused":
-            parts += ["Szüneteltetve", size]
+            parts += [tr("Szüneteltetve"), size]
         elif d.state == "error":
             parts.append(d.error or "Hiba")
         elif d.state == "cancelled":
@@ -1904,7 +1905,7 @@ class TorrentCard(DownloadCard):
             parts.insert(0, security.SCAN_TEXT[d.scan_state])
         self.detail.setText("  ·  ".join(p for p in parts if p))
         answer = {"ok": "A tracker elfogadta a jelentkezést.", "wait": "A tracker még nem válaszolt.",
-                  "error": "A tracker válasza: " + (d.tracker_text or "nem érhető el")}.get(d.tracker, "")
+                  "error": "A tracker válasza: " + (d.tracker_text or tr("nem érhető el"))}.get(d.tracker, "")
         self.detail.setToolTip(html.escape(self.detail.text()) + (f"<br>{html.escape(answer)}" if answer else ""))
         self.pause_btn.setEnabled(d.state != "cancelled" and not (d.state == "done" and security.blocked(d)))
         known = [f"{now}" + (f" / {swarm}" if swarm > now else "")
@@ -2074,7 +2075,7 @@ class TorrentFilesDialog(QDialog):
             free = -1
         text = f"Kiválasztva: {human_size(chosen)}"
         if free >= 0:
-            text += f"  ·  szabad hely: {human_size(free)}"
+            text += tr(f"  ·  szabad hely: {human_size(free)}")
             if chosen > free:
                 text += "  ·  ⚠ nem fér el!"
         self.sum.setText(text)
@@ -2284,7 +2285,7 @@ class DownloadsPage(QWidget):
         guess = download_name(url)
         dialog = QInputDialog(self)
         dialog.setWindowTitle("Letöltés neve")
-        dialog.setLabelText("Milyen néven mentsem? A változatlan nevet a szerver pontosíthatja.")
+        dialog.setLabelText(tr("Milyen néven mentsem? A változatlan nevet a szerver pontosíthatja."))
         dialog.setTextValue(guess)
         dialog.setOkButtonText("Letöltés")
         dialog.setCancelButtonText("Mégse")
@@ -2292,7 +2293,7 @@ class DownloadsPage(QWidget):
         edit = dialog.findChild(QLineEdit)
         reply = None
         if _opaque_name(guess) or not os.path.splitext(guess)[1] or guess.lower().endswith((".php", ".asp", ".aspx")):
-            dialog.setLabelText("Fájlnév lekérése a szervertől… Közben saját nevet is megadhatsz.")
+            dialog.setLabelText(tr("Fájlnév lekérése a szervertől… Közben saját nevet is megadhatsz."))
             manager = QNetworkAccessManager(dialog)
             request = QNetworkRequest(QUrl(url))
             request.setTransferTimeout(5000)
@@ -2307,7 +2308,7 @@ class DownloadsPage(QWidget):
                         if not edit.isModified():
                             dialog.setTextValue(guess)
                             edit.selectAll()
-                dialog.setLabelText("Milyen néven mentsem? A változatlan nevet a szerver pontosíthatja.")
+                dialog.setLabelText(tr("Milyen néven mentsem? A változatlan nevet a szerver pontosíthatja."))
 
             reply.finished.connect(received)
         accepted = dialog.exec()
@@ -2381,8 +2382,8 @@ class DownloadsPage(QWidget):
 
     # --- torrent
     def _open_torrent_file(self):
-        path, _f = QFileDialog.getOpenFileName(self, "Torrent fájl megnyitása", save_dir(),
-                                               "Torrent fájlok (*.torrent)")
+        path, _f = QFileDialog.getOpenFileName(self, tr("Torrent fájl megnyitása"), save_dir(),
+                                               tr("Torrent fájlok (*.torrent)"))
         if path:
             self.add_torrent(path)
 

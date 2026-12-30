@@ -10,6 +10,7 @@ from PyQt6.QtCore import QProcess, QProcessEnvironment, QTimer, Qt
 from PyQt6.QtWidgets import QComboBox, QFileDialog, QHBoxLayout, QLabel, QMenu, QPushButton
 
 from .kezdolap_elemek import HCard
+from .nyelv import tr
 
 
 def latest_backup(provider, raw):
@@ -94,7 +95,7 @@ class BackupStatusCard(HCard):
             self.refresh()
 
     def _choose_repo(self):
-        path = QFileDialog.getExistingDirectory(self, "Mentési tároló", self._repo() or os.path.expanduser("~"))
+        path = QFileDialog.getExistingDirectory(self, tr("Mentési tároló"), self._repo() or os.path.expanduser("~"))
         if path:
             if path != self._repo():
                 self.settings.remove(self._key("password_file"))
@@ -103,7 +104,7 @@ class BackupStatusCard(HCard):
             self.refresh()
 
     def _choose_password_file(self):
-        path, _ = QFileDialog.getOpenFileName(self, "A tároló jelszófájlja", os.path.expanduser("~"))
+        path, _ = QFileDialog.getOpenFileName(self, tr("A tároló jelszófájlja"), os.path.expanduser("~"))
         if path:
             self.settings.setValue(self._key("password_file"), path)
             self._show_repo()
@@ -206,6 +207,6 @@ class BackupStatusCard(HCard):
             except (ValueError, TypeError, AttributeError):
                 self.result.setText("A mentőprogram válasza nem olvasható.")
             else:
-                self.result.setText(latest.strftime("Legutóbbi mentés: %Y.%m.%d. %H:%M")
+                self.result.setText(latest.strftime(tr("Legutóbbi mentés: %Y.%m.%d. %H:%M"))
                                     if latest else "A tárolóban még nincs mentés.")
         self._set_busy(False)

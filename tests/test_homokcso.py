@@ -240,7 +240,8 @@ def test_hosszu_masolas_vege_elhalvanyul(app, tube, monkeypatch):
 
 def test_a_homok_utja_a_beallitasokban(app, shared_ctrl):
     shared_ctrl.settings.remove(porszallas.STYLE_KEY)
-    assert porszallas.tubed(shared_ctrl)                                            # ez az alap
+    assert porszallas.dust_style(shared_ctrl) == "sandflow"                         # ez az alap
+    before = "sandflow"
     try:
         for style, kind in (("wind", porszallas.Szallo), ("tube", porszallas.CsoSzallo)):
             shared_ctrl.show_settings("glass")
@@ -249,9 +250,10 @@ def test_a_homok_utja_a_beallitasokban(app, shared_ctrl):
             box = form.dust_style
             offered = [box.itemData(i) for i in range(box.count())]
             assert offered == [key for key, _label in porszallas.STYLES] and len(set(offered)) == len(offered)       # mind választható
-            assert box.currentData() == ("tube" if style == "wind" else "wind")
+            assert box.currentData() == before
+            before = style
             form.move_dust.setChecked(False)
-            assert not box.isEnabled()
+            assert box.isEnabled() == (box.currentData() in porszallas.WHIRLS)      # ezek a törlésre is érvényesek
             form.move_dust.setChecked(True)
             box.setCurrentIndex(box.findData(style))
             form.move_try.click()                                                   # mentés előtt is az új út

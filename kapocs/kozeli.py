@@ -6,6 +6,7 @@ from .messenger import *  # noqa: F401,F403
 from .localsend import *  # noqa: F401,F403
 from .tavoli import *  # noqa: F401,F403
 from .kuldes_valaszto import pick
+from .nyelv import tr
 
 # ================================================================ Fájlküldés wifin (LocalSend)
 class LSBridge(QObject):
@@ -151,7 +152,7 @@ class LocalCard(QFrame):
         speed = done / el
         txt = f"{human_size(done)} / {human_size(total)}"
         if done and done < total and el > 1:
-            txt += f"  •  {human_size(speed)}/s  •  még kb. {human_time((total - done) / max(speed, 1))}"
+            txt += tr(f"  •  {human_size(speed)}/s  •  még kb. {human_time((total - done) / max(speed, 1))}")
         self.detail.setText(txt)
 
     def on_finished(self, ok, msg):

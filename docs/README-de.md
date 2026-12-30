@@ -1,4 +1,4 @@
-# Kapocs 3.5.0
+# Kapocs 3.5.2
 
 [Magyar](../README.md) · [English](README-en.md) · [Deutsch](README-de.md)
 
@@ -8,7 +8,19 @@ Kapocs ist eine Linux-Anwendung für KDE Plasma. Verwalte Dateien und Downloads,
 
 ## Sprache auswählen
 
-Wähle neben der Begrüßung HU, EN oder DE. Speichere deine Arbeit auf offenen Webseiten, bevor du den Neustart bestätigst. Kapocs merkt sich die Sprache. Die englische und deutsche Übersetzung ist vorläufig. Einige Meldungen und Bildschirmfotos sind noch auf Ungarisch.
+Wähle neben der Begrüßung HU, EN oder DE. Speichere deine Arbeit auf offenen Webseiten, bevor du den Neustart bestätigst. Kapocs merkt sich die Sprache. Auch Datumsangaben folgen der gewählten Sprache. Die Namen der Dateitypen kommen vom System. Die Bildschirmfotos sind auf Ungarisch.
+
+## Neu in 3.5.2
+
+**Live-Dolmetscher:** Er öffnet sich über die Seitenleiste, das Menü im Infobereich oder die Suche. Er übersetzt die Sprache eines gewählten Programms, etwa eines Videos in Firefox, ins Ungarische und gibt sie als schwebende Untertitel, als ungarische Stimme oder beides wieder. Er versteht Englisch, Deutsch, Französisch, Spanisch und Italienisch. Auch lokale Videos lassen sich öffnen; sie werden vorab verarbeitet, vorhandene Untertitel sind nutzbar.
+
+Alles läuft auf dem eigenen Rechner. Der Ton wird nie gespeichert, das Mikrofon ist standardmäßig deaktiviert. Die Modelle gehören nicht zu Kapocs: Lade sie in seinem Fenster unter **KI-Modelle…** herunter (die empfohlene Auswahl hat etwa 1,6 GB). Abschalten: **Einstellungen → Allgemein → Live-Dolmetscher**.
+
+## Neu in 3.5.1
+
+**Text vom Bildschirm:** Klicke mit der rechten Maustaste auf das Symbol im Infobereich, wähle **Text vom Bildschirm erkennen…** und markiere einen Bereich. Der Text landet in der Zwischenablage. Das funktioniert mit tesseract ohne Internet und liest Ungarisch, Englisch und Deutsch.
+
+**Markierten Text übersetzen:** Markiere Text auf einer Webkarte, klicke mit der rechten Maustaste und wähle **Markierten Text übersetzen**. Der Text geht nur beim Klicken an Google Übersetzer. Abschalten: **Einstellungen → Allgemein → Übersetzung**.
 
 ## Downloads fortsetzen
 

@@ -14,6 +14,7 @@ from .common import human_size, local_paths_from_mime
 from .elokep import MAX_IMAGE_BYTES, kind_of, make_thumb
 from .fajlikonok import document_icon
 from .fajljegyzet import TextFile, TextPad, read_text
+from .nyelv import tr
 from .sajat_fajlok import separate_files
 
 PLAIN = (".txt", ".md", ".log", ".ini", ".conf", ".csv", ".json")           # üresen is szövegként nyílnak
@@ -157,7 +158,6 @@ class GlassBin(QWidget):
         self.page._set_status("A Kuka elrejtve. Visszakapcsolás: Beállítások → Meghajtók.")
 
     def paintEvent(self, _event):
-        from .nyelv import tr
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         glass_plate(p, QRectF(self.rect()).adjusted(1, 1, -1, -1), 14, self.hot)

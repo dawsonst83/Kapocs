@@ -2,11 +2,12 @@
 import os
 
 import pytest
-from PyQt6.QtCore import QPoint, QRect
+from PyQt6.QtCore import QPoint, QRect, Qt
 from PyQt6.QtTest import QTest
 
 from kapocs.meghajtok import Drive
 from test_fajlpanelek import folders, page, shot, wait  # noqa: F401
+from test_meghajtovalaszto import places  # noqa: F401
 
 
 @pytest.fixture
@@ -141,3 +142,102 @@ def test_a_ful_felirata_kifer(rows, light):
         columns = {x for x in range(image.width()) for y in range(30, 100) if near(x, y)}
         assert columns and 2 <= min(columns) and max(columns) <= image.width() - 3
         assert abs((min(columns) + max(columns)) / 2 - image.width() / 2) <= 3
+
+
+# ---------------------------------------------------------------- a mappák fölött az összes meghajtó
+def labels(rows):
+    return [rows.topLevelItem(i).text(0) for i in range(rows.topLevelItemCount())]
+
+
+def press(rows, n):
+    rows.scrollToItem(rows.topLevelItem(n))
+    QTest.mouseClick(rows.viewport(), Qt.MouseButton.LeftButton, pos=rows.visualItemRect(rows.topLevelItem(n)).center())
+
+
+@pytest.fixture
+def opener(page, monkeypatch):  # noqa: F811
+    """Az ablak helyett: a kért meghajtó a próbaoldal aktív paneljében nyílik meg; ami nincs csatolva, az csak bekerül."""
+    asked = []
+
+    def open_any(drive, folder=""):
+        asked.append(drive.label)
+        if drive.usable:
+            page.pane().open_drive(drive, folder)
+    monkeypatch.setattr(page.ctrl.window, "open_any_drive", open_any)
+    return asked
+
+
+def test_a_mappak_folott_minden_meghajto(page, places, folders, opener, monkeypatch):  # noqa: F811
+    tree, rows = page.ftree, page.ftree.drives
+    slide(tree, True, monkeypatch)
+    QTest.qWait(60)
+    shot(page, "96_meghajtok_a_mappak_folott")
+    assert labels(rows) == ["Saját mappa", "Samsung", "Kingston", "PENDRIVE", "KINGSTON 64"]
+    assert rows.currentItem().text(0) == "Samsung" and [r.text(0) for r in rows.selectedItems()] == ["Samsung"]
+    assert spot(page, rows).bottom() < spot(page, tree.tree).top() and tree.tree.height() >= tree.body.height() // 3
+    assert rows.verticalScrollBar().maximum() == 0                              # ennyi meghajtónál mind kifér
+    press(rows, 2)                                                              # egy másik: az ő mappái jönnek
+    assert opener == ["Kingston"] and page.current() == folders.right
+    assert tree.dmodel.filePath(tree.tree.rootIndex()) == folders.right and rows.currentItem().text(0) == "Kingston"
+    assert wait(lambda: tree.dmodel.rowCount(tree.tree.rootIndex()) == 3)
+    tree._clicked(tree.dmodel.index(os.path.join(folders.right, "Képek")))
+    assert page.current() == os.path.join(folders.right, "Képek") and rows.currentItem().text(0) == "Kingston"
+    press(rows, 4)                                                              # még nincs csatolva: a kijelölés marad
+    assert opener[-1] == "KINGSTON 64" and page.current() == os.path.join(folders.right, "Képek")
+    assert rows.currentItem().text(0) == "Kingston"
+    press(rows, 2)                                                              # a megnyitotté a gyökerébe visz
+    assert page.current() == folders.right
+    slide(tree, False, monkeypatch)
+
+
+def test_a_meghajtosorok_kovetik_a_csatolast(page, places, opener, monkeypatch):  # noqa: F811
+    tree, rows = page.ftree, page.ftree.drives
+    slide(tree, True, monkeypatch)
+    old = rows.topLevelItem(0)
+    rows.refresh()
+    assert rows.topLevelItem(0) is old                                          # változás nélkül nem épül újra
+    gone = places.pop(3)
+    page.drives_changed(places)                                                 # nyitva kihúzták a pendrive-ot
+    assert gone.label not in labels(rows) and len(labels(rows)) == 4 and rows.currentItem().text(0) == "Samsung"
+    slide(tree, False, monkeypatch)
+    places.append(gone)
+    page.drives_changed(places)
+    assert len(labels(rows)) == 4                                               # csukva nem dolgozik, nyitáskor frissül
+    slide(tree, True, monkeypatch)
+    assert labels(rows)[-1] == "PENDRIVE"
+    for n in range(30):
+        places.append(Drive(f"/mnt/{n}", "/", f"Lemez {n}"))
+    rows.refresh()
+    QTest.qWait(60)
+    assert rows.height() <= tree.height() // 2 + 1 and tree.tree.height() > 100  # sok meghajtónál görgethető
+    assert rows.verticalScrollBar().maximum() > 0
+    page.drive = Drive("mappa:/x", "/x", "Megnyitott mappa")
+    rows.mark()
+    assert rows.currentItem() is None and not rows.selectedItems()
+    slide(tree, False, monkeypatch)
+
+
+def test_ket_panelnel_a_sajatjaban_nyilik(two, places, folders, opener, monkeypatch):  # noqa: F811
+    """Egymás mellett az alul nyíló sávban a mappák mellett van a lista; mindkét panel a sajátját nyitja."""
+    first, second = two.drawer, two.second.drawer
+    for drawer in (first, second):
+        monkeypatch.setattr(drawer, "underMouse", lambda: True)
+        drawer._slide(True)
+        assert wait(lambda d=drawer: d._h == d.full())
+    QTest.qWait(60)
+    shot(two, "97_meghajtok_a_fiokban")
+    assert labels(first.drives) == labels(second.drives) and len(labels(first.drives)) == 5
+    assert first.drives.currentItem().text(0) == "Samsung" and second.drives.currentItem() is None
+    assert spot(two, first.drives).right() < spot(two, first.tree).left()
+    assert first.drives.height() == first.tree.height()
+    assert two.pane() is two.second
+    press(first.drives, 2)
+    assert two.current() == folders.right and two.pane() is two and two.second.current() == folders.right
+    assert first.drives.currentItem().text(0) == "Kingston"
+    assert two.ftree.dmodel.filePath(first.tree.rootIndex()) == folders.right
+    press(second.drives, 1)
+    assert two.second.current() == folders.left and two.current() == folders.right and two.pane() is two.second
+    for drawer in (first, second):
+        monkeypatch.setattr(drawer, "underMouse", lambda: False)
+        drawer._slide(False)
+        assert wait(lambda d=drawer: d._h == d.NARROW)

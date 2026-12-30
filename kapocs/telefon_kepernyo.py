@@ -1,6 +1,7 @@
 """Telefon és tablet oldal: az Androidos telefon képernyője a gépen, külön ablakban (scrcpy), USB-n vagy wifin.
 A telefont az adb éri el; ehhez a telefonon a hibakeresést a felhasználó kapcsolja be, és ő hagyja jóvá a gépet."""
 from .kezdolap import *  # noqa: F401,F403
+from .nyelv import tr
 from .programok import read_os_release, system_family
 from PyQt6.QtWidgets import QComboBox
 
@@ -335,8 +336,8 @@ class ScreenCard(HCard):
         proc.deleteLater()
         if code and not self.stopping:
             lines = [ln.split("ERROR:", 1)[1].strip() for ln in self.output.splitlines() if "ERROR:" in ln]
-            self.message = "A telefon képernyője bezárult" + (f": {lines[-1][:200]}" if lines else
-                                                              ", mert megszakadt a kapcsolat.")
+            self.message = tr("A telefon képernyője bezárult") + (f": {lines[-1][:200]}" if lines else
+                                                              tr(", mert megszakadt a kapcsolat."))
         if record and os.path.exists(record) and os.path.getsize(record):
             self.ctrl.notify("Elkészült a felvétel", os.path.basename(record))
         self._sync()
@@ -354,7 +355,7 @@ class ScreenCard(HCard):
     # --- telepítés
     def install(self):
         if system_family(read_os_release()) != "arch" or not shutil.which("pkexec"):
-            QMessageBox.information(self.window(), APP_NAME, "Telepítsd terminálból:\n\nsudo pacman -S "
+            QMessageBox.information(self.window(), APP_NAME, tr("Telepítsd terminálból:\n\nsudo pacman -S ")
                                     + " ".join(PACKAGES))
             return
         self.message, self.output = "", ""
@@ -370,7 +371,7 @@ class ScreenCard(HCard):
             if code in (126, 127):
                 self.message = "A jelszókérést megszakítottad."
             elif code:
-                self.message = "A telepítés nem sikerült: " + (self.output.strip().splitlines() or ["ismeretlen hiba"])[-1][:200]
+                self.message = "A telepítés nem sikerült: " + (self.output.strip().splitlines() or [tr("ismeretlen hiba")])[-1][:200]
             self._sync()
         proc.finished.connect(done)
         proc.errorOccurred.connect(lambda e: done(1) if e == QProcess.ProcessError.FailedToStart else None)

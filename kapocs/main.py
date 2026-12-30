@@ -29,6 +29,7 @@ from .ertesitesek import NoticeCenter
 from .kuldes_valaszto import pick
 from .uveglap import load_ink
 from .ablak import *  # noqa: F401,F403
+from .nyelv import Own, tr, translate_menu
 
 def dark_palette():
     from PyQt6.QtGui import QPalette
@@ -65,6 +66,8 @@ class Controller:
         set_icon_style(self.settings.value(ICON_STYLE_KEY, "liquid"))     # az ikonok már ezzel a stílussal készülnek
         _art.set_folder_color(self.settings.value(_art.FOLDER_KEY, _art.COLORS[0][1]))
         load_page_look(self.settings)
+        from .porszallas import take_new_default
+        take_new_default(self.settings)
         self.notices = NoticeCenter(self.settings)
         add_new_services(self.settings)             # pl. a Gmail egyszer bekapcsol a frissítés után
         self.services = [Service(**d) for d in enabled_services(self.settings)]
@@ -151,6 +154,9 @@ class Controller:
             shot = menu.addMenu(self.phone_icon, "Képernyőkép a telefonra")
             shot.addAction("Teljes képernyő", lambda: self.screenshot_to_phone(False))
             shot.addAction("Terület kijelölése…", lambda: self.screenshot_to_phone(True))
+            menu.addAction("Szöveg felismerése a képernyőről…", self.read_screen)
+            self.tray_interpreter = menu.addAction("Élő tolmács…", self.open_interpreter)
+            self.tray_interpreter_stop = menu.addAction("Élő tolmács leállítása", lambda: self.interpreter.engine.stop())
             menu.addSeparator()
             self.tray_lock = QAction("Zárolás", menu)
             self.tray_lock.triggered.connect(lambda: (self.lock(), self.window.hide()))
@@ -170,6 +176,7 @@ class Controller:
             a = QAction("Kilépés", menu)
             a.triggered.connect(self.quit)
             menu.addAction(a)
+            translate_menu(menu)
             self.tray_menu = menu
             menu.aboutToShow.connect(self._update_tray_menu)
             self.tray.setContextMenu(menu)
@@ -253,6 +260,9 @@ class Controller:
         self.tray_clip.menuAction().setVisible(self.ls_core is not None)
         self.tray_lock.setVisible(self.lock_enabled() and not self.locked)
         self.tray_send.setVisible(self.opt("show_remote", True) or self.opt("show_nearby", True))
+        self.tray_interpreter.setVisible(self.opt("interpreter", True) and not self.locked)
+        self.tray_interpreter_stop.setVisible(self.interpreting)
+        translate_menu(self.tray_menu)
 
     def allow_notifications(self, svc: Service):
         """A bekapcsolt csevegő saját oldala indulástól küldhet értesítést. Az engedélyt a profil nem
@@ -320,12 +330,16 @@ class Controller:
             if self.opt("tray_progress", True):
                 from .kenyelem import progress_icon
                 icon = progress_icon(icon, self.downloads)
+            if self.interpreting:
+                from .tolmacs.jelzes import listening_icon
+                icon = listening_icon(icon)
             self.tray.setIcon(icon)
-            parts = [f"{s.name}: {s.count}" for s in self.services if s.count]
+            parts = [tr("az Élő tolmács figyel")] if self.interpreting else []
+            parts += [f"{s.name}: {s.count}" for s in self.services if s.count]
             if chat_unread:
                 parts.append(f"Élő beszélgetés: {chat_unread}")
             elif chat is not None and chat.ready:
-                parts.append(f"Élő beszélgetés ({chat.display_peer_name()}): "
+                parts.append(tr(f"Élő beszélgetés ({chat.display_peer_name()}): ")
                              + ("online" if chat.peer_online else "offline"))
             self.tray.setToolTip(APP_NAME + (" – " + ", ".join(parts) if parts else ""))
 
@@ -338,7 +352,7 @@ class Controller:
             title = f"{svc.name} – {notification.title()}"
             body = notification.message()
         else:
-            title, body = svc.name, "Új üzeneted érkezett"
+            title, body = svc.name, tr("Új üzeneted érkezett")
         self._notify(title, body, svc.icon, 6000, notification=(svc, notification))
         notification.show()
 
@@ -346,6 +360,8 @@ class Controller:
         """Minden értesítés ezen megy át: bekerül a harang listájába, és felugrik, ha nincs Ne zavarjanak."""
         if getattr(getattr(self, "extras", None), "shield", None):
             return
+        if notification is None:                          # az üzenetküldő oldalak szövege marad, ahogy jött
+            title, body = tr(title), tr(body)
         if notification is not None:
             def action():
                 self._open_notice(notification, None)
@@ -567,7 +583,7 @@ class Controller:
         names = [i["name"] for i in req.items]
         shown = "\n".join("•  " + n for n in names[:8])
         if len(names) > 8:
-            shown += f"\n…és még {len(names) - 8} fájl"
+            shown += tr(f"\n…és még {len(names) - 8} fájl")
         self.notify("Fájl érkezik", f"{req.sender.alias} fájlt szeretne küldeni")
         self.show_window(self.window.nearby_index)
         box = QMessageBox(self.window)
@@ -576,11 +592,11 @@ class Controller:
         # a nevet és a fájlneveket a küldő adja meg: formázásként ne érvényesüljenek
         box.setText(f"<b>{html.escape(req.sender.alias)}</b> ({html.escape(req.sender.describe())}) "
                     f"fájlt szeretne küldeni neked:")
-        box.setInformativeText(plain_html(f"{shown}\n\nÖsszesen: {len(names)} fájl, {human_size(req.total)}\n"
-                                          f"Ide kerülnek: {short_path(save_dir())}"
-                                          + ("\n\nEz az eszköz a megbízhatóid között van, de most más hálózati címről "
+        box.setInformativeText(plain_html(tr(f"{shown}\n\nÖsszesen: {len(names)} fájl, {human_size(req.total)}\n"
+                                          f"Ide kerülnek: {short_path(save_dir())}")
+                                          + (tr("\n\nEz az eszköz a megbízhatóid között van, de most más hálózati címről "
                                              "jelentkezik. Ez routercsere vagy új wifi után megszokott; idegen "
-                                             "hálózaton légy óvatos." if req.moved else "")))
+                                             "hálózaton légy óvatos.") if req.moved else "")))
         trust = None
         if req.verified and str(req.sender.fingerprint).upper() not in self.trusted_devices():
             trust = QCheckBox("Ettől az eszköztől mindig fogadd el, kérdés nélkül")
@@ -646,13 +662,13 @@ class Controller:
         if trusted and not self.locked and self.opt("clip_auto", True):
             QApplication.clipboard().setText(text)        # megbízható eszközről: egyenesen a vágólapra
             preview = "" if self.locked else f": {text[:80]}"
-            self._notify("Vágólapra került", f"{sender.alias}{preview}", self.app_icon, 5000)
+            self._notify("Vágólapra került", Own(f"{sender.alias}{preview}"), self.app_icon, 5000)
             return
         if self.locked:                                   # zárolva: a szöveg nem látszik, feloldás után igen
             self.pending_texts.append((sender, text))
             self._notify("Üzenet érkezett", f"{sender.alias} – oldd fel a Kapocsot", self.app_icon, 6000)
             return
-        self.notify("Üzenet érkezett", f"{sender.alias}: {text[:80]}")
+        self.notify("Üzenet érkezett", Own(f"{sender.alias}: {text[:80]}"))
         self.show_window(self.window.nearby_index)
         box = QMessageBox(self.window)
         box.setWindowTitle(f"Üzenet – {APP_NAME}")
@@ -687,6 +703,10 @@ class Controller:
             QTimer.singleShot(0, lambda: self.extras.in_dialog or self.extras.run("search"))
         elif cmd in ("screenshot", "screenshot-region"):
             self.screenshot_to_phone(cmd == "screenshot-region")
+        elif cmd == "read-screen":
+            self.read_screen()
+        elif cmd == "interpreter":
+            self.open_interpreter(paths[0] if paths else "")
         elif cmd == "torrent" and paths:
             self.show_window(self.window.downloads_index)
             for src in paths:
@@ -731,6 +751,61 @@ class Controller:
             self._notify("Képernyőkép elmentve", f"{short_path(path)} – nincs csatlakozott telefon "
                          "(KDE Connect vagy Fájlküldés wifin).", self.phone_icon, 8000)
 
+    # --- szöveg a képernyőről (tálcamenü, kereső, vagy gyorsbillentyű: kapocs --kepernyoszoveg)
+    def read_screen(self):
+        from . import szovegfelismeres as reader
+        if self.locked or getattr(self, "_shot_busy", False):
+            return
+        # a felület nyelvi csomagját egyszer ajánlja fel; nélküle a meglévő nyelvekkel is működik
+        if not reader.ready() and not (reader.languages() and self.settings.value(reader.ASKED_KEY, False, type=bool)):
+            from .osszetevok import ensure
+            self.settings.setValue(reader.ASKED_KEY, True)
+            ensure(self._dialog_parent(), reader.PACKAGES, reader.ready)
+        codes = reader.languages()
+        if not codes:
+            return
+        self._shot_busy = True
+        job = reader.ReadJob(self.app)
+        job.done.connect(lambda text, problem, job=job: self._screen_read(text, problem, job))
+        QTimer.singleShot(400, lambda: job.start(codes))     # a menü/ablak előbb tűnjön el
+
+    def _screen_read(self, text, problem, job):
+        self._shot_busy = False
+        job.deleteLater()
+        if not text:
+            self._notify("Szövegfelismerés", problem or "Nem találtam szöveget a kijelölt területen.", self.app_icon, 6000)
+            return
+        if self.locked:                                      # közben zárolt: a szöveg ne látszódjon
+            return
+        from . import fordito
+        QApplication.clipboard().setText(text)
+        fordito.show(self._dialog_parent(), self.settings, text, "Felismert szöveg", tr("A vágólapra került."))
+
+    # --- Élő tolmács (oldalsáv, tálcamenü, kereső, vagy: kapocs --tolmacs [videó])
+    interpreter = None                                       # az első használatkor jön létre, addig semmi nem fut belőle
+
+    @property
+    def interpreting(self) -> bool:
+        return self.interpreter is not None and self.interpreter.engine.running
+
+    def open_interpreter(self, film=""):
+        if self.locked or not self.opt("interpreter", True):
+            return
+        if self.interpreter is None:
+            from .tolmacs.ablak import Tolmacs
+            self.interpreter = Tolmacs(self)
+        self.interpreter.show()
+        if film:
+            self.interpreter.open_film(film)
+
+    def interpreter_changed(self):
+        """Elindult vagy leállt: a tálcán és a bal sávban is látsszon, hogy figyel."""
+        if self.interpreting != getattr(self, "_interpreting_shown", False):
+            self._interpreting_shown = self.interpreting
+            self.window.interpreter_btn.live = self.interpreting
+            self.window.interpreter_btn.update()
+            self.refresh_counts()
+
     def _send_nearby_pick(self, paths, tries):
         """Eszköz választása a Dolphinból küldött fájlokhoz (frissen indulva pár mp-et vár)."""
         if self.ls_core is None:
@@ -746,7 +821,7 @@ class Controller:
                                     "a telefonon, majd próbáld újra.")
             return
         names = [f"{d.alias}  ({d.model or d.type})" for d in devs]
-        what = os.path.basename(paths[0]) + (f" és még {len(paths) - 1}" if len(paths) > 1 else "")
+        what = os.path.basename(paths[0]) + (tr(f" és még {len(paths) - 1}") if len(paths) > 1 else "")
         choice, ok = QInputDialog.getItem(self.window, f"Küldés – {APP_NAME}",
                                           f"Hova küldjem?\n{what}", names, 0, False)
         if ok:
@@ -785,7 +860,7 @@ class Controller:
                 tops.append(t)
         summary = tops[0] if len(tops) == 1 else f"{tops[0]} és még {len(tops) - 1}"
         if len(names) > 1:
-            summary += f" ({len(names)} fájl)"
+            summary += tr(f" ({len(names)} fájl)")
         card = LocalCard(self, "receive", s.sender.alias, f"{summary}  –  {human_size(s.total)}",
                          s.total)
         card.session = s
@@ -944,7 +1019,7 @@ class Controller:
         return bool(self.downloads.active() or self._other_work_active())
 
     def _other_work_active(self) -> bool:
-        return bool(self._busy_cards() or self._file_ops_busy() or self._unsaved_text()
+        return bool(self._busy_cards() or self._file_ops_busy() or self._unsaved_text() or self.interpreting
                     or getattr(self.window, "vpn_process", None))
 
     def _unsaved_text(self) -> str:
@@ -1063,6 +1138,10 @@ class Controller:
         dialog = getattr(self, "manual_scan", None)
         if dialog is not None and not sip.isdeleted(dialog):
             dialog.hide()
+        from . import fordito
+        fordito.close_all()                    # a felismert és fordított szöveg se
+        if self.interpreter is not None:
+            self.interpreter.lock()
         security.event("Kapocs zárolva")
         self.window.set_locked(True)
 
@@ -1333,6 +1412,8 @@ class Controller:
         self.shared_list.shutdown()
         self.notes.shutdown()
         self.media.shutdown()
+        if self.interpreter is not None:
+            self.interpreter.shutdown()        # az eredeti hang visszaáll
         self.comfort.timer.stop()
         self.comfort.clear()
         QApplication.clipboard().dataChanged.disconnect(self.comfort.capture)
@@ -1355,6 +1436,8 @@ class Controller:
             self.ls_core.stop()
             self.ls_core = None
         updates = [self.window.home_page.updates_window] if self.window.home_page.updates_window else []
+        from . import fordito
+        fordito.close_all()
         for obj in updates + list(self.popups) + [self.window] + list(self.pending) + list(self.pages):
             if not sip.isdeleted(obj):
                 sip.delete(obj)
@@ -1383,6 +1466,7 @@ def parse_command(data: bytes):
 def command_from_argv(argv):
     """--send-nearby / --send-remote fájlokkal (a Dolphin jobb klikkes menüjéből);
     --kepernyokep / --kepernyokep-terulet: képernyőkép a telefonra (gyorsbillentyűhöz);
+    --kepernyoszoveg: szöveg felismerése a képernyő kijelölt részéről; --tolmacs: az Élő tolmács, videófájllal együtt azt játssza le;
     --polc: a Kapocs polc nyitása vagy zárása, fájlokkal együtt azok a polcra kerülnek; --kereses: a kereső;
     --jegyzet: új lebegő jegyzet, fájlokkal együtt azokhoz kapcsolva."""
     if "--jegyzet" in argv:
@@ -1397,6 +1481,11 @@ def command_from_argv(argv):
         return "screenshot-region", []
     if "--kepernyokep" in argv:
         return "screenshot", []
+    if "--kepernyoszoveg" in argv:
+        return "read-screen", []
+    if "--tolmacs" in argv:
+        paths = [os.path.abspath(a) for a in argv[argv.index("--tolmacs") + 1:] if not a.startswith("--")]
+        return "interpreter", [p for p in paths[:1] if os.path.isfile(p)]
     torrents = [a if is_magnet(a) else os.path.abspath(a) for a in argv
                 if is_magnet(a) or (a.lower().endswith(".torrent") and os.path.isfile(a))]
     if torrents:                                   # magnet link a böngészőből, .torrent a fájlkezelőből

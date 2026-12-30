@@ -14,6 +14,7 @@ from PyQt6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QGro
 from . import biztonsag as security
 from . import extra_adatok as data
 from .common import built_page, save_dir
+from .nyelv import tr
 
 GROUPS = (
     ("Megjelenés", (
@@ -430,16 +431,16 @@ class Extras(QObject):
             if c.locked:
                 dialog.reject()
                 return
-            rows = ["Telefonos webelérés  ·  " + ("aktív" if c.web.httpd else "kikapcsolva"),
-                    "Helyi fájlküldés  ·  " + ("aktív" if c.ls_core else "kikapcsolva"),
+            rows = ["Telefonos webelérés  ·  " + (tr("aktív") if c.web.httpd else "kikapcsolva"),
+                    "Helyi fájlküldés  ·  " + (tr("aktív") if c.ls_core else "kikapcsolva"),
                     f"Folyamatban lévő átvitelek  ·  {len(c._busy_cards())}",
                     f"Aktív letöltések  ·  {len(c.downloads.active())}", "", "Párosított webes eszközök"]
             rows += [str(dev.get("name", "Telefon")) for dev in c.web.sessions().values() if isinstance(dev, dict)] or ["–"]
-            rows += ["", "Közeli eszközök"]
+            rows += ["", tr("Közeli eszközök")]
             if c.ls_core:
                 with c.ls_core.lock:
                     rows += [dev.alias for dev in c.ls_core.devices.values()]
-            rows += ["", "Megbízható eszközök", *c.trusted_devices().values(), "", "Legutóbbi biztonsági események"]
+            rows += ["", tr("Megbízható eszközök"), *c.trusted_devices().values(), "", tr("Legutóbbi biztonsági események")]
             if security.LOG.is_file():
                 rows += security.LOG.read_text(encoding="utf-8", errors="replace").splitlines()[-50:][::-1]
             text.setPlainText("\n".join(rows))
@@ -459,7 +460,8 @@ class Extras(QObject):
         if not choices:
             QMessageBox.information(self.w, title, "Még nincs mentett állapot.")
             return
-        action, ok = QInputDialog.getItem(self.w, title, "Művelet", choices, 0, False)
+        action, ok = QInputDialog.getItem(self.w, title, "Művelet", [tr(c) for c in choices], 0, False)
+        action = next((c for c in choices if tr(c) == action), action)
         if not ok or self.ctrl.locked:
             return
         if action.startswith("Mentett"):
@@ -521,12 +523,12 @@ class Extras(QObject):
     def vault(self):
         title = NAMES["vault"]
         action, ok = QInputDialog.getItem(self.w, title, "A széfben az eredeti fájlnév is titkosított.",
-                                          ["Titkosított másolat készítése", "Másolat kimentése"], 0, False)
+                                          [tr("Titkosított másolat készítése"), tr("Másolat kimentése")], 0, False)
         if not ok or self.ctrl.locked:
             return
-        adding = action.startswith("Titkosított")
+        adding = action in ("Titkosított másolat készítése", tr("Titkosított másolat készítése"))
         if adding:
-            path, _ = QFileDialog.getOpenFileName(self.w, "Dokumentum hozzáadása")
+            path, _ = QFileDialog.getOpenFileName(self.w, tr("Dokumentum hozzáadása"))
             if not path or self.ctrl.locked:
                 return
             source = Path(path)
@@ -554,7 +556,7 @@ class Extras(QObject):
             QMessageBox.information(self.w, title, "Ellenőrzött másolat készült. Az eredeti megmaradt.\n" + dest.name)
         else:
             name, contents = data.unseal(source, password)
-            path, _ = QFileDialog.getSaveFileName(self.w, "Titkosítatlan másolat új fájlba", str(Path(save_dir()) / name))
+            path, _ = QFileDialog.getSaveFileName(self.w, tr("Titkosítatlan másolat új fájlba"), str(Path(save_dir()) / name))
             if path and not self.ctrl.locked:
                 data.write_new(path, contents)
 

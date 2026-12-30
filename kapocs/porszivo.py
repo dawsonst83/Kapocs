@@ -26,6 +26,7 @@ import urllib.parse
 import urllib.request
 
 from .common import DATA_DIR
+from .nyelv import tr
 
 STORE = os.path.join(DATA_DIR, "porszivo.json")
 SPEC_DIR = os.path.join(DATA_DIR, "miot-spec")
@@ -274,7 +275,7 @@ class XiaomiCloud:
             raise XiaomiError("Hibás felhasználónév vagy jelszó.")
         if code == 87001:
             raise XiaomiError("Hibás ellenőrző kód. Próbáld újra.")
-        raise XiaomiError("A bejelentkezés nem sikerült" + (f" (kód: {code})" if code else "") + ".")
+        raise XiaomiError(tr("A bejelentkezés nem sikerült") + (tr(f" (kód: {code})") if code else "") + ".")
 
     def _finish_location(self, location: str):
         """A belépés utolsó lépése: a location / STS cím → serviceToken süti."""

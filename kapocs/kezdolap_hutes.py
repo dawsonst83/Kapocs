@@ -1,5 +1,6 @@
 """Kezdőlap – CoolerControl kártya: ventilátorok, pumpák és hűtési módok (Mode) váltása."""
 from .kezdolap_elemek import *  # noqa: F401,F403
+from .nyelv import tr
 
 import base64
 import http.cookiejar
@@ -300,9 +301,9 @@ class _FanRow(QWidget):
 
         tip = f"{ch['label']} ({ch['device']})"
         if rpm is not None:
-            tip += f"\nFordulatszám: {rpm} RPM"
+            tip += tr(f"\nFordulatszám: {rpm} RPM")
         if duty is not None:
-            tip += f"\nTeljesítmény: {duty:.0f}%"
+            tip += tr(f"\nTeljesítmény: {duty:.0f}%")
         self.setToolTip(tip)
 
         if duty is not None:

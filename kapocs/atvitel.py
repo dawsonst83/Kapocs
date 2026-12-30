@@ -7,6 +7,7 @@ ha sok a pont, kettesével összevonja őket.
 
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
+from .nyelv import tr
 from .uveglap import Csuszka, faded, icon_ink, ink_bus, paint_backdrop, paint_frame, text_ink
 
 from PyQt6.QtCore import QObject, QPointF, QRectF  # noqa: E402
@@ -484,7 +485,7 @@ class TransferPanel(QDialog):
             self.eta.setText(f"{pct}%")
             self.left.setText("…")
             self.left_note.setText("van hátra")
-        self.strip_text.setText(f"{verb} · {self.eta.text()}" + (f" · még {self.queued} vár" if self.queued else ""))
+        self.strip_text.setText(f"{verb} · {self.eta.text()}" + (tr(f" · még {self.queued} vár") if self.queued else ""))
         self.percent.setText(f"{pct}%")
         self.speed.setText(rate_text(0 if self.paused else st.get("speed", 0)))
         self.avg.setText(f"sebesség  ·  átlag {rate_text(st.get('avg', 0))}")
@@ -612,7 +613,7 @@ class TransferTab(QToolButton):
         if move != self._move:
             self._move = move
             self.setIcon(lucide_icon("folder-open" if move else "copy", MOVE_COLOR if move else COPY_COLOR, 40))
-        verb = p.stats.get("verb", "Másolás")
+        verb = tr(p.stats.get("verb", "Másolás"))
         total, done = int(p.stats.get("total") or 0), int(p.stats.get("done") or 0)
         percent = f"{int(done * 100 / total) if total else 0}%"
         full = f"{verb} {percent}" if p.active else verb
@@ -622,7 +623,7 @@ class TransferTab(QToolButton):
         if text != self.text():
             self.setText(text)
         self.setAccessibleName(full)
-        self.setToolTip(p.eta.text() + (f"\nUtána még {p.queued} művelet vár" if p.queued else ""))
+        self.setToolTip(p.eta.text() + (tr(f"\nUtána még {p.queued} művelet vár") if p.queued else ""))
 
 
 def _esc(s: str) -> str:

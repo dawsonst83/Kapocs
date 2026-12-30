@@ -287,7 +287,7 @@ class EditOverlay(QWidget):
         f = self.font()
         f.setBold(True)
         p.setFont(f)
-        text = f"⠿  {self.title}"
+        text = f"⠿  {tr(self.title)}"
         tw = p.fontMetrics().horizontalAdvance(text) + 18
         th = p.fontMetrics().height() + 8
         pill = _QRectF(10, self.height() - th - 10, tw, th)

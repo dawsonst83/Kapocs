@@ -1,6 +1,8 @@
 """A telefonról indítható lejátszás és a párosított böngészők korlátozása."""
 from PyQt6.QtWidgets import QCheckBox, QDialog, QDialogButtonBox, QLabel, QVBoxLayout
 
+from .nyelv import tr
+
 
 def rights(session, allowed):
     if session is None:
@@ -17,7 +19,7 @@ def edit(parent, web, key):
     if not session:
         return
     dialog = QDialog(parent)
-    dialog.setWindowTitle("Böngésző jogosultságai – " + str(session.get("name", "Telefon")))
+    dialog.setWindowTitle(tr("Böngésző jogosultságai – ") + str(session.get("name", "Telefon")))
     layout = QVBoxLayout(dialog)
     layout.addWidget(QLabel("A Tailscale külön korlátozásai is érvényesek."))
     titles = dict(home="Kezdőlap", files="Fájlok megnyitása és letöltése", upload="Feltöltés",

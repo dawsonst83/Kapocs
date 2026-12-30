@@ -7,6 +7,8 @@ from PyQt6.QtWidgets import (QApplication, QFileDialog, QComboBox, QDialog, QDia
                              QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QToolButton,
                              QTreeWidget, QTreeWidgetItem, QVBoxLayout)
 
+from .nyelv import tr
+
 BOOKMARKS_KEY = "home/web_bookmarks"
 FOLDERS = "home/web_bookmark_folders"
 ROLE = Qt.ItemDataRole.UserRole
@@ -71,7 +73,7 @@ class Bookmarks:
 
     def import_firefox(self):
         from .firefox_import import read_html
-        path, _ = QFileDialog.getOpenFileName(self.card, "Firefox-könyvjelzők importálása",
+        path, _ = QFileDialog.getOpenFileName(self.card, tr("Firefox-könyvjelzők importálása"),
                                               "", "Firefox HTML (*.html *.htm *.HTML)")
         if not path:
             return

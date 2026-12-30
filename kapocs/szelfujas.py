@@ -19,6 +19,7 @@ from PyQt6.QtWidgets import QTreeView, QWidget
 
 from . import felulet, intro
 from .common import human_size
+from .nyelv import tr
 from .uveglap import blank, seen_through, text_ink, tinted
 
 LONG, SHORT = 7.0, 4.6                         # egy ikon, illetve több ikon elfújása (mp)
@@ -292,7 +293,7 @@ def paint_note(p, kep, rect, f):
     p.drawRoundedRect(QRectF(0, 0, wide, 68), 12, 12)
     p.restore()
     ink = QColor(text_ink())
-    for text, size, down in ((kep.text, 26, 0), ("felszabadult", 13, 30)):
+    for text, size, down in ((kep.text, 26, 0), (tr("felszabadult"), 13, 30)):
         font.setPixelSize(size)
         p.setFont(font)
         r = QRectF(middle.center().x() - wide / 2, middle.y() + down, wide, 34)
@@ -446,7 +447,7 @@ def freed_text(size, trash=False) -> str:
     """Az állapotsorba: mennyi hely szabadult fel."""
     if not size:
         return ""
-    return f" · {human_size(size)}" + (", a hely a Kuka ürítésekor szabadul fel" if trash else " felszabadult")
+    return f" · {human_size(size)}" + (tr(", a hely a Kuka ürítésekor szabadul fel") if trash else tr(" felszabadult"))
 
 
 def play_break(ctrl, window, kepek, sound=True, area=None, look=None):

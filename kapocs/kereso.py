@@ -531,6 +531,11 @@ class SearchDialog(QDialog):
             add("Képernyőkép", "monitor", lambda: later("spectacle", "-f"), "képlopás screenshot spectacle", "Az egész képernyő")
             add("Képernyőkép egy területről", "monitor", lambda: later("spectacle", "-r"), "képlopás screenshot spectacle kijelölés")
             add("Képernyőkép küldése a telefonra", "smartphone", lambda: ctrl.handle_command("screenshot", []), "screenshot")
+            add("Szöveg felismerése a képernyőről", "scan", lambda: ctrl.handle_command("read-screen", []),
+                "ocr kimásolás szövegfelismerés kép fordítás")
+        if ctrl.opt("interpreter", True):
+            add("Élő tolmács", "headphones", lambda: ctrl.handle_command("interpreter", []),
+                "fordítás felirat szinkron videó youtube film angol német hang tolmácsolás subtitle", "Idegen nyelvű videók magyar hanggal és felirattal")
         calc = next(filter(shutil.which, ("kcalc", "gnome-calculator", "qalculate-qt")), "")
         if calc:
             add("Számológép", "plus", lambda: later(calc), "kalkulátor calculator számolás",

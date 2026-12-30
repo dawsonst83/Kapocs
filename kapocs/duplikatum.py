@@ -5,6 +5,7 @@ minden példány ki van jelölve, arra külön figyelmeztet."""
 import html
 from .kezdolap import *  # noqa: F401,F403
 from .fajlkezelo import *  # noqa: F401,F403
+from .nyelv import tr
 from . import szelfujas, vagott_videok
 import hashlib as _hashlib
 from PyQt6.QtWidgets import QTreeWidget, QTreeWidgetItem, QHeaderView, QComboBox, QGridLayout, QAbstractItemView, QListView, QTreeView
@@ -459,9 +460,9 @@ class DupCard(HCard):
     # --- hely kiválasztása
     def _fill_drives(self):
         self.drive.clear()
-        self.drive.addItem("Meghajtó…", "")
+        self.drive.addItem(tr("Meghajtó…"), "")
         for d in usable_drives():
-            self.drive.addItem(f"{d.label}  ({d.path})", d.path)
+            self.drive.addItem(f"{tr(d.label)}  ({d.path})", d.path)
 
     def _pick_drive(self, i):
         p = self.drive.itemData(i)
@@ -615,8 +616,8 @@ class DupCard(HCard):
             return
         extra = f" {self.unread} videót nem sikerült elolvasni." if self.unread else ""
         if self.known:                                   # ettől ilyen gyors: a változatlan videókat nem olvassa újra
-            extra += (f"\n{self.looked} videóból {self.known} már ismert volt egy korábbi keresésből, ezeket nem kellett "
-                      "újra beolvasni.")
+            extra += (tr(f"\n{self.looked} videóból {self.known} már ismert volt egy korábbi keresésből, ezeket nem kellett "
+                      "újra beolvasni."))
         if self.videos and not vagott_videok.available():
             extra = " A másképp vágott videók kereséséhez az ffmpeg csomag kell: sudo pacman -S ffmpeg"
         if not groups:
@@ -634,7 +635,7 @@ class DupCard(HCard):
             except OSError:
                 continue
             waste += 0 if cuts else size * (len(g) - 1)
-            top = QTreeWidgetItem([f"{len(g)} példány{', másképp vágva' if cuts else ''} · {os.path.basename(g[0])}",
+            top = QTreeWidgetItem([tr(f"{len(g)} példány{', másképp vágva' if cuts else ''} · {os.path.basename(g[0])}"),
                                    human_size(size), ""])
             f = top.font(0)
             f.setBold(True)
@@ -692,7 +693,7 @@ class DupCard(HCard):
     def _keep_chosen(self, index):
         folder = self.keep.itemData(index)
         if folder is None:
-            folder = QFileDialog.getExistingDirectory(self.window(), "Melyik mappában maradjon meg a példány?",
+            folder = QFileDialog.getExistingDirectory(self.window(), tr("Melyik mappában maradjon meg a példány?"),
                                                       self.keep_folder or os.path.expanduser("~"))
             if not folder:
                 self.keep.setCurrentIndex(max(0, self.keep.findData(self.keep_folder)))
@@ -910,7 +911,7 @@ class DupCard(HCard):
             q = f"{len(paths)} fájlt ({human_size(size)}) a Kukába teszek. Onnan visszahozható.\nMehet?"
         if bad:                                          # lehet, hogy egyik sem kell: engedi, de külön figyelmeztet
             q = ("⚠ Ezekből EGY PÉLDÁNY SEM marad meg, mert mind ki van jelölve:\n"
-                 + "\n".join("• " + b for b in bad[:6]) + (f"\n… és még {len(bad) - 6}" if len(bad) > 6 else "")
+                 + "\n".join("• " + b for b in bad[:6]) + (tr(f"\n… és még {len(bad) - 6}") if len(bad) > 6 else "")
                  + "\n\n" + q)
         if not confirm(self.window(), q):
             return
@@ -933,7 +934,7 @@ class DupCard(HCard):
         where = "véglegesen törölve" if permanent else "a Kukában"
         self.status.setText(f"✅ {ok} fájl {where} ({human_size(freed)})."
                             + ("" if permanent or not ok else " A hely a Kuka ürítésekor szabadul fel.")
-                            + (f"\n⚠ {len(errs)} nem sikerült: " + "; ".join(errs[:3]) if errs else ""))
+                            + (tr(f"\n⚠ {len(errs)} nem sikerült: ") + "; ".join(errs[:3]) if errs else ""))
         self._update_sel()
         if self.breaking is None:
             self._hide_if_empty()

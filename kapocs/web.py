@@ -5,7 +5,8 @@ Biztonság: csak helyi hálózatról (privát IP) vagy a gép saját Tailscale-h
 párosítás egyszer használatos, 10 percig élő PIN-kóddal (a QR-kód a gép képernyőjén tartalmazza), utána hosszú életű,
 csak a lenyomatával tárolt munkamenet-süti; minden módosító kérés CSRF-tokennel."""
 from .naptar import *  # noqa: F401,F403
-from . import rejtett
+from . import nyelv, rejtett
+from .nyelv import tr
 from .telefon_listak import MOST_BYTES, lists_html, read_ops
 
 import html as _html
@@ -337,7 +338,8 @@ class WebCompanion:
     def add_download(self, text: str, fmt: str = "mp4"):
         """A telefonról küldött link letöltése: (név, hiba)."""
         out = self.bridge.call(lambda: start_download(self.ctrl.downloads, text, fmt), timeout=20)
-        return out or ("", "A Kapocs most nem válaszolt. Nézd meg a listában, hogy elindult-e.")
+        name, error = out or ("", "A Kapocs most nem válaszolt. Nézd meg a listában, hogy elindult-e.")
+        return name, tr(error)
 
     def downloads(self):
         return self.bridge.call(lambda: download_rows(self.ctrl.downloads)) or []
@@ -350,10 +352,10 @@ class WebCompanion:
             chosen = json.loads(str(st.value("files/drives", "[]") or "[]"))
         except ValueError:
             chosen = []
-        out = [("Saját mappa", os.path.expanduser("~"))]
+        out = [(tr("Saját mappa"), os.path.expanduser("~"))]
         sd = save_dir()
         if os.path.isdir(sd) and sd != os.path.expanduser("~"):
-            out.append((f"Kapott fájlok ({short_path(sd)})", sd))
+            out.append((tr(f"Kapott fájlok ({short_path(sd)})"), sd))
         for d in usable_drives():
             if d.key in chosen and d.key != HOME_KEY:
                 out.append((d.label, d.path))
@@ -436,7 +438,7 @@ def download_rows(mgr, limit: int = 30) -> list:
             parts.append(f"{human_size(d.speed)}/s")
         elif complete and d.total:
             parts.append(human_size(d.total))
-        rows.append(dict(name=d.name or d.url, text=" · ".join(parts), pct=pct, error=d.state == "error"))
+        rows.append(dict(name=d.name or d.url, text=" · ".join(tr(p) for p in parts), pct=pct, error=d.state == "error"))
     return rows
 
 
@@ -480,14 +482,14 @@ TABS = (("/", "Kezdőlap", "house", "home"), ("/listak", "Listák", "list-checks
 
 def page(title, body, active="", authed=True, csrf="", rights=ALL_RIGHTS):
     tabs = [(href, name, icon) for href, name, icon, right in TABS if right in rights]
-    nav = "".join(f'<a class="{"on" if active == href else ""}" href="{href}">{_svg(ic, size=16)} {t}</a>'
+    nav = "".join(f'<a class="{"on" if active == href else ""}" href="{href}">{_svg(ic, size=16)} {tr(t)}</a>'
                   for href, t, ic in tabs) if authed else ""
     logout = (f'<form method=post action=/kilepes style="margin:0">'
               f'<input type=hidden name=csrf value="{_esc(csrf)}">'
-              f'<button class=link type=submit>Kilépés</button></form>') if authed else ""
-    return (f'<!doctype html><html lang="hu"><head><meta charset="utf-8">'
+              f'<button class=link type=submit>{tr("Kilépés")}</button></form>') if authed else ""
+    return (f'<!doctype html><html lang="{nyelv.language}"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width,initial-scale=1">'
-            f'<meta name="csrf" content="{_esc(csrf)}"><title>{_esc(title)} – Kapocs</title>'
+            f'<meta name="csrf" content="{_esc(csrf)}"><title>{_esc(tr(title))} – Kapocs</title>'
             f'<style>{CSS}</style></head><body><header>{_svg("message-circle", "#1f7fd1", 26)}'
             f'<h1>Kapocs</h1>{logout}</header>'
             f'<nav>{nav}</nav><main>{body}</main></body></html>')
@@ -512,11 +514,11 @@ t();setInterval(t,3000);
 
 
 def dashboard_html():
-    return '<div class=card><div class=big id=hello>…</div><div class=mut id=date></div></div><div id=cards></div>' + JS_CARDS
+    return '<div class=card><div class=big id=hello>…</div><div class=mut id=date></div></div><div id=cards></div>' + nyelv.web(JS_CARDS)
 
 
 def downloads_html():
-    return ('<div class=card><b>Új letöltés a gépre</b><p class=mut>Illeszd be a fájl linkjét, egy magnet linket '
+    return nyelv.web('<div class=card><b>Új letöltés a gépre</b><p class=mut>Illeszd be a fájl linkjét, egy magnet linket '
             'vagy egy felismert videólinket. Torrentnél minden fájl letöltődik.</p>'
             '<textarea id=u placeholder="https://… vagy magnet:?…" autocapitalize=off autocorrect=off '
             'spellcheck=false oninput="yt()"></textarea>'
@@ -560,18 +562,18 @@ def files_html(app, path, roots=None, upload=True):
     if not path:
         rows = "".join(f'<a class=row href="/fajlok?p={_quote(p)}">{_svg("hard-drive")}'
                        f'<span class=n>{_esc(n)}</span><span class=mut>›</span></a>' for n, p in roots)
-        rows = rows or "<span class=mut>Nincs engedélyezett mappa.</span>"
-        return f'<div class=card>{rows}</div><p class=mut>Csak a Kapocs sávjába kitett meghajtók látszanak.</p>'
+        rows = rows or f'<span class=mut>{tr("Nincs engedélyezett mappa.")}</span>'
+        return f'<div class=card>{rows}</div><p class=mut>{tr("Csak a Kapocs sávjába kitett meghajtók látszanak.")}</p>'
     real = app.allowed(path, roots)
     if not real or not os.path.isdir(real):
-        return '<div class="msg err">Ez a mappa nem érhető el.</div>'
+        return f'<div class="msg err">{tr("Ez a mappa nem érhető el.")}</div>'
     try:
         names = sorted(os.listdir(real), key=lambda n: (not os.path.isdir(os.path.join(real, n)), n.lower()))
     except OSError as e:
-        return f'<div class="msg err">Nem olvasható: {_esc(e)}</div>'
+        return f'<div class="msg err">{tr("Nem olvasható:")} {_esc(e)}</div>'
     up = os.path.dirname(real)
     rows = [f'<a class=row href="/fajlok{"?p=" + _quote(up) if app.allowed(up, roots) else ""}">'
-            f'{_svg("arrow-up")}<span class=n>Vissza</span></a>']
+            f'{_svg("arrow-up")}<span class=n>{tr("Vissza")}</span></a>']
     listed = rejtett.names(real)
     for n in names:
         if n.startswith(".") or n in listed:
@@ -592,14 +594,14 @@ def files_html(app, path, roots=None, upload=True):
         return listing + f'<div class=card>{"".join(rows[:2000])}</div>'
     return (listing +
             f'<div class=card><label class=btn style="display:block;text-align:center">'
-            f'{_svg("upload")} Feltöltés ide a telefonról<input id=f type=file multiple hidden '
+            f'{_svg("upload")} {tr("Feltöltés ide a telefonról")}<input id=f type=file multiple hidden '
             f'data-dir="{_esc(real)}" onchange="up(this.dataset.dir)"></label><div class=mut id=st style="margin-top:8px"></div></div>'
-            f'<div class=card>{"".join(rows[:2000])}</div>' + JS_UPLOAD)
+            f'<div class=card>{"".join(rows[:2000])}</div>' + nyelv.web(JS_UPLOAD))
 
 
 def remote_html(msg=""):
     return (('<div class=msg>' + _esc(msg) + '</div>' if msg else '') +
-            '<div class=card><b>Vágólap</b><p class=mut>Írj vagy illessz be szöveget, és a gép vágólapjára '
+            nyelv.web('<div class=card><b>Vágólap</b><p class=mut>Írj vagy illessz be szöveget, és a gép vágólapjára '
             'kerül. Lent a gép vágólapján lévő szöveget látod.</p>'
             '<textarea id=t placeholder="Szöveg vagy link…"></textarea><p style="display:flex;gap:8px">'
             '<button class=pri onclick="send()">Küldés a gépre</button>'
@@ -620,17 +622,17 @@ const r=await fetch('/api/vagolap',{method:'POST',body:v,headers:{'X-CSRF':csrf,
 document.getElementById('pc').textContent=r.ok?'A gép vágólapjára került.':'Nem sikerült.'}
 async function getc(){const r=await fetch('/api/vagolap');const t=await r.text();
 document.getElementById('t').value=t;document.getElementById('pc').textContent=t?'Átmásolva a mezőbe – innen kimásolhatod.':'A gép vágólapja üres.'}
-</script>""")
+</script>"""))
 
 
 def login_html(pin="", err=""):
-    return (('<div class="msg err">' + _esc(err) + '</div>' if err else '') +
-            '<div class=card><h2 style="margin-top:0">Párosítás</h2><p class=mut>Add meg a PIN-kódot, amit a gépen, '
+    return (('<div class="msg err">' + _esc(tr(err)) + '</div>' if err else '') +
+            nyelv.web('<div class=card><h2 style="margin-top:0">Párosítás</h2><p class=mut>Add meg a PIN-kódot, amit a gépen, '
             'a Kapocs <b>Telefon</b> oldalán látsz (a QR-kód beolvasásakor magától kitöltődik).</p>'
             '<form method=post action=/parositas><p><input name=pin inputmode=numeric autocomplete=one-time-code '
             f'maxlength=6 placeholder="PIN-kód" value="{_esc(pin)}"></p><p><input name=name maxlength=40 '
             'placeholder="Az eszköz neve (pl. Telefonom)"></p><p><button class=pri style="width:100%">Párosítás'
-            '</button></p></form></div>')
+            '</button></p></form></div>'))
 
 
 # ---------------------------------------------------------------- kéréskezelő
@@ -691,6 +693,8 @@ class _WebHandler(BaseHTTPRequestHandler):
 
     def _send(self, code, body=b"", ctype="text/html; charset=utf-8", headers=None):
         if isinstance(body, str):
+            if code != 200 and not body.startswith("<"):         # a gép válasza, nem a vágólap szövege
+                body = tr(body)
             body = body.encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", ctype)
@@ -752,7 +756,7 @@ class _WebHandler(BaseHTTPRequestHandler):
                 return self._redirect(first)
         need = GET_RIGHTS.get(path)
         if need and need not in rights:
-            return self._send(403, page("Nincs engedélyezve", NOT_ALLOWED, csrf=auth[1], rights=rights))
+            return self._send(403, page("Nincs engedélyezve", nyelv.web(NOT_ALLOWED), csrf=auth[1], rights=rights))
         if path == "/":
             return self._send(200, page("Kezdőlap", dashboard_html(), "/", csrf=auth[1], rights=rights))
         if path == "/api/kartyak":

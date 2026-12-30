@@ -181,3 +181,37 @@ def test_munka_kozben_torolt_ablaktol_nem_omlik_ossze(what):
                           cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     assert done.returncode == 0 and "rendben" in done.stdout, done.stderr[-1500:]
     assert "Traceback" not in done.stderr, done.stderr[-1500:]
+
+
+@pytest.mark.parametrize("folder, git, installed", [
+    ("kapocs-app", None, True),
+    ("kapocs-app", "üres mappa", True),               # más program hagyta ott: ettől még a telepített példány fut
+    ("kapocs-app", "tároló", False),
+    ("kapocs-app", "fájl", False),                    # git worktree: a .git ott egy fájl
+    ("2026_Kapocs", None, False)])
+def test_ures_git_mappa_mellett_is_telepitett_es_frissul(tmp_path, monkeypatch, folder, git, installed):
+    from kapocs import frissites as f
+    home = tmp_path / folder
+    home.mkdir()
+    if git == "fájl":
+        (home / ".git").write_text("gitdir: /valahol\n")
+    elif git:
+        (home / ".git").mkdir()
+        if git == "tároló":
+            (home / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+    monkeypatch.setattr(f, "APP_DIR", str(home))
+    assert f.is_installed_copy() is installed
+
+    # a kért frissítés a telepített példányt lecseréli, a forrásmappához nem nyúl
+    monkeypatch.setattr(f, "latest_commit", lambda: "abc")
+    monkeypatch.setattr(f, "remote_version", lambda _sha: "99.0.0")
+    monkeypatch.setattr(f, "ci_status", lambda _sha: "zold")
+    monkeypatch.setattr(f, "_signed_release", lambda _version: b"csomag")
+    done, seen = [], []
+    monkeypatch.setattr(f, "_install_from_tarball",
+                        lambda data, expected_version=None: done.append(data) or expected_version)
+    updater = f.Updater()
+    monkeypatch.setattr(updater, "_emit", lambda *result: seen.append(result))
+    updater._work(True)
+    assert seen == [("installed" if installed else "available", "99.0.0", "")]
+    assert done == ([b"csomag"] if installed else [])

@@ -8,6 +8,7 @@ from PyQt6.QtWidgets import QAbstractItemView, QFrame, QHBoxLayout, QLabel, QToo
 
 from . import felulet
 from .common import lucide_pixmap, on_dark, page_icon, page_text
+from .meghajtosorok import DriveRows
 from .nyelv import tr
 
 
@@ -163,7 +164,12 @@ class PathDrawer(QFrame):
         self.tree.setFrameShape(QFrame.Shape.NoFrame)
         self.tree.setMouseTracking(True)
         self.tree.clicked.connect(side._clicked)
-        box.addWidget(self.tree, 1)
+        self.drives = DriveRows(self.page, self.folders)     # alacsony, széles hely: a meghajtók a mappák mellett
+        both = QHBoxLayout()
+        both.setSpacing(8)
+        both.addWidget(self.drives, 1)
+        both.addWidget(self.tree, 2)
+        box.addLayout(both, 1)
         self.style()
 
     def tree_high(self) -> int:
@@ -206,6 +212,7 @@ class PathDrawer(QFrame):
         """Az aktuális mappa kijelölése a fában (a szülők kinyílnak)."""
         if not self.on or not self.tree_high():
             return
+        self.drives.mark()
         root = self.page.ftree.tree.rootIndex()
         if self.tree.rootIndex() != root:
             self.tree.setRootIndex(root)
@@ -225,6 +232,7 @@ class PathDrawer(QFrame):
         if on:
             self.behind = None
             self._set_height(self.full())
+            self.drives.refresh()
             self.sync()
         else:
             self._make_room()
@@ -279,6 +287,7 @@ class PathDrawer(QFrame):
         self.style()
         self.place()
         if pinned:
+            self.drives.refresh()
             self.sync()
 
     def place(self):
@@ -331,6 +340,8 @@ class PathDrawer(QFrame):
             self.style()
             if not self.is_open():
                 self._take_behind()
+                if self.folders is not None:
+                    self.drives.refresh()
                 self.sync()
                 self.body.show()                             # a szerkesztőmező csak látható sávban kaphat fókuszt
         self.anim.stop()

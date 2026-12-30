@@ -1,8 +1,9 @@
 """Asztali módban a kinyitott bal sáv a programok fölé kerül, becsukva vissza a főablakba (desktop/nyitott_sav.py)."""
 import pytest
-from PyQt6.QtCore import QEvent, QRect
-from PyQt6.QtGui import QColor, QImage
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtCore import QEvent, QPoint, QPointF, QRect, Qt
+from PyQt6.QtGui import QColor, QImage, QMouseEvent, QWindow
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QApplication, QMenu
 
 from kapocs.ablak import SIDE_NARROW, SIDE_WIDE
 from kapocs.desktop.nyitott_sav import ABOVE, ARRIVE_MS, OpenSidebar, raise_sidebar, wall_strip
@@ -144,3 +145,86 @@ def test_hatter_szine_kep_nelkul(layer, ctrl, app):
         assert shot.pixelColor(0, 0).alpha() == 0                        # a lekerekített sarkon kívül átlátszó
     finally:
         central.enabled = old
+
+
+# ---------------------------------------------------------------- az egér vissza gombja a sáv kinyitása után
+@pytest.fixture
+def card(layer, ctrl, app):
+    """Webkártya a Letöltések lap mellett, miután a bal sáv egyszer már kinyílt és becsukódott."""
+    w, home = ctrl.window, ctrl.window.home_page
+    web = home.add_webcard("http://localhost:9/lap", "Lap")
+    web.steps = []
+    web.view.back = lambda: web.steps.append("vissza")
+    web.view.forward = lambda: web.steps.append("előre")
+    w.select(w.downloads_index)
+    assert layer.open()
+    app.processEvents()
+    layer.home()
+
+    def reachable():
+        under = w.childAt(web.address.mapTo(w, web.address.rect().center()))
+        return w.web_panel.card is web and under is not None and web.isAncestorOf(under)
+    for _ in range(500):                                                 # lassú gépen a lapváltás még tarthat
+        if reachable():
+            break
+        QTest.qWait(20)
+    assert reachable()
+    for _ in range(100):                                                 # a hiba csak aktív főablaknál jön elő
+        w.activateWindow()
+        QTest.qWait(20)
+        if QApplication.activeWindow() is w:
+            break
+    assert QApplication.activeWindow() is w
+    yield web
+    w.select(w.home_index)
+    home.remove_webcard(web.data["id"])
+    app.processEvents()
+
+
+def test_vissza_gomb_a_webkartyan_marad_a_sav_kinyitasa_utan(card, ctrl):
+    w = ctrl.window
+    inner = w.central.windowHandle()
+    assert inner is not None and inner is not w.windowHandle()           # ettől a gombnyomás nem a főablakhoz érkezik
+
+    def click(widget, button):
+        QTest.mouseClick(inner, button, Qt.KeyboardModifier.NoModifier, widget.mapTo(w.central, widget.rect().center()))
+    click(card.address, Qt.MouseButton.BackButton)
+    click(card.address, Qt.MouseButton.ForwardButton)
+    assert card.steps == ["vissza", "előre"] and w.stack.currentIndex() == w.downloads_index
+    click(w.downloads_page.stats, Qt.MouseButton.BackButton)             # a bal oldalon továbbra is a bal oldal lép
+    assert card.steps == ["vissza", "előre"] and w.stack.currentIndex() == w.home_index
+
+
+def test_vissza_gomb_nyitott_menunel_nem_lepteti_a_bal_oldalt(card, ctrl, app):
+    w, menu = ctrl.window, QMenu(card)
+    menu.addAction("próba")
+    menu.popup(card.mapToGlobal(QPoint(40, 40)))
+    app.processEvents()
+    try:
+        assert QApplication.activePopupWidget() is menu
+        QTest.mouseClick(menu.windowHandle(), Qt.MouseButton.BackButton, Qt.KeyboardModifier.NoModifier, QPoint(-30, -20))
+        assert not card.steps and w.stack.currentIndex() == w.downloads_index
+    finally:
+        menu.close()
+        menu.deleteLater()
+
+
+def test_belso_ablak_helye_beleszamit_a_gombnyomasba(ctrl, app):
+    w = ctrl.window
+    outer = QWindow(w.windowHandle())
+    outer.setPosition(30, 40)
+    inner = QWindow(outer)
+    inner.setPosition(5, 6)
+
+    def target(window, x, y):
+        button = Qt.MouseButton.BackButton
+        return w._mouse_target(window, QMouseEvent(QEvent.Type.MouseButtonPress, QPointF(x, y), QPointF(x, y), button,
+                                                   button, Qt.KeyboardModifier.NoModifier))
+    try:
+        spot = w.home_btn.mapTo(w, w.home_btn.rect().center())
+        assert target(inner, spot.x() - 35, spot.y() - 46) is w.childAt(spot)
+        stranger = QWindow()
+        assert target(stranger, 1, 1) is stranger                        # idegen ablak eseményéhez nem nyúl
+    finally:
+        outer.destroy()
+        outer.deleteLater()

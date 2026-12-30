@@ -17,6 +17,8 @@ from array import array
 from bisect import bisect_right
 from collections import Counter
 
+from .nyelv import tr
+
 REGION = 600                     # ennyi másodpercet olvas a közepéből (a rövidebbet végig)
 STEP, SAMPLE = 120, 15           # a középső részen kívül ennyi másodpercenként ennyi másodperces minta
 MIN_PACKET = 200                 # ennél kisebb csomag (pl. fekete kép) két különböző filmben is egyforma lehet
@@ -254,7 +256,11 @@ def span_text(seconds) -> str:
     s = round(seconds)
     if s < 60:
         return f"{max(1, s)} mp"
-    return f"{s // 60} perc" + (f" {s % 60} mp" if s % 60 else "")
+    return tr(f"{s // 60} perc") + (f" {s % 60} mp" if s % 60 else "")
+
+
+def _later(seconds, how) -> str:
+    return tr(f"{span_text(seconds)}-cel {how}").replace("perc-cel", "perccel")
 
 
 def difference(longest, other, off) -> str:
@@ -263,10 +269,10 @@ def difference(longest, other, off) -> str:
     end = longest["duration"] - (start + other["duration"])
     parts = []
     if abs(start) >= SAME:
-        parts.append(f"{span_text(abs(start))}-cel {'később' if start > 0 else 'korábban'} kezdődik")
+        parts.append(_later(abs(start), "később kezdődik" if start > 0 else "korábban kezdődik"))
     if abs(end) >= SAME:
-        parts.append(f"{span_text(abs(end))}-cel {'hamarabb' if end > 0 else 'később'} ér véget")
-    text = ", ".join(parts).replace("perc-cel", "perccel")
+        parts.append(_later(abs(end), "hamarabb ér véget" if end > 0 else "később ér véget"))
+    text = ", ".join(parts)
     if not text and identical(longest, other, off):
         return "ugyanakkora és ugyanaddig tart, de nem bájtra egyforma"
     return text or "ugyanaddig tart, más fájlban"

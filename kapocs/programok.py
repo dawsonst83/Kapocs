@@ -7,6 +7,7 @@ telepítve.
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .atvitel_stilus import ink
+from .nyelv import tr
 
 from PyQt6.QtWidgets import QGridLayout  # noqa: E402
 
@@ -548,7 +549,7 @@ class ProgramsPage(QWidget):
     def _sync_store(self):
         here = bool(shutil.which(STORE_COMMAND))
         self.store_text.setText(
-            "<b>CachyOS csomagtelepítő</b><br>A teljes kínálat a CachyOS ajánlásaival, frissítésekkel és AUR-ral. "
+            tr("<b>CachyOS csomagtelepítő</b><br>A teljes kínálat a CachyOS ajánlásaival, frissítésekkel és AUR-ral. ")
             + ("Külön ablakban nyílik. A program nyelvei között még nincs magyar."
                if here else "Még nincs telepítve. A telepítés jelszót kér."))
         self.store_btn.setText("Megnyitás" if here else "Telepítés")

@@ -1,5 +1,30 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.5.2
+Élő tolmács: idegen nyelvű videók magyar hanggal és felirattal, a saját gépeden
+
+- Élő tolmács az oldalsávon, a tálca menüjében és a keresőben: egy kiválasztott program (például a Firefoxban nézett videó) beszédét a gép magyarra fordítja, és lebegő felirattal, magyar hanggal vagy mindkettővel adja vissza. Angolul, németül, franciául, spanyolul és olaszul ért.
+- Csak a kiválasztott program hangját dolgozza fel, a többi programét és az értesítésekét nem. Amíg a magyar hang beszél, az eredeti fokozatosan lehalkul; leállításkor minden visszaáll.
+- Helyi videó is megnyitható vele: a mondatok előre elkészülnek, így a magyar hang a képhez igazodik. A meglévő feliratból (SRT, VTT, ASS, SSA vagy a videóba ágyazott) is tud dolgozni.
+- Minden a gépen fut, internet nélkül. A hang nem kerül fájlba, a mikrofon alapból ki van kapcsolva, és amíg figyel, a mini vezérlő és a tálcaikon mutatja.
+- A beszédfelismerő, a fordító és a három magyar hang (Anna, Berta, Imre) nincs a Kapocsban: az AI-modellek ablakból tölthető le, a mérete és a licence előtte látszik, a letöltés megszakítható és folytatható. Az ajánlott készlet kb. 1,6 GB.
+- Kikapcsolható: Beállítások → Általános → Élő tolmács.
+- Másoláskor, áthelyezéskor, be- és kicsomagoláskor és végleges törléskor az alap mostantól a Homokáram, szivárványszínnel. Aki a korábbi alapot használta (láthatatlan cső, homokszínnel), annál frissítés után ez egyszer átvált; a máshogy beállított út és szín megmarad. A Beállítások → Üveghatás részen a korábbi is visszaválasztható.
+- A fájlkezelő kinyíló Mappák sávjában felül az összes meghajtó ott van, nem csak az éppen megnyitotté: egy kattintás megnyitja, és alatta már az ő mappái látszanak. Két egymás melletti panelnél az alul nyíló sávban a mappák mellett.
+- A telepítő és az Összetevők lap két eddig kimaradt csomagot is pótol: az fd a fájlkeresést gyorsítja, a kde-cli-tools a programok indításához kell. A telepítő minden mást eddig is letöltött és telepített.
+- Az egér vissza és előre gombja a webkártyán mindig a kártyában lép. Eddig a bal sáv kinyitása után a bal oldali lap lépett helyette.
+- A telepített Kapocs akkor is felajánlja és telepíti a frissítést, ha egy üres .git mappa került mellé. Eddig ilyenkor azt írta, hogy nem a telepített példány fut.
+
+## 3.5.1
+Szövegfelismerés, fordítás, és teljes angol és német felület
+
+- Szöveg felismerése a képernyőről: a tálcaikon menüjéből vagy a gyorskeresőből jelöld ki a képernyő egy részét, és a rajta lévő szöveg a vágólapra kerül, akkor is, ha képből vagy videóból nem másolható. Magyarul, angolul és németül olvas, a gépen, internet nélkül. A hiányzó csomagokat a Kapocs felajánlja.
+- Kijelölt szöveg fordítása: a webkártyán jelölj ki egy szöveget, jobb gomb → „Kijelölt szöveg fordítása”. A fordítás kis ablakban, a Google Fordító oldalán jelenik meg, és kimásolható. A képernyőről felismert szöveg is így fordítható.
+- A szöveget a Google Fordító kapja meg, csak kattintásra. Kikapcsolható: Beállítások → Általános → Fordítás.
+- Az angol és a német felület teljes lett: a menük, az ablakok, a buboréksúgók, az értesítések és a telefonos weboldal is le van fordítva, a régi, hibás gépi fordítások helyett új szövegekkel. A dátumok is a választott nyelvet követik.
+- A webkártyák jobb gombos menüje magyarul is megjelenik (eddig angol volt).
+- A jelszó beállításának ablakában a hosszú tájékoztató már nem vágódik le.
+
 ## 3.5.0
 Kizárólag Arch alapú Linuxra
 

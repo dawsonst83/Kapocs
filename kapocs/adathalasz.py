@@ -20,6 +20,7 @@ from PyQt6.QtCore import QObject, QTimer, QUrl
 
 from .biztonsag import atomic, event
 from .common import APP_NAME, APP_VERSION, DATA_DIR
+from .nyelv import tr
 
 KEY = "security/phishing_lists"
 FOLDER = Path(DATA_DIR) / "adathalasz"
@@ -199,7 +200,7 @@ def status() -> str:
         else:
             count = f"{len(found[0]):,}".replace(",", " ")
             rows.append(f"{name}: {count} webhely, {time.strftime('%Y-%m-%d %H:%M', time.localtime(found[1]))}"
-                        + (" (túl régi, nem használja)" if time.time() - found[1] > STALE else ""))
+                        + (tr(" (túl régi, nem használja)") if time.time() - found[1] > STALE else ""))
     return "\n".join(rows)
 
 

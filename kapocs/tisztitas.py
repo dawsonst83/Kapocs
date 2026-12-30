@@ -481,7 +481,7 @@ class CleanPage(QWidget):
         if err == "nopkexec":
             err = ("A rendszer-tisztításhoz nem találtam a pkexec-et. Futtasd terminálban:\n"
                    + system_script(self.keys(), {i["key"]: i.get("detail") for i in self.cleaner.items}))
-        msg = f"✅ Kész: {human_size(freed)} szabadult fel." + (f"\n⚠ {err}" if err else "")
+        msg = tr(f"✅ Kész: {human_size(freed)} szabadult fel.") + (f"\n⚠ {err}" if err else "")
         self.status.setText(msg)
         self.ctrl.notify(APP_NAME, msg)
 

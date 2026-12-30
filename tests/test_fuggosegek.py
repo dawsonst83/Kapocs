@@ -1,3 +1,4 @@
+from pathlib import Path
 from types import SimpleNamespace
 import pytest
 from kapocs import fuggosegek as deps
@@ -120,12 +121,20 @@ def test_virusadatbazis_hibaja_csak_figyelmeztet(monkeypatch, capsys):
 
 
 def test_offer_declined(app, monkeypatch):
-    from PyQt6.QtWidgets import QMessageBox
-    from kapocs import rendszer
-    monkeypatch.setattr(deps, "plan", lambda: (["clamui"], False, False))
-    monkeypatch.setattr(QMessageBox, "question", lambda *a: QMessageBox.StandardButton.No)
-    monkeypatch.setattr(rendszer, "open_terminal", lambda cmd: pytest.fail(cmd))
+    from kapocs.osszetevok import Manager
+    calls = []
+    monkeypatch.setattr(Manager, "run", lambda self, args, callback: calls.append(args))
+    previous = app.activeModalWidget()
     deps.offer(None)
+    dialog = app.components_dialog
+    try:
+        assert app.activeModalWidget() is dialog
+        assert len(calls) == 1 and calls[0][-1] == "--status"
+    finally:
+        dialog.reject()
+        app.processEvents()
+    assert app.activeModalWidget() is previous
+    assert len(calls) == 1
 
 
 def test_profiles_and_catalog():
@@ -256,3 +265,20 @@ def test_component_names_translated():
     for language in ("en", "de"):
         texts = json.loads(Path(osszetevok.__file__).with_name(f"ui_{language}.json").read_text(encoding="utf-8"))
         assert [name for name in osszetevok.PURPOSE.values() if not texts.get(name)] == [], language
+
+
+def test_minden_hasznalt_program_csomagja_a_listaban_van():
+    """Ha a program egy külső parancsot hív, a csomagját a telepítő is ismerje. Ami itt kivétel, annak van más útja,
+    vagy a rendszer része."""
+    import re
+    packages = {"ffprobe": "ffmpeg", "wormhole": "magic-wormhole", "udisksctl": "udisks2", "pdftoppm": "poppler",
+                "checkupdates": "pacman-contrib", "paccache": "pacman-contrib", "notify-send": "libnotify", "lspci": "pciutils",
+                "bwrap": "bubblewrap", "adb": "android-tools", "7z": "7zip", "7za": "7zip", "bsdtar": "libarchive",
+                "clamscan": "clamav", "fusermount3": "fuse3", "kwallet-query": "kwallet", "pkexec": "polkit",
+                "kdeconnectd": "kdeconnect", "kdeconnect-app": "kdeconnect", "kioclient": "kde-cli-tools", "xdg-mime": "xdg-utils"}
+    system = {"gio", "lsblk", "setpriv", "nice", "ionice", "journalctl", "busctl", "nmcli", "pactl", "pacman", "systemsettings", "gtk-launch"}
+    spare = {"nvidia-smi", "grim", "slurp", "fdfind", "firefox-esr", "borg2", "fusermount", "kioclient5"}
+    source = "".join(p.read_text(encoding="utf-8") for p in Path(deps.__file__).parent.rglob("*.py"))
+    used = set(re.findall(r"""\bwhich\(\s*["']([\w.+-]+)["']""", source))
+    assert len(used) > 25
+    assert not {name for name in used - system - spare if packages.get(name, name) not in deps.ALL}

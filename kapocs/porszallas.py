@@ -32,22 +32,23 @@ LIT = 1.0                                      # helyben kibontásnál ennyi ide
 STYLE_KEY, COLOR_KEY = "opt/dust_style", "opt/dust_color"
 BOLT_KEY, EMBER_KEY, STRAND_KEY = "opt/bolt_color", "opt/ember_color", "opt/strand_color"       # ezeknek az utaknak saját színe van
 STREAM_KEY, AURORA_KEY, MESH_KEY = "opt/stream_color", "opt/aurora_color", "opt/mesh_color"      # és ezeknek is
-STYLES = (("tube", "Láthatatlan csőben (alap)"), ("wind", "Széllel, fátyollal"), ("whirl", "Forgószél"),
+SWITCHED_KEY = "opt/dust_flow_default"         # az egyszeri átállás megtörtént (take_new_default)
+STYLES = (("sandflow", "Homokáram (alap)"),    # a homok útja; az első az alapértelmezett
+          ("tube", "Láthatatlan csőben"), ("wind", "Széllel, fátyollal"), ("whirl", "Forgószél"),
           ("vortex", "Örvény"), ("bolt", "Villám"), ("ember", "Parázs"), ("strands", "Fénycsövek"),
-          ("stream", "Kék-arany fénysodrás"), ("aurora", "Spirális auróra"), ("mesh", "Hullámrácsos fényfüggöny"),
-          ("sandflow", "Homokáram"))      # a homok útja
+          ("stream", "Kék-arany fénysodrás"), ("aurora", "Spirális auróra"), ("mesh", "Hullámrácsos fényfüggöny"))
 WHIRLS = ("whirl", "vortex", "bolt", "ember", "strands", "stream", "aurora", "mesh", "sandflow")                 # ezek a be- és kicsomagolásnál és a törlésnél is másként mennek
-# A homok választható színei: (kulcs, név, árnyalatok). Árnyalat nélkül az ikon színeiből és homokszínből kever.
-COLORS = (("sand", "Homokszín (alap)", ()),
-          ("gold", "Arany", ("#ffb300", "#ffd24a", "#e08a00")),
+# A választható színek: (kulcs, név, árnyalatok). Árnyalat nélkül az ikon színeiből és homokszínből kever.
+SHADES = (("gold", "Arany", ("#ffb300", "#ffd24a", "#e08a00")),
           ("turquoise", "Türkiz", ("#00b8c4", "#22e0dc", "#00838f")),
           ("emerald", "Smaragdzöld", ("#12b76a", "#4be08f", "#067a45")),
           ("purple", "Lila", ("#8b3dff", "#b98aff", "#5b16c9")),
           ("pink", "Rózsaszín", ("#ff2f92", "#ff86c0", "#c2136a")),
           ("ember", "Parázs", ("#ff3b1f", "#ff8a1f", "#c21807")),
           ("rainbow", "Szivárvány", ("#ff3b30", "#ff9500", "#ffd60a", "#30c759", "#00b8d9", "#2f6bff", "#8b3dff", "#ff2f92")))
-BOLT_COLORS = (("blue", "Kék (alap)", ()), *COLORS[1:])                          # a villám választható színei
-EMBER_COLORS = (("glow", "Izzó narancs (alap)", ()), *((key, "Vörös" if key == "ember" else label, shades) for key, label, shades in COLORS[1:]))
+COLORS = (("rainbow", "Szivárvány (alap)", SHADES[-1][2]), ("sand", "Homokszín", ()), *SHADES[:-1])      # a homoké; az első az alap
+BOLT_COLORS = (("blue", "Kék (alap)", ()), *SHADES)                              # a villám választható színei
+EMBER_COLORS = (("glow", "Izzó narancs (alap)", ()), *((key, "Vörös" if key == "ember" else label, shades) for key, label, shades in SHADES))
 STRAND_COLORS = (("mixed", "Kék, színes fényekkel (alap)", ()), *EMBER_COLORS[1:])
 STREAM_COLORS = (("mixed", "Türkizből arany (alap)", ()), *EMBER_COLORS[1:])
 AURORA_COLORS = (("mixed", "Zöld, kék és lila (alap)", ()), *EMBER_COLORS[1:])
@@ -65,8 +66,9 @@ def tones(key) -> tuple:
 
 def chosen(ctrl) -> tuple:
     """A Beállításokban választott homokszín árnyalatai; ha a választott útnak saját színe van, akkor azé."""
-    settings = getattr(ctrl, "settings", None)
-    return tones(str(settings.value(color_key(dust_style(ctrl)), "") or "")) if settings is not None else ()
+    settings, key = getattr(ctrl, "settings", None), color_key(dust_style(ctrl))
+    saved = str(settings.value(key, "") or "") if settings is not None else ""
+    return tones(saved or (COLORS[0][0] if key == COLOR_KEY else ""))
 
 
 def color_key(style) -> str:
@@ -76,8 +78,22 @@ def color_key(style) -> str:
 
 def dust_style(ctrl):
     settings = getattr(ctrl, "settings", None)
-    value = settings.value(STYLE_KEY, "tube") if settings is not None else "tube"
-    return value if any(value == key for key, _ in STYLES) else "tube"
+    value = settings.value(STYLE_KEY, "") if settings is not None else ""
+    return value if any(value == key for key, _ in STYLES) else STYLES[0][0]
+
+
+def take_new_default(settings):
+    """Egyszeri átállás a szivárványszínű Homokáramra. A Beállítások mentése az érintetlen értékeket is kiírja, ezért a régi alap
+    (cső, homokszínnel) nem választás: az is átáll. Aki mást állított be, annál semmi sem változik."""
+    if settings.value(SWITCHED_KEY, False, type=bool):
+        return
+    settings.setValue(SWITCHED_KEY, True)
+    style, color = (str(settings.value(key, "") or "") for key in (STYLE_KEY, COLOR_KEY))
+    if style in ("", "tube") and color in ("", "sand"):
+        settings.remove(STYLE_KEY)
+        settings.remove(COLOR_KEY)
+    elif not color:                                          # saját út, szín nélkül: maradjon a megszokott homokszín
+        settings.setValue(COLOR_KEY, "sand")
 
 
 def tubed(ctrl) -> bool:

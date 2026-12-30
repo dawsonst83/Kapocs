@@ -7,6 +7,8 @@ import threading
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 from PyQt6.QtWidgets import QFileDialog, QMessageBox
 
+from .nyelv import tr
+
 
 def paths(root, relative, destination):
     base = Path(root).resolve(strict=True)
@@ -150,10 +152,10 @@ def setup(page):
         QMessageBox.information(page, "Szinkron", "Csatolás elindítva. Nyisd meg újra a szinkront a csatolás után.")
         return
     root = state["point"]
-    source = QFileDialog.getExistingDirectory(page, "Telefon mappája", root)
+    source = QFileDialog.getExistingDirectory(page, tr("Telefon mappája"), root)
     if not source:
         return
-    destination = QFileDialog.getExistingDirectory(page, "Helyi gyűjtőmappa")
+    destination = QFileDialog.getExistingDirectory(page, tr("Helyi gyűjtőmappa"))
     if not destination:
         return
     try:

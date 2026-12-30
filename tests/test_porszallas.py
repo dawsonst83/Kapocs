@@ -2,9 +2,10 @@
 import os
 import random
 import time
+from types import SimpleNamespace
 
 import pytest
-from PyQt6.QtCore import QRect, Qt
+from PyQt6.QtCore import QRect, QSettings, Qt
 from PyQt6.QtGui import QImage, QPainter
 
 from kapocs import porszallas
@@ -62,6 +63,8 @@ def panels(app, shared_ctrl, monkeypatch, tmp_path):
     monkeypatch.setattr(porszallas, "LONG", .7)
     monkeypatch.setattr(porszallas, "SHORT", .6)
     monkeypatch.setattr(porszallas, "BORN", .5)
+    shared_ctrl.settings.setValue(porszallas.STYLE_KEY, "tube")                     # ez a fájl a csövet és a szelet próbálja
+    shared_ctrl.settings.setValue(porszallas.COLOR_KEY, "sand")                     # az alap Homokáram próbái a végén vannak
     left, right = str(tmp_path / "bal"), str(tmp_path / "jobb")
     _fill(left, ["a.txt", "b.txt", "c.pdf"])
     _fill(right, ["k.txt", "z.txt"])
@@ -83,8 +86,8 @@ def panels(app, shared_ctrl, monkeypatch, tmp_path):
     page.b_split.setChecked(False)
     for one in (page, page.second):
         one.set_mode("icons")
-    shared_ctrl.settings.remove("opt/move_dust")
-    shared_ctrl.settings.remove(porszallas.STYLE_KEY)
+    for key in ("opt/move_dust", porszallas.STYLE_KEY, porszallas.COLOR_KEY):
+        shared_ctrl.settings.remove(key)
 
 
 def _clean(page):
@@ -539,7 +542,7 @@ def test_a_homok_szinei(app):
     def shot(shades):
         return _shot(porszallas.Szallo(pix, a, b, random.Random(4), shades=shades), .45)
     keys = [key for key, _label, _shades in porszallas.COLORS]
-    assert keys[0] == "sand" and len(set(keys)) == 8 and porszallas.tones("sand") == porszallas.tones("nincs ilyen") == ()
+    assert keys[:2] == ["rainbow", "sand"] and len(set(keys)) == 8 and porszallas.tones("sand") == porszallas.tones("nincs ilyen") == ()
     assert shot(()) == _shot(porszallas.Szallo(pix, a, b, random.Random(4)), .45)
     for key, low, high in (("gold", 25, 60), ("turquoise", 165, 200), ("emerald", 135, 170), ("purple", 250, 285)):
         hues = _hues(shot(porszallas.tones(key)))
@@ -567,7 +570,7 @@ def test_a_valasztott_szin_a_valodi_muveleteknel(app, panels, shared_ctrl, monke
         page.dust.finished()
         return inks
     try:
-        assert not stream() & set(gold)                                             # alapból homokszín
+        assert not stream() & set(gold)                                             # homokszínnel
         shared_ctrl.settings.setValue(porszallas.COLOR_KEY, "gold")
         assert stream() == set(gold)
         page._transfer_to([f"{left}/b.txt"], right, True)
@@ -614,11 +617,12 @@ def test_hosszu_muvelet_fatyla(app, down):
 
 def test_homokszin_a_beallitasokban(app, shared_ctrl):
     shared_ctrl.settings.remove(porszallas.COLOR_KEY)
+    shared_ctrl.settings.setValue(porszallas.STYLE_KEY, "tube")
     shared_ctrl.show_settings("glass")
     form = shared_ctrl.window.settings_form
     app.processEvents()
     box = form.dust_color
-    assert box.count() == 9 and box.currentData() == "sand"
+    assert box.count() == 9 and box.currentData() == "rainbow"                      # ez az alap
     assert porszallas.tones("#26aabb")[0] == "#26aabb"
     form.move_dust.setChecked(False)
     assert not box.isEnabled()
@@ -633,7 +637,7 @@ def test_homokszin_a_beallitasokban(app, shared_ctrl):
     try:
         assert porszallas.chosen(shared_ctrl) == porszallas.tones("ember")
     finally:
-        for key in (porszallas.COLOR_KEY, "opt/move_dust", "opt/glass_break", "opt/glass_break_sound"):
+        for key in (porszallas.STYLE_KEY, porszallas.COLOR_KEY, "opt/move_dust", "opt/glass_break", "opt/glass_break_sound"):
             shared_ctrl.settings.remove(key)
 
 
@@ -705,3 +709,72 @@ def test_egyeni_forgoszel_szin(app, shared_ctrl, monkeypatch):
                 settings.remove(key)
             else:
                 settings.setValue(key, value)
+
+
+# ---------------------------------------------------------------- az alap: szivárványszínű Homokáram
+@pytest.mark.parametrize("saved, style, color", [
+    ({}, "sandflow", "rainbow"),                                         # friss telepítés
+    ({"style": "tube", "color": "sand"}, "sandflow", "rainbow"),         # a régi alap, ahogy a Beállítások kiírta
+    ({"style": "tube"}, "sandflow", "rainbow"),
+    ({"color": "sand"}, "sandflow", "rainbow"),
+    ({"style": "tube", "color": "gold"}, "tube", "gold"),                # saját választás: marad
+    ({"style": "whirl", "color": "sand"}, "whirl", "sand"),
+    ({"style": "wind"}, "wind", "sand"),                                 # szín nélkül is a megszokott homokszín marad
+    ({"style": "sandflow", "color": "sand"}, "sandflow", "sand"),
+    ({"color": "#204060"}, "sandflow", "#204060")])
+def test_uj_alap_a_szivarvanyos_homokaram(tmp_path, saved, style, color):
+    settings = QSettings(str(tmp_path / "beallitas.ini"), QSettings.Format.IniFormat)
+    keys = {"style": porszallas.STYLE_KEY, "color": porszallas.COLOR_KEY}
+    for name, value in saved.items():
+        settings.setValue(keys[name], value)
+    porszallas.take_new_default(settings)
+    ctrl = SimpleNamespace(settings=settings)
+    assert porszallas.dust_style(ctrl) == style and porszallas.chosen(ctrl) == porszallas.tones(color)
+    # az átállás egyszeri: aki utána visszaválasztja a csövet és a homokszínt, annál az marad
+    settings.setValue(porszallas.STYLE_KEY, "tube")
+    settings.setValue(porszallas.COLOR_KEY, "sand")
+    porszallas.take_new_default(settings)
+    assert porszallas.dust_style(ctrl) == "tube" and porszallas.chosen(ctrl) == ()
+
+
+def test_az_alap_a_valasztokban_is_az_elso():
+    assert porszallas.STYLES[0] == ("sandflow", "Homokáram (alap)") and porszallas.COLORS[0][:2] == ("rainbow", "Szivárvány (alap)")
+    assert len(porszallas.tones("rainbow")) == 8 and porszallas.tones("sand") == ()
+    for name, own in vars(porszallas).items():                           # mindenhol egy alap van, és minden szín egyszer szerepel
+        if name == "STYLES" or name.endswith("COLORS"):
+            assert [label.endswith("(alap)") for _key, label, *_ in own] == [True] + [False] * (len(own) - 1), name
+            assert len({key for key, *_ in own}) == len(own), name
+
+
+def test_alapbol_homokarammal_megy_minden(app, panels, shared_ctrl, monkeypatch):
+    """Beállítás nélkül a másolás, az áthelyezés, a be- és kicsomagolás és a törlés is a szivárványos Homokáram."""
+    from kapocs import homokaram, szelfujas
+    page, other, left, right, _sounds = panels
+    monkeypatch.setattr(porszallas, "WAIT", 5)
+    monkeypatch.setattr(szelfujas, "play_sound", lambda *_a: None)
+    for key in (porszallas.STYLE_KEY, porszallas.COLOR_KEY):
+        shared_ctrl.settings.remove(key)
+    rainbow = list(porszallas.tones("rainbow"))
+
+    def names(shades):
+        return [shade.name() for shade in shades]
+    for name, move in (("a.txt", False), ("b.txt", True)):
+        page._transfer_to([f"{left}/{name}"], right, move)
+        assert _wait(app, lambda: page.dust.runs)
+        item, = page.dust.runs[0].items
+        assert type(item) is homokaram.SZALLO and names(item.shades) == rainbow
+        assert _wait(app, lambda: _clean(page), 12)
+        assert os.path.exists(f"{right}/{name}") and os.path.exists(f"{left}/{name}") is not move
+    page.ops.compress([f"{left}/a.txt"], f"{left}/csomag.zip", "zip")
+    assert _wait(app, lambda: page.dust.runs)
+    pack = page.dust.runs[0]
+    assert type(pack) is homokaram.CSOMAGOLAS and names(pack.shades) == rainbow
+    assert _wait(app, lambda: _clean(page), 12)
+    _zip(f"{left}/kepek.zip", ["egy.txt"])
+    page.ops.extract([f"{left}/kepek.zip"], left, True)
+    assert _wait(app, lambda: page.dust.runs) and type(page.dust.runs[0]) is homokaram.CSOMAGOLAS
+    assert _wait(app, lambda: _clean(page), 12) and os.listdir(f"{left}/kepek") == ["egy.txt"]
+    page._delete_paths([f"{left}/a.txt"])
+    gone, = page.window().findChildren(homokaram.TORLES)
+    assert names(gone.shades) == rainbow and not os.path.exists(f"{left}/a.txt")
+    gone.stop()

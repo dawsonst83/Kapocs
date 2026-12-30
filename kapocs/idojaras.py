@@ -1,6 +1,7 @@
 """Időjárás a Kezdőlaphoz: Open-Meteo (ingyenes, regisztráció nélkül) és saját rajzolású,
 színes, Mac-stílusú időjárás-ikonok."""
 from .rendszer import *  # noqa: F401,F403
+from .nyelv import day_short
 
 import math as _math
 import urllib.parse as _uparse
@@ -84,7 +85,7 @@ def parse_forecast(data: dict, place: str) -> dict:
             continue
         k, d = wmo(_at(daily.get("weather_code"), i, 0))
         out["days"].append(dict(
-            name="Ma" if i == 0 else DAY_NAMES[wd], kind=k, desc=d,
+            name="Ma" if i == 0 else day_short(wd, DAY_NAMES[wd]), kind=k, desc=d,
             hi=_at(daily.get("temperature_2m_max"), i),
             lo=_at(daily.get("temperature_2m_min"), i),
             rain=_at(daily.get("precipitation_probability_max"), i)))

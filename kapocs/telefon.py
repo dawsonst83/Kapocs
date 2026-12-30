@@ -5,6 +5,7 @@ from .kezdolap import *  # noqa: F401,F403
 from .web import *  # noqa: F401,F403
 from .kdeconnect import *  # noqa: F401,F403
 from .kuldes_valaszto import pick
+from .nyelv import tr
 from .telefon_kepernyo import ScreenCard
 from .telefon_tailscale import TailscaleCard
 from PyQt6.QtWidgets import QSlider  # noqa: E402
@@ -85,7 +86,7 @@ def connection_text(device):
     addresses = ", ".join(device.get("addresses") or ())
     providers = ", ".join(device.get("connection_types") or ())
     if addresses:
-        return f"Cím: {addresses}" + (f" · {providers}" if providers else "")
+        return tr(f"Cím: {addresses}") + (f" · {providers}" if providers else "")
     if description := device.get("connection_description"):
         return f"Kapcsolat: {description}"
     return f"Kapcsolat: {providers}" if providers else ""
@@ -216,7 +217,7 @@ class PhoneCard(HCard):
                 self._open_mounted(st)
             elif time.monotonic() > deadline:
                 self._finish()
-                QMessageBox.warning(self.window(), APP_NAME, "Nem sikerült elérni a telefon fájljait."
+                QMessageBox.warning(self.window(), APP_NAME, tr("Nem sikerült elérni a telefon fájljait.")
                                     + (f"\n\n{st['error']}" if st["error"] else
                                        "\n\nEngedélyezd a telefonon a KDE Connect appban a "
                                        "„Fájlrendszer megosztása” bővítményt."))
@@ -467,22 +468,22 @@ class PhonePage(QWidget):
             else:
                 self.qr.setText("(QR-kódhoz:\nsudo pacman -S\npython-qrcode)")
             self.web_text.setText(
-                f"<b>1.</b> Olvasd be a QR-kódot a telefon kamerájával, vagy nyisd meg ezt a címet:<br>"
+                tr(f"<b>1.</b> Olvasd be a QR-kódot a telefon kamerájával, vagy nyisd meg ezt a címet:<br>"
                 f"<span style='font-size:15px'><b>{base}</b></span><br>"
                 f"<b>2.</b> PIN-kód: <span style='font-size:20px;letter-spacing:3px'><b>{self.shown_pin}</b>"
                 f"</span> (egy eszközhöz, {PIN_MINUTES} percig; utána magától újat mutat)<br><b>3.</b> A böngésző első alkalommal figyelmeztet, mert a Kapocs saját "
-                f"tanúsítványt használ: „Speciális” → „Tovább a webhelyre”. Ez a saját hálózatodon rendben van."
-                + (f"<br><b>Házon kívül:</b> {away} (a telefonon is fusson a Tailscale; ezen a címen "
-                   f"egyszer külön párosítani kell). Hogy ott mihez férhet hozzá, lejjebb, a Tailscale részben állíthatod." if away else
-                   "<br><b>Házon kívül:</b> a Tailscale programmal érhető el, ha a gépen és a telefonon is fut."))
+                f"tanúsítványt használ: „Speciális” → „Tovább a webhelyre”. Ez a saját hálózatodon rendben van.")
+                + (tr(f"<br><b>Házon kívül:</b> {away} (a telefonon is fusson a Tailscale; ezen a címen "
+                   f"egyszer külön párosítani kell). Hogy ott mihez férhet hozzá, lejjebb, a Tailscale részben állíthatod.") if away else
+                   tr("<br><b>Házon kívül:</b> a Tailscale programmal érhető el, ha a gépen és a telefonon is fut.")))
         self.sess_list.clear()
         for key, s in sorted(self.ctrl.web.sessions().items(), key=lambda kv: -kv[1].get("last", 0)):
             last = datetime.fromtimestamp(s.get("last", 0))
-            it = QListWidgetItem(f"{s.get('name', 'Eszköz')}  ·  legutóbb: {last:%Y.%m.%d. %H:%M}")
+            it = QListWidgetItem(tr(f"{s.get('name', 'Eszköz')}  ·  legutóbb: {last:%Y.%m.%d. %H:%M}"))
             it.setData(Qt.ItemDataRole.UserRole, key)
             self.sess_list.addItem(it)
         if not self.sess_list.count():
-            it = QListWidgetItem("Még nincs párosított eszköz.")
+            it = QListWidgetItem(tr("Még nincs párosított eszköz."))
             it.setFlags(Qt.ItemFlag.NoItemFlags)
             self.sess_list.addItem(it)
 

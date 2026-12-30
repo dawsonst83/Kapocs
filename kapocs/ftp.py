@@ -20,6 +20,7 @@ import subprocess
 import uuid
 
 from .common import DATA_DIR
+from .nyelv import tr
 
 SERVERS_FILE = os.path.join(DATA_DIR, "ftp-szerverek.json")
 MOUNT_ROOT = os.path.join(DATA_DIR, "ftp")
@@ -406,7 +407,7 @@ def error_text(stderr: str) -> str:
     if "fusermount" in low or "/dev/fuse" in low or "fuse" in low and "not" in low:
         return "A csatoláshoz kell a fuse3 csomag: " + ftp_install_hint()
     lines = [ln.strip() for ln in t.splitlines() if ln.strip()]
-    return "Nem sikerült kapcsolódni: " + (lines[-1][:300] if lines else "ismeretlen hiba")
+    return "Nem sikerült kapcsolódni: " + (lines[-1][:300] if lines else tr("ismeretlen hiba"))
 
 
 _typed = {}                                    # {(szerver, a jelszó lenyomata): a jelszó rclone-alakja}

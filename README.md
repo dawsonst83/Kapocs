@@ -1,12 +1,14 @@
-# Kapocs 3.5.0
+# Kapocs 3.5.2
 
-[A 3.5.0 funkciói és használata](docs/3.5.0.md)
+[A 3.5.2 újdonságai: Élő tolmács](docs/3.5.2.md) · [A 3.5.1 újdonságai](docs/3.5.1.md) · [A 3.5.0 funkciói és használata](docs/3.5.0.md)
 
 [Összetevők és telepítési profilok](docs/osszetevok.md)
 
 [Magyar](README.md) · [English](docs/README-en.md) · [Deutsch](docs/README-de.md)
 
 A Kapocs magyar, angol és német felülettel elérhető Linux-alkalmazás KDE Plasmához. Egy helyen kezelheted a fájlokat, a letöltéseket és a telefonos kapcsolatokat, a Kezdőlapon pedig weboldalakat és rendszeradatokat jeleníthetsz meg kártyákon.
+
+Az **Élő tolmács** magyar felirattal és felolvasással fordítja a videók beszédét. Élő hangfordításhoz kiindulásként hatmagos processzort, 16 GB memóriát és SSD-t ajánlunk. Külön videókártya nem szükséges. [Becsült gépigény és kezdő beállítások](docs/3.5.2.md#gépigény)
 
 [Részletes, képes leírás kitalált adatokkal](docs/Kapocs-3.3.6-leiras.html) – letöltés után böngészőben nyisd meg.
 

@@ -1,6 +1,7 @@
 """Kizárólag az elkülönített Kapocs-ablak használja a WireGuard kapcsolatot."""
 from pathlib import Path
 from .common import *  # noqa: F401,F403
+from .nyelv import tr
 from .vpn_worker import read_profile
 
 PROFILE_KEY = "vpn/wireguard_path"
@@ -306,7 +307,7 @@ def browser(url, proxy):
     def download(req):
         from .letoltes import web_download_name
         name = web_download_name(req)
-        path, _ = QFileDialog.getSaveFileName(window, "Mentés VPN-en keresztül",
+        path, _ = QFileDialog.getSaveFileName(window, tr("Mentés VPN-en keresztül"),
                                               str(Path(downloads_dir()) / name))
         if not path:
             req.cancel()
@@ -317,13 +318,13 @@ def browser(url, proxy):
             if req.isFinished():
                 window.downloads.discard(req)
                 window.statusBar().showMessage(
-                    "Letöltés kész" if req.state() == req.DownloadState.DownloadCompleted
-                    else "A letöltés megszakadt.")
+                    tr("Letöltés kész") if req.state() == req.DownloadState.DownloadCompleted
+                    else tr("A letöltés megszakadt."))
 
         window.downloads.add(req)
         req.isFinishedChanged.connect(finished)
         req.accept()
-        window.statusBar().showMessage("Letöltés VPN-en át • Tartsd nyitva az ablakot.")
+        window.statusBar().showMessage(tr("Letöltés VPN-en át • Tartsd nyitva az ablakot."))
 
     card.download_requested.connect(download)
     timer = QTimer(window)

@@ -16,6 +16,7 @@ from PyQt6.QtGui import QAction, QActionGroup
 from PyQt6.QtWidgets import QMenu, QMessageBox, QToolButton
 
 from .common import APP_NAME, HEADER_BUTTON, HEADER_ICON, header_icon
+from .nyelv import tr
 
 PREVIOUS_KEY = "turbo/previous"
 CHOICE_KEY = "turbo/scheduler"
@@ -110,7 +111,7 @@ class TurboButton(QToolButton):
         running = f"scx_{self.status['sched']}" if self.status and self.status["sched"] else "a kernel saját ütemezője"
         self.setToolTip(("Túrbó bekapcsolva. Kattintásra visszaáll az előző ütemező." if on else
                          "Túrbó: a játékok szálai a nagy magokra kerülnek. A váltás jelszót kérhet.")
-                        + f"\nMost fut: {running}\nJobb gomb: ütemező választása")
+                        + tr(f"\nMost fut: {running}\nJobb gomb: ütemező választása"))
 
     def menu_for_choice(self):
         menu = QMenu(self)

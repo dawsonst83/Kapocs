@@ -1,4 +1,4 @@
-# Kapocs 3.5.0 – Összetevők
+# Kapocs 3.5.2 – Összetevők
 
 ## Már fut a Kapocs
 
@@ -21,9 +21,13 @@ Torrent, videóletöltés, FTP/SFTP és internetes fájlküldés kezdeményezés
 
 Profil nélkül a telepítő a Normál készletet választja. A Minimális profil nem használható a --desktop kapcsolóval. A profilváltás nem távolít el már telepített csomagokat. A grafikus oldal és a telepítő ugyanazt a csomaglistát használja.
 
+## Élő tolmács
+
+A `pipewire-audio`, a `wireplumber` és (helyi videókhoz) az `mpv` rendszercsomag, a hiányzót a Kapocs az első használatkor ajánlja fel. A beszédfelismerő, a fordító és a magyar hangok nem rendszercsomagok: a Kapocs a saját mappájába (`~/.local/share/kapocs/tolmacs`) tölti le őket az **Élő tolmács → AI-modellek** ablakból, vagy a felhasználói telepítővel: `bash install.sh --tolmacs`. A gép többi Python-csomagjához nem nyúl. A Python nagyobb frissítése után a motorját újra le kell tölteni, ezt az ablak jelzi, a modellek megmaradnak.
+
 ## Arch-csomag
 
-A kész x86_64 csomag telepítése a letöltés mappájában a `sudo pacman -U ./kapocs-3.5.0-2-x86_64.pkg.tar.zst` paranccsal lehetséges. A pacman a kötelező függőségeket is ellenőrzi. Az opcionális kiegészítőkhöz használd az Összetevők lapot. A csomagkiadás száma 2, az alkalmazás verziója 3.5.0.
+A kész x86_64 csomag telepítése a letöltés mappájában a `sudo pacman -U ./kapocs-3.5.2-1-x86_64.pkg.tar.zst` paranccsal lehetséges. A pacman a kötelező függőségeket is ellenőrzi. Az opcionális kiegészítőkhöz használd az Összetevők lapot. A csomagkiadás száma 1, az alkalmazás verziója 3.5.2.
 
 A projekt gyökeréből a `makepkg -f` ellenőrzéssel épít. A `makepkg -sif` a hiányzó kötelező függőségek pótlását és a kész csomag telepítését is kéri. A makepkg parancsot normál felhasználóként futtasd. Válassz a rendszerpéldány és a felhasználói telepítés között, mert külön indítót hoznak létre.
 

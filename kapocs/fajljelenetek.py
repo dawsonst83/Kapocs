@@ -12,6 +12,7 @@ from PyQt6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPainterPath, 
 
 from . import felulet
 from .common import icon_style, on_dark
+from .nyelv import tr
 
 RETRACT = .38                                  # az elpattant szál két fele ennyi ideig ugrik vissza
 FADE = .3                                      # az elpárolgó felirat eltűnése; a pára tovább száll
@@ -217,7 +218,6 @@ class Scenes:
             return
         self.shown = {key: when for key, when in self.shown.items() if now - when < PAUSE}
         self.shown[path] = now
-        from .nyelv import tr
         self.fx.setGeometry(self.fx.page.panes_rect())
         self.stamps = [(f"{tr('tegnap')}: {name}", self.fx._place(page.icons, page.glass._layout(index)[1]), now)]
         self._start()

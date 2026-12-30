@@ -10,6 +10,7 @@ from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import (QDialog, QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QProgressBar,
                              QTreeWidget, QTreeWidgetItem, QFileDialog, QMessageBox, QHeaderView)
 
+from .nyelv import tr
 from .uveglap import text_ink
 
 MODES = {"quick": "Gyors ellenőrzés", "full": "Teljes ellenőrzés", "perf": "Teljesítmény · 60 mp"}
@@ -142,17 +143,17 @@ class CheckDialog(QDialog):
         timing = "" if duration is None else f"{duration*1000:.0f} ms"
         if duration and duration > 2 and state == "Rendben":
             state = "Figyelem"
-            detail += " A próba két másodpercnél tovább tartott. Ismételd meg nyugalomban."
+            detail += tr(" A próba két másodpercnél tovább tartott. Ismételd meg nyugalomban.")
         self.rows.append((title, state, detail, timing))
-        item = QTreeWidgetItem(self.table, [title, state, timing])
-        item.setData(0, Qt.ItemDataRole.UserRole, detail)
+        item = QTreeWidgetItem(self.table, [tr(title), tr(state), timing])
+        item.setData(0, Qt.ItemDataRole.UserRole, tr(detail))
         dark = QColor(text_ink()).lightness() > 120           # világos betűhöz sötét üveg jár
         colors = {"Rendben": ("#08775d", "#68e5bb"), "Hiba": ("#b92332", "#ff8e97"),
                   "Figyelem": ("#925000", "#ffbf62"), "Mérés": ("#175eab", "#88bfff")}
         item.setForeground(1, QColor(colors[state][dark]))
         if self.mode != "perf":
             self.progress.setValue(len(self.rows))
-            self.status.setText(f"{MODES[self.mode]}   ·   {len(self.rows)} / {self.progress.maximum()}")
+            self.status.setText(f"{tr(MODES[self.mode])}   ·   {len(self.rows)} / {self.progress.maximum()}")
 
     def details(self, item):
         if item:
@@ -210,7 +211,7 @@ class CheckDialog(QDialog):
         return "\n".join(lines)
 
     def export(self):
-        path, _ = QFileDialog.getSaveFileName(self, "Jelentés mentése", "Kapocs-diagnosztika.txt", "Szöveg (*.txt)")
+        path, _ = QFileDialog.getSaveFileName(self, tr("Jelentés mentése"), "Kapocs-diagnosztika.txt", tr("Szöveg (*.txt)"))
         if path:
             try:
                 Path(path).write_text(self.report(), encoding="utf-8")

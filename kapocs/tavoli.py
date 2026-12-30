@@ -4,6 +4,7 @@ from .elemek import *  # noqa: F401,F403
 from .messenger import *  # noqa: F401,F403
 from .localsend import *  # noqa: F401,F403
 from .elo_beszelgetes import LiveChat
+from .nyelv import tr
 
 # ================================================================ Magic Wormhole – segédek
 # A wormhole-kód formája: szám-szó-szó (pl. 7-crossover-clockwork), néha több szóval.
@@ -46,7 +47,7 @@ def parse_progress(segment: str):
         if rate and "?" not in rate:
             detail += f"  •  {rate}"
         if remaining and "?" not in remaining:
-            detail += f"  •  még kb. {remaining}"
+            detail += tr(f"  •  még kb. {remaining}")
     return pct, detail
 
 
@@ -413,7 +414,7 @@ class RemotePage(QFrame):
         send_box = QGroupBox("Küldés")
         send_box.setObjectName("outgoing")
         sv = QVBoxLayout(send_box)
-        self.drop = DropArea("📂  Húzd ide a fájlt vagy mappát\nvagy kattints a kiválasztáshoz",
+        self.drop = DropArea(tr("📂  Húzd ide a fájlt vagy mappát\nvagy kattints a kiválasztáshoz"),
                              on_drop=self._dropped, on_click=lambda: ctrl.send_path())
         self.drop.setMinimumHeight(60)
         row = QHBoxLayout()

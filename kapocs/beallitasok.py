@@ -24,6 +24,7 @@ from .kozeli import *  # noqa: F401,F403
 from .fajlkezelo import *  # noqa: F401,F403
 from PyQt6.QtWidgets import QGridLayout
 from .csevego_uveg import clear_enabled, clear_key, ensure_style
+from .nyelv import tr
 from .uveglap import (CLEAR_DEFAULT, CLEAR_KEY, ICON_KEY, INK_DEFAULT, PAIRS, STRENGTH_DEFAULT, STRENGTH_KEY, TEXT_KEY, TINT_DEFAULT, TINT_KEY,
                       TINTS, glass_swatch, icon_ink, pane_clear, set_ink, set_pane_clear, set_tint, text_ink,
                       tint)
@@ -85,8 +86,8 @@ def import_settings(st, path: str, password=None) -> int:
 # ================================================================ beállítások
 class SettingsDialog(QDialog):
     own_frame = True                                       # a főablak oldalaként látszik, nem külön ablakban
-    TABS = ("general", "home", "messaging", "send", "drives", "glass", "effects", "security", "extras", "components", "about")
-    TAB_ALIASES = {"messenger": "messaging", "remote": "send", "nearby": "send",      # régi nevek
+    TABS = ("general", "home", "messaging", "send", "drives", "glass", "effects", "security", "extras", "components", "translation", "about")
+    TAB_ALIASES = {"forditas": "translation", "interpreter": "translation", "messenger": "messaging", "remote": "send", "nearby": "send",      # régi nevek
                    "vpn": "send"}                          # a Fájlküldés lap egyik része (show_tab odagörget)
     _vpn_pending = False                                   # lapnév nélkül is megnyitható (a tálca menüjéből)
 
@@ -182,6 +183,17 @@ class SettingsDialog(QDialog):
         v.addWidget(self.shared_list)
         info = QLabel("A gépeket a Fájlküldés wifin oldalon, a másik gép kártyáján lehet kipipálni, mindkét gépen. "
                       "Kikapcsolva semmi nem megy át, a listád megmarad.")
+        info.setWordWrap(True)
+        v.addWidget(info)
+        t.addWidget(box)
+        box = QGroupBox("Fordítás")
+        v = QVBoxLayout(box)
+        self.translate = QCheckBox("Kijelölt szöveg fordítása a webkártyákon")
+        self.translate.setChecked(ctrl.opt("translate", True))
+        v.addWidget(self.translate)
+        info = QLabel("Jelöld ki a szöveget, majd jobb gomb → Kijelölt szöveg fordítása. A képernyőről felismert szöveg is "
+                      "így fordítható. A szöveget a Google Fordító kapja meg, csak kattintásra. Jelszót, bizalmas adatot "
+                      "ne fordíttass vele.")
         info.setWordWrap(True)
         v.addWidget(info)
         t.addWidget(box)
@@ -1075,11 +1087,11 @@ class SettingsDialog(QDialog):
         self.gdrive = QCheckBox("Google Drive megjelenítése a Meghajtók között")
         self.gdrive.setChecked(ctrl.opt("gdrive", False))
         v.addWidget(self.gdrive)
-        ghint = QLabel("A Rendszerbeállítások → Online fiókok alatt hozzáadott Google-fiók Drive-ja "
+        ghint = QLabel(tr("A Rendszerbeállítások → Online fiókok alatt hozzáadott Google-fiók Drive-ja "
                        "saját G ikont kap, és a fájlkezelőben böngészhető (ehhez a kio-gdrive és a "
                        "kio-fuse csomag kell). Az rclone-nal csatolt mappát (pl. ~/GoogleDrive) is "
-                       "felismeri." + ("" if kio_fuse_installed() else
-                       "<br><b>A kio-fuse nincs telepítve:</b> <code>sudo pacman -S kio-fuse</code>"))
+                       "felismeri.") + ("" if kio_fuse_installed() else
+                       tr("<br><b>A kio-fuse nincs telepítve:</b> <code>sudo pacman -S kio-fuse</code>")))
         ghint.setTextFormat(Qt.TextFormat.RichText)
         ghint.setWordWrap(True)
         ghint.setStyleSheet("color: palette(placeholder-text);")
@@ -1227,6 +1239,8 @@ class SettingsDialog(QDialog):
         from .osszetevok import Manager
         self.components = Manager()
         new_tab(QIcon.fromTheme("package-x-generic", ctrl.gear_icon), "Összetevők").addWidget(self.components)
+        from .forditas_beallitasok import TranslationSettings
+        self.translation = TranslationSettings(self, new_tab(QIcon.fromTheme("audio-headphones", ctrl.gear_icon), "Fordítás"))
         t = new_tab(ctrl.app_icon, "Névjegy")
         row = QHBoxLayout()
         from .onellenorzes import check_logo
@@ -1314,14 +1328,14 @@ class SettingsDialog(QDialog):
 
     def _browse_type_dir(self, field, kind):
         from .letoltes import safe_download_folder
-        d = QFileDialog.getExistingDirectory(self, f"Hova kerüljön: {kind}", field.text() or self.save_dir.text())
+        d = QFileDialog.getExistingDirectory(self, tr(f"Hova kerüljön: {kind}"), field.text() or self.save_dir.text())
         if d and not safe_download_folder(d):
             QMessageBox.warning(self, APP_NAME, "Ebbe a mappába nem lehet letölteni.")
         elif d:
             field.setText(d)
 
     def _browse_dir(self):
-        d = QFileDialog.getExistingDirectory(self, "Hova kerüljenek a kapott fájlok?",
+        d = QFileDialog.getExistingDirectory(self, tr("Hova kerüljenek a kapott fájlok?"),
                                              self.save_dir.text() or downloads_dir())
         if d:
             self.save_dir.setText(d)
@@ -1348,8 +1362,8 @@ class SettingsDialog(QDialog):
         """A most beállítottak is belekerülnek – ezért ez egyben Mentés is (az ablak bezárul),
         nem marad félig élesített állapot, amit a Mégse már nem vonna vissza."""
         name = f"kapocs-beallitasok-{datetime.now():%Y-%m-%d}.json.gpg"
-        path, _ = QFileDialog.getSaveFileName(self, "Beállítások mentése és fájlba írása",
-                                              os.path.join(os.path.expanduser("~"), name), "Titkosított mentés (*.gpg)")
+        path, _ = QFileDialog.getSaveFileName(self, tr("Beállítások mentése és fájlba írása"),
+                                              os.path.join(os.path.expanduser("~"), name), tr("Titkosított mentés (*.gpg)"))
         if not path:
             return
         password, ok = QInputDialog.getText(self, APP_NAME, "Mentési jelszó (legalább 12 karakter)", QLineEdit.EchoMode.Password)
@@ -1371,8 +1385,8 @@ class SettingsDialog(QDialog):
             QMessageBox.warning(parent, APP_NAME, f"Nem sikerült menteni:\n{e}")
 
     def _import(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Beállítások visszatöltése", os.path.expanduser("~"),
-                                              "Kapocs mentés (*.gpg *.json)")
+        path, _ = QFileDialog.getOpenFileName(self, tr("Beállítások visszatöltése"), os.path.expanduser("~"),
+                                              tr("Kapocs mentés (*.gpg *.json)"))
         if not path:
             return
         if not confirm(self, "A fájlban lévő beállítások felülírják a mostaniakat, és a Kapocs "
@@ -1541,7 +1555,7 @@ class SettingsDialog(QDialog):
             if not color:
                 return
             if folder_box.findData(color) < 0:
-                folder_box.addItem(_art.folder_icon(color), "Egyéni · " + color, color)
+                folder_box.addItem(_art.folder_icon(color), tr("Egyéni · ") + color, color)
             folder_box.setCurrentIndex(folder_box.findData(color))
             folder_sample.setPixmap(_art.folder_icon(color).pixmap(46, 40))
 
@@ -1881,10 +1895,10 @@ class SettingsDialog(QDialog):
         QDesktopServices.openUrl(QUrl.fromLocalFile(path))
 
     def _browse_image(self):
-        f, _ = QFileDialog.getOpenFileName(self, "Háttérkép az üveg hatáshoz",
+        f, _ = QFileDialog.getOpenFileName(self, tr("Háttérkép az üveg hatáshoz"),
                                            os.path.expanduser("~/Képek") if os.path.isdir(
                                                os.path.expanduser("~/Képek")) else os.path.expanduser("~"),
-                                           "Képek (*.jpg *.jpeg *.png *.webp)")
+                                           tr("Képek (*.jpg *.jpeg *.png *.webp)"))
         if f:
             self.glass_image.setText(f)
 
@@ -1941,6 +1955,9 @@ class SettingsDialog(QDialog):
         st.setValue("opt/drive_icons", self.drive_icons.isChecked())
         st.setValue("opt/hide_drives_btn", self.hide_drives_btn.isChecked())
         st.setValue("opt/files_trash", self.files_trash.isChecked())
+        st.setValue("opt/translate", self.translate.isChecked())
+        st.setValue("opt/interpreter", self.interpreter.isChecked())
+        self.translation.save()
         st.setValue("opt/shelf", self.shelf.isChecked())
         st.setValue("opt/shelf_tab", self.shelf_tab.isChecked())
         st.setValue("opt/files_thumbs", self.files_thumbs.isChecked())
@@ -2115,8 +2132,8 @@ class SettingsDialog(QDialog):
         self.ctrl.set_autostart(self.autostart.isChecked(), self.hidden.isChecked())
         if mode_changed:
             self._saved_mode = self.run_mode.currentData()
-            if confirm(self, "A Kapocs az újraindítása után " + ("háttérként" if self._saved_mode == "desktop"
-                                                                 else "saját ablakban") + " fut.\nÚjraindítod most?"):
+            if confirm(self, ("A Kapocs az újraindítása után háttérként fut." if self._saved_mode == "desktop"
+                              else "A Kapocs az újraindítása után saját ablakban fut.") + "\nÚjraindítod most?"):
                 QTimer.singleShot(200, self.ctrl.restart_after_settings)
             return
         if svc_changed:

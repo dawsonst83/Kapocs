@@ -7,6 +7,7 @@ from PyQt6.QtGui import QColor, QPainter, QPen
 from PyQt6.QtWidgets import QInputDialog, QStyle, QStyleOptionTab, QStylePainter, QTabBar
 
 from .common import on_dark
+from .nyelv import tr
 
 # (világos, sötét) háttér; mindkettőn olvasható a felirat
 TAB_COLORS = (("#CFE3FF", "#234A78"), ("#FFDDB8", "#74481A"), ("#CDEFD3", "#24583A"), ("#F6CFE3", "#6E2C50"),
@@ -39,7 +40,7 @@ def set_tab_width(settings, width):
 
 def fill_tab_width_menu(menu, settings, parent):
     current = tab_width(settings)
-    for width, label in [(w, f"{w} képpont") for w in TAB_WIDTHS] + [(0, "Automatikus (a cím hosszához)")]:
+    for width, label in [(w, tr(f"{w} képpont")) for w in TAB_WIDTHS] + [(0, tr("Automatikus (a cím hosszához)"))]:
         action = menu.addAction(label)
         action.setCheckable(True)
         action.setChecked(width == current)

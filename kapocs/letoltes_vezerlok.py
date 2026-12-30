@@ -11,6 +11,7 @@ from PyQt6.QtWidgets import (QApplication, QBoxLayout, QButtonGroup, QCheckBox, 
 from .atvitel_stilus import glass_fill, panel, themed
 from .common import APP_ID, APP_NAME, human_size, on_dark, save_dir
 from .elemek import confirm
+from .nyelv import tr
 from .torrent import is_magnet
 from .video import is_video_url
 
@@ -222,7 +223,7 @@ class DownloadTools(QFrame):
 
     def _choose_folder(self):
         from .letoltes import safe_download_folder
-        path = QFileDialog.getExistingDirectory(self, "Mentési hely módosítása", save_dir())
+        path = QFileDialog.getExistingDirectory(self, tr("Mentési hely módosítása"), save_dir())
         if not path:
             return
         if not safe_download_folder(path):

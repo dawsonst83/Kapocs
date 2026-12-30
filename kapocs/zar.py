@@ -160,6 +160,7 @@ class PasswordDialog(QDialog):
             hint = QLabel("Legalább 4 karakter. Ha elfelejted, a Kapocs beállításaiból törölhető\n"
                           "(~/.config/kapocs/kapocs.conf, a [lock] rész).")
             hint.setStyleSheet("color: palette(placeholder-text);")
+            hint.setWordWrap(True)
             form.addRow(hint)
         self.err = QLabel("")
         self.err.setStyleSheet("color: #B03A2E;")

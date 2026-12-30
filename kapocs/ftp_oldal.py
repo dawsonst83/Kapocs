@@ -26,6 +26,7 @@ from .ftp_nezet import (Crumbs, PhotoLoader, Preview, QuickAccess, RowDelegate, 
                         folder_totals, line, page_qss, wildcard)
 from .ftp_feltoltes import Feltoltesek  # noqa: E402
 from .ftp_fotok import photo_roots, plan_backup, scan_photos, server_url  # noqa: E402
+from .nyelv import tr
 
 from PyQt6.QtWidgets import QSplitter, QComboBox, QStackedWidget, QBoxLayout, QGridLayout, QSizePolicy  # noqa: E402
 from PyQt6.QtCore import QDir, QEvent, QItemSelectionModel, QPointF, QRectF, QSizeF  # noqa: E402
@@ -1210,7 +1211,7 @@ class FtpPage(QWidget):
                                ("F6", "Áthelyezés", lambda: self.transfer(True)),
                                ("F7", "Új mappa", self.make_dir), ("F8", "Törlés", self.delete_selected),
                                ("F9", "Terminál", self.open_terminal), ("F10", "Főoldal", self.go_home)):
-            b = QPushButton(f"{key} {label}")
+            b = QPushButton(f"{key} {tr(label)}")
             b.setProperty("full", b.text())
             b.setToolTip(label)
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)                  # a fókusz a panelen marad
@@ -1336,7 +1337,7 @@ class FtpPage(QWidget):
         """Más mappa vagy kijelölés: az összesítés, az előnézet és az oldalsáv kövesse."""
         for p, word in ((self.local, "Bal oldal"), (self.remote, "Jobb oldal")):
             name = place_text(p.places.currentText()) if p.showing() else ""
-            name = {"Saját mappa": "Saját gép"}.get(name, name)
+            name = "Saját gép" if name in ("Saját mappa", tr("Saját mappa")) else name
             p.title.setText(f"<b>{html.escape(name)} ({word})</b>" if name and self.dual else
                             f"<b>{html.escape(name or word)}</b>")
             p.fit_space()
@@ -1352,7 +1353,7 @@ class FtpPage(QWidget):
             if paths:
                 chosen = [panel.model.index(p) for p in paths]
                 picked = sum(panel.model.size(i) for i in chosen if not panel.model.isDir(i))
-                text = f"Kijelölve: {len(paths)} elem ({human_size(picked)})   |   " + text
+                text = tr(f"Kijelölve: {len(paths)} elem ({human_size(picked)})   |   ") + text
             self.totals.setText(text)
             self.totals.setToolTip("A méret a fájlok összege, az almappák tartalma nélkül")
         else:
@@ -1619,7 +1620,7 @@ class FtpPage(QWidget):
                                     "nincs kapcsolat vele. Csatlakozz hozzá, és indítsd újra a mentést.")
             return ""
         start = self.remote.current() if self.remote.showing() else os.path.expanduser("~")
-        dest = QFileDialog.getExistingDirectory(self.window(), "Hova mentsem a telefon fotóit? (pl. egy mappa a NAS-on)",
+        dest = QFileDialog.getExistingDirectory(self.window(), tr("Hova mentsem a telefon fotóit? (pl. egy mappa a NAS-on)"),
                                                 start)
         if not dest:
             return ""
@@ -1794,7 +1795,7 @@ class FtpPage(QWidget):
     def places(self) -> list:
         """A választható helyek: saját mappa, a csatolt meghajtók és a mentett szerverek (kiválasztáskor csatlakozik)."""
         home = os.path.expanduser("~")
-        out = [("💻 Saját mappa", home, "")]
+        out = [(tr("💻 Saját mappa"), home, "")]
         try:
             drives = usable_drives()
         except Exception:                                      # noqa: BLE001
@@ -1803,17 +1804,17 @@ class FtpPage(QWidget):
         for d in drives:
             if d.key == HOME_KEY or d.path in mps:
                 continue
-            out.append(("🖴 " + ("Rendszer (/)" if d.path == "/" else d.label), d.path, ""))
+            out.append(("🖴 " + (tr("Rendszer (/)") if d.path == "/" else d.label), d.path, ""))
         out += [("☁ " + label, path, path) for label, path in self._clouds() if path not in {place[1] for place in out}]
         ready = {d.device for d in drives}
-        out += [(f"🖴 {label} – csatolás…", USB_MARK + dev, "") for dev, (label, roots, *_) in self._volumes().items()
+        out += [(tr(f"🖴 {label} – csatolás…"), USB_MARK + dev, "") for dev, (label, roots, *_) in self._volumes().items()
                 if not roots and dev not in ready]
         for s in self.servers:
             if self._mounted(s):
                 mp = mount_point(s, self.mount_root)
                 out.append((f"🗄 {s['name']} ({s['proto'].upper()})", mp, mp))
             else:
-                out.append((f"🗄 {s['name']} – csatlakozás…", SERVER_MARK + s["id"], ""))
+                out.append((tr(f"🗄 {s['name']} – csatlakozás…"), SERVER_MARK + s["id"], ""))
         out += self.phone_places()
         return out
 
@@ -1854,7 +1855,7 @@ class FtpPage(QWidget):
                 if st["mounted"] and st["point"] and os.path.isdir(st["point"]):
                     out.append((f"📱 {name}", self._phone_start(st), st["point"]))
                 else:
-                    out.append((f"📱 {name} – csatolás…", PHONE_MARK + did, ""))
+                    out.append((tr(f"📱 {name} – csatolás…"), PHONE_MARK + did, ""))
         except Exception:                                      # noqa: BLE001 – a D-Bus hibája ne vigye el az oldalt
             return out
         return out
@@ -1894,7 +1895,7 @@ class FtpPage(QWidget):
         elif time.monotonic() > deadline:
             self._phone_timer.stop()
             self._set_busy(False)
-            QMessageBox.warning(self, APP_NAME, "Nem sikerült elérni a telefon fájljait."
+            QMessageBox.warning(self, APP_NAME, tr("Nem sikerült elérni a telefon fájljait.")
                                 + (f"\n\n{st['error']}" if st.get("error") else
                                    "\n\nEngedélyezd a telefonon a KDE Connect appban a "
                                    "„Fájlrendszer megosztása” bővítményt."))
@@ -2059,9 +2060,9 @@ class FtpPage(QWidget):
         box.setTextFormat(Qt.TextFormat.PlainText)
         box.setText(f"Figyelem: a(z) {s['name']} ({s['host']}) most más azonosítót mutat, mint korábban.")
         box.setInformativeText(
-            "Ez megszokott, ha újratelepítetted vagy lecserélted a szervert. Ha nem történt ilyen, valaki más "
+            tr("Ez megszokott, ha újratelepítetted vagy lecserélted a szervert. Ha nem történt ilyen, valaki más "
             "adhatja ki magát a szerverednek, és megszerezhetné a jelszavadat. A jelszót még nem küldtem el.\n\n"
-            "A megjegyzett azonosító:\n" + "\n".join(sorted(f"{k}  {key_fingerprint(v)}" for k, v in known_keys(s))))
+            "A megjegyzett azonosító:\n") + "\n".join(sorted(f"{k}  {key_fingerprint(v)}" for k, v in known_keys(s))))
         yes = box.addButton("Új azonosító elfogadása", QMessageBox.ButtonRole.DestructiveRole)
         box.setDefaultButton(box.addButton("Mégse", QMessageBox.ButtonRole.RejectRole))
         box.exec()
@@ -2185,7 +2186,7 @@ class FtpPage(QWidget):
         src, dst = self.active, self.other()
         paths = src.selected()
         if not paths:
-            self.status.setText(("F6" if move else "F5") + ": jelölj ki valamit.")
+            self.status.setText(("F6" if move else "F5") + tr(": jelölj ki valamit."))
             return
         if not dst.showing():
             self.status.setText("A másik oldalon nincs megnyitva mappa.")
@@ -2197,14 +2198,14 @@ class FtpPage(QWidget):
                 new_names[paths[0]] = new
         else:
             names = "\n".join("• " + os.path.basename(p) for p in paths[:8]) + (
-                f"\n… és még {len(paths) - 8}" if len(paths) > 8 else "")
+                tr(f"\n… és még {len(paths) - 8}") if len(paths) > 8 else "")
             ok = confirm(self.window(), f"{verb} ide: {dst.current()}?\n{names}", default_yes=True, center=self)
         if not ok:
             return
         # a méretet a másoló szál számolja ki (egy nagy távoli mappánál itt megfagyna az ablak)
-        self._log(("⇢ Áthelyezés" if move else "→ Másolás")
-                  + f" ({len(paths)} elem): {src.current()} → {dst.current()}"
-                  + "".join(f", új név: {new}" for new in new_names.values()))
+        self._log((tr("⇢ Áthelyezés") if move else tr("→ Másolás"))
+                  + tr(f" ({len(paths)} elem): {src.current()} → {dst.current()}")
+                  + "".join(tr(f", új név: {new}") for new in new_names.values()))
         transfer(self.ops, self.window(), paths, dst.current(), move, names=new_names)
 
     def rename_selected(self):
@@ -2247,7 +2248,7 @@ class FtpPage(QWidget):
         panel.delete(paths)
         gone = [p for p in before if not os.path.lexists(p)]
         if gone:
-            self._log(f"🗑 Törölve ({len(gone)} elem): " + ", ".join(os.path.basename(p) for p in gone[:5])
+            self._log(tr(f"🗑 Törölve ({len(gone)} elem): ") + ", ".join(os.path.basename(p) for p in gone[:5])
                       + (" …" if len(gone) > 5 else "") + freed_text(panel.freed))
 
     def open_terminal(self):
@@ -2397,7 +2398,7 @@ class FtpPage(QWidget):
         self.remote.refresh()
 
     def _log(self, text):
-        self.log.insertItem(0, datetime.now().strftime("%H:%M:%S  ") + text)
+        self.log.insertItem(0, datetime.now().strftime("%H:%M:%S  ") + tr(text))
         while self.log.count() > LOG_LIMIT:
             self.log.takeItem(self.log.count() - 1)
 

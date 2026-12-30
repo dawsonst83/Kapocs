@@ -1,4 +1,4 @@
-# Kapocs 3.5.0
+# Kapocs 3.5.2
 
 [Magyar](../README.md) · [English](README-en.md) · [Deutsch](README-de.md)
 
@@ -8,7 +8,19 @@ Kapocs is a Linux desktop app for KDE Plasma. Manage files and downloads, connec
 
 ## Choose your language
 
-Select HU, EN or DE next to the greeting. Save your work on open web pages before confirming the restart. Kapocs remembers your language. English and German translations are experimental. Some messages and screenshots are still in Hungarian.
+Select HU, EN or DE next to the greeting. Save your work on open web pages before confirming the restart. Kapocs remembers your language. Dates follow the chosen language too. File type names come from the system. The screenshots are in Hungarian.
+
+## New in 3.5.2
+
+**Live interpreter:** open it from the sidebar, the tray menu or the search. It translates the speech of one chosen program, such as a video in Firefox, into Hungarian and gives it back as floating subtitles, a Hungarian voice or both. It understands English, German, French, Spanish and Italian. Local videos can be opened too; they are processed ahead, and existing subtitles can be used.
+
+Everything runs on your computer. Audio is never saved, and the microphone is disabled by default. The models are not part of Kapocs: download them from **AI models…** in its window (the suggested set is about 1.6 GB). Switch it off under **Settings → General → Live interpreter**.
+
+## New in 3.5.1
+
+**Text from the screen:** right-click the tray icon, choose **Recognize text on the screen…** and select an area. The text is copied to the clipboard. It works offline with tesseract and reads Hungarian, English and German.
+
+**Translate selected text:** select text on a web card, right-click it and choose **Translate selected text**. The text goes to Google Translate, only when you click. Switch it off under **Settings → General → Translation**.
 
 ## Resume downloads
 

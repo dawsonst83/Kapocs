@@ -7,6 +7,7 @@ from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QPushButton
 
 from .extrak import ButtonLift, Glow
+from .nyelv import tr
 
 
 def rss():
@@ -68,8 +69,8 @@ class Measurement:
             diff = mean(self.memory[-10:]) - mean(self.memory[:10])
             growing = diff > 20 and mean(self.memory[-10:]) > mean(self.memory[-20:-10])
             d.row("Memória", "Figyelem" if growing else "Mérés",
-                  f"Csúcs {max(self.memory):.1f} MiB, változás {diff:+.1f} MiB az első és utolsó tíz minta között. "
-                  + ("Ismételd meg nyugalomban. A növekedés önmagában nem bizonyít szivárgást." if growing else ""))
+                  tr(f"Csúcs {max(self.memory):.1f} MiB, változás {diff:+.1f} MiB az első és utolsó tíz minta között. ")
+                  + (tr("Ismételd meg nyugalomban. A növekedés önmagában nem bizonyít szivárgást.") if growing else ""))
         else:
             d.row("Memória", "Figyelem", "Kevés minta vagy nem olvasható a folyamatmemória.")
         lag = max(self.delays) * 1000

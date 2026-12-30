@@ -4,6 +4,8 @@ Csak a listák látszanak, a szöveges jegyzetek nem. A telefon minden változá
 meg, amíg a gép vissza nem igazolja: a kapcsolat nélkül tett pipák is megérkeznek, és semmi sem kerül be kétszer."""
 import json
 
+from . import nyelv
+
 MOST_OPS, MOST_BYTES, LONGEST = 200, 256 * 1024, 500
 
 
@@ -28,7 +30,7 @@ def read_ops(raw: bytes) -> list:
 
 
 def lists_html() -> str:
-    return """<style>
+    return nyelv.web("""<style>
 .li{display:flex;align-items:center;gap:14px;padding:12px 2px;min-height:50px;border-bottom:1px solid var(--bd);cursor:pointer;
 -webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
 .li input{width:26px;height:26px;margin:0;flex:none;accent-color:#23875a}.li span{flex:1;min-width:0;overflow-wrap:anywhere;font-size:17px}
@@ -110,4 +112,4 @@ async function sync(){
 const look=()=>{if(!document.hidden)sync()};
 draw();sync();setInterval(look,3000);
 addEventListener('online',look);addEventListener('pageshow',look);document.addEventListener('visibilitychange',look);
-</script>"""
+</script>""")

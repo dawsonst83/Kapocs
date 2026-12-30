@@ -12,11 +12,14 @@ from datetime import datetime
 
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
+from . import nyelv
 from PyQt6.QtWidgets import QComboBox, QFormLayout, QTableWidget, QTableWidgetItem, QHeaderView  # noqa: E402
 
 CASES = (("", "Változatlan"), ("lower", "kisbetűs"), ("upper", "NAGYBETŰS"), ("title", "Szavak Eleje Nagy"))
 SORTS = (("name", "név szerint"), ("date", "dátum szerint (legrégebbi elöl)"), ("given", "a kijelölés sorrendjében"))
 BAD_CHARS = set('/\0')
+TOKENS = {"hu": ("{név}", "{sorszám}", "{dátum}", "{idő}"), "en": ("{name}", "{number}", "{date}", "{time}"),
+          "de": ("{Name}", "{Nummer}", "{Datum}", "{Zeit}")}      # bármelyik nyelvű jel mindig érvényes
 
 
 def natural_key(s: str):
@@ -52,9 +55,9 @@ def new_name(path: str, i: int, pattern="{név}", find="", replace="", regex=Fal
         when = datetime.fromtimestamp(os.path.getmtime(path))
     except OSError:
         when = datetime.now()
-    out = (pattern or "{név}")
-    out = (out.replace("{név}", stem).replace("{sorszám}", str(start + i).zfill(max(1, digits)))
-           .replace("{dátum}", f"{when:%Y-%m-%d}").replace("{idő}", f"{when:%H-%M-%S}"))
+    values = (stem, str(start + i).zfill(max(1, digits)), f"{when:%Y-%m-%d}", f"{when:%H-%M-%S}")
+    known = {token: value for tokens in TOKENS.values() for token, value in zip(tokens, values)}
+    out = re.sub(r"\{\w+\}", lambda m: known.get(m[0], m[0]), pattern or "{név}")
     return _case(out, case).strip() + ext
 
 
@@ -128,12 +131,12 @@ class BulkRenameDialog(QDialog):
         self.resize(820, 560)
         lay = QVBoxLayout(self)
         form = QFormLayout()
-        self.pattern = QLineEdit("{név}")
+        self.pattern = QLineEdit(TOKENS[nyelv.language][0])
         self.pattern.setToolTip("Jelek: {név} · {sorszám} · {dátum} (módosítás napja) · {idő}\n"
                                 "Pl. Nyaralás {sorszám} – vagy {dátum} {név}")
         form.addRow("Új név minta:", self.pattern)
         tokens = QHBoxLayout()
-        for t in ("{név}", "{sorszám}", "{dátum}", "{idő}"):
+        for t in TOKENS[nyelv.language]:
             b = QPushButton(t)
             b.setFlat(True)
             b.clicked.connect(lambda _=False, t=t: self.pattern.insert(t))

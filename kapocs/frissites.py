@@ -1,6 +1,7 @@
 """GitHub-frissítés: a Kapocs jelzi az új verziót, és csak kérésre telepíti.
 A telepített példány frissül (~/.local/lib/kapocs-app), és az előző verzió visszaállítható."""
 from .common import *  # noqa: F401,F403
+from .nyelv import tr
 
 import tarfile as _tarfile
 import py_compile as _py_compile
@@ -24,8 +25,9 @@ def version_tuple(v: str):
 
 def is_installed_copy() -> bool:
     """Igaz, ha ez a telepített példány (nem a forrásmappából, inditas.py-val fut)."""
-    return os.path.basename(APP_DIR) == "kapocs-app" and not os.path.exists(
-        os.path.join(APP_DIR, ".git"))
+    git = os.path.join(APP_DIR, ".git")            # más programok üres .git mappát is hagyhatnak itt: az nem forrásmappa
+    return os.path.basename(APP_DIR) == "kapocs-app" and not (
+        os.path.isfile(git) or os.path.exists(os.path.join(git, "HEAD")))
 
 
 def _get(url, timeout=20, limit=50 * 1024 * 1024) -> bytes:
@@ -338,27 +340,27 @@ CREDITS = (
 
 
 def credits_html() -> str:
-    parts = ["<p><b>Felhasznált szoftverek és szolgáltatások</b><br>"
-             "Nem mind kell hozzá: ami nincs telepítve, annak csak a saját funkciója hiányzik.</p>"]
+    parts = [f"<p><b>{tr('Felhasznált szoftverek és szolgáltatások')}</b><br>"
+             + tr("Nem mind kell hozzá: ami nincs telepítve, annak csak a saját funkciója hiányzik.") + "</p>"]
     for group, items in CREDITS:
-        rows = " · ".join(f"<a href='{url}'>{name}</a> – {what}" for name, url, what in items)
-        parts.append(f"<p style='margin-top:6px; margin-bottom:0'><b>{group}:</b> {rows}</p>")
+        rows = " · ".join(f"<a href='{url}'>{name}</a> – {tr(what)}" for name, url, what in items)
+        parts.append(f"<p style='margin-top:6px; margin-bottom:0'><b>{tr(group)}:</b> {rows}</p>")
     return "".join(parts)
 
 
 def about_html() -> str:
     gh = f"https://github.com/{UPDATE_REPO}"
-    return (f"<h2 style='margin-bottom:0'>{APP_NAME} {APP_VERSION}</h2>"
+    return (tr(f"<h2 style='margin-bottom:0'>{APP_NAME} {APP_VERSION}</h2>"
             "<p style='margin-top:4px'>Csevegés, fájlküldés és fájlkezelés egy ablakban, CachyOS-re és KDE Plasmára.</p>"
             f"<p><b>Amire szükség van:</b> {APP_PLATFORM} 6, Wayland munkamenettel. "
             "Csak Arch alapú Linuxra telepíthető (CachyOS, Arch, EndeavourOS, Manjaro).</p>"
             f"<p><b>Készítette:</b> Pezo<br>"
             f"<b>Forráskód és frissítések:</b> <a href='{gh}'>{gh.replace('https://', '')}</a><br>"
-            f"<b>Licenc:</b> MIT – szabadon használható és terjeszthető</p>"
+            f"<b>Licenc:</b> MIT – szabadon használható és terjeszthető</p>")
             + credits_html() +
-            "<p>Gyorsbillentyűk: F1 névjegy · Ctrl+, beállítások · Alt+Home Kezdőlap · "
+            tr("<p>Gyorsbillentyűk: F1 névjegy · Ctrl+, beállítások · Alt+Home Kezdőlap · "
             "Ctrl+Shift+K küldés · Ctrl+Shift+F fogadás kóddal · Ctrl+Shift+L fájlküldés wifin · "
-            "Ctrl+Q kilépés</p>")
+            "Ctrl+Q kilépés</p>"))
 
 
 # a többi modul innen importál mindent (az aláhúzásos neveket is)

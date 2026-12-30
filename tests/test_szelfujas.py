@@ -13,6 +13,15 @@ from kapocs.fajlikonok import document_icon
 from kapocs.szelfujas import Kep
 
 
+@pytest.fixture(autouse=True)
+def tube(shared_ctrl):
+    """Ez a fájl a régi alapot, a csőben és a széllel szálló homokot próbálja; az új alapé a test_porszallas.py-ban van."""
+    from kapocs import porszallas
+    shared_ctrl.settings.setValue(porszallas.STYLE_KEY, "tube")
+    yield
+    shared_ctrl.settings.remove(porszallas.STYLE_KEY)
+
+
 def _shot(effect, u):
     for g in effect.glasses:
         g.t = u * szelfujas.WHOLE

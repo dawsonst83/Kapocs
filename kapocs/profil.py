@@ -2,6 +2,8 @@
 from pathlib import Path
 from PyQt6.QtCore import QTimer
 
+from .nyelv import tr
+
 PROFILES = {"legacy": "Saját beállítások", "eco": "Eco · 5 mp", "normal": "Normál · 2 mp",
             "ultra": "Ultra · 1 mp", "auto": "Automatikus · akkumulátoron Eco, hálózaton Normál"}
 
@@ -37,7 +39,6 @@ def pace(st):
 
 def controls(form, layout):
     from PyQt6.QtWidgets import QGroupBox, QVBoxLayout, QComboBox, QCheckBox, QLabel
-    from .nyelv import tr
     group = QGroupBox("Teljesítmény és helyreállítás")
     v = QVBoxLayout(group)
     st = form.ctrl.settings

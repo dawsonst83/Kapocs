@@ -7,7 +7,7 @@ import shlex
 from PyQt6.QtCore import Qt, QProcess, pyqtSignal
 from PyQt6.QtWidgets import (QApplication, QComboBox, QDialog, QHBoxLayout, QLabel, QMessageBox,
                              QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
-from . import fuggosegek as deps
+from . import fuggosegek as deps, nyelv
 
 from .nyelv import tr
 
@@ -64,6 +64,15 @@ PURPOSE = {
     "scx-tools": "Ütemezővezérlés",
     "python-twisted": "Hálózati szolgáltatások",
     "poppler": "PDF-előnézet",
+    "tesseract": "Szövegfelismerés",
+    "tesseract-data-hun": "Magyar szövegfelismerés",
+    "tesseract-data-eng": "Angol szövegfelismerés",
+    "tesseract-data-deu": "Német szövegfelismerés",
+    "pipewire-audio": "Élő tolmács: hang",
+    "wireplumber": "Élő tolmács: hangútvonal",
+    "mpv": "Élő tolmács: videók",
+    "fd": "Gyors fájlkeresés",
+    "kde-cli-tools": "Programok indítása",
     "gcc": "Asztali illesztő fordítása",
     "pkgconf": "Fordítási beállítások",
     "qt6-base": "Qt alapkönyvtár",
@@ -76,13 +85,14 @@ UNCHECK = Qt.CheckState.Unchecked
 
 
 def terminal(names, antivirus):
-    command = HELPER + (["--antivirus"] if antivirus else []) + ["--selected", *deps.selected(names)]
+    language = [] if nyelv.language == "hu" else ["/usr/bin/env", f"KAPOCS_NYELV={nyelv.language}"]
+    command = language + HELPER + (["--antivirus"] if antivirus else []) + ["--selected", *deps.selected(names)]
     for exe, args in (("konsole", ["--separate", "-e"]), ("xterm", ["-e"]),
                       ("alacritty", ["-e"]), ("gnome-terminal", ["--wait", "--"])):
         path = Path("/usr/bin") / exe
         if path.is_file():
             return [str(path), *args, *command]
-    raise RuntimeError("Nincs támogatott terminál. Kézzel futtatható:\n" + shlex.join(command))
+    raise RuntimeError(tr("Nincs támogatott terminál. Kézzel futtatható:\n") + shlex.join(command))
 
 
 class Manager(QWidget):
@@ -191,7 +201,7 @@ class Manager(QWidget):
                 return
             self.data = None
             self.controls(False)
-            self.status.setText("Sikertelen ellenőrzés. " + str(error))
+            self.status.setText(tr("Sikertelen ellenőrzés. ") + str(error))
 
     def render(self, data):
         missing, available = set(data["missing"]), set(data["available"])
@@ -221,13 +231,13 @@ class Manager(QWidget):
         count = len(missing & scope)
         text = f"Hiányzó csomagok: {count} · telepíthető: {len(self.rows)}."
         if count and not available:
-            text += " A helyi tárolólista üres vagy nem olvasható."
+            text += tr(" A helyi tárolólista üres vagy nem olvasható.")
         if not self.feature and broken:
-            text += " ClamAV – ellenőrizendő: " + ", ".join(label for label, flag in
-                     (("adatbázis", data["database"]), ("napi frissítés", data["timer"])) if flag) + "."
+            text += tr(" ClamAV – ellenőrizendő: ") + ", ".join(label for label, flag in
+                     ((tr("adatbázis"), data["database"]), (tr("napi frissítés"), data["timer"])) if flag) + "."
         if self.pending:
             left = set(self.pending) & missing
-            text = ("Nem települt: " + ", ".join(sorted(left)) + ". " if left else "A kért csomagok telepítve. ") + text
+            text = ("Nem települt: " + ", ".join(sorted(left)) + ". " if left else tr("A kért csomagok telepítve. ")) + text
             self.pending = []
         self.status.setText(text)
         if self.feature and count == 0:
@@ -262,10 +272,10 @@ class Manager(QWidget):
         except RuntimeError as error:
             QMessageBox.warning(self, "Összetevők", str(error))
             return
-        text = "Kért csomagok: " + ", ".join(names)
+        text = tr("Kért csomagok: ") + ", ".join(names)
         if antivirus:
-            text += "\nA hiányzó vírusadatbázis letöltése és a napi frissítés engedélyezése is megtörténik."
-        text += "\n\nFolytatod a terminálban? A sudo jelszót kérhet. Teljes rendszerfrissítés nem indul."
+            text += tr("\nA hiányzó vírusadatbázis letöltése és a napi frissítés engedélyezése is megtörténik.")
+        text += tr("\n\nFolytatod a terminálban? A sudo jelszót kérhet. Teljes rendszerfrissítés nem indul.")
         if QMessageBox.question(self, "Telepítés", text, QMessageBox.StandardButton.Yes |
                                 QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
             return

@@ -39,6 +39,7 @@ from weakref import WeakSet
 
 from . import csillogas, elokeszites, webikonok
 from .memoria import Tidy
+from .nyelv import tr
 
 from PyQt6 import sip
 
@@ -566,6 +567,14 @@ class MainWindow(QMainWindow):
         self.notes_btn.setVisible(ctrl.opt("notes", True))
         col.addWidget(self.notes_btn)
 
+        # Élő tolmács (tolmacs/): külön ablakban nyílik, a hozzá való modul csak kattintásra töltődik be
+        self.interpreter_btn = SideButton(mac_tile_icon("headphones", "#E0527A"), "Élő tolmács – idegen nyelvű videók magyar hanggal és felirattal",
+                                          on_drop=lambda paths: ctrl.open_interpreter(paths[0]), parent=side)
+        self.interpreter_btn.setCheckable(False)
+        self.interpreter_btn.clicked.connect(lambda: ctrl.open_interpreter())
+        self.interpreter_btn.setVisible(ctrl.opt("interpreter", True))
+        col.addWidget(self.interpreter_btn)
+
         # Meghajtók: egy gomb az összesnek; a külön, betűs ikonok a Beállítások → Meghajtók fülön kapcsolhatók be
         self.files_page = FilesPage(ctrl)
         self.files_index = self.stack.addWidget(self.files_page)
@@ -632,7 +641,7 @@ class MainWindow(QMainWindow):
         self.chat_order.add(self.viber_btn, "viber")
         self.tool_order = self._side_order(col, "tools")
         for key, button in (("send", self.send_btn), ("downloads", self.downloads_btn), ("ftp", self.ftp_btn),
-                            ("shelf", self.shelf_btn), ("notes", self.notes_btn)):
+                            ("shelf", self.shelf_btn), ("notes", self.notes_btn), ("interpreter", self.interpreter_btn)):
             self.tool_order.add(button, key)
         self.place_order = self._side_order(self.drive_col, "places")
         for key, button in (("drives", self.drives_btn), ("phone", self.phone_btn), ("programs", self.programs_btn), ("clean", self.clean_btn)):
@@ -942,13 +951,24 @@ class MainWindow(QMainWindow):
 
     def _mouse_target(self, obj, event):
         """A valódi egéresemény előbb az ablakhoz (QWindow) érkezik: megkeresi alatta a felületelemet."""
-        if isinstance(obj, QWidget) or obj is not self.windowHandle():
+        if isinstance(obj, QWidget):
             return obj
-        return self.childAt(event.position().toPoint()) or self
+        # A bal sáv első kinyitása után a tartalomnak saját ablaka van a főablakon belül: a gombnyomás oda érkezik.
+        at, pos, main = obj, event.position(), self.windowHandle()
+        while at is not None and at is not main:
+            pos, at = pos + _QPointF(at.position()), at.parent()
+        return obj if at is None else self.childAt(pos.toPoint()) or self
+
+    @staticmethod
+    def _mouse_window(obj):
+        """Az az ablak, amelyiké a gombnyomás. Nyitott menünél a menüé, a mögötte lévő oldal ne lépjen."""
+        if isinstance(obj, QWidget):
+            return obj.window()
+        return QApplication.activePopupWidget() or QApplication.activeWindow()
 
     def _handle_mouse_nav(self, obj, button) -> bool:
         forward = button == Qt.MouseButton.ForwardButton
-        win = obj.window() if isinstance(obj, QWidget) else QApplication.activeWindow()
+        win = self._mouse_window(obj)
         if win is not None and win is not self:
             view = getattr(win, "view", None)
             if view is not None and hasattr(view, "history"):
@@ -1025,6 +1045,7 @@ class MainWindow(QMainWindow):
         self.notes_btn.setVisible(self.ctrl.opt("notes", True))
         if getattr(self.ctrl, "notes", None) is not None:
             self.ctrl.notes.apply()
+        self.interpreter_btn.setVisible(self.ctrl.opt("interpreter", True))
         self.viber_btn.setVisible(self.ctrl.opt("viber", False))
         if self.built("vacuum_page") is not None:
             self.vacuum_page.setVisible(self.ctrl.opt("show_vacuum", True))
@@ -1355,7 +1376,7 @@ class MainWindow(QMainWindow):
                     btn.setToolTip(d.describe() + "\nJobb kattintás – Leválasztás, leállítás")
                 else:
                     btn.setAcceptDrops(False)
-                    btn.setToolTip(d.describe() + "\nKattintás – Csatolás és megnyitás\nJobb kattintás – Leállítás")
+                    btn.setToolTip(d.describe() + tr("\nKattintás – Csatolás és megnyitás\nJobb kattintás – Leállítás"))
             btn.setFixedWidth(self.side.width() - 14)
             self.group.addButton(btn, 1000 + n)
             self.drive_col.addWidget(btn)
@@ -1686,7 +1707,7 @@ class MainWindow(QMainWindow):
 
     def _drop_on_drive(self, drive, paths):
         """Meghajtó-ikonra húzott fájlok: másolás a meghajtó gyökerébe (kérdés után)."""
-        if not confirm(self, f"Átmásolod ide: {drive.label} ({drive.path})?\n"
+        if not confirm(self, tr(f"Átmásolod ide: {drive.label} ({drive.path})?\n")
                              + "\n".join("• " + os.path.basename(p) for p in paths[:8])):
             return
         transfer(self.files_page.ops, self, paths, drive.path, False)
@@ -1714,7 +1735,7 @@ class MainWindow(QMainWindow):
                     if self._handle_mouse_nav(self._mouse_target(obj, event), btn):
                         return True
                 else:
-                    win = obj.window() if isinstance(obj, QWidget) else QApplication.activeWindow()
+                    win = self._mouse_window(obj)
                     if win is self or (win is not None and hasattr(win, "view")):
                         return True
         if obj is self.side and self.ctrl.opt("side_expand", True):

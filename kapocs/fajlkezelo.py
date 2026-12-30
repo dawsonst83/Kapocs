@@ -43,6 +43,7 @@ from .porszallas import Porhid  # noqa: E402
 from .nyelv import tr  # noqa: E402
 from .mappavaltas import PaneEffect  # noqa: E402
 from .meghajtovalaszto import DrivePicker  # noqa: E402
+from .meghajtosorok import DriveRows  # noqa: E402
 from .fajllegyezo import FolderFan, WheelFan  # noqa: E402
 from .fajlnagyito import GlassLens, LensWatch  # noqa: E402
 from .fajleffektek import DetailView, GlassFx, IconView  # noqa: E402
@@ -892,7 +893,7 @@ class HuFileModel(QFileSystemModel):
     def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
         if (orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole
                 and 0 <= section < len(self.HEADERS)):
-            return self.HEADERS[section]
+            return tr(self.HEADERS[section])
         return super().headerData(section, orientation, role)
 
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
@@ -1011,6 +1012,9 @@ class FolderTreePanel(QFrame):
         self.pin.toggled.connect(self._pin_toggled)
         head.addWidget(self.pin)
         bl.addLayout(head)
+        self.drives = DriveRows(page, self.body)
+        bl.addWidget(self.drives)
+        bl.addSpacing(4)
         bl.addWidget(self.tree, 1)
         self.body.hide()
         h.addWidget(self.body, 1)
@@ -1122,6 +1126,7 @@ class FolderTreePanel(QFrame):
             self._make_room()
         high = v.height() - self.page.drawer.covered(self.page.views)         # a nyitott elérési út fölött ér véget
         self.setGeometry(v.right() + 1 - self._w, v.top(), self._w, high)
+        self.drives.cap(high)
         self._clip_views()
         self.raise_()
 
@@ -1171,6 +1176,7 @@ class FolderTreePanel(QFrame):
             self.anim.stop()
             self._style()
             self._set_width(self.wide())
+            self.drives.refresh()
             self.sync(self.page.current())
         elif not self.underMouse():
             self._slide(False)
@@ -1185,6 +1191,7 @@ class FolderTreePanel(QFrame):
             self._style()
             if self._w <= self.NARROW:
                 self._take_behind()
+            self.drives.refresh()
             self.sync(self.page.current())
         self.anim.stop()
         self.anim.setStartValue(self._w)
@@ -1216,7 +1223,8 @@ class FolderTreePanel(QFrame):
         self.dmodel.set_show_listed(on)
 
     def sync(self, path):
-        """Az aktuális mappa kijelölése a fában (a szülők kinyílnak)."""
+        """Az aktuális mappa kijelölése a fában (a szülők kinyílnak), fölötte a meghajtójáé."""
+        self.drives.mark()
         self.dmodel.enter(path)
         idx = self.dmodel.index(path)
         if idx.isValid():
@@ -1969,6 +1977,9 @@ class FilesPage(PaneEffect, QWidget):
             for drive in drives:
                 if page.drive is not None and page.drive.key == drive.key:
                     page.drive = drive
+            for rows in (page.ftree.drives, page.drawer.drives):
+                if rows.isVisible():                         # a csukott mappafa nyitáskor úgyis frissül
+                    rows.refresh()
         self.tools.refresh_bin()                             # az új meghajtónak is lehet kukája
 
     def drive_removed(self, key):
@@ -2421,7 +2432,7 @@ class FilesPage(PaneEffect, QWidget):
         txt = f"{n} elem"
         if sel:
             size = sum(os.path.getsize(p) for p in sel if os.path.isfile(p))
-            txt += f"  •  kijelölve: {len(sel)}" + (f" ({human_size(size)})" if size else "")
+            txt += tr(f"  •  kijelölve: {len(sel)}") + (f" ({human_size(size)})" if size else "")
         if self.pane() is self:
             self.main.status.setText(txt)
             if getattr(self.main, "preview", None) is not None:
@@ -2492,8 +2503,8 @@ class FilesPage(PaneEffect, QWidget):
 
     def _shrink_done(self, made, bad):
         before = sum(os.path.getsize(p) for p in made if os.path.exists(p))
-        self._set_status(f"✅ Kisebb másolat: {len(made)} kép ({human_size(before)})"
-                         + (f"  ⚠ {len(bad)} nem sikerült: {bad[0]}" if bad else ""))
+        self._set_status(tr(f"✅ Kisebb másolat: {len(made)} kép ({human_size(before)})")
+                         + (tr(f"  ⚠ {len(bad)} nem sikerült: {bad[0]}") if bad else ""))
         if made:
             self.reveal(made[0])
 
@@ -2679,7 +2690,7 @@ class FilesPage(PaneEffect, QWidget):
     def _new_item(self, kind, extension="", contents=b""):
         folder = self.current()
         link_target = None
-        default_name = "Új fájl" + extension
+        default_name = tr("Új fájl") + extension
         if kind == "Internet-cím":
             address, ok = QInputDialog.getText(self.window(), kind, "Webcím:")
             if not ok or not address.strip():
@@ -2808,7 +2819,7 @@ class FilesPage(PaneEffect, QWidget):
             return
         names = "\n".join("• " + os.path.basename(p) for p in bad[:10])
         if len(bad) > 10:
-            names += f"\n…és még {len(bad) - 10}"
+            names += tr(f"\n…és még {len(bad) - 10}")
         box = QMessageBox(self.window())
         box.setIcon(QMessageBox.Icon.Warning)
         box.setWindowTitle(APP_NAME)

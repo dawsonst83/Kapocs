@@ -5,6 +5,7 @@ from .kdeconnect import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .lemezallapot import nvme_health, detail_text, GOOD, WARN, BAD  # noqa: F401
 from .kuldes_valaszto import pick
+from .nyelv import tr
 
 import pwd as _pwd
 import html as _html
@@ -381,8 +382,8 @@ class PeriphChip(QFrame):
             "QProgressBar { border: 0; border-radius: 2px; background: rgba(127,127,127,55); }"
             f"QProgressBar::chunk {{ border-radius: 2px; background: {col}; }}")
         self.setToolTip(f"{d['name']}: {pct}%" + (" – tölt" if d.get("charging") else
-                                                  " – hálózatról megy, most nem tölt" if d.get("plugged") else
-                                                  " – most nem válaszol (alhat), ez a legutóbb mért érték" if d.get("asleep") else ""))
+                                                  tr(" – hálózatról megy, most nem tölt") if d.get("plugged") else
+                                                  tr(" – most nem válaszol (alhat), ez a legutóbb mért érték") if d.get("asleep") else ""))
 
 
 FANCY_CHARTS = [True]                # térbeli gyűrű és lágy grafikon (Beállítások → Kezdőlap)
@@ -809,14 +810,14 @@ class DayWidget(QWidget):
         f.setBold(True)
         p.setFont(f)
         p.setPen(txt)
-        p.drawText(0, 4, w, 18, Qt.AlignmentFlag.AlignHCenter, self.d["name"])
+        p.drawText(0, 4, w, 18, Qt.AlignmentFlag.AlignHCenter, tr(self.d["name"]))
         draw_weather(p, (w - 36) / 2, 24, 36, self.d["kind"])
         f.setBold(False)
         f.setPixelSize(12)
         p.setFont(f)
         if self.d.get("rain") is not None:
             p.setPen(QColor("#6CB8F0" if on_dark() else "#2471A3"))
-            label = f"{self.d['rain']}% eső"
+            label = tr(f"{self.d['rain']}% eső")
             if QFontMetrics(f).horizontalAdvance(label) > w - 2:      # keskeny oszlop: csak a szám
                 label = f"{self.d['rain']}%"
             p.drawText(0, 62, w, 16, Qt.AlignmentFlag.AlignHCenter, label)

@@ -172,6 +172,7 @@ class KisMero(Lebego):
         p.end()
 
     def _text(self, p, rect, text, size, color, bold):
+        text = tr(text)
         font = self.font()
         font.setBold(bold)
         pixels = max(8, round(self.width() * size))

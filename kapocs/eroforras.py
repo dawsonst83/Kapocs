@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 from .common import DATA_DIR
 from .folyamatok import CLK, parse_stat, proportional_bytes
+from .nyelv import tr
 
 
 def tree():
@@ -89,7 +90,7 @@ class Monitor:
             history = f"Napló ({age} órája) · utolsó 64 KiB: {errors} hibanyom, {crashes} végzetes hiba"
         except OSError:
             history = "Nincs elérhető hibanapló"
-        self.held = (f"Összes PSS {total:.1f} MiB{partial} · {sum(r[4] for r in rows)} nyitott socket · {history}\n"
+        self.held = (tr(f"Összes PSS {total:.1f} MiB{partial} · {sum(r[4] for r in rows)} nyitott socket · {history}\n")
                      + "    ".join(groups))
         return self.held
 

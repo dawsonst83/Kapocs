@@ -12,6 +12,7 @@ import unicodedata
 
 from PyQt6.QtCore import QSettings, QUrl, QTimer, QObject, pyqtSignal, pyqtSlot
 from .common import APP_ID, DATA_DIR, load_history, _save_history
+from .nyelv import tr
 
 LOG = Path(DATA_DIR) / "biztonsag.log"
 QUARANTINE = Path(DATA_DIR) / "karanten"
@@ -356,7 +357,7 @@ def security_tab(dialog, layout):
         try:
             log.setPlainText("\n".join(reversed(LOG.read_text(encoding="utf-8").splitlines())))
         except (OSError, UnicodeError):
-            log.setPlainText("Nincs megjeleníthető esemény.")
+            log.setPlainText(tr("Nincs megjeleníthető esemény."))
     refresh()
     v.addWidget(log)
     btn = QPushButton("Napló frissítése")

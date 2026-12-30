@@ -16,6 +16,7 @@ from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .letoltes_vezerlok import sorted_folder
 from .letoltes import Download, SPENT_LINK_HTTP, safe_name, name_from_url, valid_url, web_download_name
+from .nyelv import tr
 
 from PyQt6.QtWebEngineCore import QWebEngineUrlRequestInterceptor, QWebEngineUrlRequestInfo
 from PyQt6.QtNetwork import QNetworkCookie  # noqa: F401  (a sütik típusa)
@@ -399,8 +400,8 @@ class WebDownload(Download):
 
     def spent_link_hint(self, status: int) -> str:
         if status in SPENT_LINK_HTTP or status == 200:
-            return (". A fájltárhely linkje lejárt (ingyenes letöltésnél ez a szokásos): "
-                    "nyisd meg újra a fájl oldalát (⋯ → Fájltárhely-oldal megnyitása)")
+            return (tr(". A fájltárhely linkje lejárt (ingyenes letöltésnél ez a szokásos): "
+                    "nyisd meg újra a fájl oldalát (⋯ → Fájltárhely-oldal megnyitása)"))
         return ""
 
 
@@ -528,7 +529,7 @@ class HosterWindow(QDialog):
         t = "Kattints a letöltésre, oldd meg a captchát. Ha a letöltés elindul, az ablak bezárul, " \
             "és a Kapocs Letöltések listájában folytatódik."
         if self.blocked:
-            t += f"  ·  {self.blocked} felugró ablak letiltva"
+            t += tr(f"  ·  {self.blocked} felugró ablak letiltva")
         self.info.setText(t)
 
     def owns(self, page, url) -> bool:

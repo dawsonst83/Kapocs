@@ -274,7 +274,7 @@ class BinDialog(GlassDialog):
             sizes = [self.sizes.get(path) for path in picked]
             if chosen:
                 self.note = ""
-                text = (f"{shown} elem, kijelölve: {chosen}  ·  {human_size(sum(size or 0 for size in sizes))}"
+                text = (tr(f"{shown} elem, kijelölve: {chosen}  ·  {human_size(sum(size or 0 for size in sizes))}")
                         + ("…" if None in sizes else ""))
             elif self.note:
                 text = self.note
@@ -337,7 +337,7 @@ class BinDialog(GlassDialog):
         lines = "\n".join(f"• {drive}: {count} elem" for drive, count in places.items())
         hidden = len(files) - self.listing.count()
         if hidden:                                           # a szűrt lista mellett félreérthető lenne
-            lines += f"\n\nA keresés miatt most nem látszó {hidden} elem is törlődik."
+            lines += tr(f"\n\nA keresés miatt most nem látszó {hidden} elem is törlődik.")
         if files and confirm(self, f"Kiüríted a Kukát? Mind a(z) {len(files)} elem véglegesen törlődik:\n{lines}"
                                    "\n\nEz NEM vonható vissza.", center=self.tools.page):
             self.work("erase", files)
@@ -369,7 +369,7 @@ class BinDialog(GlassDialog):
         if kind == "restore" and len(done) == 1:
             text = f"Visszaállítva ide: {done[0]}"
         if errors:
-            text = (text + ". " if done else "") + f"⚠ Nem sikerült: {len(errors)} elem – " + "; ".join(errors[:3])
+            text = (text + ". " if done else "") + tr(f"⚠ Nem sikerült: {len(errors)} elem – ") + "; ".join(errors[:3])
         self.note = text
         self.tools.bin_changed()
         self.fill(self.tools.contents())

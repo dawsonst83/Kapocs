@@ -1,6 +1,7 @@
 """Telefon és tablet oldal, Tailscale kártya: mihez férhet hozzá a telefon házon kívülről. A házi wifire ez nem
 vonatkozik. Nincs Mentés gomb: minden pipa azonnal érvényes."""
 from .kezdolap import *  # noqa: F401,F403
+from .nyelv import tr
 from .telefon_kartyak import CARDS_KEY, card_choices, card_chosen, chosen_cards
 from .web import AWAY_FOLDERS_KEY, AWAY_KEY, AWAY_RIGHTS, away_folders
 from . import web as _web
@@ -191,7 +192,7 @@ class TailscaleCard(HCard):
 
     # --- mappa hozzáadása
     def _pick_folder(self):
-        path = QFileDialog.getExistingDirectory(self.window(), "Melyik mappa legyen elérhető a telefonról?",
+        path = QFileDialog.getExistingDirectory(self.window(), tr("Melyik mappa legyen elérhető a telefonról?"),
                                                 os.path.expanduser("~"))
         error = self.add_folder(path) if path else ""
         if error:

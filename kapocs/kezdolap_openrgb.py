@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QFormLayout, QH
                              QInputDialog, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QVBoxLayout, QWidget)
 
 from .kezdolap_elemek import HCard
+from .nyelv import tr
 
 
 def parse_devices(output):
@@ -217,7 +218,7 @@ class OpenRGBCard(HCard):
         self._sync_controls()
 
     def _pick_color(self):
-        color = QColorDialog.getColor(self.color or QColor("#ffffff"), self, "RGB-szín")
+        color = QColorDialog.getColor(self.color or QColor("#ffffff"), self, tr("RGB-szín"))
         if color.isValid():
             self.color = color
             self.pick_color.setText(color.name().upper())

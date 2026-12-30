@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 
 from PyQt6.QtWidgets import QSizePolicy
 
-from . import adathalasz
+from . import adathalasz, fordito
 from .biztonsag import display_address, display_host, event, unencrypted
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
@@ -241,6 +241,47 @@ class WebCardPage(QWebEnginePage):
     def createWindow(self, window_type):
         background = window_type == QWebEnginePage.WebWindowType.WebBrowserBackgroundTab
         return self.open_tab(make_current=not background).page()
+
+
+# a Qt böngészőmenüjének pontjai: magyar szótár nem jár hozzá
+WEB_MENU = {
+    "Back": "Vissza", "Forward": "Előre", "Reload": "Újratöltés", "Stop": "Leállítás", "Undo": "Visszavonás",
+    "Redo": "Ismét", "Cut": "Kivágás", "Copy": "Másolás", "Paste": "Beillesztés",
+    "Paste and match style": "Beillesztés formázás nélkül", "Select all": "Összes kijelölése",
+    "Open link in new tab": "Hivatkozás megnyitása új lapon", "Open link in new window": "Hivatkozás megnyitása új ablakban",
+    "Open link in this window": "Hivatkozás megnyitása itt", "Copy link address": "Hivatkozás címének másolása",
+    "Save link": "Hivatkozás mentése", "Save image": "Kép mentése", "Copy image": "Kép másolása",
+    "Copy image address": "Kép címének másolása", "Save media": "Médiafájl mentése",
+    "Copy media address": "Médiafájl címének másolása", "Toggle Play/Pause": "Lejátszás/szünet",
+    "Toggle Mute": "Némítás be/ki", "Toggle Looping": "Ismétlés be/ki", "Toggle Media Controls": "Vezérlők be/ki",
+    "Save page": "Oldal mentése", "View page source": "Oldal forrása", "Exit full screen": "Kilépés a teljes képernyőből"}
+
+
+class CardView(QWebEngineView):
+    """Egy lap nézete: a kijelölt szöveg a helyi menüből lefordítható (a Beállításokban kikapcsolható)."""
+
+    def __init__(self, parent, settings):
+        super().__init__(parent)
+        self.kapocs_settings = settings                    # a settings() a Qt saját függvénye
+
+    def context_menu(self):
+        menu = self.createStandardContextMenu()
+        for action in menu.actions():
+            if action.text() in WEB_MENU:
+                action.setText(tr(WEB_MENU[action.text()]))
+        text = self.selectedText().strip()
+        if text and fordito.enabled(self.kapocs_settings):
+            menu.addSeparator()
+            menu.addAction(lucide_icon("type", "#5D6166"), tr("Kijelölt szöveg fordítása"),
+                           lambda: fordito.show(self.window(), self.kapocs_settings, text, "Fordítás", translate=True))
+        return menu
+
+    def contextMenuEvent(self, event):
+        if self.lastContextMenuRequest() is None:          # az oldal még nem kapott jobb kattintást: a Qt összeomlana
+            return
+        menu = self.context_menu()
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        menu.popup(event.globalPos())
 
 
 class AddressBar(QLineEdit):
@@ -791,7 +832,7 @@ class WebCard(HCard):
         return button
 
     def _new_tab(self, *, make_current=True):
-        view = QWebEngineView(self.tabs)
+        view = CardView(self.tabs, self.settings)
         page = WebCardPage(self.private_profile or web_profile(), view, self._new_tab)
         page.policy_settings = self.settings
         view.setPage(page)
@@ -973,7 +1014,7 @@ class WebCard(HCard):
     def _update_tab_title(self, view, title):
         index = self.tabs.indexOf(view)
         if index >= 0:
-            self.tabs.setTabText(index, title.replace("&", "&&") or "Új lap")
+            self.tabs.setTabText(index, title.replace("&", "&&") or tr("Új lap"))
             self.tabs.setTabToolTip(index, title)
             if view is self.view:
                 self.page_changed.emit()
@@ -1217,7 +1258,7 @@ class WebCard(HCard):
         keep.setCheckable(True)
         keep.setChecked(self.settings.value(KEEP_TABS_KEY, True, type=bool))
         keep.toggled.connect(self._keep_tabs)
-        ads = m.addAction("Hirdetésszűrő" + (f" ({self.ads_blocked} kiszűrve)" if self.ads_blocked else ""))
+        ads = m.addAction(tr("Hirdetésszűrő") + (tr(f" ({self.ads_blocked} kiszűrve)") if self.ads_blocked else ""))
         ads.setToolTip("Ha egy oldal rosszul működik, kapcsold ki ezen a kártyán")
         ads.setCheckable(True)
         ads.setChecked(self._ads_enabled())

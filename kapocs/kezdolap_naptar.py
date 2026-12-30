@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import QGridLayout, QSizePolicy, QDateEdit, QTimeEdit, QCom
 from PyQt6.QtCore import QDate as _QDate, QTime as _QTime
 from datetime import date as _dt_date, timedelta as _dt_td
 from .kezdolap_elemek import *  # noqa: F401,F403
+from .nyelv import date_form, dated, day_short, tr
 
 
 HU_MONTHS_CAP = [m.capitalize() for m in HU_MONTHS]
@@ -74,7 +75,7 @@ class MonthView(QWidget):
         p.setFont(f)
         p.setPen(txt)
         p.drawText(_QRectF(0, 0, self.width(), head), Qt.AlignmentFlag.AlignCenter,
-                   f"{self.year}. {HU_MONTHS[self.month - 1]}")
+                   dated("month", _dt_date(self.year, self.month, 1), f"{self.year}. {HU_MONTHS[self.month - 1]}"))
         ic_sz = 15 if compact else 17
         for i, ic in ((0, "chevron-left"), (1, "chevron-right")):
             pm = lucide_pixmap(ic, ic_sz, txt.name(), 2)
@@ -84,10 +85,10 @@ class MonthView(QWidget):
         f.setPixelSize(10 if compact else 11)
         p.setFont(f)
         p.setPen(muted)
-        p.drawText(_QRectF(0, head, cw, ch), Qt.AlignmentFlag.AlignCenter, "hét")
+        p.drawText(_QRectF(0, head, cw, ch), Qt.AlignmentFlag.AlignCenter, tr("hét"))
         for i, n in enumerate(HU_WD_SHORT):
             p.setPen(sunday if i == 6 else muted)
-            p.drawText(_QRectF((i + 1) * cw, head, cw, ch), Qt.AlignmentFlag.AlignCenter, n)
+            p.drawText(_QRectF((i + 1) * cw, head, cw, ch), Qt.AlignmentFlag.AlignCenter, day_short(i, n))
         today = _dt_date.today()
         d = self._first()
         for r in range(6):
@@ -249,7 +250,7 @@ class ReminderDialog(QDialog):
     def _date_edit(d):
         w = QDateEdit(_QDate(d.year, d.month, d.day))
         w.setCalendarPopup(True)
-        w.setDisplayFormat("yyyy. MM. dd.")
+        w.setDisplayFormat(date_form("field", "yyyy. MM. dd."))
         return w
 
     @staticmethod
@@ -350,7 +351,7 @@ def day_label(d) -> str:
         return "Ma"
     if d == today + _dt_td(days=1):
         return "Holnap"
-    return f"{HU_DAYS[d.weekday()].capitalize()}, {HU_MONTHS[d.month - 1][:3]}. {d.day}."
+    return dated("day", d, f"{HU_DAYS[d.weekday()].capitalize()}, {HU_MONTHS[d.month - 1][:3]}. {d.day}.")
 
 
 # a többi modul innen importál mindent (az aláhúzásos neveket is)

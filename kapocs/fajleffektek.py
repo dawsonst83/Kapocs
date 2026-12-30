@@ -18,6 +18,7 @@ from . import extra_uveg, felulet
 from .common import on_dark
 from .fajljelenetek import Scenes
 from .lathatosag import on_screen, visible_rows
+from .nyelv import tr
 
 GLIDE = .45                                    # törlés után a többi fájl ennyi idő alatt csúszik a helyére
 AMBER = QColor("#FFA348")
@@ -825,7 +826,6 @@ class GlassFx(QWidget):
             self._paint_tag(p, box, k)
 
     def _paint_tag(self, p, box, k):
-        from .nyelv import tr
         text = tr("Már van benne ilyen nevű") if self.clash == 1 else f"{self.clash} " + tr("ilyen nevű már van benne")
         width = p.fontMetrics().horizontalAdvance(text) + 24
         x = max(6.0, min(self.width() - width - 6.0, box.center().x() - width / 2))
