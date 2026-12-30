@@ -10,6 +10,14 @@ Kapocs ist eine Linux-Anwendung für KDE Plasma. Verwalte Dateien und Downloads,
 
 Wähle neben der Begrüßung HU, EN oder DE. Speichere deine Arbeit auf offenen Webseiten, bevor du den Neustart bestätigst. Kapocs merkt sich die Sprache. Auch Datumsangaben folgen der gewählten Sprache. Die Namen der Dateitypen kommen vom System. Die Bildschirmfotos sind auf Ungarisch.
 
+## Vorschau auf die Änderungen in 3.5.4 und 3.5.3
+
+**3.5.4 – Schmale linke Leiste.** Wenn du den Mauszeiger über ein Symbol bewegst, erscheint dessen Name. Die Namen direkt darüber und darunter erscheinen halbtransparent. So bleibt die Leiste schmal. Die Namen sind auch über geöffneten Fenstern lesbar. Bei Laufwerken erscheint nur der Name ohne Pfad.
+
+Wenn du alle Namen gleichzeitig sehen möchtest, kannst du unter **Einstellungen → Allgemein → Fenster → Namen in der linken Leiste** die ausfahrbare Leiste wieder aktivieren. Wenn du die Namen zuvor ausgeblendet hast, bleiben sie ausgeblendet.
+
+**3.5.3 – Zwei Korrekturen bei der Fensteranzeige.** Programme, die du über die Schnellaktionen in der linken Leiste startest, öffnen sich auch nach einem Neustart von Kapocs rechts in einem eigenen Tab. Die ausführliche Anleitung zum Live-Dolmetscher erscheint in einem einzigen Glasrahmen ohne zusätzliche Titelleiste des Systems.
+
 ## Neu in 3.5.2
 
 **Live-Dolmetscher:** Er öffnet sich über die Seitenleiste, das Menü im Infobereich oder die Suche. Er übersetzt die Sprache eines gewählten Programms, etwa eines Videos in Firefox, ins Ungarische und gibt sie als schwebende Untertitel, als ungarische Stimme oder beides wieder. Er versteht Englisch, Deutsch, Französisch, Spanisch und Italienisch. Auch lokale Videos lassen sich öffnen; sie werden vorab verarbeitet, vorhandene Untertitel sind nutzbar.
