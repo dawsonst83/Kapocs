@@ -9,8 +9,41 @@ on:
       - napi        # kiadás előtt itt derül ki, ha valami hibás (docs/kiadas.sh)
   pull_request:
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
+  valtozasok:
+    runs-on: ubuntu-latest
+    outputs:
+      docs: ${{ steps.scope.outputs.docs }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 50
+          persist-credentials: false
+      - name: Összevetés az ág legutóbbi sikeres ellenőrzésével
+        id: scope
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Ismeretlen előzmény, API-hiba vagy kódváltozás esetén teljes teszt.
+          base=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/tesztek.yml/runs" \
+            -f branch="$GITHUB_REF_NAME" -f event=push -f status=success -F per_page=1 \
+            --jq '.workflow_runs[0].head_sha // empty') || exit 0
+          [[ "$base" =~ ^[0-9a-f]{40}$ && "$base" != "$GITHUB_SHA" ]] || exit 0
+          git merge-base --is-ancestor "$base" "$GITHUB_SHA" || exit 0
+          git diff --quiet "$base" "$GITHUB_SHA" -- . \
+            ':(exclude)README.md' ':(exclude,glob)docs/**/*.md' \
+            ':(exclude,glob)docs/**/*.png' || exit 0
+          git diff --check "$base" "$GITHUB_SHA"
+          echo "docs=true" >> "$GITHUB_OUTPUT"
+
   tesztek:
+    needs: valtozasok
+    if: needs.valtozasok.outputs.docs != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # négy gépen egyszerre, mindegyiken a próbák negyede (tests/conftest.py osztja szét a mért idők szerint)
@@ -32,7 +65,7 @@ jobs:
             libfontconfig1 libglib2.0-0 7zip dbus
       - name: Python-csomagok
         run: |
-          pip install PyQt6 PyQt6-WebEngine pytest PyNaCl
+          pip install PyQt6 PyQt6-WebEngine pytest PyNaCl numpy
           pip install libtorrent || echo "libtorrent nélkül: a valódi torrent-próbák kimaradnak"
       - name: Fordítás (minden modul)
         run: python -m compileall -q kapocs

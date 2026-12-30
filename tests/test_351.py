@@ -318,7 +318,12 @@ def test_kepernyo_olvasasa(shared_ctrl, app, monkeypatch):
     from kapocs import fordito, osszetevok, szovegfelismeres as reader
     shown, notes, asked, started = [], [], [], []
     monkeypatch.setattr(fordito, "show", lambda *args, **kw: shown.append((args[2], args[3], kw)))
-    monkeypatch.setattr(shared_ctrl, "_notify", lambda *args, **kw: notes.append(args[1]))
+    # A közös ablak közben másról is értesíthet, például a meghajtók állapotáról.
+    def record_notification(title, message, *args, **kwargs):
+        if title == "Szövegfelismerés":
+            notes.append(message)
+
+    monkeypatch.setattr(shared_ctrl, "_notify", record_notification)
     monkeypatch.setattr(osszetevok, "ensure", lambda *args: asked.append(args[1]))
     monkeypatch.setattr(reader.ReadJob, "start", lambda job, codes: (started.append(codes), job.done.emit("Szöveg", "")))
     monkeypatch.setattr(reader, "languages", lambda: ["eng"])

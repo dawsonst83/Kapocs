@@ -1,4 +1,5 @@
 """Közös felületi elemek: oldalfejléc, kártyák, ráhúzható területek, oldalsáv-gomb."""
+from PyQt6.QtCore import QVariantAnimation
 from .common import *  # noqa: F401,F403
 
 # ================================================================ közös felületi elemek
@@ -214,7 +215,7 @@ class SideButton(QToolButton):
     """Bal sávos ikon. Ha `on_drop` meg van adva, fájlt is lehet rá húzni.
     Saját rajzolás: egér alatt narancs háttér; ha a sáv kicsúszott, az ikon mellett a név.
     Ha a név nem fér ki, rámutatáskor a gomb jobbra megnyúlik, és a teljes név olvasható (savnev.py)."""
-    names_alone = False                      # a sáv keskeny marad: csak a rámutatott ikon neve nyílik ki, a két szomszédjáé halványan
+    names_alone = False                      # a sáv keskeny marad: csak a rámutatott ikon neve nyílik ki
     named = None                             # az a gomb, amelyiknek a teljes neve látszik; egyszerre csak egy
 
     def __init__(self, icon: QIcon, tooltip: str, on_drop=None, parent=None, label=None):
@@ -236,8 +237,13 @@ class SideButton(QToolButton):
         self.setAcceptDrops(on_drop is not None)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.whole = None                    # a teljes név rétege, amíg látszik (savnev.SideName)
-        self.near = []                       # a felette és az alatta lévő ikon halvány neve
-        self.whole_timer = QTimer(self, singleShot=True, interval=140)
+        self.setMouseTracking(True)
+        self.glow = QVariantAnimation(self)
+        self.glow.setStartValue(0.)
+        self.glow.setEndValue(1.)
+        self.glow.setDuration(80)
+        self.glow.valueChanged.connect(self.update_glow)
+        self.whole_timer = QTimer(self, singleShot=True, interval=300 if self.names_alone else 140)
         self.whole_timer.timeout.connect(self._show_whole)
 
     def text_label(self) -> str:
@@ -268,36 +274,38 @@ class SideButton(QToolButton):
         screen = self.screen().availableGeometry()
         most = screen.right() - 8 - self.mapToGlobal(QPoint(0, 0)).x()
         margin = SIDE_ICON_COL + 10 + 8 * alone
-        self.whole = SideName(self, max(self.width(), min(margin + need, most)))
         if alone:
-            self.near = [SideName(b, min(margin + b._name_width(b.isChecked()), most), near=True) for b in self._neighbours()]
+            # A görgetéskor takart gombok is számítanak, így a végpont állandó.
+            need = max((b._name_width(True) for b in self.window().findChildren(SideButton)
+                        if b.isVisible()), default=need)
+        full = max(self.width(), min(margin + need, most))
+        self.whole = SideName(self, full)
 
     def _name_width(self, bold) -> int:
         return QFontMetrics(self._name_font(bold)).horizontalAdvance(self.text_label()) + 4
 
-    def _neighbours(self) -> list:
-        """A felette és az alatta lévő gomb, a sáv alján lévő Beállítások is; amelyik kigördült a sávból, az nem számít."""
-        top = self.mapToGlobal(QPoint(0, 0)).y()
-        gaps = [(b.mapToGlobal(QPoint(0, 0)).y() - top, b) for b in self.window().findChildren(SideButton)
-                if b is not self and b.isVisible() and not b.visibleRegion().isEmpty()]
-        above = max((g for g in gaps if g[0] < 0), key=lambda g: g[0], default=None)
-        below = min((g for g in gaps if g[0] > 0), key=lambda g: g[0], default=None)
-        return [g[1] for g in (above, below) if g is not None]
-
     @staticmethod
     def drop_name():
-        """A kint lévő név (és a két halvány szomszédja) eltüntetése, bármelyik gombé is."""
+        """A kint lévő név eltüntetése, bármelyik gombé is."""
         button, SideButton.named = SideButton.named, None
         if button is not None and not sip.isdeleted(button):
             button._hide_whole()
 
     def _hide_whole(self):
         self.whole_timer.stop()
-        names, self.whole, self.near = [self.whole, *self.near], None, []
-        for name in names:
-            if name is not None:
-                name.hide()
-                name.deleteLater()
+        if self.whole is not None:
+            self.whole.grow.stop()
+            self.whole.hide()
+            self.whole.deleteLater()
+            self.whole = None
+        if SideButton.named is self:
+            SideButton.named = None
+
+    def update_glow(self, _value):
+        self.update()
+
+    def _hover_delay(self):
+        self.whole_timer.start(300 if self.names_alone else 140)
 
     def event(self, e):
         if e.type() == QEvent.Type.ToolTip and self.names_alone:
@@ -306,19 +314,28 @@ class SideButton(QToolButton):
 
     def enterEvent(self, e):
         super().enterEvent(e)
-        self.whole_timer.start(60 if self.names_alone else 140)
+        self._hover_delay()
+        if self.names_alone:
+            self.glow.setDirection(QVariantAnimation.Direction.Forward)
+            self.glow.start()
         self.update()
 
     def leaveEvent(self, e):
         super().leaveEvent(e)
-        self._hide_whole()
+        if self.names_alone:
+            self.glow.setDirection(QVariantAnimation.Direction.Backward)
+            self.glow.start()
+        if self.names_alone and self.whole is not None:
+            self.whole.retract()
+        else:
+            self._hide_whole()
         self.update()
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self._hide_whole()
         if self.underMouse():                            # a sáv most csúszik ki: a név akkor jöjjön, ha már megállt
-            self.whole_timer.start()
+            self._hover_delay()
 
     def moveEvent(self, e):
         super().moveEvent(e)
@@ -327,11 +344,12 @@ class SideButton(QToolButton):
     def hideEvent(self, e):
         super().hideEvent(e)
         self._hide_whole()
-        SideButton.drop_name()                           # lehet, hogy egy szomszéd halvány neve volt kint
+        self.glow.stop()
+        self.glow.setCurrentTime(0)
 
     def wheelEvent(self, e):
         self._hide_whole()                               # a sáv elgördül a név alól; megállva újra megjelenik
-        self.whole_timer.start()
+        self._hover_delay()
         super().wheelEvent(e)
 
     def contextMenuEvent(self, e):
@@ -345,6 +363,8 @@ class SideButton(QToolButton):
         super().mousePressEvent(e)
 
     def mouseMoveEvent(self, e):
+        if self.names_alone and self.whole_timer.isActive() and not e.buttons():
+            self._hover_delay()
         here = e.globalPosition().toPoint()
         if self._pressed_at is None or not e.buttons() & Qt.MouseButton.LeftButton:
             super().mouseMoveEvent(e)
@@ -424,9 +444,14 @@ class SideButton(QToolButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         self.paint_row(p, self.width(), (self.underMouse() or self._drag or self.moving) and self.isEnabled())
+        if self.names_alone and self.isEnabled() and self.glow.currentValue():
+            p.setOpacity(self.glow.currentValue())
+            p.setPen(QPen(QColor(102, 240, 255, 190), 1.5))
+            p.setBrush(QColor(64, 225, 245, 35))
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(2, 3, -2, -3), 9, 9)
         p.end()
 
-    def paint_row(self, p, width, hot):
+    def paint_row(self, p, width, hot, opacity=1.):
         """A gomb a megadott szélességben: a sávban a sajátjában, a teljes névhez szélesebben."""
         r = QRectF(0, 0, width, self.height()).adjusted(0.5, 0.5, -0.5, -0.5)
         liquid = icon_style() == "liquid"
@@ -458,7 +483,7 @@ class SideButton(QToolButton):
         room = width - SIDE_ICON_COL - 10
         if room > 12:
             col = ink if liquid else QColor("#FFFFFF") if hot else self.palette().color(QPalette.ColorRole.WindowText)
-            col.setAlphaF(min(1.0, room / (40 if self.names_alone else 90)))   # becsúszás közben fokozatosan jelenik meg
+            col.setAlphaF(opacity * min(1.0, room / (40 if self.names_alone else 90)))   # becsúszás közben fokozatosan jelenik meg
             p.setPen(col)
             f = self._name_font(hot or self.isChecked())
             p.setFont(f)

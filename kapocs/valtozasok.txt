@@ -1,5 +1,19 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.5.5
+Fordítási profilok és gépteszt
+
+- A Fordítás fülön választhatsz Gyenge, Közepes, Erős vagy Egyéni beállítást, és követheted az Általános teljesítményprofilt is.
+- A Gépteszt helyi hangmintával mér, majd profilt ajánl. Az ajánlást külön alkalmazhatod és mentheted.
+- Az automatikus felzárkózás külön kapcsolható. Ha élőben torlódik a beszéd, átmenetileg egyszerűsödik a felismerés és kimarad a Qwen finomítása.
+
+Testreszabható bal oldali menü
+
+- A Beállítások → Kezdőlap fülön a ventilátorok mellett külön elrejtheted a Fájlküldés, a Letöltések, az FTP / NAS, a Kapocs polc, a Jegyzetek és az Élő tolmács ikonját.
+
+- A keskeny sávban az ikonok felett végighaladva csak finom türkiz fény követi az egeret.
+- Ha egy ikonon megállsz 0,3 másodpercre, csak annak a neve nyílik ki. Amikor továbbmész, a felirat visszacsúszik.
+
 ## 3.5.4
 Átláthatóbb bal sáv
 

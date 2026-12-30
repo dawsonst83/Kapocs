@@ -114,19 +114,36 @@ def test_eltunt_es_visszatert_fajl(app, items, tmp):
 
 def test_nem_valaszolo_meghajto_nem_tart_fel(app, items, monkeypatch):
     """A megakadt NAS elemei megkapják a jelzést, a többi meghajtó fájljai közben használhatók."""
-    release, real = threading.Event(), polc.state_of
+    release, started = threading.Event(), threading.Event()
+
+    nas_checks = []
+
+    def probe(path):
+        if path.startswith("/nas"):
+            nas_checks.append(path)
+            started.set()
+            assert release.wait(30)
+        return polc.OK, path == "/usr", 0
+
     monkeypatch.setattr(polc, "mount_points", lambda: ["/nas", "/"])
-    monkeypatch.setattr(polc, "state_of", lambda p: (release.wait(10), real("/"))[1] if p.startswith("/nas") else real(p))
-    items.late.setInterval(60)
-    start = time.monotonic()
-    items.add(["/nas/film.mkv", "/usr"])
-    assert time.monotonic() - start < 1
-    wait(app, lambda: items.states.get("/nas/film.mkv", ("",))[0] == polc.SILENT)
-    assert items.usable("/usr") and not items.usable("/nas/film.mkv")
-    items.check()                                                     # közben nem indul rá újabb szál
-    assert sum(t.name == "kapocs-polc" for t in threading.enumerate()) <= 2
-    release.set()
-    wait(app, lambda: items.usable("/nas/film.mkv"))
+    monkeypatch.setattr(polc, "state_of", probe)
+    # A helyi ellenőrzés befejezése után járjon le az időzítő, a gép terhelésétől függetlenül.
+    items.late.setInterval(30000)
+    try:
+        start = time.monotonic()
+        items.add(["/nas/film.mkv", "/usr"])
+        assert time.monotonic() - start < 1
+        wait(app, lambda: started.is_set() and "/usr" in items.states)
+        assert items.late.isActive() and items.usable("/usr")
+        items.late.start(0)
+        wait(app, lambda: items.states.get("/nas/film.mkv", ("",))[0] == polc.SILENT)
+        assert items.usable("/usr") and not items.usable("/nas/film.mkv")
+        items.check()
+        assert "/nas" in items.busy
+    finally:
+        release.set()
+    wait(app, lambda: not items.busy)
+    assert items.usable("/nas/film.mkv") and nas_checks == ["/nas/film.mkv"]
 
 
 def test_athelyezest_es_atnevezest_koveti(app, items):

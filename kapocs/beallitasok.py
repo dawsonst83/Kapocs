@@ -245,7 +245,7 @@ class SettingsDialog(QDialog):
         row = QHBoxLayout()
         row.addWidget(QLabel("A bal sáv nevei:"))
         self.side_names = QComboBox()
-        self.side_names.addItem("Csak a rámutatott ikoné, a két szomszédjáé halványan", "one")
+        self.side_names.addItem("Csak a rámutatott ikoné, rövid várakozás után", "one")
         self.side_names.addItem("Kicsúszó sáv, minden ikon nevével", "all")
         self.side_names.addItem("Nincsenek nevek, csak ikonok", "none")
         self.side_names.setCurrentIndex(self.side_names.findData(ctrl.window.side_names()))
@@ -729,38 +729,7 @@ class SettingsDialog(QDialog):
         v.addWidget(self.alerts)
         t.addWidget(box)
 
-        box = QGroupBox("Ventilátorok – fordulatszám (RPM) a Kezdőlap kártyáin")
-        v = QVBoxLayout(box)
-        self.fans = board_fans()
-        cpu_key, case_keys = fan_choice(ctrl.settings, self.fans)
-        form = QFormLayout()
-        self.fan_cpu = QComboBox()
-        self.fan_cpu.addItem("ne írja ki", "-")
-        for f in self.fans:
-            self.fan_cpu.addItem(f"{f['label']} – most {fmt_rpm(f['rpm'])} RPM  ({f['chip']})", f["key"])
-        i = self.fan_cpu.findData(cpu_key)
-        self.fan_cpu.setCurrentIndex(i if i >= 0 else 0)
-        form.addRow("Processzor ventilátora:", self.fan_cpu)
-        v.addLayout(form)
-        v.addWidget(QLabel("A ház ventilátorai (a Memória kártyán):"))
-        self.fan_case = QListWidget()
-        self.fan_case.setMaximumHeight(130)
-        for f in self.fans:
-            it = QListWidgetItem(f"{f['label']} – most {fmt_rpm(f['rpm'])} RPM  ({f['chip']})")
-            it.setData(Qt.ItemDataRole.UserRole, f["key"])
-            it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            it.setCheckState(Qt.CheckState.Checked if f["key"] in case_keys else Qt.CheckState.Unchecked)
-            self.fan_case.addItem(it)
-        v.addWidget(self.fan_case)
-        hint = QLabel("A Linux a csatlakozókat csak sorszámmal ismeri (fan1, fan2…): a mostani fordulatszámból "
-                      "látszik, melyik melyik (a 0 RPM-es csatlakozón nincs ventilátor). A videókártyáét "
-                      "a Kapocs magától olvassa." if self.fans else
-                      "Nem látok alaplapi ventilátort. Lehet, hogy a szenzorchip meghajtója nincs betöltve "
-                      "(pl. it87 / nct6775).")
-        hint.setWordWrap(True)
-        hint.setStyleSheet("color: palette(placeholder-text);")
-        v.addWidget(hint)
-        t.addWidget(box)
+        self._home_controls(t, ctrl)
 
         t.addStretch(1)
 
@@ -1270,6 +1239,7 @@ class SettingsDialog(QDialog):
         t.addLayout(brow)
         t.addStretch(1)
 
+        self._link_side_icons()
         self.show_tab(tab)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
@@ -1302,6 +1272,75 @@ class SettingsDialog(QDialog):
         scroll = self.tabs.widget(self.TABS.index("send"))
         scroll.widget().layout().activate()
         scroll.verticalScrollBar().setValue(self.vpn_box.y() - 8)
+
+    def _home_controls(self, t, ctrl):
+        row = QHBoxLayout()
+        box = QGroupBox("Ventilátorok (RPM)")
+        v = QVBoxLayout(box)
+        self.fans = board_fans()
+        cpu_key, case_keys = fan_choice(ctrl.settings, self.fans)
+        v.addWidget(QLabel("Processzor ventilátora:"))
+        self.fan_cpu = QComboBox()
+        self.fan_cpu.addItem("ne írja ki", "-")
+        for f in self.fans:
+            self.fan_cpu.addItem(f"{f['label']} – most {fmt_rpm(f['rpm'])} RPM  ({f['chip']})", f["key"])
+        i = self.fan_cpu.findData(cpu_key)
+        self.fan_cpu.setCurrentIndex(i if i >= 0 else 0)
+        self.fan_cpu.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.fan_cpu.setMinimumContentsLength(12)
+        v.addWidget(self.fan_cpu)
+        v.addWidget(QLabel("A ház ventilátorai (a Memória kártyán):"))
+        self.fan_case = QListWidget()
+        self.fan_case.setMaximumHeight(130)
+        for f in self.fans:
+            it = QListWidgetItem(f"{f['label']} – most {fmt_rpm(f['rpm'])} RPM  ({f['chip']})")
+            it.setData(Qt.ItemDataRole.UserRole, f["key"])
+            it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            it.setCheckState(Qt.CheckState.Checked if f["key"] in case_keys else Qt.CheckState.Unchecked)
+            self.fan_case.addItem(it)
+        v.addWidget(self.fan_case)
+        hint = QLabel("A Linux a csatlakozókat csak sorszámmal ismeri (fan1, fan2…): a mostani fordulatszámból "
+                      "látszik, melyik melyik (a 0 RPM-es csatlakozón nincs ventilátor). A videókártyáét "
+                      "a Kapocs magától olvassa." if self.fans else
+                      "Nem látok alaplapi ventilátort. Lehet, hogy a szenzorchip meghajtója nincs betöltve "
+                      "(pl. it87 / nct6775).")
+        hint.setWordWrap(True)
+        hint.setStyleSheet("color: palette(placeholder-text);")
+        v.addWidget(hint)
+        row.addWidget(box, 1)
+        icons = QGroupBox("Bal oldali menü")
+        layout = QVBoxLayout(icons)
+        self.side_icons = {}
+        for key, label in (("side_send", "Fájlküldés"), ("show_downloads", "Letöltések"),
+                           ("side_ftp", "FTP / NAS"), ("side_shelf", "Kapocs polc"),
+                           ("side_notes", "Jegyzetek"), ("side_interpreter", "Élő tolmács")):
+            check = QCheckBox(label)
+            check.setChecked(ctrl.opt(key, True))
+            self.side_icons[key] = check
+            layout.addWidget(check)
+        layout.addStretch(1)
+        note = QLabel("Az ikon elrejtése nem kapcsolja ki a funkciót. A szürke sorokhoz előbb engedélyezd a funkciót a saját beállításainál.")
+        note.setWordWrap(True)
+        note.setStyleSheet("color: palette(placeholder-text);")
+        layout.addWidget(note)
+        row.addWidget(icons, 1)
+        t.addLayout(row)
+
+    def _link_side_icons(self):
+        downloads = self.side_icons["show_downloads"]
+        downloads.toggled.connect(self.show_downloads.setChecked)
+        self.show_downloads.toggled.connect(downloads.setChecked)
+        for key, switch in (("side_shelf", self.shelf), ("side_notes", self.notes_check),
+                            ("side_interpreter", self.interpreter)):
+            self.side_icons[key].setEnabled(switch.isChecked())
+            switch.toggled.connect(self.side_icons[key].setEnabled)
+
+        def refresh_send():
+            self.side_icons["side_send"].setEnabled(self.show_remote.isChecked() or self.show_nearby.isChecked())
+
+        self.show_remote.toggled.connect(refresh_send)
+        self.show_nearby.toggled.connect(refresh_send)
+        refresh_send()
 
     def _fit_to_screen(self):
         """A görgethető fülek miatt a magasságot nekünk kell megadni: a legmagasabb fül, de
@@ -2079,7 +2118,8 @@ class SettingsDialog(QDialog):
         st.setValue("opt/firefox_align", self.firefox_align.isChecked())
         st.setValue("opt/firefox_cookies", self.firefox_cookies.isChecked() and self.firefox_downloads.isChecked())
         st.setValue("opt/firefox_downloads", self.firefox_downloads.isChecked())
-        st.setValue("opt/show_downloads", self.show_downloads.isChecked())
+        for key, check in self.side_icons.items():
+            st.setValue("opt/" + key, check.isChecked())
         st.setValue(SEED_MODE_KEY, self.seed_mode.currentData())
         st.setValue(SEED_RATIO_KEY, round(self.seed_ratio.value(), 1))
         st.setValue(SEED_MINUTES_KEY, self.seed_minutes.value())

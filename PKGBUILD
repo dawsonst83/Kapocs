@@ -1,6 +1,6 @@
 # Helyi csomag építése: makepkg -f. Függőségek pótlásával és telepítéssel: makepkg -sif.
 pkgname=kapocs
-pkgver=3.5.4
+pkgver=3.5.5
 pkgrel=1
 pkgdesc='KDE Plasma – fájlok, üzenetek, webkártyák és telefonos kapcsolatok'
 arch=('x86_64')

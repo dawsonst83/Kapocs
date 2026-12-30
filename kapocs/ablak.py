@@ -1036,23 +1036,25 @@ class MainWindow(QMainWindow):
         want_dl = self.ctrl.opt("show_downloads", True)
         self.remote_page.setVisible(want_remote)
         self.nearby_page.setVisible(want_nearby)
-        self.send_btn.setVisible(want_remote or want_nearby)
+        self.send_btn.setVisible((want_remote or want_nearby) and self.ctrl.opt("side_send", True))
+        self.ftp_btn.setVisible(self.ctrl.opt("side_ftp", True))
         self.send_btn.setAcceptDrops(want_remote)
         self.downloads_btn.setVisible(want_dl)
-        self.shelf_btn.setVisible(self.ctrl.opt("shelf", True))
+        self.shelf_btn.setVisible(self.ctrl.opt("shelf", True) and self.ctrl.opt("side_shelf", True))
         if getattr(self.ctrl, "shelf", None) is not None:
             self.ctrl.shelf.apply()
-        self.notes_btn.setVisible(self.ctrl.opt("notes", True))
+        self.notes_btn.setVisible(self.ctrl.opt("notes", True) and self.ctrl.opt("side_notes", True))
         if getattr(self.ctrl, "notes", None) is not None:
             self.ctrl.notes.apply()
-        self.interpreter_btn.setVisible(self.ctrl.opt("interpreter", True))
+        self.interpreter_btn.setVisible(self.ctrl.opt("interpreter", True) and self.ctrl.opt("side_interpreter", True))
         self.viber_btn.setVisible(self.ctrl.opt("viber", False))
         if self.built("vacuum_page") is not None:
             self.vacuum_page.setVisible(self.ctrl.opt("show_vacuum", True))
         SideButton.drop_name()
         SideButton.names_alone = self.side_names() == "one"
         # A sáv mindig látszik: alul ott a fogaskerék (beállítások).
-        self.sep.setVisible(want_remote or want_nearby or want_dl)
+        buttons = (self.send_btn, self.downloads_btn, self.ftp_btn, self.shelf_btn, self.notes_btn, self.interpreter_btn)
+        self.sep.setVisible(any(not button.isHidden() for button in buttons))
         self.rebuild_drives(force=True)
         self.rebuild_quick_actions()
         self.files_page.apply_tree_opt()

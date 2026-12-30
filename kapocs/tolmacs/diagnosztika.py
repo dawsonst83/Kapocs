@@ -72,3 +72,26 @@ class Load:
         self.last = (used, now)
         share = None if before is None or now <= before[1] else 100 * (used - before[0]) / (now - before[1]) / (os.cpu_count() or 1)
         return share, memory
+
+
+def free_vram_mb():
+    """Az első NVIDIA kártya szabad memóriája a modell betöltése előtt."""
+    import subprocess
+    try:
+        out = subprocess.run(["nvidia-smi", "-i", "0", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, timeout=3, check=True)
+        return int(out.stdout.strip())
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def suggested_profile(model, sample, memory):
+    """Más modellekre becsült futásidő, tartalékkal a videónak és a Qwennek."""
+    unit = sample["arany"] / WEIGHT[model.removeprefix("whisper-")]
+    other = (sample.get("forditas", .5) + sample["hangido"]) / sample["hossz"]
+    if (sample["eszkoz"] == "NVIDIA GPU" and (sample.get("vram") or 0) >= 6000 and memory >= 10000 and "forditas" in sample
+            and unit * WEIGHT["large-v3"] <= GOOD and other < .2):
+        return "ultra"
+    if memory >= 2500 and unit <= GOOD and unit + other <= .7:
+        return "normal"
+    return "eco"

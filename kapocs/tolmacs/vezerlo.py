@@ -113,7 +113,7 @@ class Vezerlo(QObject):
             need.append("qwen4b")
         if not subtitle and not modellek.usable(self.options["whisper"]):
             ready = modellek.installed("felismeres")
-            if ready and not self.options.settings.contains("tolmacs/whisper"):  # a választott még nincs meg, de van másik
+            if ready and self.options["profil"] == "custom" and not self.options.settings.contains("tolmacs/whisper"):  # a választott még nincs meg, de van másik
                 self.options["whisper"] = ready[-1]
             else:
                 need.append(self.options["whisper"] if self.options["whisper"] in modellek.BY_KEY else "whisper-small")
@@ -141,7 +141,7 @@ class Vezerlo(QObject):
         """Futás közben is átállítható beállítások."""
         o = self.options
         voice = modellek.folder(o["hang"]) / "hang.onnx"
-        return {"auto_tempo": o["auto_tempo"], "beszed": o.speaks and voice.is_file(), "hang": str(voice), "sebesseg": o["sebesseg"] / 100, "hangero": o["magyar"] / 100,
+        return {"felzarkozas": o["felzarkozas"], "auto_tempo": o["auto_tempo"], "beszed": o.speaks and voice.is_file(), "hang": str(voice), "sebesseg": o["sebesseg"] / 100, "hangero": o["magyar"] / 100,
                 "magyart_is": not o["magyar_kihagyas"]}
 
     # --- indítás
@@ -419,13 +419,14 @@ class Vezerlo(QObject):
         self._send(mit="hangproba", beallitas={"hang": str(modellek.folder(key) / "hang.onnx"), "szoveg": SAMPLE,
                                                "sebesseg": self.options["sebesseg"] / 100, "hangero": self.options["magyar"] / 100})
 
-    def measure(self, whisper, voice):
+    def measure(self, whisper, voice, *, profile=False):
         if self.running:
             return
         self.release()
         self._spawn()
         self._send(mit="sebesseg", beallitas={"whisper": str(modellek.folder(whisper)), "hang": str(modellek.folder(voice) / "hang.onnx"),
-                                              "eszkoz": self.options["eszkoz"]})
+                                              "profil": profile, "eszkoz": "auto" if profile else self.options["eszkoz"],
+                                              "forditok": modellek.translators() if profile else {}})
 
     def usage(self):
         """A háttérfolyamat (processzor %, memória bájt), vagy None."""

@@ -134,7 +134,7 @@ class Engine:
     def _catch_up(self):
         """Csak automatikus élő módban rövidítünk, amíg több hangdarab is várakozik."""
         return (not self.options.get("video") and self.cues is None and self.options.get("eszkoz", "auto") == "auto"
-                and self.pieces.qsize() >= 2)
+                and self.options.get("felzarkozas", True) and self.pieces.qsize() >= 2)
 
     def _begin(self, turn):
         o, cues = self.options, None
@@ -542,6 +542,8 @@ class Engine:
             voice = Voice(options["hang"])
             raw = np.frombuffer(voice.say("Ez egy rövid próba. A Kapocs azt méri, milyen gyorsan érti meg a beszédet ezen a gépen."), "<i2") / 32768
             audio = np.interp(np.arange(0, len(raw), voice.rate / RATE), np.arange(len(raw)), raw).astype("float32")
+            from .diagnosztika import free_vram_mb
+            vram = free_vram_mb() if options.get("profil") else None
             recognizer = Recognizer(options["whisper"], options.get("eszkoz", "auto"))
             recognizer.hear(audio, "hu")                  # az első futás a bemelegítés
             took = []
@@ -549,7 +551,26 @@ class Engine:
                 started = time.monotonic()
                 recognizer.hear(audio, "hu")
                 took.append(time.monotonic() - started)
-            self.tell("sebesseg", arany=round(min(took) / (len(audio) / RATE), 4), masodperc=round(min(took), 2), eszkoz=recognizer.device)
+            if not options.get("profil"):
+                self.tell("sebesseg", arany=round(min(took) / (len(audio) / RATE), 4),
+                          masodperc=round(min(took), 2), eszkoz=recognizer.device)
+                return
+            extra = {"vram": vram}
+            if "en-hu" in options.get("forditok", {}):
+                translator = Translator(options["forditok"], threads())
+                translator.prepare("en")
+                start = time.monotonic()
+                result = translator.translate("This is a short test. We are measuring how quickly this computer can translate speech.", "en")
+                extra["forditas"] = time.monotonic() - start
+                if not result.strip():
+                    raise ValueError("A próbafordítás üres.")
+            else:
+                result = "Ez egy rövid próba. A Kapocs azt méri, milyen gyorsan érti meg a beszédet ezen a gépen."
+            start = time.monotonic()
+            voice.say(result)
+            extra["hangido"] = time.monotonic() - start
+            extra["hossz"] = len(audio) / RATE
+            self.tell("sebesseg", **extra, arany=round(min(took) / (len(audio) / RATE), 4), masodperc=round(min(took), 2), eszkoz=recognizer.device)
         threading.Thread(target=self._guard, args=(work, self.run), name="tolmacs-meres", daemon=True).start()
 
     def handle(self, message) -> bool:

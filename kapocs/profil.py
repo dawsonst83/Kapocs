@@ -49,6 +49,7 @@ def controls(form, layout):
     v.addWidget(combo)
     info = QLabel("Az idő a gépadatok frissítési üteme. Eco módban kevesebb az animáció és nincs ablaküveg. "
                   "Ultra módban a rejtett webkártyák is aktívak. A Saját beállítások az Extrák energiatakarékos kapcsolóját követi.")
+    info.setText(info.text() + tr(" A Fordítás fülön az Élő tolmácsot is ehhez a profilhoz kapcsolhatod."))
     info.setWordWrap(True)
     v.addWidget(info)
     form.recovery = QCheckBox("Munkamenet mentése 30 másodpercenként összeomlás esetére")

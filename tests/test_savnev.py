@@ -113,82 +113,41 @@ def column(app, monkeypatch):
     app.processEvents()
 
 
-def shown(buttons):
-    return ([b.text_label() for b in buttons if b.whole is not None],
-            [n.button.text_label() for b in buttons for n in b.near if n.isVisible()])
-
-
-def test_csak_a_ramutatott_neve_es_a_szomszedoke(column, app):
-    gmail, downloads, drive, firefox, gear = column
-    for button, near in ((gmail, ["Letöltések"]), (downloads, ["Gmail", "Google Drive"]), (firefox, ["Google Drive", "Beállítások"]),
-                         (gear, ["Firefox"])):
+def test_csak_a_ramutatott_neve_nyilik_ki(column, app):
+    for button in column:
         point(app, button)
-        assert wait(lambda: button.whole is not None and button.whole.reach == button.whole.width())
-        assert shown(column) == ([button.text_label()], near)            # a sáv alján, távolabb lévő fogaskerék is szomszéd
+        assert not wait(lambda: button.whole is not None, .18)
+        assert wait(lambda: button.whole and button.whole.reach == button.whole.width())
+        assert [b for b in column if b.whole] == [button]
+        assert all(b.width() == SIDE_ICON_COL for b in column)
         room = button.whole.width() - SIDE_ICON_COL - 10
-        assert QFontMetrics(button._name_font(True)).elidedText(button.text_label(), Qt.TextElideMode.ElideRight, room) == button.text_label()
-        assert all(b.width() == SIDE_ICON_COL for b in column)           # a sáv közben nem szélesedik ki
-        names = [button.whole, *button.near]
+        assert button._name_width(True) <= room
         leave(app, button)
-        assert shown(column) == ([], []) and not any(name.isVisible() for name in names)
+        assert button.whole.closing
+        assert wait(lambda: button.whole is None)
 
 
-def test_a_szomszed_neve_felig_attetszo_az_ikonja_nem(column, app):
-    downloads = column[1]
-    point(app, downloads)
-    assert wait(lambda: downloads.near and all(n.reach == n.width() for n in downloads.near))
-    near = downloads.near[0]
-    assert near.windowFlags() & Qt.WindowType.WindowTransparentForInput
-    image = near.grab().toImage()
-    ratio, y = image.devicePixelRatio(), image.height() // 2
-    name = [image.pixelColor(x, y).alpha() for x in range(round((SIDE_ICON_COL + 6) * ratio), image.width() - 6)]
-    assert max(name) <= 130                                              # 50%: a felirat és a lapja sem erősebb
-    whole = downloads.whole.grab().toImage()
-    assert max(whole.pixelColor(x, whole.height() // 2).alpha() for x in range(round((SIDE_ICON_COL + 6) * ratio), whole.width() - 6)) > 200
+def test_mozgas_kozben_nem_nyilik_ki(column, app):
+    button = column[0]
+    point(app, button)
+    for y in (10, 20, 30):
+        assert not wait(lambda: button.whole is not None, .14)
+        app.sendEvent(button, QMouseEvent(QEvent.Type.MouseMove, QPointF(10, y),
+                                         QPointF(button.mapToGlobal(QPoint(10, y))),
+                                         Qt.MouseButton.NoButton, Qt.MouseButton.NoButton,
+                                         Qt.KeyboardModifier.NoModifier))
+    assert wait(lambda: button.whole is not None)
+    button.hide()
+    assert button.whole is None
 
 
 def test_egyszerre_csak_egy_nev_akkor_is_ha_elmarad_az_elhagyas(column, app):
-    gmail, downloads, drive, *_ = column
+    gmail, _, drive, *_ = column
     point(app, gmail)
     assert wait(lambda: gmail.whole is not None)
-    point(app, drive)                                                    # az elhagyás jelzése nem jött meg
+    point(app, drive)
     assert wait(lambda: drive.whole is not None)
-    assert shown(column) == (["Google Drive"], ["Letöltések", "Firefox"])
-
-
-def test_a_most_elhagyott_szomszed_neve_is_megjelenik(column, app):
-    from kapocs.extrak import ButtonLift
-    gmail, downloads, drive, *_ = column
-    drive.setGraphicsEffect(ButtonLift(drive))                           # „Lebegő gombok”: az elhagyott gomb még ereszkedik
-    point(app, downloads)
-    assert wait(lambda: downloads.whole is not None)
-    assert shown(column) == (["Letöltések"], ["Gmail", "Google Drive"])
-
-
-def test_a_kigordult_ikon_nem_szomszed(app, monkeypatch):
-    from PyQt6.QtWidgets import QScrollArea, QVBoxLayout
-    monkeypatch.setattr(SideButton, "names_alone", True)
-    holder, box, area = QWidget(), QWidget(), QScrollArea()
-    holder.resize(SIDE_NARROW + 20, 260)
-    layout = QVBoxLayout(holder)
-    layout.addWidget(area)
-    box.setFixedSize(SIDE_ICON_COL, 600)
-    area.setWidget(box)
-    icons = [SideButton(QIcon(), "gomb", parent=box, label=f"{n}. ikon") for n in range(10)]
-    for n, icon in enumerate(icons):
-        icon.move(0, 60 * n)
-    gear = SideButton(QIcon(), "gomb", parent=holder, label="Beállítások")
-    layout.addWidget(gear)
-    holder.show()
-    app.processEvents()
-    try:
-        seen = [icon for icon in icons if not icon.visibleRegion().isEmpty()]
-        assert 1 < len(seen) < len(icons)
-        assert seen[-1]._neighbours() == [seen[-2], gear] and gear._neighbours() == [seen[-1]]
-    finally:
-        holder.hide()
-        holder.deleteLater()
-        app.processEvents()
+    assert gmail.whole is None
 
 
 def test_a_keskeny_sav_ikonja_nem_emelkedik_ki_a_neve_mogul(shared_ctrl, app):
@@ -214,18 +173,6 @@ def test_a_keskeny_sav_ikonja_nem_emelkedik_ki_a_neve_mogul(shared_ctrl, app):
         w.removeEventFilter(extras)
         extras.deleteLater()
         st.remove("extra/lift") if old is None else st.setValue("extra/lift", old)
-
-
-def test_eltuno_szomszeddal_a_nevek_is_eltunnek(column, app):
-    gmail, downloads, drive, *_ = column
-    point(app, downloads)
-    assert wait(lambda: downloads.near)
-    drive.hide()                                                         # például leválasztották a meghajtót
-    assert shown(column) == ([], [])
-    leave(app, downloads)
-    point(app, downloads)
-    assert wait(lambda: downloads.whole is not None)
-    assert shown(column)[1] == ["Gmail", "Firefox"]                      # az eltűnt gomb helyett az alatta lévő a szomszéd
 
 
 def test_buboreksugo_nem_takarja_a_kovetkezo_ikont(column, app, monkeypatch):
