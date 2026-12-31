@@ -193,9 +193,9 @@ def test_szinkron_letoltesbol(lab):  # noqa: F811
 
 
 def test_minden_hatas_egyutt(lab):  # noqa: F811
-    """Mind a 61 hatás bekapcsolva: hiba nélkül rajzol, és gyors marad."""
+    """Minden hatás bekapcsolva: hiba nélkül rajzol, és gyors marad."""
     page, html = lab.page, extra_uveg.PAGE.read_text(encoding="utf-8")  # noqa: F811
-    assert len(extra_uveg.LIVE) == len(set(extra_uveg.LIVE)) == 61 and all(f'id="{key}"' in html for key in extra_uveg.LIVE)
+    assert len(extra_uveg.LIVE) == len(set(extra_uveg.LIVE)) == 63 and all(f'id="{key}"' in html for key in extra_uveg.LIVE)
     for n in range(160):
         with open(lab.path(f"fájl {n:03}.{('pdf', 'txt', 'mp3', 'zip')[n % 4]}"), "wb") as f:
             f.write(b"x" * n * 900)
