@@ -37,6 +37,16 @@ def pace(st):
     return {"eco": 5000, "normal": 2000, "ultra": 1000}.get(active(st), 10000 if eco(st) else 2000)
 
 
+def file_limits(st):
+    """Előnézeti gyorsítótár (MiB), videó képkocka/s, tárhelyfrissítések összevonása (ms)."""
+    mode = active(st)
+    if mode == "ultra":
+        return 64, 0, 20
+    if eco(st):
+        return 0, 15, 240
+    return (24, 30, 80) if mode == "normal" else (0, 0, 60)
+
+
 def controls(form, layout):
     from PyQt6.QtWidgets import QGroupBox, QVBoxLayout, QComboBox, QCheckBox, QLabel
     group = QGroupBox("Teljesítmény és helyreállítás")
@@ -50,6 +60,9 @@ def controls(form, layout):
     info = QLabel("Az idő a gépadatok frissítési üteme. Eco módban kevesebb az animáció és nincs ablaküveg. "
                   "Ultra módban a rejtett webkártyák is aktívak. A Saját beállítások az Extrák energiatakarékos kapcsolóját követi.")
     info.setText(info.text() + tr(" A Fordítás fülön az Élő tolmácsot is ehhez a profilhoz kapcsolhatod."))
+    info.setText(info.text() + tr(" Videóelőnézet és képgyorsítótár: Eco – 15 kép/mp, külön tároló nélkül. "
+                                 "Normál – 30 kép/mp, 24 MiB. Ultra – eredeti képütem, 64 MiB. "
+                                 "A gyorsítótár csak az előnézet bezárásáig él."))
     info.setWordWrap(True)
     v.addWidget(info)
     from .profil_meres import ProfileTest

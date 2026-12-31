@@ -5,6 +5,8 @@ ment, így amit ők már elkészítettek, azonnal megvan); ha nincs, maga kész�
 kicsinyítéssel, videónál egy kockával kb. a 10%-ánál (ffmpegthumbnailer, vagy ffmpeg).
 A munka háttérszálakon fut; a kész képet a `ready` jelzés adja tovább (a fő szálon).
 """
+import stat
+import tempfile
 import hashlib
 import os
 import shutil
@@ -60,7 +62,7 @@ def file_stamp(path: str):
 def own_thumb_path(path: str, st) -> str:
     key = hashlib.blake2b(f"{path}|{st.st_mtime}|{st.st_size}".encode(), digest_size=12).hexdigest()
     d = os.path.join(_cache_root(), "kapocs", "elokep")
-    os.makedirs(d, exist_ok=True)
+    os.makedirs(d, mode=0o700, exist_ok=True)
     return os.path.join(d, key + ".png")
 
 
@@ -68,7 +70,7 @@ def _read_scaled(src: str):
     r = QImageReader(src)
     r.setAutoTransform(True)                       # a telefonos képek álló/fekvő iránya
     sz = r.size()
-    if sz.isValid() and sz.width() > 0:
+    if sz.isValid() and not sz.isEmpty():
         scale = min(SIZE / sz.width(), SIZE / sz.height(), 1.0)
         r.setScaledSize(QSize(max(1, int(sz.width() * scale)), max(1, int(sz.height() * scale))))
     img = r.read()
@@ -81,11 +83,15 @@ def make_thumb(path: str):
         st = os.stat(path)
     except OSError:
         return None
+    if not stat.S_ISREG(st.st_mode):
+        return None
     for t in shared_thumb_paths(path):               # a Dolphin / Nemo már elkészítette?
         try:
-            if os.path.getmtime(t) >= st.st_mtime:
-                img = QImage(t)
-                if not img.isNull():
+            info = os.lstat(t)
+            if (stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
+                    and info.st_size <= MAX_IMAGE_BYTES and info.st_mtime >= st.st_mtime):
+                img = _read_scaled(t)
+                if img is not None:
                     return img
         except OSError:
             continue
@@ -96,21 +102,35 @@ def make_thumb(path: str):
         return _read_scaled(path)
     if kind == "video":
         out = own_thumb_path(path, st)
-        if not os.path.exists(out):
-            if shutil.which("ffmpegthumbnailer"):
-                cmd = ["ffmpegthumbnailer", "-i", path, "-o", out, "-s", str(SIZE), "-t", "10%", "-c", "png"]
-            elif shutil.which("ffmpeg"):
-                cmd = ["ffmpeg", "-loglevel", "error", "-ss", "5", "-i", path, "-frames:v", "1",
-                       "-vf", f"scale={SIZE}:-1", "-y", out]
-            else:
-                return None
-            try:
-                subprocess.run(cmd, capture_output=True, timeout=40)
-            except (OSError, subprocess.SubprocessError):
-                return None
-            if not os.path.exists(out):
-                return None
-        return _read_scaled(out)
+        try:
+            info = os.lstat(out)
+        except FileNotFoundError:
+            info = None
+        if info and stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o077:
+            img = _read_scaled(out)
+            if img is not None:
+                return img
+        # A félkész előkép csak egy privát munkamappában létezik.
+        try:
+            with tempfile.TemporaryDirectory(dir=os.path.dirname(out)) as private:
+                tmp = os.path.join(private, "frame.png")
+                if shutil.which("ffmpegthumbnailer"):
+                    cmd = ["ffmpegthumbnailer", "-i", path, "-o", tmp, "-s", str(SIZE), "-t", "10%", "-c", "png"]
+                elif shutil.which("ffmpeg"):
+                    cmd = ["ffmpeg", "-nostdin", "-loglevel", "error", "-ss", "5", "-i", path,
+                           "-frames:v", "1", "-vf", f"scale={SIZE}:-1", tmp]
+                else:
+                    return None
+                subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               stdin=subprocess.DEVNULL, timeout=40, check=True)
+                os.chmod(tmp, 0o600)
+                img = _read_scaled(tmp)
+                if img is not None and file_stamp(path) == (st.st_size, st.st_mtime_ns, st.st_ctime_ns):
+                    if info is None or stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid():
+                        os.replace(tmp, out)
+                    return img
+        except (OSError, subprocess.SubprocessError):
+            return None
     return None
 
 

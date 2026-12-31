@@ -1,4 +1,4 @@
-KAPOCS 3.5.7 – ASZTALI MÓD (KDE PLASMA WAYLAND)
+KAPOCS 3.5.9 – ASZTALI MÓD (KDE PLASMA WAYLAND)
 
 Összetevők és profilok: docs/osszetevok.md. A profilok kapcsolói --minimal, --normal (alapértelmezett) és --full.
 Asztali telepítés: bash install.sh --desktop

@@ -19,6 +19,78 @@ HU_MONTHS_CAP = [m.capitalize() for m in HU_MONTHS]
 HU_WD_SHORT = ("H", "K", "Sze", "Cs", "P", "Szo", "V")
 
 
+from PyQt6.QtGui import QPainterPath, QLinearGradient, QRadialGradient, QBrush, QFont
+from functools import lru_cache
+
+
+@lru_cache(maxsize=256)
+def _glyphs(font_key, text):
+    font = QFont()
+    font.fromString(font_key)
+    path = QPainterPath()
+    path.addText(0, 0, font, text)
+    return path
+
+
+def _glass(p, rect, text, size, dark, opacity=1., left=False, sunday=False):
+    f = QFont(p.font())
+    f.setPixelSize(size)
+    f.setWeight(QFont.Weight.Bold)
+    path = _glyphs(f.toString(), text)
+    bounds = path.boundingRect()
+    if bounds.isEmpty():
+        return
+    scale = min(1., (rect.width()-2)/bounds.width(), (rect.height()-1)/bounds.height())
+    if scale <= 0:
+        return
+    p.save()
+    p.setOpacity(opacity)
+    p.translate(rect.left()+1 if left else rect.center().x(), rect.center().y())
+    p.scale(scale, scale)
+    p.translate(-bounds.left() if left else -bounds.center().x(), -bounds.center().y())
+    g = QLinearGradient(bounds.topLeft(), bounds.bottomLeft())
+    # Az áttetsző belső részen át látszik a kártya saját színe.
+    tint = QColor("#ffffff" if dark else "#162337")
+    if sunday:
+        tint = QColor("#ffe0da" if dark else "#851f28")
+    for pos, alpha in ((0., 228), (.32, 169), (.57, 91), (1., 185)):
+        tint.setAlpha(alpha if dark else min(240, alpha + 42))
+        g.setColorAt(pos, tint)
+    # Csak a betűn kívül árnyékolunk, hogy az üveg tiszta maradjon.
+    shadow = path.translated(0, max(.8, size*.055)).subtracted(path)
+    p.fillPath(shadow, QColor(0, 9, 29, 95 if dark else 45))
+    p.fillPath(path, g)
+    rim = QLinearGradient(bounds.topLeft(), bounds.bottomLeft())
+    rim.setColorAt(0., QColor(255, 255, 255, 245))
+    rim.setColorAt(.55, QColor(255, 255, 255, 102))
+    rim.setColorAt(1., QColor(255, 255, 255, 205 if dark else 65))
+    p.strokePath(path, QPen(QBrush(rim), max(.55, size*.042)))
+    p.restore()
+
+
+def _bead(p, center, r, color):
+    p.save()
+    grad = QRadialGradient(center - _QPointF(.28*r,.48*r), 1.53*r)
+    for pos, tint in ((0., QColor("white")), (.34,color.lighter(145)), (.78,color), (1.,color.darker(165))):
+        grad.setColorAt(pos,tint)
+    p.setBrush(grad)
+    p.setPen(QPen(QColor(255,255,255,170), max(.4,r*.05)))
+    p.drawEllipse(center, r, r)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(255,255,255,110))
+    p.drawEllipse(center-_QPointF(.12*r,.61*r), .52*r, .22*r)
+    p.restore()
+
+
+class CalendarTitle(QLabel):
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        text = self.text().replace("<b>", "").replace("</b>", "")
+        _glass(p, _QRectF(self.rect()), text, max(14,self.fontMetrics().height()), on_dark(), left=True)
+        p.end()
+
+
 class MonthView(QWidget):
     """Havi naptár: balra a hét száma, a mai nap kiemelve, eseményes napok alatt pötty."""
     day_selected = pyqtSignal(object)
@@ -64,75 +136,57 @@ class MonthView(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         head, cw, ch = self._grid()
-        compact = ch < 24
-        pal = self.palette()
-        txt, muted = pal.text().color(), pal.placeholderText().color()
-        accent = QColor("#3D8BD9")
-        sunday = QColor("#E06C75" if on_dark() else "#C0392B")
-        f = self.font()
-        f.setPixelSize(13 if compact else 14)
-        f.setBold(True)
-        p.setFont(f)
-        p.setPen(txt)
-        p.drawText(_QRectF(0, 0, self.width(), head), Qt.AlignmentFlag.AlignCenter,
-                   dated("month", _dt_date(self.year, self.month, 1), f"{self.year}. {HU_MONTHS[self.month - 1]}"))
-        ic_sz = 15 if compact else 17
-        for i, ic in ((0, "chevron-left"), (1, "chevron-right")):
-            pm = lucide_pixmap(ic, ic_sz, txt.name(), 2)
-            if pm is not None:
-                p.drawPixmap(int(6 if i == 0 else self.width() - ic_sz - 6),
-                             int((head - ic_sz) / 2), pm)
-        f.setPixelSize(10 if compact else 11)
-        p.setFont(f)
-        p.setPen(muted)
-        p.drawText(_QRectF(0, head, cw, ch), Qt.AlignmentFlag.AlignCenter, tr("hét"))
-        for i, n in enumerate(HU_WD_SHORT):
-            p.setPen(sunday if i == 6 else muted)
-            p.drawText(_QRectF((i + 1) * cw, head, cw, ch), Qt.AlignmentFlag.AlignCenter, day_short(i, n))
+        dark = on_dark()
+        accent = QColor("#236ed5")
+        title = dated("month", _dt_date(self.year, self.month, 1),
+                      f"{self.year}. {HU_MONTHS[self.month - 1]}")
+        _glass(p, _QRectF(34, 0, self.width()-68, head), title, min(23, head-7), dark)
+        for x, sign in ((15,-1), (self.width()-15,1)):
+            radius = head*.38
+            p.setPen(QPen(QColor(255,255,255,150), .8))
+            p.setBrush(QColor(255,255,255,53 if dark else 107))
+            p.drawEllipse(_QPointF(x,head/2),radius,radius)
+            p.setPen(QPen(QColor("#ffffff" if dark else "#203953"),1.6))
+            for dy in (-3,3):
+                p.drawLine(_QPointF(x+sign*1.6,head/2),_QPointF(x-sign*1.6,head/2+dy))
+        small = max(10, min(16, int(ch*.49)))
+        size = max(12, min(32, int(ch*.63), int(cw*.6)))
+        for i, label in enumerate([tr("hét")] + [day_short(i,n) for i,n in enumerate(HU_WD_SHORT)]):
+            _glass(p, _QRectF(i*cw, head, cw, ch), label, small, dark, sunday=i==7)
         today = _dt_date.today()
         d = self._first()
-        for r in range(6):
-            y = head + (r + 1) * ch
-            f.setBold(False)
-            f.setPixelSize(10 if compact else 11)
-            p.setFont(f)
-            p.setPen(muted)
-            p.drawText(_QRectF(0, y, cw, ch), Qt.AlignmentFlag.AlignCenter, str(d.isocalendar()[1]))
-            for c in range(7):
-                x = (c + 1) * cw
-                cell = _QRectF(x, y, cw, ch)
-                rad = min(cw, ch) * (0.45 if compact else 0.42)
+        for row in range(6):
+            y = head + (row+1)*ch
+            _glass(p, _QRectF(0,y,cw,ch), str(d.isocalendar()[1]), small, dark, .68)
+            for col in range(7):
+                cell = _QRectF((col+1)*cw,y,cw,ch)
                 center = cell.center()
-                other = d.month != self.month
+                rad = min(cw,ch)*.45
                 if d == today:
-                    p.setPen(Qt.PenStyle.NoPen)
-                    p.setBrush(accent)
-                    p.drawEllipse(center, rad, rad)
+                    # A gyűrű közepe teljesen átlátszó.
+                    ring = QRadialGradient(center, rad*1.1)
+                    for pos, alpha in ((0., 0), (.71, 0), (.74, 85), (.77, 240),
+                                       (.83, 55), (.89, 145), (.91, 250), (.94, 70), (1., 0)):
+                        edge = pos in (.74, .94)
+                        ring.setColorAt(pos, QColor(22, 38, 55, alpha) if edge
+                                        else QColor(255, 255, 255, alpha))
+                    p.fillRect(cell, ring)
                 elif d == self.selected:
-                    p.setPen(QPen(accent, 1.5))
+                    p.setPen(QPen(accent,1.5))
                     p.setBrush(Qt.BrushStyle.NoBrush)
-                    p.drawEllipse(center, rad, rad)
-                f.setPixelSize(11 if compact else 13)
-                f.setBold(d == today)
-                p.setFont(f)
-                col = QColor("white") if d == today else (sunday if c == 6 else txt)
-                if other and d != today:
-                    col = QColor(col)
-                    col.setAlpha(90)
-                p.setPen(col)
-                p.drawText(cell, Qt.AlignmentFlag.AlignCenter, str(d.day))
-                mk = self.marks.get(d)
-                if mk:
-                    dots = [QColor("#3D8BD9") for _ in range(1 if mk[0] else 0)] + \
-                           [QColor("#E67E22") for _ in range(1 if mk[1] else 0)]
-                    if d == today:
-                        dots = [QColor("white")] * len(dots)
-                    dot_r = 1.8 if compact else 2.2
-                    for k, dc in enumerate(dots):
-                        p.setPen(Qt.PenStyle.NoPen)
-                        p.setBrush(dc)
-                        dx = (k - (len(dots) - 1) / 2) * (5 if compact else 6)
-                        p.drawEllipse(_QPointF(center.x() + dx, center.y() + rad * 0.74), dot_r, dot_r)
+                    p.drawEllipse(center,rad,rad)
+                marks = self.marks.get(d)
+                dots = []
+                if marks:
+                    dots = [color for flag,color in zip(marks,(accent,QColor("#db740a"))) if flag]
+                text_rect = cell.adjusted(1,0,-1,-ch*.13 if dots else 0)
+                _glass(p,text_rect,str(d.day),size,dark,
+                       1. if d.month==self.month or d==today else .42,
+                       sunday=col==6 and d!=today)
+                r = min(4.,ch*.085)
+                for j,color in enumerate(dots):
+                    dx = (j-(len(dots)-1)/2)*r*2.7
+                    _bead(p,center+_QPointF(dx,rad*.76),r,QColor("white") if d==today else color)
                 d += _dt_td(days=1)
         p.end()
 

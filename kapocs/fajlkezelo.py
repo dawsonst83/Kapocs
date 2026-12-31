@@ -1,5 +1,6 @@
 """Fájlkezelő: a böngésző oldal (ikon- és listanézet, mappafa, fájlműveletek)."""
 import html
+import stat
 from pathlib import Path
 from .folyekony_uveg import caption
 from .fajlikonok import folder_icon, document_icon
@@ -32,7 +33,6 @@ from .ftp_nezet import tones  # noqa: E402
 from .utkozes import FolderDrop, lettered_path, same_item, transfer  # noqa: E402
 from .uveguzenet import dress  # noqa: E402
 from .kepkicsi import can_shrink, shrink_image  # noqa: E402
-from .atnevezes import BulkRenameDialog  # noqa: E402
 from .fajlpanelek import GlassBin, PreviewPanel  # noqa: E402
 from .fajlfenyek import IconLight  # noqa: E402
 from .fajltoltes import CaptionFill  # noqa: E402
@@ -51,6 +51,65 @@ from .fajleffektek import DetailView, GlassFx, IconView  # noqa: E402
 from PyQt6.QtWidgets import QSplitter  # noqa: E402
 
 NAME_LINES = 3  # ennyi sorban fér ki a fájlnév az ikonnézetben
+
+
+class _FileMenu(QMenu):
+    """Helyben nyíló csoportok, a belső almenük a Qt kezelésében maradnak."""
+    def __init__(self, parent, settings):
+        super().__init__(parent)
+        self.settings = settings
+        self.sections = {}
+
+    def inline_last(self, key):
+        source = self.actions()[-1]
+        sub = source.menu()
+        self.removeAction(source)
+        opened = self.settings.value(key, True, type=bool)
+        header = self.addAction(source.icon(), source.text() + ("\t▼" if opened else "\t▶"))
+        rows = []
+        for action in sub.actions():
+            if action.isSeparator():
+                continue
+            sub.removeAction(action)
+            action.setText("  • " + action.text())
+            action.setVisible(opened)
+            self.addAction(action)
+            rows.append(action)
+        self.sections[header] = (source.text(), rows, key)
+
+    def toggle_section(self, header):
+        title, rows, key = self.sections[header]
+        opened = not rows[0].isVisible()
+        header.setText(title + ("\t▼" if opened else "\t▶"))
+        for row in rows:
+            row.setVisible(opened)
+        self.settings.setValue(key, opened)
+        self.adjustSize()
+        area = self.screen().availableGeometry()
+        self.move(max(area.left(), min(self.x(), area.right() - self.width() + 1)),
+                  max(area.top(), min(self.y(), area.bottom() - self.height() + 1)))
+        self.setActiveAction(header)
+
+    def mouseReleaseEvent(self, event):
+        header = self.actionAt(event.position().toPoint())
+        if event.button() == Qt.MouseButton.LeftButton and header in self.sections:
+            self.toggle_section(header)
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event):
+        header = self.activeAction()
+        if header in self.sections:
+            key = event.key()
+            if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space,
+                       Qt.Key.Key_Right, Qt.Key.Key_Left):
+                opened = self.sections[header][1][0].isVisible()
+                if key != (Qt.Key.Key_Right if opened else Qt.Key.Key_Left):
+                    self.toggle_section(header)
+                event.accept()
+                return
+        super().keyPressEvent(event)
 
 
 class IconNameDelegate(QStyledItemDelegate):
@@ -562,79 +621,189 @@ class FileOps(QObject):
                       eta=(self._total - self._done_b) / avg if avg > 0 else -1)
             self._emit(self.sig_stats, st)
 
+    @staticmethod
+    def _rename_new(src, dst):
+        """Linux: a névválasztás után megjelent célfájlt sem írhatjuk felül."""
+        import ctypes
+        import errno
+        if b"\0" in os.fsencode(src) or b"\0" in os.fsencode(dst):
+            raise OSError(errno.EINVAL, "Érvénytelen fájlnév")
+        rename = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
+        if rename is None:
+            raise OSError(errno.ENOTSUP, "A biztonságos átnevezés nem érhető el")
+        rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+        rename.restype = ctypes.c_int
+        # AT_FDCWD, RENAME_NOREPLACE
+        if rename(-100, os.fsencode(src), -100, os.fsencode(dst), 1):
+            code = ctypes.get_errno()
+            raise OSError(code, os.strerror(code), dst)
+
+    @staticmethod
+    def _stamp(st):
+        return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+    @staticmethod
+    def _discard_copy(path, identity, directory=False):
+        # Csak a saját példányunkat, mappát csak üresen.
+        try:
+            if os.path.samestat(identity, os.lstat(path)):
+                (os.rmdir if directory else os.unlink)(path)
+        except OSError:
+            pass
+
     def _copy_file(self, src, dst, verb):
-        """Egy fájl másolása darabonként (a haladás és a Mégse miatt); megszakításkor a félkész törlődik."""
-        if os.path.islink(src):
+        before = os.lstat(src)
+        if stat.S_ISLNK(before.st_mode):
             os.symlink(os.readlink(src), dst)
-            return
+            return before, os.lstat(dst)
+        if not stat.S_ISREG(before.st_mode):
+            raise OSError("Csak normál fájl másolható")
         name = os.path.basename(src)
         if self._job:
-            self._job.update(src=src, dst=dst, file_done=0, file_total=self._size(src))
+            self._job.update(src=src, dst=dst, file_done=0, file_total=before.st_size)
+        created = None
         try:
             with open(src, "rb") as fi, open(dst, "xb") as fo:
+                created = os.fstat(fo.fileno())
+                if not os.path.samestat(before, os.fstat(fi.fileno())):
+                    raise OSError("A forrás megváltozott")
                 while True:
                     self._wait_if_paused()
                     if self._cancel.is_set():
                         raise InterruptedError
-                    b = fi.read(self.CHUNK)
-                    if not b:
+                    data = fi.read(self.CHUNK)
+                    if not data:
                         break
-                    fo.write(b)
-                    self._done_b += len(b)
+                    fo.write(data)
+                    self._done_b += len(data)
                     if self._job:
-                        self._job["file_done"] += len(b)
+                        self._job["file_done"] += len(data)
                     self._tick(verb, name)
+                fo.flush()
+                if (self._stamp(before) != self._stamp(os.fstat(fi.fileno()))
+                        or os.fstat(fo.fileno()).st_size != before.st_size):
+                    raise OSError("Másolás közben megváltozott a fájl")
+                if self._job and self._job.get("move"):
+                    os.fsync(fo.fileno())
+            if not os.path.samestat(created, os.lstat(dst)) or self._stamp(before) != self._stamp(os.lstat(src)):
+                raise OSError("A másolás útvonala megváltozott")
+            try:
+                shutil.copystat(src, dst, follow_symlinks=False)
+            except OSError:
+                pass
+            result = os.lstat(dst)
+            if not os.path.samestat(created, result) or result.st_size != before.st_size:
+                raise OSError("A célfájl megváltozott")
+            return before, result
+        except BaseException:
+            if created is not None:
+                self._discard_copy(dst, created)
+            raise
+
+    def _copy_tree(self, src, dst, verb, journal=None):
+        root = journal is None
+        if root:
+            journal = []
+        first = len(journal)
+        before = os.lstat(src)
+        if not stat.S_ISDIR(before.st_mode):
+            raise NotADirectoryError(src)
+        os.mkdir(dst)
+        created = os.lstat(dst)
+        try:
+            with os.scandir(src) as entries:
+                for entry in entries:
+                    if self._cancel.is_set():
+                        raise InterruptedError
+                    path = os.path.join(dst, entry.name)
+                    if entry.is_dir(follow_symlinks=False):
+                        self._copy_tree(entry.path, path, verb, journal)
+                    else:
+                        journal.append((entry.path, path, *self._copy_file(entry.path, path, verb)))
+            if self._stamp(before) != self._stamp(os.lstat(src)):
+                raise OSError("A forrásmappa megváltozott")
             try:
                 shutil.copystat(src, dst)
             except OSError:
                 pass
+            journal.append((src, dst, before, created))
+            return journal
         except BaseException:
-            try:
-                os.remove(dst)
-            except OSError:
-                pass
+            for _, path, original, copy in journal[first:]:
+                self._discard_copy(path, copy, stat.S_ISDIR(original.st_mode))
+            del journal[first:]
+            self._discard_copy(dst, created, True)
             raise
 
-    def _copy_tree(self, src, dst, verb):
-        os.makedirs(dst)
-        for entry in os.scandir(src):
-            s, d = entry.path, os.path.join(dst, entry.name)
-            if entry.is_dir(follow_symlinks=False):
-                self._copy_tree(s, d, verb)
+    def _finish_move(self, journal):
+        # Törlés előtt az összes párt ellenőrizzük. Az új fájlokat az rmdir megőrzi.
+        for src, dst, original, copy in journal:
+            if self._cancel.is_set():
+                raise InterruptedError
+            current = os.lstat(dst)
+            if (self._stamp(original) != self._stamp(os.lstat(src))
+                    or not os.path.samestat(copy, current)
+                    or (not stat.S_ISDIR(copy.st_mode) and self._stamp(copy) != self._stamp(current))):
+                raise OSError("Áthelyezés közben megváltozott a forrás vagy a cél")
+        for src, dst, original, copy in journal:
+            if self._cancel.is_set():
+                raise InterruptedError
+            if stat.S_ISDIR(original.st_mode):
+                if not os.path.samestat(original, os.lstat(src)):
+                    raise OSError("A forrásmappa megváltozott")
+                os.rmdir(src)
             else:
-                self._copy_file(s, d, verb)
-        try:
-            shutil.copystat(src, dst)
-        except OSError:
-            pass
+                if (self._stamp(original) != self._stamp(os.lstat(src))
+                        or self._stamp(copy) != self._stamp(os.lstat(dst))):
+                    raise OSError("A fájl megváltozott")
+                os.unlink(src)
 
     def _replace_file(self, src, dst, verb, rename):
-        """Egy fájl felülírása: a régi csak akkor tűnik el, amikor az új már teljesen megvan."""
         if os.path.isdir(dst) and not os.path.islink(dst):
             raise IsADirectoryError(dst)
         if rename:
             os.replace(src, dst)
             return
         temporary = os.path.join(os.path.dirname(dst), ".kapocs-" + uuid.uuid4().hex)
-        self._copy_file(src, temporary, verb)
-        os.replace(temporary, dst)
+        original, copy = self._copy_file(src, temporary, verb)
+        try:
+            if self._cancel.is_set():
+                raise InterruptedError
+            os.replace(temporary, dst)
+        except BaseException:
+            self._discard_copy(temporary, copy)
+            raise
+        result = os.lstat(dst)
+        if not os.path.samestat(copy, result):
+            raise OSError("A cél megváltozott")
+        return src, dst, original, result
 
-    def _merge(self, src, dst, verb, rename):
-        """Felülírás: a mappák összeolvadnak, az azonos nevű fájlok cserélődnek."""
+    def _merge(self, src, dst, verb, rename, journal=None):
+        if journal is None:
+            journal = []
         if os.path.islink(src) or not os.path.isdir(src):
-            self._replace_file(src, dst, verb, rename)
-            return
+            pair = self._replace_file(src, dst, verb, rename)
+            if pair:
+                journal.append(pair)
+            return journal
         if not os.path.lexists(dst):
-            os.rename(src, dst) if rename else self._copy_tree(src, dst, verb)
-            return
+            if rename:
+                self._rename_new(src, dst)
+            else:
+                self._copy_tree(src, dst, verb, journal)
+            return journal
         if os.path.islink(dst) or not os.path.isdir(dst):
             raise FileExistsError(dst)
+        before = os.lstat(src)
         for entry in list(os.scandir(src)):
             if self._cancel.is_set():
                 raise InterruptedError
-            self._merge(entry.path, os.path.join(dst, entry.name), verb, rename)
+            self._merge(entry.path, os.path.join(dst, entry.name), verb, rename, journal)
         if rename:
             os.rmdir(src)
+        else:
+            journal.append((src, dst, before, os.lstat(dst)))
+        return journal
 
     def _work(self, paths, dest, move, policy=None, names=None):
         policy, names = policy or {}, names or {}
@@ -644,7 +813,9 @@ class FileOps(QObject):
         jobs = []
         for src in paths:
             src_n = os.path.normpath(src)
-            if dest_n == src_n or dest_n.startswith(src_n + os.sep):
+            if (dest_n == src_n or dest_n.startswith(src_n + os.sep)
+                    or (not os.path.islink(src_n) and os.path.isdir(src_n)
+                        and os.path.commonpath((os.path.realpath(src_n), os.path.realpath(dest_n))) == os.path.realpath(src_n))):
                 errors += 1
                 continue
             if move and os.path.dirname(src_n) == dest_n and src_n not in names:
@@ -665,6 +836,9 @@ class FileOps(QObject):
                 cancelled = True
                 break
             name = names.get(src_n) or os.path.basename(src_n)
+            if name in ("", ".", "..") or "\0" in name or os.path.basename(name) != name:
+                errors += 1
+                continue
             if self._job:
                 self._job.update(n=n, root_folder=src_n if os.path.isdir(src_n) else "")
             if not self._total:
@@ -682,28 +856,17 @@ class FileOps(QObject):
                 if overwrite:
                     if same_item(src_n, target):
                         continue                          # önmagát nem írja felül
-                    if src_n.startswith(target + os.sep):
+                    if os.path.realpath(src_n).startswith(os.path.realpath(target) + os.sep):
                         raise OSError("a cél tartalmazza a forrást")
-                    self._merge(src_n, target, verb, rename)
-                    if move and not rename:
-                        if os.path.isdir(src_n) and not os.path.islink(src_n):
-                            shutil.rmtree(src_n)
-                        else:
-                            os.remove(src_n)
+                    journal = self._merge(src_n, target, verb, rename)
                 elif rename:
-                    os.rename(src_n, target)
+                    self._rename_new(src_n, target)
                 elif os.path.isdir(src_n) and not os.path.islink(src_n):
-                    try:
-                        self._copy_tree(src_n, target, verb)
-                    except BaseException:
-                        shutil.rmtree(target, ignore_errors=True)
-                        raise
-                    if move:
-                        shutil.rmtree(src_n)
+                    journal = self._copy_tree(src_n, target, verb)
                 else:
-                    self._copy_file(src_n, target, verb)
-                    if move:
-                        os.remove(src_n)
+                    journal = [(src_n, target, *self._copy_file(src_n, target, verb))]
+                if move and not rename:
+                    self._finish_move(journal)
                 if not (move and os.path.lexists(src_n)):     # a homokhatásnak; itt a lassú hálózat sem fagyaszt
                     placed.append((src_n, target))
                 if self.track_undo and not overwrite:
@@ -721,7 +884,7 @@ class FileOps(QObject):
         if placed:
             self._emit(self.sig_placed, placed, bool(move))
         if cancelled:
-            self._emit(self.sig_done, f"⛔ {verb} megszakítva – a félkész fájl törölve, az eredeti megmaradt.")
+            self._emit(self.sig_done, f"⛔ {verb} megszakítva. A már elkészült elemeket ellenőrizd a célmappában.")
         else:
             self._emit(self.sig_done, f"⚠ {verb}: {errors} elem nem sikerült." if errors
                        else f"✅ {verb} kész ({len(jobs)} elem).")
@@ -1040,7 +1203,6 @@ class FolderTreePanel(QFrame):
         self._w = self.NARROW
         self.pinned = False
         self.glass = False
-        self.behind = None                   # a panel alá kerülő fájlnézet elmosott képe
         self._style()
 
     def _style(self):
@@ -1048,7 +1210,7 @@ class FolderTreePanel(QFrame):
         bg, border, text = (("#1B2027", "rgba(255,255,255,35)", "#E6EAEE") if dark
                             else ("#F6FAFB", "rgba(0,0,0,40)", "#1D2B33"))
         self.glass = self.page.ctrl.opt("glass", True)
-        if self.glass:                                             # a hátterét a paintEvent rajzolja
+        if self.glass:                                             # a keretét a paintEvent rajzolja
             text = page_text(text)
             bg, border = "transparent", "transparent"
         self.light_ink = QColor(text).lightness() > 128
@@ -1088,23 +1250,9 @@ class FolderTreePanel(QFrame):
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         r = QRectF(self.rect()).adjusted(0.8, 0.8, 11, -0.8)       # a külső oldala a fájlkezelő széléhez simul
         path = QPainterPath()
         path.addRoundedRect(r, 11, 11)
-        if self.behind is not None and not self.pinned:
-            p.save()
-            p.setClipPath(path)
-            p.setOpacity(0.75)
-            wide = self.wide()
-            p.drawPixmap(QRect(self.width() - wide, 0, wide, self.height()), self.behind)
-            p.restore()
-        light = self.light_ink                                     # világos betű alá sötétebb, sötét alá világos üveg
-        p.fillPath(path, QColor(6, 22, 32, 145) if light else QColor(255, 255, 255, 150))
-        shine = QLinearGradient(r.topLeft(), QPointF(r.left() + self.WIDE, r.top() + 420))
-        for at, alpha in ((0, 62), (0.35, 20), (0.6, 6), (1, 26)):
-            shine.setColorAt(at, QColor(255, 255, 255, alpha if light else alpha * 2))
-        p.fillPath(path, shine)
         edge = QLinearGradient(r.topLeft(), r.bottomLeft())
         for at, alpha in ((0, 215), (0.25, 110), (0.6, 70), (1, 170)):
             edge.setColorAt(at, QColor(255, 255, 255, alpha))
@@ -1113,20 +1261,8 @@ class FolderTreePanel(QFrame):
         p.drawPath(path)
         p.end()
 
-    def _take_behind(self):
-        """Kinyíláskor a panel alá kerülő fájlok elmosott képe: tejüvegként sejlenek át, de a mappanevek olvashatók."""
-        views, wide = self.page.views, self.wide()
-        self.behind = None
-        if not self.glass or not views.isVisible() or views.width() <= wide:
-            return
-        views.clearMask()
-        shot = views.grab(QRect(views.width() - wide, 0, wide, views.height()))
-        smooth = Qt.TransformationMode.SmoothTransformation
-        keep = Qt.AspectRatioMode.IgnoreAspectRatio
-        self.behind = shot.scaled(max(1, wide // 14), max(1, views.height() // 14), keep, smooth)
-
     def _clip_views(self):
-        """A nyitott üveg alatt az éles fájlnevek ne látszódjanak, csak az elmosott képük."""
+        """A mappafa alatt ne jelenjenek meg a fájlnevek."""
         self.page.clip_files()
 
     def place(self):
@@ -1150,7 +1286,7 @@ class FolderTreePanel(QFrame):
         self.hide()
         self.anim.stop()
         self.open_timer.stop()
-        self.pinned, self.behind = False, None
+        self.pinned = False
         self._set_width(self.NARROW)
         self.page.set_view_margins(right=0, left=0)
 
@@ -1199,8 +1335,6 @@ class FolderTreePanel(QFrame):
             return
         if wide:
             self._style()
-            if self._w <= self.NARROW:
-                self._take_behind()
             self.drives.refresh()
             self.sync(self.page.current())
         self.anim.stop()
@@ -1246,6 +1380,91 @@ class FolderTreePanel(QFrame):
         self.page.activate()                                 # az eszköztár is erre a panelre váltson
         if path and os.path.normpath(path) != self.page.current():
             self.page.go(path)
+
+
+class _SpaceProbe(QObject):
+    """Panelenként egy lekérdezés és legfeljebb egy várakozó frissítés."""
+    ready = pyqtSignal(str, object)
+
+    def __init__(self, pane):
+        super().__init__(pane)
+        self.pane = pane
+        self.requested = self.running = None
+        self.again = False
+        self.delay = QTimer(self, singleShot=True, interval=60)
+        self.delay.timeout.connect(self.start)
+        self.ready.connect(self.complete, Qt.ConnectionType.QueuedConnection)
+
+    def request(self, path):
+        if self.requested != path:
+            self.requested = path
+            self.display(None)
+        if self.running is None:
+            from .profil import file_limits
+            if not self.delay.isActive():
+                self.delay.start(file_limits(self.pane.ctrl.settings)[2])
+        else:
+            self.again = True
+
+    def start(self):
+        path = self.running = self.requested
+        def read():
+            try:
+                result = os.statvfs(path)
+            except (OSError, ValueError):
+                result = None
+            try:
+                self.ready.emit(path, result)
+            except RuntimeError:
+                pass
+        threading.Thread(target=read, daemon=True, name="kapocs-hely").start()
+
+    def complete(self, path, result):
+        self.running = None
+        if path == self.requested and path == self.pane.current():
+            self.display(result)
+        if self.again:
+            self.again = False
+            self.request(self.requested)
+
+    def display(self, stats):
+        bar = self.pane.crumb
+        text = ""
+        if stats and stats.f_blocks:
+            free = human_size(stats.f_bavail * stats.f_frsize)
+            total = human_size(stats.f_blocks * stats.f_frsize)
+            text = f"{free} {tr('szabad')} / {total}"
+        part = min(1., max(0., 1 - stats.f_bavail / stats.f_blocks)) if text else 0.
+        visible = bool(text and self.pane.ctrl.opt("space_strip", True))
+        if (bar.space.text(), bar.strip.part, bar.show_usage) == (text, part, visible):
+            return
+        bar.space.setText(text)
+        bar.space.setToolTip(text)
+        bar.strip.part = part
+        bar.show_usage = visible
+        bar.strip.setToolTip(f"{part:.0%} {tr('foglalt')}")
+        bar.fit_strip()
+        bar.strip.update()
+
+
+class _DriveStrip(QWidget):
+    """A meghajtókártyák foglaltságjelzője az útvonal mellett."""
+    part = 0.
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        light = self.palette().color(QPalette.ColorRole.WindowText).lightness() > 128
+        bar = QRectF(4, 0, self.width()-12, 9)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(255, 255, 255, 46) if light else QColor(18, 48, 60, 46))
+        p.drawRoundedRect(bar, 4.5, 4.5)
+        if self.part > 0:
+            p.setBrush(QColor(255, 122, 96) if self.part > .92 else QColor(255, 196, 92)
+                       if self.part > .8 else QColor(84, 222, 202))
+            bar.setWidth(max(9., bar.width()*self.part))
+            p.drawRoundedRect(bar, 4.5, 4.5)
+        p.end()
 
 
 class PathBreadcrumbBar(QFrame):
@@ -1303,6 +1522,14 @@ class PathBreadcrumbBar(QFrame):
 
         lay.addWidget(self._scroll, 1)
         lay.addWidget(self._line_edit, 1)
+        self.strip = _DriveStrip()
+        self.strip.setFixedHeight(9)
+        self.strip.hide()
+        lay.addWidget(self.strip, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.show_usage = False
+        self.space = StatusText()
+        self.space.setStyleSheet("background: transparent;")
+        lay.addWidget(self.space)
         lay.addWidget(self._edit_btn, 0)
 
         self._line_edit.hide()
@@ -1317,6 +1544,15 @@ class PathBreadcrumbBar(QFrame):
         self.setStyleSheet(
             f"QFrame#crumb_bar {{ background: {bg}; border: 1px solid {border}; border-radius: 8px; }}"
         )
+
+    def fit_strip(self):
+        room = self.width() - self.space.sizeHint().width() - self._edit_btn.sizeHint().width() - 112
+        self.strip.setFixedWidth(max(52, min(224, self.width() // 4, room)))
+        self.strip.setVisible(self.show_usage and not self._editing and room >= 52)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fit_strip()
 
     def set_path(self, path: str):
         self._current_path = os.path.normpath(path) if path else ""
@@ -1414,6 +1650,7 @@ class PathBreadcrumbBar(QFrame):
         if self._editing:
             return
         self._editing = True
+        self.fit_strip()
         self._scroll.hide()
         self._edit_btn.hide()
         self._line_edit.setText(self._current_path)
@@ -1426,6 +1663,7 @@ class PathBreadcrumbBar(QFrame):
         if not self._editing:
             return
         self._editing = False
+        self.fit_strip()
         self._line_edit.hide()
         self._scroll.show()
         self._edit_btn.show()
@@ -1582,6 +1820,7 @@ class FilesPage(PaneEffect, QWidget):
         self.path.returnPressed.connect(self._submit_path_edit)
 
         self.crumb = PathBreadcrumbBar(self.path, self)
+        self.space_probe = _SpaceProbe(self)
         self.crumb.path_clicked.connect(self.go)
         self.crumb.root_menu = lambda: self.main.drive_picker.menu(self)
         bar.addStretch(1)
@@ -2183,6 +2422,8 @@ class FilesPage(PaneEffect, QWidget):
 
     def apply_thumbs_opt(self):
         """Beállítások → Meghajtók: előképek képeknél és videóknál (alapból be)."""
+        if hasattr(self, "drive_picker"):
+            self._update_free()
         self.model.set_thumbs(self.thumb_loader if self.ctrl.opt("files_thumbs", True) else None)
         if self.second is not None:
             self.second.apply_thumbs_opt()
@@ -2485,6 +2726,7 @@ class FilesPage(PaneEffect, QWidget):
         paths = paths or self.selected()
         if not paths:
             return
+        from .atnevezes import BulkRenameDialog
         dlg = BulkRenameDialog(paths, self.window())
         if dlg.exec() == QDialog.DialogCode.Accepted:
             for p in paths:
@@ -2542,12 +2784,9 @@ class FilesPage(PaneEffect, QWidget):
             free, total = self.main.drive_picker.space
             self.main.free.setText(f"{human_size(free)} {tr('szabad')} / {human_size(total)}" if total else "")
             return
-        try:
-            s = os.statvfs(self.pane().current())
-            self.main.free.setText(f"{human_size(s.f_bavail * s.f_frsize)} szabad "
-                              f"/ {human_size(s.f_blocks * s.f_frsize)}")
-        except OSError:
-            self.main.free.setText("")
+        self.main.free.clear()
+        for pane in self.panes():
+            pane.space_probe.request(pane.current())
 
     # --- műveletek
     def new_folder(self):
@@ -2963,7 +3202,7 @@ class FilesPage(PaneEffect, QWidget):
         if idx.isValid() and not self.view.selectionModel().isSelected(idx):
             self.view.setCurrentIndex(idx)
         sel = self.selected() if idx.isValid() else []
-        m = QMenu(self)
+        m = _FileMenu(self, self.ctrl.settings)
         if sel:
             if len(sel) == 1:
                 m.addAction("Megnyitás", lambda: self._open_path(sel[0]))
@@ -3031,10 +3270,12 @@ class FilesPage(PaneEffect, QWidget):
             m.addAction("Elérési út másolása",
                         lambda: QApplication.clipboard().setText("\n".join(sel)))
         self._add_new_menu(m)
+        m.inline_last("files/menu_new_open")
         if len(sel) == 1 and os.path.isfile(sel[0]):
             self._add_associate_menu(m, sel[0])
         target = sel[0] if len(sel) == 1 and os.path.isdir(sel[0]) else (None if sel else self.current())
         fajlmuhely.menu(m, self, sel, target or self.current())
+        m.inline_last("files/menu_workshop_open")
         if target:
             m.addAction(lucide_icon("hard-drive", "#5D6166"), "Mi foglalja a helyet?",
                         lambda: self.disk_usage(target))
@@ -3058,6 +3299,16 @@ class FilesPage(PaneEffect, QWidget):
                     lambda: self.properties(sel or [self.current()]))
         if self.tools.enabled["file_undo"] and self.tools.stack:
             m.addAction("Visszavonás  ·  Ctrl+Z", self.tools.revert)
+        # Az almenük önálló ablakok, mindegyikhez külön alfa-csatorna kell.
+        for menu in [m, *m.findChildren(QMenu)]:
+            menu.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+            menu.setWindowFlag(Qt.WindowType.NoDropShadowWindowHint, True)
+        m.setStyleSheet("""
+            QMenu { background: transparent; border: 1px solid rgba(160,180,200,105); }
+            QMenu::item { background: transparent; padding: 5px 30px 5px 28px; }
+            QMenu::item:selected { background: rgba(25,139,220,110); }
+            QMenu::separator { height: 1px; background: rgba(160,180,200,110); margin: 2px 6px; }
+        """)
         m.exec(self.view.viewport().mapToGlobal(pos))
 
     def _transfer_roots(self) -> list:

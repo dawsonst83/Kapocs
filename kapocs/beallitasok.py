@@ -86,9 +86,9 @@ def import_settings(st, path: str, password=None) -> int:
 # ================================================================ beállítások
 class SettingsDialog(QDialog):
     own_frame = True                                       # a főablak oldalaként látszik, nem külön ablakban
-    TABS = ("general", "home", "messaging", "send", "drives", "glass", "effects", "security", "extras", "components", "translation", "about", "system", "downloads", "updates")
+    TABS = ("general", "home", "messaging", "send", "drives", "glass", "effects", "security", "extras", "components", "translation", "about", "downloads")
     TAB_ALIASES = {"forditas": "translation", "interpreter": "translation", "messenger": "messaging", "remote": "send", "nearby": "send",      # régi nevek
-                   "vpn": "send", "network": "send", "performance": "system", "download": "downloads"}                          # a Fájlküldés lap egyik része (show_tab odagörget)
+                   "vpn": "send", "network": "send", "performance": "general", "system": "general", "updates": "about", "download": "downloads"}                          # a Fájlküldés lap egyik része (show_tab odagörget)
     _vpn_pending = False                                   # lapnév nélkül is megnyitható (a tálca menüjéből)
 
     def __init__(self, ctrl, parent=None, tab: str = None):
@@ -127,7 +127,9 @@ class SettingsDialog(QDialog):
         # ---------------------------------------------------- Általános
         t = new_tab(QIcon.fromTheme("configure", ctrl.gear_icon), "Általános")
         from . import profil
-        system_page = QVBoxLayout()
+        system_group = QGroupBox("Rendszer és teljesítmény")
+        t.addWidget(system_group)
+        system_page = QVBoxLayout(system_group)
         profil.controls(self, system_page)
         from .firefox_ablak import launch
         box = QGroupBox("Webkártya")
@@ -731,7 +733,7 @@ class SettingsDialog(QDialog):
                                 "fölé melegszik, egy lemez romlik, vagy egy program percekig sok processzort használ")
         self.alerts.setChecked(ctrl.opt("alerts", True))
         v.addWidget(self.alerts)
-        checks = box
+        system_page.addWidget(box)
 
         self._home_controls(t, ctrl)
 
@@ -1139,6 +1141,22 @@ class SettingsDialog(QDialog):
             v.addWidget(w)
         t.addWidget(box)
 
+        box = QGroupBox("Nagyított előnézet, tárhely és polc")
+        v = QVBoxLayout(box)
+        self.file_options = {}
+        for key, title in (
+            ("fan_tint", "A kép színei tükröződjenek az előnézet üvegkeretén"),
+            ("fan_turn", "Térbeli lapozás a nagyított előnézetben"),
+            ("fan_video", "Néma videóelőnézet rámutatáskor a nagyított nézetben"),
+            ("space_strip", "Tárhelyjelző csík a szabad hely előtt"),
+            ("shelf_groups", "Intelligens polc – csoportosítás fájltípus szerint"),
+        ):
+            option = QCheckBox(title)
+            option.setChecked(ctrl.opt(key, True))
+            self.file_options[key] = option
+            v.addWidget(option)
+        t.addWidget(box)
+
         # ---------------------------------------------------- Üveghatás
         t = new_tab(QIcon(glass_swatch(TINT_DEFAULT, 64, 64)), "Üveghatás")
         from . import kenyelem
@@ -1246,10 +1264,8 @@ class SettingsDialog(QDialog):
         info.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
         row.addWidget(info, 1)
         t.addLayout(row)
+        t.addWidget(update_box)
         brow = QHBoxLayout()
-        b = QPushButton("Frissítés most")
-        b.clicked.connect(ctrl.check_update_now)
-        brow.addWidget(b)
         b = QPushButton("Megnyitás a GitHubon")
         b.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(f"https://github.com/{UPDATE_REPO}")))
         brow.addWidget(b)
@@ -1257,16 +1273,9 @@ class SettingsDialog(QDialog):
         t.addLayout(brow)
         t.addStretch(1)
 
-        system = new_tab(QIcon.fromTheme("computer", ctrl.gear_icon), "Rendszer és teljesítmény")
-        system.addLayout(system_page)
-        system.addWidget(checks)
-        system.addStretch(1)
         downloads = new_tab(QIcon.fromTheme("folder-download", ctrl.gear_icon), "Letöltések")
         downloads.addWidget(download_box)
         downloads.addWidget(paths)
-        updates = new_tab(QIcon.fromTheme("system-software-update", ctrl.gear_icon), "Frissítések")
-        updates.addWidget(update_box)
-        updates.addStretch(1)
         self._pages[self.TABS.index("translation")].layout().insertWidget(0, web_translation)
         self._pages[self.TABS.index("home")].layout().insertWidget(1, browser_box)
         from .beallitas_menu import Menu, advanced
@@ -1307,6 +1316,8 @@ class SettingsDialog(QDialog):
             return
         self.menu.search.clear()
         self.tabs.setCurrentIndex(self.TABS.index(name))
+        if tab in ("system", "performance", "updates"):
+            self.tabs.currentWidget().verticalScrollBar().setValue(0)
         self._vpn_pending = tab == "vpn"
         if self.isVisible():
             self._scroll_to_vpn()
@@ -2073,6 +2084,8 @@ class SettingsDialog(QDialog):
         self.translation.save()
         st.setValue("opt/shelf", self.shelf.isChecked())
         st.setValue("opt/shelf_tab", self.shelf_tab.isChecked())
+        for key, option in self.file_options.items():
+            st.setValue("opt/" + key, option.isChecked())
         st.setValue("opt/files_thumbs", self.files_thumbs.isChecked())
         st.setValue("opt/gdrive", self.gdrive.isChecked())
         gdrive_reset()

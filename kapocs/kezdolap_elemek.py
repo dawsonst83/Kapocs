@@ -121,7 +121,7 @@ def home_style(glass: bool, dark: bool = None, theme="", inner=False) -> str:
 
 
 class HCard(QFrame):
-    def __init__(self, title: str = None, icon: str = None, parent=None):
+    def __init__(self, title: str = None, icon: str = None, parent=None, *, title_label=QLabel):
         super().__init__(parent)
         self.setObjectName("hcard")
         self._icon_name, self._icon_lbl, self._icon_dark = icon, None, None
@@ -135,7 +135,7 @@ class HCard(QFrame):
                 self._icon_lbl = QLabel()
                 head.addWidget(self._icon_lbl)
                 self._update_icon()
-            self.title = QLabel(f"<b>{title}</b>")
+            self.title = title_label(f"<b>{title}</b>")
             head.addWidget(self.title, 1)
             self.side = QLabel()
             self.side.setProperty("muted", True)
@@ -799,24 +799,25 @@ class DayWidget(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         w = self.width()
-        if self.today:
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(255, 255, 255, 30 if on_dark() else 150))
-            p.drawRoundedRect(_QRectF(2, 0, w - 4, self.height()), 10, 10)
-        txt = self.palette().text().color()
-        muted = self.palette().placeholderText().color()
+        hot = self.underMouse()
+        p.setPen(QPen(QColor(225, 247, 255, 135 if self.today or hot else 45), 1))
+        p.setBrush(QColor(227, 243, 255, 65 if hot else 48 if self.today else 20))
+        p.drawRoundedRect(_QRectF(1, 1, w - 2, self.height()-2), 12, 12)
+        txt = QColor("#ffffff" if on_dark() else "#102239")
+        muted = QColor("#d8eaff" if on_dark() else "#334964")
         f = self.font()
         f.setPixelSize(13)
         f.setBold(True)
         p.setFont(f)
         p.setPen(txt)
         p.drawText(0, 4, w, 18, Qt.AlignmentFlag.AlignHCenter, tr(self.d["name"]))
-        draw_weather(p, (w - 36) / 2, 24, 36, self.d["kind"])
+        from .egbolt_ikon import weather_icon
+        weather_icon(p, (w - 36) / 2, 24, 36, self.d["kind"])
         f.setBold(False)
         f.setPixelSize(12)
         p.setFont(f)
         if self.d.get("rain") is not None:
-            p.setPen(QColor("#6CB8F0" if on_dark() else "#2471A3"))
+            p.setPen(QColor("#bcf0ff" if on_dark() else "#055481"))
             label = tr(f"{self.d['rain']}% eső")
             if QFontMetrics(f).horizontalAdvance(label) > w - 2:      # keskeny oszlop: csak a szám
                 label = f"{self.d['rain']}%"

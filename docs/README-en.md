@@ -6,7 +6,7 @@
 
 **Your files, websites and phone together on the KDE desktop.**
 
-![Kapocs 3.5.7](https://img.shields.io/badge/Kapocs-3.5.7-0969da) ![Arch Linux](https://img.shields.io/badge/Linux-Arch%20based-167ca5) ![KDE Plasma 6](https://img.shields.io/badge/KDE-Plasma%206-6554c0) [![MIT](https://img.shields.io/badge/License-MIT-21875b)](../LICENSE)
+![Kapocs 3.5.9](https://img.shields.io/badge/Kapocs-3.5.9-0969da) ![Arch Linux](https://img.shields.io/badge/Linux-Arch%20based-167ca5) ![KDE Plasma 6](https://img.shields.io/badge/KDE-Plasma%206-6554c0) [![MIT](https://img.shields.io/badge/License-MIT-21875b)](../LICENSE)
 
 [Magyar](../README.md) · [English](README-en.md) · [Deutsch](README-de.md)
 
@@ -17,6 +17,12 @@
 ![Kapocs 3.5.4 · Home](kapocs-3.5.4.png)
 
 *Home screen in the 3.5.4 development build with fictional data.*
+
+## What’s new in 3.5.9
+
+Hover over a folder icon, scroll and press Space to enlarge the preview. Use the arrow keys to browse, Enter to open and Esc to return. Each pane shows drive usage beside the path. File management settings let you toggle frame reflections, perspective transitions, silent video previews, the storage bar and shelf grouping independently.
+
+Eco and Normal target 15 and 30 frames per second for video previews. Ultra adds no frame rate limit. Cross-drive moves check the copied items before removing the originals.
 
 ## Live interpreter · 3.5.2
 

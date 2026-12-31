@@ -2,26 +2,28 @@
 import unicodedata
 from pathlib import Path
 
-from PyQt6.QtCore import Qt, QSize, QTimer
-from PyQt6.QtGui import QKeySequence, QShortcut
+from PyQt6.QtCore import Qt, QSize, QTimer, QElapsedTimer, QRectF
+from PyQt6.QtGui import QKeySequence, QShortcut, QPainter, QColor, QLinearGradient
 from PyQt6.QtWidgets import (QAbstractButton, QBoxLayout, QCheckBox, QComboBox, QGroupBox, QHBoxLayout, QLabel,
                              QGridLayout, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton,
                              QSpinBox, QToolButton, QVBoxLayout, QWidget)
 from .nyelv import tr
 
-ORDER = ("general", "system", "glass", "home", "messaging", "drives", "downloads", "send",
-         "translation", "security", "extras", "components", "updates", "about")
+ORDER = ("general", "glass", "effects", "home", "messaging", "drives", "downloads", "send",
+         "translation", "security", "extras", "components", "about")
 TITLES = {"glass": "Megjelenés", "messaging": "Kommunikáció", "drives": "Fájlkezelés", "send": "Hálózat"}
-ALIASES = {"system": "cpu ram gpu hardver gépteszt konfiguráció benchmark teljesítmény",
+ALIASES = {"effects": "fájleffektek fájl effektek legyező görgővel buborék összeolvadás",
+           "about": "frissítések visszaállítás",
+           "general": "cpu ram gpu hardver gépteszt konfiguráció benchmark teljesítmény",
            "send": "fájlküldés internet sebesség ping vpn wifi hálózat",
            "translation": "tolmács whisper opus magyar hang fordító",
            "components": "telepítés törlés tárhely függőségek AI modell",
            "glass": "téma üveghatás színek animációk"}
 # Csak visszafordítható mezők. A jelszavak, fiókok, útvonalak és eszközengedélyek kimaradnak.
 DEFAULTS = {
-    "general": dict(hidden=True, files_tree=True, close_to_tray=True, badge=True, shared_list=True),
-    "updates": dict(auto_update=True),
-    "system": dict(test_enabled=True, performance="legacy", recovery=False, alerts=True, check_updates=True),
+    "general": dict(hidden=True, files_tree=True, close_to_tray=True, badge=True, shared_list=True,
+                    test_enabled=True, performance="legacy", recovery=False, alerts=True, check_updates=True),
+    "about": dict(auto_update=True),
     "home": dict(start_home=True, fancy_charts=True, show_vacuum=True, cal_notify=10,
                  firefox_align=True, firefox_downloads=True, firefox_cookies=False),
     "glass": dict(look="system", glass=True, intro=True, classic_intro=False, slide_pages=True,
@@ -67,15 +69,124 @@ class Search(QLineEdit):
             super().keyPressEvent(event)
 
 
+class _VerticalNames(QWidget):
+    """Az oldalsáv hulláma a felső ikonsor alatt."""
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.levels = {}
+        self.targets = {}
+        self.clock = QElapsedTimer()
+        self.timer = QTimer(self, interval=16, timerType=Qt.TimerType.PreciseTimer)
+        self.timer.timeout.connect(self.step)
+        self.hide()
+
+    def clear(self):
+        self.timer.stop()
+        self.levels.clear()
+        self.targets.clear()
+        self.hide()
+
+    def follow(self, button, x):
+        panel = self.parentWidget()
+        strip = panel.list
+        row = strip.indexAt(button.geometry().center()).row()
+        if row < 0:
+            return
+        y = strip.geometry().bottom() + 1
+        self.setGeometry(0, y, panel.width(), max(0, panel.height() - y))
+        center = max(0., min(strip.count()-1, row + x / button.width() - .5))
+        self.targets.clear()
+        for i in range(max(0, row-2), min(strip.count(), row+3)):
+            dist = abs(i - center)
+            b = strip.itemWidget(strip.item(i))
+            if dist < 2 and b and strip.viewport().rect().contains(b.geometry().center()):
+                self.targets[b] = 1 - .54 * dist if dist <= 1 else .46 * (2 - dist)
+                self.levels.setdefault(b, 0.)
+        self.raise_()
+        self.show()
+        self.animate()
+
+    def animate(self):
+        if not self.timer.isActive():
+            self.clock.start()
+            self.timer.start()
+
+    def retract(self):
+        self.targets.clear()
+        if self.levels:
+            self.animate()
+
+    def step(self):
+        from .felulet import duration
+        elapsed = self.clock.restart()
+        moving = False
+        for button, level in tuple(self.levels.items()):
+            target = self.targets.get(button, 0.)
+            ms = duration(165 if target else 145)
+            level = target + (level-target) * .01 ** (elapsed / max(1, ms))
+            if abs(level-target) < .005:
+                level = target
+            else:
+                moving = True
+            if level:
+                self.levels[button] = level
+            else:
+                del self.levels[button]
+        if not moving:
+            self.timer.stop()
+        if not self.levels:
+            self.hide()
+        self.update()
+
+    def paintEvent(self, event):
+        from .common import on_dark
+        dark = on_dark()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        f = self.font()
+        f.setBold(True)
+        p.setFont(f)
+        fm = p.fontMetrics()
+        for b, level in self.levels.items():
+            pos = b.mapTo(self.parentWidget(), b.rect().center())
+            width = b.width() - 3
+            length = min(self.height()-3, max(152, fm.horizontalAdvance(b.accessibleName())+24))
+            reach = length * (.83 * level/.46 if level <= .46 else .83+.17*(level-.46)/.54)
+            if reach < 5:
+                continue
+            p.save()
+            p.setOpacity(level)
+            p.translate(pos.x()-width/2, reach)
+            p.rotate(-90)
+            r = QRectF(1, 1, reach-2, width-2)
+            g = QLinearGradient(r.topLeft(), r.bottomLeft())
+            colors = (("#8beeff", "#167990", "#06506a", "#43cbdc") if b.isChecked() else
+                      ("#97d7e8", "#356989", "#123e5c", "#549ab8") if dark else
+                      ("#ffffff", "#d0f1ff", "#8acbea", "#edffff"))
+            for at, color in zip((0, .13, .86, 1), colors):
+                tint = QColor(color)
+                tint.setAlpha(232)
+                g.setColorAt(at, tint)
+            p.setBrush(g)
+            p.setPen(QColor(193, 230, 255, 215))
+            p.drawRoundedRect(r, 10, 10)
+            p.setPen(QColor("#ffffff" if dark or b.isChecked() else "#12303c"))
+            label = fm.elidedText(b.accessibleName(), Qt.TextElideMode.ElideRight, max(0, int(reach)-16))
+            p.drawText(r, Qt.AlignmentFlag.AlignCenter, label)
+            p.restore()
+        p.end()
+
+
 class Menu(QWidget):
     def __init__(self, form):
         super().__init__(form)
         self.form, self.tabs = form, form.tabs
         from .common import mac_tile_icon
-        symbols = {"system": ("zap", "#cf7500"), "downloads": ("download", "#6366f1"),
+        symbols = {"downloads": ("download", "#6366f1"),
                    "security": ("shield", "#168158"), "extras": ("layout-grid", "#7c3aed"),
                    "components": ("package", "#b46525"), "translation": ("headphones", "#db4972"),
-                   "updates": ("refresh-cw", "#1578b5"), "about": ("info", "#1578b5")}
+                   "about": ("info", "#1578b5")}
         self.icons = {key: mac_tile_icon(glyph, color, letter=self.name(key)[0])
                       for key, (glyph, color) in symbols.items()}
         self.targets = []
@@ -92,7 +203,7 @@ class Menu(QWidget):
             self.categories[key] = toggle
             grid.addWidget(toggle, 1 + i // 2, i % 2)
         self.category_box = box
-        form._pages[0].layout().insertWidget(0, box)
+        form._pages[0].layout().insertWidget(1, box)
         header = QToolButton()
         header.setCheckable(True)
         header.setText(tr("Kategóriák megjelenítése és elrejtése"))
@@ -102,7 +213,7 @@ class Menu(QWidget):
         header.toggled.connect(lambda on: header.setArrowType(Qt.ArrowType.DownArrow if on else Qt.ArrowType.RightArrow))
         box.expander = header
         box.hide()
-        form._pages[0].layout().insertWidget(0, header)
+        form._pages[0].layout().insertWidget(1, header)
         folder = Path(__file__).parent.as_posix()
         style = f"""
             QCheckBox {{ spacing: 8px; min-height: 26px; }}
@@ -133,20 +244,19 @@ class Menu(QWidget):
         self.compact = QComboBox()
         self.compact.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         layout.addWidget(self.compact)
-        body = QHBoxLayout()
-        layout.addLayout(body, 1)
+        self.hover_name = _VerticalNames(self)
         self.list = QListWidget()
         self.list.setAccessibleName(tr("Beállítások"))
-        self.list.setFixedWidth(60)
+        self.list.setFlow(QListWidget.Flow.LeftToRight)
+        self.list.setWrapping(False)
+        self.list.setFixedHeight(64)
         self.list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.list.setVerticalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
-        self.list.verticalScrollBar().valueChanged.connect(self._stop_names)
-        self.list.setIconSize(QSize(20, 20))
-        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.list.setHorizontalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
+        self.list.horizontalScrollBar().valueChanged.connect(self._stop_names)
         self.list.setSpacing(1)
-        body.addWidget(self.list)
+        layout.addWidget(self.list)
         right = QVBoxLayout()
-        body.addLayout(right, 1)
+        layout.addLayout(right, 1)
         head = QHBoxLayout()
         right.addLayout(head)
         self.title = QLabel()
@@ -217,16 +327,25 @@ class Menu(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self._stop_names()
         self.adapt()
 
     def _stop_names(self):
-        from .elemek import SideButton
-        for button in self.list.viewport().findChildren(SideButton):
-            button._hide_whole()
+        self.hover_name.clear()
+
+    def eventFilter(self, obj, event):
+        if event.type() in (event.Type.Enter, event.Type.MouseMove):
+            if not obj.isDown():
+                self.hover_name.follow(obj, event.position().x())
+        elif event.type() == event.Type.Leave:
+            self.hover_name.retract()
+        elif event.type() in (event.Type.MouseButtonPress, event.Type.Hide):
+            self._stop_names()
+        return False
 
     def adapt(self):
-        small = self.width() < 945
-        available = self.width() - (0 if small else self.list.width() + 6) - 74
+        small = self.width() < 360
+        available = self.width() - 74
         for row, needed in self.flex_rows.items():
             row.setDirection(QBoxLayout.Direction.TopToBottom if needed > available
                              else QBoxLayout.Direction.LeftToRight)
@@ -253,7 +372,7 @@ class Menu(QWidget):
         self.compact.clear()
         self.targets.clear()
         matches = []
-        for key in ORDER + (("effects",) if words else ()):
+        for key in ORDER:
             if not words and key in self.categories and not self.categories[key].isChecked():
                 continue
             index = self.form.TABS.index(key)
@@ -282,12 +401,17 @@ class Menu(QWidget):
             if icon.isNull():
                 from .common import mac_tile_icon
                 icon = mac_tile_icon(letter=self.name(key)[0])
-            from .elemek import SideButton
             item = QListWidgetItem(self.list)
             item.setData(Qt.ItemDataRole.AccessibleTextRole, label)
-            item.setSizeHint(QSize(44, 52))
-            button = SideButton(icon, label, label=label)
-            button.names_alone = True
+            item.setSizeHint(QSize(46, 38))
+            button = QToolButton()
+            button.setProperty("keepColor", True)
+            button.setIcon(icon)
+            button.setIconSize(QSize(28, 28))
+            button.setCheckable(True)
+            button.setStyleSheet("QToolButton {background: transparent; border: 0; padding: 0;}")
+            button.setMouseTracking(True)
+            button.installEventFilter(self)
             button.setAccessibleName(label)
             button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             button.clicked.connect(lambda checked, row=len(self.targets): self.choose(row))
@@ -338,8 +462,7 @@ class Menu(QWidget):
         self.switch.setVisible(key in ("glass", "effects") and bool(self.targets))
         self.switch.setText(tr("Üvegeffektek") if key == "glass" else tr("Megjelenés"))
         if row is None:
-            effective = "glass" if key == "effects" and not self.search.text().strip() else key
-            row = next((i for i, (k, _) in enumerate(self.targets) if k == effective), -1)
+            row = next((i for i, (k, _) in enumerate(self.targets) if k == key), -1)
         self.list.blockSignals(True)
         self.list.setCurrentRow(row)
         self.list.blockSignals(False)

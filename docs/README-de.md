@@ -6,7 +6,7 @@
 
 **Dateien, Webseiten und Smartphone auf deinem KDE-Desktop.**
 
-![Kapocs 3.5.7](https://img.shields.io/badge/Kapocs-3.5.7-0969da) ![Arch Linux](https://img.shields.io/badge/Linux-Arch%20based-167ca5) ![KDE Plasma 6](https://img.shields.io/badge/KDE-Plasma%206-6554c0) [![MIT](https://img.shields.io/badge/License-MIT-21875b)](../LICENSE)
+![Kapocs 3.5.9](https://img.shields.io/badge/Kapocs-3.5.9-0969da) ![Arch Linux](https://img.shields.io/badge/Linux-Arch%20based-167ca5) ![KDE Plasma 6](https://img.shields.io/badge/KDE-Plasma%206-6554c0) [![MIT](https://img.shields.io/badge/License-MIT-21875b)](../LICENSE)
 
 [Magyar](../README.md) · [English](README-en.md) · [Deutsch](README-de.md)
 
@@ -17,6 +17,12 @@
 ![Kapocs 3.5.4 · Startseite](kapocs-3.5.4.png)
 
 *Startseite der Entwicklungsversion 3.5.4 mit fiktiven Daten.*
+
+## Neu in 3.5.9
+
+Bewege den Mauszeiger über ein Ordnersymbol, scrolle und drücke die Leertaste für die große Vorschau. Mit den Pfeiltasten blätterst du, mit der Eingabetaste öffnest du die Datei und mit Esc kehrst du zurück. Neben jedem Pfad steht die Laufwerksbelegung. In der Dateiverwaltung lassen sich Rahmenreflexionen, räumliche Übergänge, stumme Videovorschauen, Speicheranzeige und Gruppierung der Ablage einzeln umschalten.
+
+Die Videovorschau verwendet im Eco-Modus bis zu 15 und im Normalmodus bis zu 30 Bilder pro Sekunde. Ultra begrenzt die Bildrate nicht. Beim Verschieben zwischen Laufwerken prüft Kapocs die kopierten Dateien, bevor es die Originale entfernt.
 
 ## Live-Dolmetscher · 3.5.2
 

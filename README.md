@@ -6,7 +6,7 @@
 
 **A fájljaid, a weboldalaid és a telefonod egy helyen a KDE asztalán.**
 
-![Kapocs 3.5.8](https://img.shields.io/badge/Kapocs-3.5.8-0969da) ![Arch Linux](https://img.shields.io/badge/Linux-Arch%20based-167ca5) ![KDE Plasma 6](https://img.shields.io/badge/KDE-Plasma%206-6554c0) [![MIT](https://img.shields.io/badge/License-MIT-21875b)](LICENSE)
+![Kapocs 3.5.9](https://img.shields.io/badge/Kapocs-3.5.9-0969da) ![Arch Linux](https://img.shields.io/badge/Linux-Arch%20based-167ca5) ![KDE Plasma 6](https://img.shields.io/badge/KDE-Plasma%206-6554c0) [![MIT](https://img.shields.io/badge/License-MIT-21875b)](LICENSE)
 
 [Magyar](README.md) · [English](docs/README-en.md) · [Deutsch](docs/README-de.md)
 
@@ -17,6 +17,15 @@
 ![Kapocs 3.5.4 · Kezdőlap](docs/kapocs-3.5.4.png)
 
 *A 3.5.4-es fejlesztői változat Kezdőlapja kitalált adatokkal.*
+
+## Újdonságok a 3.5.9-ben
+
+- **Nagyított előnézet** – Ikonnézetben tartsd az egeret egy mappa ikonján, görgess, majd nyomd meg a Szóközt. A nyilakkal vagy a görgővel lapozhatsz. Az Enter megnyitja a fájlt, az F11 teljes képernyőre vált, az Esc visszavisz a legyezőhöz.
+- **Fájlkezelés** – A polc típus szerint csoportosítja az elemeket. Mindkét panel útvonalsora a saját meghajtója foglaltságát mutatja. Az Új és a Fájlműhely menü megjegyzi, melyik részt csuktad össze.
+- **Öt külön kapcsoló** – A Beállítások → Fájlkezelés lapon külön állítható a kép színeit tükröző keret, a térbeli lapozás, a néma videóelőnézet, a tárhelycsík és a polc csoportosítása.
+- **Teljesítmény** – Az Általános lapon választhatsz profilt. A videóelőnézet célértéke Ecóban 15, Normál módban 30 kép/mp. Az Ultra nem korlátozza a képütemet. Az Automatikus mód akkumulátoron Ecóra, hálózati táplálásnál Normálra vált.
+- **Fájlműveletek** – A másolás ellenőrzi a fájlméretet és a forrás változásait. Meghajtók közötti áthelyezéskor a Kapocs a forrás eltávolítása előtt ellenőrzi a másolt elemeket.
+- **Bal oldali sáv** – Az ikonok feliratai folyamatos hullámmozgással követik az egér fel-le mozgását. A feliratok gyors irányváltáskor és az ikonok közötti réseken áthaladva sem csukódnak vissza hirtelen.
 
 ## Fájlműhely · 3.5.8
 

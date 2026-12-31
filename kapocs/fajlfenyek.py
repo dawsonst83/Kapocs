@@ -396,7 +396,8 @@ class IconLight(QObject):
 
     def step(self):
         now = time.monotonic()
-        shown = [view for view in self.views if view.isVisible()]
+        shown = [view for view in self.views if view.isVisible() and not view.window().isMinimized()
+                 and (not view.window().windowHandle() or view.window().windowHandle().isExposed())]
         left = self.until - now
         if left <= 0 or not shown or not self.on("fCau") or felulet.quiet_motion():
             self.timer.stop()

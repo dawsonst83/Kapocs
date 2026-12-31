@@ -1,7 +1,8 @@
 """Legyező görgővel: a mappa ikonján görgetve a benne lévő fájlok térben szétnyílnak, a görgő lapoz köztük.
 
-Csak megmutat: nem nyit meg és nem mozgat semmit. A lista görgetését nem veszi el: ott csak akkor nyílik ki, ha
+Az elöl lévő lapra vagy a nevére kattintva megnyitja az elemet. A lista görgetését nem veszi el: ott csak akkor nyílik ki, ha
 az egér már egy ideje a mappa ikonján áll."""
+import heapq
 import math
 import os
 import threading
@@ -9,7 +10,7 @@ import time
 
 from PyQt6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QPainter, QPen, QRadialGradient, QTransform
-from PyQt6.QtWidgets import QWidget
+from PyQt6.QtWidgets import QApplication, QWidget, QLineEdit, QTextEdit, QPlainTextEdit
 
 from . import felulet, nevsav
 from .common import icon_style
@@ -38,8 +39,8 @@ def contents(folder) -> tuple:
                         continue
     except OSError:
         return [], 0
-    rows.sort()                                              # előbb a fájlok, utánuk az almappák
-    return [(path, inner) for inner, _when, path in rows[:MOST]], total
+    rows = heapq.nsmallest(MOST, rows)                                              # előbb a fájlok, utánuk az almappák
+    return [(path, inner) for inner, _when, path in rows], total
 
 
 class FolderFan(QWidget):
@@ -55,6 +56,7 @@ class FolderFan(QWidget):
         self.resize(SIZE)
         self.folder, self.cards, self.total, self.pane = "", [], 0, None
         self.to = self.pos_ = self.speed = self.k = self.want = 0.0
+        self.hit = None
         self.last = 0.0
         self.timer = QTimer(self, interval=16)
         self.timer.timeout.connect(self.step)
@@ -63,12 +65,40 @@ class FolderFan(QWidget):
         self.leaving = QTimer(self, singleShot=True, interval=260)
         self.leaving.timeout.connect(self.shut)
         self.ready.connect(self._show)
+        self.preview = None
         self.hide()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        QApplication.instance().installEventFilter(self)
+
+    def hideEvent(self, event):
+        QApplication.instance().removeEventFilter(self)
+        super().hideEvent(event)
+
+    def eventFilter(self, obj, event):
+        if (event.type() in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress)
+                and event.key() == Qt.Key.Key_Space and not event.modifiers()
+                and self.cards and self.want and not self.preview
+                and QApplication.activeWindow() is self.window()
+                and not isinstance(QApplication.focusWidget(), (QLineEdit, QTextEdit, QPlainTextEdit))
+                and not QApplication.activePopupWidget()):
+            event.accept()
+            if event.type() == QEvent.Type.KeyPress and not event.isAutoRepeat():
+                from .nagy_legyezo import FanPreview
+                self.leaving.stop()
+                self.snap.stop()
+                self.timer.stop()
+                self.preview = FanPreview(self)
+                self.preview.open()
+            return True
+        return False
 
     # --- vezérlés
     def begin(self, pane, folder, anchor):
         """anchor: az ikon helye a fő oldalon."""
         self.folder, self.pane, self.anchor = folder, pane, anchor
+        self.hit = None
         self.cards, self.want = [], 1.0
 
         def read(folder=folder):
@@ -110,6 +140,8 @@ class FolderFan(QWidget):
         self._wake()
 
     def shut(self, now=False):
+        if self.preview:
+            return
         self.leaving.stop()
         self.want = 0.0
         if now or not self.isVisible():
@@ -172,7 +204,8 @@ class FolderFan(QWidget):
         p.fillRect(QRectF(-1, -1, 2, 2), dim)
         p.restore()
         near = [n for n in range(len(self.cards)) if abs(n - self.pos_) < 3.9]
-        for n in sorted(near, key=lambda n: -abs(n - self.pos_)):
+        front = max(0, min(len(self.cards) - 1, round(self.pos_)))
+        for n in sorted(near, key=lambda n: (n == front, -abs(n - self.pos_))):
             d = n - self.pos_
             far, side = abs(d), (d > 0) - (d < 0)
             x = side * (far * 88 if far < 1 else 88 + (far - 1) * 54) * e
@@ -195,7 +228,13 @@ class FolderFan(QWidget):
             p.fillRect(QRectF(-60, -60, 120, 120), shade)
             p.restore()
             w, h = size.width(), size.height()
-            icon.paint(p, QRect(round(-w / 2), round(-h / 2), round(w), round(h)))
+            rect = QRect(round(-w / 2), round(-h / 2), round(w), round(h))
+            icon.paint(p, rect)
+            if n == front:
+                actual = icon.actualSize(size)
+                face = QRectF(0, 0, actual.width(), actual.height())
+                face.moveCenter(QPointF())
+                self.hit = (self.cards[n][0], t.inverted()[0], face)
         p.resetTransform()
         self._paint_name(p, middle, max(0.0, e * 2 - 1))
         p.end()
@@ -209,6 +248,7 @@ class FolderFan(QWidget):
         text = f"{name}  ·  {n + 1} / {self.total}"
         width = p.fontMetrics().horizontalAdvance(text) + 32
         tag = QRectF(middle.x() - width / 2, middle.y() + 78, width, 32)
+        self.tag = tag
         p.setOpacity(k)
         p.setPen(QPen(QColor(200, 240, 250, 190), 1))
         p.setBrush(QColor(16, 50, 70, 240))
@@ -222,14 +262,17 @@ class WheelFan(QObject):
     def __init__(self, pane, fan):
         super().__init__(pane)
         self.pane, self.fan, self.view = pane, fan, pane.icons
+        self.pressed = None
         self.under, self.since, self.scrolled = "", 0.0, 0.0
         self.view.viewport().installEventFilter(self)
         self.view.verticalScrollBar().valueChanged.connect(self._scrolled)
         pane.thumb_loader.ready.connect(self._thumb_ready)
 
     def _thumb_ready(self, _path):
-        if self.fan.isVisible():
-            self.fan.update()
+        fan = self.fan
+        if fan.isVisible() and fan.pane is self.pane and not fan.preview:
+            if any(path == _path and abs(i - fan.pos_) < 3.9 for i, (path, _) in enumerate(fan.cards)):
+                fan.update()
 
     def _scrolled(self, *_):
         self.scrolled = time.monotonic()
@@ -250,13 +293,48 @@ class WheelFan(QObject):
             box = QRect(rect.center().x() - size.width() // 2, rect.top() + 4, size.width(), size.height())
         return (path, box) if box.contains(pos) and os.path.isdir(path) else ("", QRect())
 
+    def _front_at(self, event):
+        fan = self.fan
+        if not (fan.want and fan.hit and fan.isVisible() and fan.k > .55):
+            return None
+        pos = QPointF(fan.mapFromGlobal(event.globalPosition().toPoint()))
+        path, inverse, face = fan.hit
+        if face.contains(inverse.map(pos)) or fan.tag.contains(pos):
+            return path
+        return None
+
     def eventFilter(self, _obj, event):
+        if self.fan.preview:
+            return False
         kind = event.type()
-        if kind == QEvent.Type.MouseMove:
+        if kind == QEvent.Type.MouseButtonPress:
+            self.pressed = None
+            if event.button() == Qt.MouseButton.LeftButton:
+                path = self._front_at(event)
+                if path:
+                    self.fan.leaving.stop()
+                    self.pressed = (self.fan.pane, path)
+                    return True
+            if self.fan.pane is self.pane:
+                self.fan.shut(now=True)
+        elif kind == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton and self.pressed:
+            pane, path = self.pressed
+            self.pressed = None
+            if pane is self.fan.pane and path == self._front_at(event):
+                self.fan.shut(now=True)
+                pane._open_path(path)
+            return True
+        elif kind == QEvent.Type.MouseMove:
+            if self._front_at(event):
+                self.fan.leaving.stop()
+                return bool(self.pressed)
             self._moved(event)
+            if self.pressed:
+                return True
         elif kind == QEvent.Type.Wheel:
             return self._wheel(event)
-        elif kind in (QEvent.Type.MouseButtonPress, QEvent.Type.Hide, QEvent.Type.Resize):
+        elif kind in (QEvent.Type.Hide, QEvent.Type.Resize):
+            self.pressed = None
             if self.fan.pane is self.pane:
                 self.fan.shut(now=True)
         elif kind == QEvent.Type.Leave:
@@ -269,7 +347,8 @@ class WheelFan(QObject):
         index = self.view.indexAt(event.position().toPoint())
         path = self.pane.model.filePath(index) if index.isValid() else ""
         if path != self.under:
-            self.under, self.since = path, time.monotonic()
+            self.pressed = None
+        self.under, self.since = path, time.monotonic()
         if self.fan.folder and self.fan.pane is self.pane:
             if path == self.fan.folder:                      # visszatért rá, mielőtt becsukódott
                 self.fan.leaving.stop()
@@ -281,6 +360,9 @@ class WheelFan(QObject):
         if event.modifiers() or event.buttons() or not fan.light.on("fFan"):
             return False
         delta = event.angleDelta().y()
+        if delta and self._front_at(event):
+            fan.turn(max(-1.5, min(1.5, -delta / 120)))
+            return True
         folder, box = self._folder_at(event.position().toPoint())
         if not delta or not folder:
             return False

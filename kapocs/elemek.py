@@ -246,6 +246,8 @@ class SideButton(QToolButton):
         self.glow.valueChanged.connect(self.update_glow)
         self.whole_timer = QTimer(self, singleShot=True, interval=140)
         self.whole_timer.timeout.connect(self._show_whole)
+        self.wave_exit = QTimer(self, singleShot=True, interval=85)
+        self.wave_exit.timeout.connect(self._leave_wave)
 
     def text_label(self) -> str:
         return self.label or side_label(self.toolTip())
@@ -308,7 +310,14 @@ class SideButton(QToolButton):
     def update_glow(self, _value):
         self.update()
 
-    def _wave(self):
+    def _leave_wave(self):
+        if SideButton.named is self:
+            for b in tuple(SideButton.wave):
+                if not sip.isdeleted(b) and b.whole:
+                    b.whole.retract()
+
+    def _wave(self, y=None):
+        self.wave_exit.stop()
         from .savnev import SideName
         from PyQt6.QtWidgets import QListWidget
         root = self.parentWidget()
@@ -320,15 +329,20 @@ class SideButton(QToolButton):
         if self not in rows:
             return
         i = rows.index(self)
-        active = rows[max(0, i - 1):i + 2]
+        offset = 0. if y is None else y / self.height() - .5
+        center = max(0., min(len(rows) - 1, i + offset))
+        active = {}
+        for j in range(max(0, i - 2), min(len(rows), i + 3)):
+            distance = abs(j - center)
+            if distance < 2:
+                active[rows[j]] = 1 - .54 * distance if distance <= 1 else .46 * (2 - distance)
         SideButton.named = self
         for b in tuple(SideButton.wave):
             if sip.isdeleted(b):
                 SideButton.wave.discard(b)
             elif b not in active and b.whole:
                 b.whole.retract()
-        for b in active:
-            level = 1. if b is self else .46
+        for b, level in active.items():
             if b.whole:
                 b.whole.set_level(level)
                 continue
@@ -363,10 +377,7 @@ class SideButton(QToolButton):
             self.glow.setDirection(QVariantAnimation.Direction.Backward)
             self.glow.start()
         if self.names_alone and self.whole is not None:
-            if SideButton.named is self:
-                for b in tuple(SideButton.wave):
-                    if not sip.isdeleted(b) and b.whole:
-                        b.whole.retract()
+            self.wave_exit.start()
         else:
             self._hide_whole()
         self.update()
@@ -403,8 +414,8 @@ class SideButton(QToolButton):
         super().mousePressEvent(e)
 
     def mouseMoveEvent(self, e):
-        if self.names_alone and (SideButton.named is not self or not self.whole or self.whole.closing) and not e.buttons():
-            self._hover_delay()
+        if self.names_alone and not e.buttons() and not self.moving and not self.isDown():
+            self._wave(e.position().y())
         here = e.globalPosition().toPoint()
         if self._pressed_at is None or not e.buttons() & Qt.MouseButton.LeftButton:
             super().mouseMoveEvent(e)

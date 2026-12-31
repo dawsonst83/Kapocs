@@ -14,7 +14,7 @@ import threading
 from PyQt6 import sip
 from PyQt6.QtCore import (QEasingCurve, QMimeData, QMimeDatabase, QObject, QPoint, QRect, QRectF, QSize, Qt, QTimer, QUrl,
                           QVariantAnimation, pyqtSignal)
-from PyQt6.QtGui import QActionGroup, QColor, QDrag, QGuiApplication, QIcon, QPainter, QPainterPath, QPen
+from PyQt6.QtGui import QActionGroup, QColor, QDrag, QGuiApplication, QIcon, QLinearGradient, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import (QAbstractItemView, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QListWidget,
                              QListWidgetItem, QMenu, QStyle, QStyledItemDelegate, QToolButton, QVBoxLayout, QWidget)
 
@@ -192,6 +192,7 @@ class ShelfList(QObject):
 
     def _update(self, states):
         if any(self.states.get(p) != s for p, s in states.items()):
+            self.changed_paths = {p for p, state in states.items() if self.states.get(p) != state}
             self.states.update(states)
             self.checked.emit()
 
@@ -207,11 +208,26 @@ def icon_for(path, folder) -> QIcon:
     return QIcon.fromTheme(name, QIcon.fromTheme("folder" if folder else "text-x-generic"))
 
 
+def shelf_group(path, states):
+    if states.get(path, (None, False, 0))[1]:
+        return "Mappák"
+    mime = QMimeDatabase().mimeTypeForFile(path, QMimeDatabase.MatchMode.MatchExtension).name()
+    kind = mime.split("/")[0]
+    if kind in ("image", "video", "audio"):
+        return {"image": "Képek", "video": "Videók", "audio": "Hangok"}[kind]
+    if kind == "text" or os.path.splitext(path)[1].lower() in (
+            ".pdf", ".doc", ".docx", ".odt", ".ods", ".odp", ".xlsx", ".xls", ".ppt", ".pptx", ".rtf", ".epub"):
+        return "Dokumentumok"
+    if os.path.splitext(path)[1].lower() in (".zip", ".7z", ".rar", ".tar", ".gz", ".xz", ".bz2", ".zst"):
+        return "Archívumok"
+    return "Egyéb"
+
+
 class ShelfRow(QStyledItemDelegate):
     """Egy sor: kép, név, alatta a mappája vagy a baja; egér alatt a jobb szélén ✕."""
 
     def sizeHint(self, _option, _index):
-        return QSize(WIDTH - 40, ROW)
+        return QSize(WIDTH - 40, ROW if _index.data(Qt.ItemDataRole.UserRole) else 30)
 
     @staticmethod
     def cross(rect) -> QRect:
@@ -220,6 +236,15 @@ class ShelfRow(QStyledItemDelegate):
     def paint(self, p, option, index):
         view = option.widget
         path = index.data(Qt.ItemDataRole.UserRole)
+        if not path:
+            p.save()
+            p.setPen(QColor(text_ink()))
+            font = p.font()
+            font.setBold(True)
+            p.setFont(font)
+            p.drawText(option.rect.adjusted(6, 0, -6, 0), Qt.AlignmentFlag.AlignVCenter, index.data())
+            p.restore()
+            return
         kind, folder, size = view.items.states.get(path, (OK, False, 0))
         hot = bool(option.state & QStyle.StateFlag.State_MouseOver)
         rect, ink = QRectF(option.rect).adjusted(2, 2, -2, -2), QColor(text_ink())
@@ -273,6 +298,7 @@ class ShelfView(QListWidget):
 
     def __init__(self, items, parent=None):
         super().__init__(parent)
+        self.collapsed = set()
         self.items, self.mouse = items, QPoint(-1, -1)
         self.setItemDelegate(ShelfRow(self))
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
@@ -294,10 +320,22 @@ class ShelfView(QListWidget):
 
     def on_cross(self, pos) -> bool:
         item = self.itemAt(pos)
-        return item is not None and ShelfRow.cross(self.visualItemRect(item)).contains(pos)
+        return bool(self.path_at(pos)) and ShelfRow.cross(self.visualItemRect(item)).contains(pos)
 
     def mousePressEvent(self, event):
         pos = event.position().toPoint()
+        item = self.itemAt(pos)
+        if item and not self.path_at(pos) and event.button() == Qt.MouseButton.LeftButton:
+            group = item.data(Qt.ItemDataRole.UserRole + 1)
+            self.collapsed.symmetric_difference_update({group})
+            closed = group in self.collapsed
+            item.setText(("▶" if closed else "▼") + item.text()[1:])
+            for row in range(self.row(item)+1, self.count()):
+                child = self.item(row)
+                if not child.data(Qt.ItemDataRole.UserRole):
+                    break
+                child.setHidden(closed)
+            return
         if event.button() == Qt.MouseButton.LeftButton and self.on_cross(pos):
             self.items.remove([self.path_at(pos)])
             return
@@ -402,6 +440,17 @@ def pane_style() -> str:
         QToolButton:hover {{background:rgba(255,255,255,72);}}
         QToolButton:pressed {{background:rgba(255,255,255,24);}}
         QToolButton:disabled {{color:rgba({rgb},90); background:rgba(255,255,255,12); border-color:rgba(255,255,255,40);}}
+        QToolButton#shelfAction {{
+            color:white; border:1px solid rgba(255,255,255,145);
+            border-top-color:rgba(255,255,255,240); border-bottom-color:rgba(255,255,255,175);
+            background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba(255,255,255,82),
+                stop:0.18 rgba(255,255,255,24),stop:0.76 rgba(12,18,28,37),stop:1 rgba(255,255,255,28));
+        }}
+        QToolButton#shelfAction:hover {{background:rgba(255,255,255,62);border-color:white;}}
+        QToolButton#shelfAction:focus {{border-color:#85f3fa;}}
+        QToolButton#shelfAction:pressed {{background:rgba(10,30,35,85);}}
+        QToolButton#shelfAction:disabled {{color:#ffffff;border-color:rgba(255,255,255,108);
+            border-top-color:rgba(255,255,255,194);}}
         QToolButton::menu-indicator {{image:none; width:0;}}
         QToolButton#shelfPlain {{background:transparent; border:0; padding:3px;}}
         QToolButton#shelfPlain:hover {{background:rgba(255,255,255,56); border-radius:8px;}}
@@ -412,13 +461,14 @@ def pane_style() -> str:
 
 
 def paint_pane(p, rect, radius, hot):
-    """Majdnem tömör üveg, mert bármilyen ablak fölött olvashatónak kell lennie."""
+    """A felső sávból lenyitott bevásárlólista zöld üvege."""
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     shape = QPainterPath()
     shape.addRoundedRect(rect, radius, radius)
-    p.fillPath(shape, _gradient(rect.left(), rect.top(), rect.right(), rect.bottom(),
-                                ((0, (118, 137, 148, 242)), (1, (72, 89, 101, 242)))))
-    p.fillPath(shape, QColor(12, 18, 28, 70))
+    fill = QLinearGradient(rect.topLeft(), rect.bottomRight())
+    fill.setColorAt(0, QColor(56, 122, 90, 225))
+    fill.setColorAt(1, QColor(11, 44, 28, 245))
+    p.fillPath(shape, fill)
     _ring(p, rect.adjusted(3, 3, -3, -3), radius - 3, QColor(255, 255, 255, 20), 5)
     edge = QColor(120, 235, 255, 255) if hot else _gradient(
         0, rect.top(), 0, rect.bottom(), ((0, (255, 255, 255, 205)), (.4, (255, 255, 255, 105)), (1, (255, 255, 255, 190))))
@@ -516,7 +566,7 @@ class ShelfPane(_Drop, QWidget):
         self.view = ShelfView(self.items)
         self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.view.customContextMenuRequested.connect(self._item_menu)
-        self.view.itemDoubleClicked.connect(lambda item: owner.launch(item.data(Qt.ItemDataRole.UserRole)))
+        self.view.itemDoubleClicked.connect(lambda item: item.data(Qt.ItemDataRole.UserRole) and owner.launch(item.data(Qt.ItemDataRole.UserRole)))
         self.view.itemSelectionChanged.connect(self.refresh)
         self.view.dragged.connect(lambda: QTimer.singleShot(800, self.items.check))
         lay.addWidget(self.view, 1)
@@ -539,6 +589,8 @@ class ShelfPane(_Drop, QWidget):
                 ("Küldés", "send", "Telefonra, közeli eszközre vagy kóddal bárhová", owner.send_menu),
                 ("Tömörítés", "package", "Egyetlen ZIP vagy TAR.GZ fájlba", owner.pack_menu))):
             button = self._button(text, icon, tip)
+            button.setProperty("keepColor", True)
+            button.setObjectName("shelfAction")
             button.clicked.connect(lambda _on=False, b=button, m=menu: self._popup(b, m()))
             grid.addWidget(button, n // 2, n % 2)
             self.actions.append(button)
@@ -600,22 +652,40 @@ class ShelfPane(_Drop, QWidget):
         chosen, at = set(self.view.selected()), self.view.verticalScrollBar().value()
         self.view.blockSignals(True)
         self.view.clear()
+        self.grouped = self.owner.ctrl.opt("shelf_groups", True)
+        groups = {}
         for path in self.items.paths:
-            item = QListWidgetItem(self.owner.icon(path), "")
-            item.setData(Qt.ItemDataRole.UserRole, path)
-            item.setData(Qt.ItemDataRole.AccessibleTextRole, os.path.basename(path))
-            item.setToolTip(path)
-            self.view.addItem(item)
-            item.setSelected(path in chosen)
+            name = shelf_group(path, self.items.states) if self.grouped else ""
+            groups.setdefault(name, []).append(path)
+        self.groups = groups
+        self.rows = {}
+        self.group_for = {}
+        for name, paths in groups.items():
+            closed = name in self.view.collapsed
+            if name:
+                header = QListWidgetItem(("▶  " if closed else "▼  ") + tr(name) + f"   ({len(paths)})")
+                header.setData(Qt.ItemDataRole.UserRole + 1, name)
+                header.setFlags(Qt.ItemFlag.ItemIsEnabled)
+                self.view.addItem(header)
+            for path in paths:
+                item = QListWidgetItem(self.owner.icon(path), "")
+                item.setData(Qt.ItemDataRole.UserRole, path)
+                item.setData(Qt.ItemDataRole.AccessibleTextRole, os.path.basename(path))
+                item.setToolTip(path)
+                self.view.addItem(item)
+                self.rows[path] = item
+                self.group_for[path] = name
+                item.setSelected(path in chosen)
+                item.setHidden(closed)
         self.view.blockSignals(False)
         self.view.verticalScrollBar().setValue(at)
         self.refresh()
 
     def new_icons(self, path=None):
-        for row in range(self.view.count()):
-            item = self.view.item(row)
-            if path is None or item.data(Qt.ItemDataRole.UserRole) == path:
-                item.setIcon(self.owner.icon(item.data(Qt.ItemDataRole.UserRole)))
+        paths = self.rows if path is None else (path,) if isinstance(path, str) else path
+        for key in paths:
+            if key in self.rows:
+                self.rows[key].setIcon(self.owner.icon(key))
         self.refresh()
 
     def refresh(self):
@@ -790,6 +860,8 @@ class Polc(QObject):
             self._prepare()
         else:
             self.drop_window()
+        if self.window is not None and self.window.pane.grouped != self.ctrl.opt("shelf_groups", True):
+            self.window.pane.fill()
         wants = on and self.ready and not self.floating and self.ctrl.opt("shelf_tab", True)
         if self.tab is not None and not wants:
             self.tab.hide()
@@ -975,7 +1047,13 @@ class Polc(QObject):
 
     def _checked(self):
         if self.window is not None:
-            self.window.pane.new_icons()
+            pane = self.window.pane
+            changed = self.list.changed_paths
+            if pane.grouped and any(shelf_group(p, self.list.states) != pane.group_for.get(p)
+                                    for p in changed):
+                pane.fill()
+            else:
+                pane.new_icons(changed)
 
     def _tab_changed(self):
         if self.tab is not None:

@@ -8,7 +8,7 @@ import time
 
 from PyQt6.QtCore import QPointF, QProcess, QRectF, QTimer, Qt
 from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
-from PyQt6.QtWidgets import QBoxLayout, QComboBox, QFormLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QBoxLayout, QComboBox, QFormLayout, QStyledItemDelegate, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from .common import lucide_pixmap
 from .kezdolap_elemek import FANCY_CHARTS, HCard, Sparkline
@@ -131,6 +131,24 @@ class NetworkCard(HCard):
         self.settings = settings
         self.chart = NetworkChart()
         period = self.period = QComboBox()
+        # Az azonosító elsőbbséget ad a közös üvegmező színátmenetével szemben.
+        period.setObjectName("networkPeriod")
+        period.setStyleSheet("QComboBox#networkPeriod { background: transparent; }")
+        # A lista külön felugró ablakban van, annak is kell alfa-csatorna.
+        view = period.view()
+        view.setItemDelegate(QStyledItemDelegate(view))
+        popup = view.window()
+        popup.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        popup.setObjectName("networkPeriodPopup")
+        popup.setStyleSheet("#networkPeriodPopup { background: transparent; border: none; }")
+        view.setObjectName("networkPeriodList")
+        view.setStyleSheet("""
+            #networkPeriodList { background: transparent; border: none;
+                selection-background-color: rgba(0, 157, 189, 90); }
+            #networkPeriodList::item { background: transparent; padding: 5px 7px; }
+            #networkPeriodList::item:selected { background: rgba(0, 157, 189, 90); }
+        """)
+        view.viewport().setAutoFillBackground(False)
         period.setAccessibleName("Hálózati grafikon időtartama")
         for minutes in PERIODS:
             period.addItem(f"Utolsó {minutes} perc", minutes)

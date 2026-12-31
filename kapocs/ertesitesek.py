@@ -11,7 +11,7 @@ from PyQt6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen
 from PyQt6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu, QPushButton,
                              QToolButton, QVBoxLayout, QWidget, QWidgetAction)
 
-from .common import HEADER_BUTTON, HEADER_ICON, header_icon
+from .common import HEADER_BUTTON, HEADER_ICON, glass_color, header_icon, on_dark
 from .turbo import is_turbo
 
 DND_KEY = "notices/dnd"
@@ -68,6 +68,53 @@ class NoticeCenter(QObject):
         self.items.clear()
         self.unseen = 0
         self.changed.emit()
+
+
+def _glass_menu(menu, box, view, hint):
+    """Az értesítések mögött világos weboldalon is maradjon elég kontraszt."""
+    menu.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+    menu.setStyleSheet("QMenu { background: transparent; border: 0; padding: 0; }")
+    dark = on_dark()
+    ink, muted = ("#f5fbff", "#d0e6f4") if dark else ("#10283e", "#304963")
+    tones = ((43, 87, 124), (16, 43, 71), (43, 38, 82)) if dark else (
+        (231, 251, 255), (205, 230, 250), (225, 222, 250))
+    stops = []
+    for pos, rgb in zip(("0", "0.5", "1"), tones):
+        c = glass_color(*rgb, 222, dark, least=198)
+        stops.append(f"stop:{pos} rgba({c.red()},{c.green()},{c.blue()},{c.alpha()})")
+    box.setObjectName("noticeGlass")
+    box.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+    box.setStyleSheet("""
+        QWidget#noticeGlass {
+            background: qlineargradient(x1:0,y1:0,x2:0.6,y2:1, %s);
+            border: 1px solid rgba(146,218,250,195); border-radius: 15px;
+            border-top-color: rgba(248,255,255,235);
+        }
+        #noticeGlass QLabel, #noticeGlass QCheckBox, #noticeGlass QListWidget {
+            color: %s; background: transparent;
+        }
+        #noticeGlass QCheckBox::indicator {
+            width: 14px; height: 14px; border-radius: 4px;
+            border: 1px solid #78b9d1; background: rgba(36,81,106,135);
+        }
+        #noticeGlass QCheckBox::indicator:checked {
+            background: #00a597; border: 3px solid #b5fff8; width: 10px; height: 10px;
+        }
+        #noticeGlass QPushButton {
+            color: white; border-radius: 9px; border: 1px solid #78cede; padding: 5px 15px;
+            background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #317180,stop:1 #123448);
+        }
+        #noticeGlass QPushButton:hover { background: #246582; }
+        #noticeGlass QPushButton:pressed { background: #163d56; }
+        #noticeGlass QPushButton:disabled { color: #b7c8ce; background: #465867; }
+        #noticeGlass QListWidget { border: none; }
+        #noticeGlass QListWidget::item { padding: 3px; border-radius: 7px; }
+        #noticeGlass QListWidget::item:hover, #noticeGlass QListWidget::item:selected {
+            background: rgba(62,157,221,85); color: %s;
+        }
+    """ % (", ".join(stops), ink, ink))
+    view.viewport().setAutoFillBackground(False)
+    hint.setStyleSheet(f"color: {muted}; font-size: 11px;")
 
 
 class NoticeButton(QToolButton):
@@ -187,6 +234,9 @@ class NoticeButton(QToolButton):
         clear.clicked.connect(lambda: (self.center.clear(), menu.close()))
         row.addWidget(clear)
         lay.addLayout(row)
+        if getattr(getattr(self.window(), "side", None), "glass", False):
+            _glass_menu(menu, box, view, hint)
+            view.setFixedHeight(min(340, 8 + sum(view.sizeHintForRow(i) for i in range(view.count()))))
         holder = QWidgetAction(menu)
         holder.setDefaultWidget(box)
         menu.addAction(holder)

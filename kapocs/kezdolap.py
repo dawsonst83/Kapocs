@@ -328,19 +328,20 @@ class HomePage(QWidget):
         self.edit_bar.hide()
 
         # --- időjárás (bal fele) és naptár (jobb fele)
-        self.weather = HCard()
+        from .uveg_idojaras import WeatherGlass
+        self.weather = WeatherGlass()
         self.weather.setMinimumHeight(240)
         self.weather.lay.setContentsMargins(16, 12, 16, 12)
-        self.weather.lay.setSpacing(6)
+        self.weather.lay.setSpacing(12)
         wtop = QHBoxLayout()
         wtop.setSpacing(12)
-        self.w_icon = QLabel()
-        self.w_icon.setFixedSize(56, 56)
+        self.w_icon = self.weather.icon
+        self.w_icon.setFixedSize(70, 70)
         wtop.addWidget(self.w_icon)
         wcol = QVBoxLayout()
         wcol.setSpacing(0)
         self.w_place = QLabel()
-        self.w_place.setProperty("muted", True)
+        self.w_place.setStyleSheet("font-size: 17px; font-weight: bold;")
         wcol.addWidget(self.w_place)
         self.w_temp = QLabel()
         f = self.w_temp.font()
@@ -349,7 +350,6 @@ class HomePage(QWidget):
         self.w_temp.setFont(f)
         wcol.addWidget(self.w_temp)
         self.w_desc = QLabel()
-        self.w_desc.setProperty("muted", True)
         self.w_desc.setWordWrap(True)
         wcol.addWidget(self.w_desc)
         wtop.addLayout(wcol, 1)
@@ -363,7 +363,7 @@ class HomePage(QWidget):
                            ("humidity", "Páratartalom"), ("pressure", "Légnyomás")):
             value = QLabel(f"{label}: –")
             value.setTextFormat(Qt.TextFormat.PlainText)
-            value.setProperty("muted", True)
+            value.setProperty("detail", True)
             details.addWidget(value)
             self.weather_values[key] = (label, value)
         self.weather_details_layout.addLayout(details)
@@ -378,7 +378,7 @@ class HomePage(QWidget):
             wrow.addWidget(d, 1)
         self.weather.lay.addLayout(wrow)
 
-        self.c_cal = HCard("Naptár", "calendar")
+        self.c_cal = HCard("Naptár", "calendar", title_label=CalendarTitle)
         self.c_cal.setMinimumHeight(240)
         self.c_cal.lay.setContentsMargins(16, 12, 16, 12)
         self.c_cal.lay.setSpacing(6)
@@ -1617,7 +1617,7 @@ class HomePage(QWidget):
             self.w_desc.setText(f"⚠ {err}")
 
     def _show_weather(self, data):
-        self.w_icon.setPixmap(weather_pixmap(data.get("kind", "cloudy"), data.get("night"), 60))
+        self.weather.set_forecast(data)
         self.w_place.setText(data.get("place", ""))
         self.w_temp.setText(fmt_temp(data.get("temp")))
         self.w_desc.setText(data.get("desc", ""))

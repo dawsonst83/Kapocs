@@ -1,5 +1,38 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.5.9
+Nagyított előnézet, intelligens polc és ellenőrzött fájlműveletek
+
+- A fájlkezelő a teljesítményprofilhoz igazítja az előnézetek memóriahasználatát, a videóelőnézet képütemét és a tárhelyfrissítést. Az Ultra megtartja a teljes képütemet.
+- A tárhelyadatokat a háttérben kérdezi le. A polc és a nagyított előnézet csak a változott elemeket frissíti.
+- Másoláskor a program ellenőrzi a méretet és a forrás változásait. Meghajtók közötti áthelyezésnél csak az ellenőrzött elemeket távolítja el.
+- A nagyított előnézet üvegkerete átveszi a kép színeit. A képek térben lapozhatók, a videók rámutatáskor hang nélkül indulnak el.
+- Az útvonalsorban a szabad hely előtt megjelenő csík a foglalt tárhely arányát mutatja. A Kapocs polc fájltípus szerint összecsukható csoportokba rendezi az elemeket.
+- Az öt újdonság külön kapcsolható a Beállítások → Fájlkezelés lapon.
+- A nyitott fájllegyezőben a Szóköz nagyított előnézetet mutat. Görgővel vagy a nyilakkal lapozhatsz, Enterrel megnyithatod a fájlt, Esc-pel visszatérhetsz a legyezőhöz.
+- Az útvonalsor jobb szélén panelenként látszik a szabad és a teljes tárhely.
+- A Kapocs polc és a szélső füle a bevásárlólista zöld üveghátterét kapta.
+- A naptár számai és feliratai áttetsző üveghatást kaptak. A mai napot üvegkeret jelöli.
+- A csengő értesítési listája követi az üveghatás beállítását. A panel lekerekített, áttetsző hátteret kapott.
+
+Fájlkezelő
+
+- A mappaikon fölött görgetve megjelenő legyezőben a középső előnézetre vagy a nevére kattintva megnyithatod a fájlt vagy mappát.
+- A helyi menüben az Új és a Fájlműhely alapból nyitva van. A Kapocs külön megjegyzi, melyiket csuktad össze.
+- A helyi menü és almenüi átlátszóak. Üveghatás mellett a Mappák oldalsáv háttere is átlátszó.
+
+Beállítások
+
+- A kategóriák ikonjai felülre kerültek. Rámutatáskor a név alulról felfelé olvasható, a szomszédos nevek halványabban jelennek meg.
+- Az Üvegeffektek külön menüpontot kapott a Megjelenés mellett. A Rendszer és teljesítmény az Általános lap elején, a Frissítések a Névjegyben található.
+
+Kezdőlap
+
+- A bevásárlólista a kártyán kívülre kattintva ment és felcsukódik.
+- A hálózati grafikon időtartamválasztója és lenyíló listája átlátszó hátteret kapott.
+
+- A bal oldali sáv feliratai az egér mozgását követik. A polc műveletgombjai fehér feliratot és áttetsző keretet kaptak.
+
 ## 3.5.8
 Oldalsávok és keresés
 

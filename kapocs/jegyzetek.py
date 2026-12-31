@@ -824,8 +824,9 @@ class Jegyzetek(QObject):
         self.again.timeout.connect(self.rebuild)
         self.settle = QTimer(self, singleShot=True, interval=30)      # a lenyílt jegyzet kövesse a fülét
         self.settle.timeout.connect(self._under_tab)
-        ctrl.window.home_page.periph_panel.installEventFilter(self)
+        self._panel = ctrl.window.home_page.periph_panel
         app = QGuiApplication.instance()
+        app.installEventFilter(self)
         app.screenAdded.connect(self.again.start)
         app.screenRemoved.connect(self.again.start)
         self._seen.connect(self._look_done)
@@ -992,10 +993,34 @@ class Jegyzetek(QObject):
         if spot != card.spot or not card.isVisible():
             card.put(spot)
 
-    def eventFilter(self, _panel, event):
-        if event.type() in (event.Type.Move, event.Type.Resize) and self.down:
+    def eventFilter(self, obj, event):
+        kind = event.type()
+        if obj is self._panel and kind in (event.Type.Move, event.Type.Resize) and self.down:
             self.settle.start()
+        if kind not in (event.Type.MouseButtonPress, event.Type.ApplicationDeactivate):
+            return False
+        if QApplication.activePopupWidget() or QApplication.activeModalWidget():
+            return False
+        for nid, card in tuple(self.cards.items()):
+            note = card.note
+            if not note["list"] or not card.isVisible() or card.grip is not None:
+                continue
+            if not note["shared"] and note["title"] != tr("Bevásárlólista"):
+                continue
+            if kind == event.Type.MouseButtonPress:
+                if not isinstance(obj, QWidget):
+                    continue
+                pos = event.globalPosition().toPoint()
+                if any(w is not None and (obj is w or w.isAncestorOf(obj)
+                       or w.rect().contains(w.mapFromGlobal(pos))) for w in (card, self.tabs.get(nid))):
+                    continue
+            # A kattintást előbb a célkapcsoló kapja meg.
+            QTimer.singleShot(0, lambda n=nid, c=card: self._fold_outside(n, c))
         return False
+
+    def _fold_outside(self, nid, card):
+        if self.cards.get(nid) is card and card.isVisible():
+            self.fold(nid)
 
     def unfold(self, nid):
         """A fülre kattintva: lenyílik, vagy ha már nyitva van, visszacsukódik."""

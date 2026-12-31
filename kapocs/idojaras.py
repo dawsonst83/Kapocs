@@ -57,7 +57,7 @@ def forecast(lat, lon) -> dict:
         "wind_speed_unit": "ms", "forecast_days": 7,
         "current": ("temperature_2m,weather_code,wind_speed_10m,is_day,apparent_temperature,"
                     "wind_direction_10m,relative_humidity_2m,pressure_msl"),
-        "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+        "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset",
     })
     return _get_json("https://api.open-meteo.com/v1/forecast?" + q)
 
@@ -78,7 +78,11 @@ def parse_forecast(data: dict, place: str) -> dict:
                kind=kind, desc=desc,
                night=not cur.get("is_day", 1), days=[], fetched=time.time())
     times = daily.get("time") or []
+    out.update(timezone=data.get("timezone"), offset=data.get("utc_offset_seconds", 0), sun={})
     for i, day in enumerate(times):
+        rise, setting = _at(daily.get("sunrise"), i), _at(daily.get("sunset"), i)
+        if rise and setting:
+            out["sun"][day] = (rise, setting)
         try:
             wd = datetime.strptime(day, "%Y-%m-%d").weekday()
         except ValueError:

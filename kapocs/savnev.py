@@ -1,7 +1,7 @@
 """A bal sáv nevei: rámutatáskor a gomb jobbra megnyúlik, amíg a teljes neve olvasható (mint a fájloknál, nevsav.py).
 """
 
-from PyQt6.QtCore import QEasingCurve, QPoint, QRectF, Qt, QVariantAnimation
+from PyQt6.QtCore import QElapsedTimer, QPoint, QRectF, Qt, QTimer
 from PyQt6.QtGui import QColor, QPainter
 from PyQt6.QtWidgets import QWidget
 
@@ -25,10 +25,9 @@ class SideName(QWidget):
         self.opacity = 0.
         self.setFixedSize(width, button.height())
         self.move(button.mapToGlobal(QPoint(0, 0)))
-        self.grow = QVariantAnimation(self)
-        self.grow.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self.grow.valueChanged.connect(self._step)
-        self.grow.finished.connect(self._done)
+        self.grow = QTimer(self, interval=16, timerType=Qt.TimerType.PreciseTimer)
+        self.clock = QElapsedTimer()
+        self.grow.timeout.connect(self._step)
         self.level = None
         self.set_level(level)
         self.show()
@@ -36,30 +35,33 @@ class SideName(QWidget):
     def set_level(self, level):
         if self.level == level:
             return
-        self.grow.stop()
         self.level = level
         self.closing = not level
-        self.start_width, self.start_opacity = self.reach, self.opacity
         base = self.button.width()
-        self.end_width = self.width() if level == 1 else base
-        if 0 < level < 1:
-            self.end_width = min(self.width(), max(base + round((self.width() - base) * .83),
-                                                   base + self.button._name_width(True) + 10))
-        self.grow.setDuration(felulet.duration(165 if level else 145))
-        self.grow.setStartValue(0.)
-        self.grow.setEndValue(1.)
-        self.grow.start()
+        middle = min(self.width(), max(base + (self.width() - base) * .83,
+                                       base + self.button._name_width(True) + 10))
+        if level <= .46:
+            self.end_width = base + (middle - base) * level / .46
+        else:
+            self.end_width = middle + (self.width() - middle) * (level - .46) / .54
+        self.duration = felulet.duration(165 if level else 145)
+        if not self.grow.isActive():
+            self.clock.start()
+            self.grow.start()
 
     def retract(self):
         self.set_level(0.)
 
-    def _done(self):
-        if self.closing:
-            self.button._hide_whole()
-
-    def _step(self, t):
-        self.reach = round(self.start_width + t * (self.end_width - self.start_width))
-        self.opacity = self.level if t >= 1 else self.start_opacity + t * (self.level - self.start_opacity)
+    def _step(self):
+        t = 1 - .01 ** (self.clock.restart() / self.duration)
+        self.reach += t * (self.end_width - self.reach)
+        self.opacity += t * (self.level - self.opacity)
+        if abs(self.level - self.opacity) < .01 and abs(self.end_width - self.reach) < 1:
+            self.grow.stop()
+            self.reach, self.opacity = self.end_width, self.level
+            if self.closing:
+                self.button._hide_whole()
+                return
         self.update()
 
     def paintEvent(self, _event):
@@ -70,5 +72,5 @@ class SideName(QWidget):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor("#1e4968" if on_dark() else "#d5eefa"))
             p.drawRoundedRect(QRectF(0, 0, self.reach, self.height()).adjusted(1.5, 2.5, -1.5, -2.5), 10, 10)
-        self.button.paint_row(p, self.reach, True)
+        self.button.paint_row(p, round(self.reach), True)
         p.end()
