@@ -1,4 +1,4 @@
-"""Beállítások ablak (fülekkel)."""
+"""Beállítások kategóriákkal és keresővel."""
 from types import SimpleNamespace
 
 from PyQt6.QtWidgets import QKeySequenceEdit
@@ -86,9 +86,9 @@ def import_settings(st, path: str, password=None) -> int:
 # ================================================================ beállítások
 class SettingsDialog(QDialog):
     own_frame = True                                       # a főablak oldalaként látszik, nem külön ablakban
-    TABS = ("general", "home", "messaging", "send", "drives", "glass", "effects", "security", "extras", "components", "translation", "about")
+    TABS = ("general", "home", "messaging", "send", "drives", "glass", "effects", "security", "extras", "components", "translation", "about", "system", "downloads", "updates")
     TAB_ALIASES = {"forditas": "translation", "interpreter": "translation", "messenger": "messaging", "remote": "send", "nearby": "send",      # régi nevek
-                   "vpn": "send"}                          # a Fájlküldés lap egyik része (show_tab odagörget)
+                   "vpn": "send", "network": "send", "performance": "system", "download": "downloads"}                          # a Fájlküldés lap egyik része (show_tab odagörget)
     _vpn_pending = False                                   # lapnév nélkül is megnyitható (a tálca menüjéből)
 
     def __init__(self, ctrl, parent=None, tab: str = None):
@@ -99,12 +99,13 @@ class SettingsDialog(QDialog):
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         self.setWindowTitle(f"Beállítások – {APP_NAME}")
         self.setWindowIcon(ctrl.app_icon)
-        self.setMinimumWidth(880)
+        self.setMinimumWidth(520)
         lay = QVBoxLayout(self)
         has_tray = ctrl.tray is not None
         no_tray_tip = "A rendszeren nem érhető el tálca (óra melletti ikonok)."
         self.tabs = QTabWidget()
-        lay.addWidget(self.tabs, 1)
+        self.tabs.tabBar().hide()
+        self.tabs.setDocumentMode(True)
 
         self._pages, self._tab_icons = [], []
 
@@ -126,7 +127,8 @@ class SettingsDialog(QDialog):
         # ---------------------------------------------------- Általános
         t = new_tab(QIcon.fromTheme("configure", ctrl.gear_icon), "Általános")
         from . import profil
-        profil.controls(self, t)
+        system_page = QVBoxLayout()
+        profil.controls(self, system_page)
         from .firefox_ablak import launch
         box = QGroupBox("Webkártya")
         v = QVBoxLayout(box)
@@ -161,7 +163,7 @@ class SettingsDialog(QDialog):
                       "újraindítás után új linkkel kell indítani.")
         info.setWordWrap(True)
         v.addWidget(info)
-        t.addWidget(box)
+        browser_box = box
         box = QGroupBox("Indítás")
         v = QVBoxLayout(box)
         self.autostart = QCheckBox("Induljon el bejelentkezéskor")
@@ -196,7 +198,7 @@ class SettingsDialog(QDialog):
                       "ne fordíttass vele.")
         info.setWordWrap(True)
         v.addWidget(info)
-        t.addWidget(box)
+        web_translation = box
         self.lock_box = box = QGroupBox("Jelszó és automatikus zárolás")
         v = QVBoxLayout(box)
         # jelszavas védelem
@@ -552,8 +554,10 @@ class SettingsDialog(QDialog):
 
         box = QGroupBox(f"Frissítés – jelenlegi verzió: {APP_VERSION}")
         v = QVBoxLayout(box)
-        hint = QLabel("A Kapocs induláskor egyszer megnézi, van-e új verzió, és ha van, felajánlja a telepítését. "
-                      "Magától nem telepít semmit.")
+        self.auto_update = QCheckBox(tr("Kapocs-frissítések keresése indításkor"))
+        self.auto_update.setChecked(ctrl.opt("auto_update", True))
+        v.addWidget(self.auto_update)
+        hint = QLabel(tr("A telepítéshez jóváhagyás kell. A kézi ellenőrzés mindig elérhető."))
         hint.setWordWrap(True)
         hint.setStyleSheet("color: palette(placeholder-text);")
         v.addWidget(hint)
@@ -568,7 +572,7 @@ class SettingsDialog(QDialog):
         row.addWidget(b)
         row.addStretch(1)
         v.addLayout(row)
-        t.addWidget(box)
+        update_box = box
 
         self.backup_box = box = QGroupBox("Titkosított beállításmentés")
         v = QVBoxLayout(box)
@@ -633,7 +637,7 @@ class SettingsDialog(QDialog):
         self.type_box.setVisible(self.by_type.isChecked())
         self.by_type.toggled.connect(self.type_box.setVisible)
         v.addWidget(self.type_box)
-        t.addWidget(box)
+        paths = box
         t.addStretch(1)
 
         # ---------------------------------------------------- Kezdőlap
@@ -727,7 +731,7 @@ class SettingsDialog(QDialog):
                                 "fölé melegszik, egy lemez romlik, vagy egy program percekig sok processzort használ")
         self.alerts.setChecked(ctrl.opt("alerts", True))
         v.addWidget(self.alerts)
-        t.addWidget(box)
+        checks = box
 
         self._home_controls(t, ctrl)
 
@@ -868,7 +872,7 @@ class SettingsDialog(QDialog):
         info.setWordWrap(True)
         info.setStyleSheet("color: palette(placeholder-text);")
         v.addWidget(info)
-        t.addWidget(box)
+        download_box = box
 
         box = QGroupBox("Torrent")
         g = QGridLayout(box)
@@ -941,12 +945,23 @@ class SettingsDialog(QDialog):
             w.setWordWrap(True)
             w.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             g.addWidget(w, 5, 0, 1, 4)
-        t.addWidget(box)
+        torrent_box = box
 
         from .vpn import settings_section
         self.vpn_box = QGroupBox("VPN a Kapocs böngészőjéhez")
         self.vpn_path = settings_section(QVBoxLayout(self.vpn_box), ctrl.settings)
         t.addWidget(self.vpn_box)
+        from .halozat_meres import SpeedTest
+        network_test = QGroupBox(tr("Internetkapcsolat"))
+        network_layout = QVBoxLayout(network_test)
+        self.speed_enabled = QCheckBox(tr("Internetsebesség-mérés engedélyezése"))
+        self.speed_enabled.setChecked(ctrl.opt("speed_enabled", True))
+        network_layout.addWidget(self.speed_enabled)
+        speed = SpeedTest()
+        self.speed_enabled.toggled.connect(speed.setVisible)
+        speed.setVisible(self.speed_enabled.isChecked())
+        network_layout.addWidget(speed)
+        t.addWidget(network_test)
 
         box = QGroupBox("Fájlküldés wifin (LocalSend-kompatibilis)")
         v = QVBoxLayout(box)
@@ -960,6 +975,9 @@ class SettingsDialog(QDialog):
         form = QFormLayout()
         self.alias = QLineEdit(ctrl.ls_alias())
         self.alias.setMaxLength(40)
+        for dependent in (self.clip_auto, self.alias):
+            dependent.setEnabled(self.show_nearby.isChecked())
+            self.show_nearby.toggled.connect(dependent.setEnabled)
         form.addRow("Ez a gép ezen a néven látszik:", self.alias)
         v.addLayout(form)
         t.addWidget(box)
@@ -1200,7 +1218,7 @@ class SettingsDialog(QDialog):
         self.dust_style.currentIndexChanged.connect(sound_on)
         sound_on()
         v.addWidget(self.glass_break_sound)
-        t.addWidget(box)
+        advanced_look = box
         t.addStretch(1)
 
         # ---------------------------------------------------- Névjegy
@@ -1239,16 +1257,47 @@ class SettingsDialog(QDialog):
         t.addLayout(brow)
         t.addStretch(1)
 
+        system = new_tab(QIcon.fromTheme("computer", ctrl.gear_icon), "Rendszer és teljesítmény")
+        system.addLayout(system_page)
+        system.addWidget(checks)
+        system.addStretch(1)
+        downloads = new_tab(QIcon.fromTheme("folder-download", ctrl.gear_icon), "Letöltések")
+        downloads.addWidget(download_box)
+        downloads.addWidget(paths)
+        updates = new_tab(QIcon.fromTheme("system-software-update", ctrl.gear_icon), "Frissítések")
+        updates.addWidget(update_box)
+        updates.addStretch(1)
+        self._pages[self.TABS.index("translation")].layout().insertWidget(0, web_translation)
+        self._pages[self.TABS.index("home")].layout().insertWidget(1, browser_box)
+        from .beallitas_menu import Menu, advanced
+        advanced(downloads, torrent_box)
+        downloads.addStretch(1)
+        advanced(self._pages[self.TABS.index("glass")].layout(), advanced_look)
+        self.menu = Menu(self)
+        lay.addWidget(self.menu, 1)
         self._link_side_icons()
         self.show_tab(tab)
 
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Apply
                                    | QDialogButtonBox.StandardButton.Cancel)
         buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Mentés")
         buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Mégse")
+        apply_button = buttons.button(QDialogButtonBox.StandardButton.Apply)
+        apply_button.setText(tr("Alkalmaz"))
+        apply_button.clicked.connect(self.apply_changes)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
-        lay.addWidget(buttons)
+        self.settings_footer = QFrame()
+        self.settings_footer.setObjectName("settingsFooter")
+        footer = QHBoxLayout(self.settings_footer)
+        footer.setContentsMargins(10, 7, 10, 7)
+        footer.addWidget(self.menu.reset)
+        footer.addStretch(1)
+        footer.addWidget(buttons)
+        lay.addWidget(self.settings_footer)
+        self.glass.toggled.connect(self.menu.restyle)
+        self.performance.currentIndexChanged.connect(self.menu.restyle)
+        self.menu.restyle()
         self._fit_to_screen()
 
     def show_tab(self, tab):
@@ -1256,6 +1305,7 @@ class SettingsDialog(QDialog):
         name = self.TAB_ALIASES.get(tab, tab)
         if name not in self.TABS:
             return
+        self.menu.search.clear()
         self.tabs.setCurrentIndex(self.TABS.index(name))
         self._vpn_pending = tab == "vpn"
         if self.isVisible():
@@ -1346,10 +1396,10 @@ class SettingsDialog(QDialog):
         """A görgethető fülek miatt a magasságot nekünk kell megadni: a legmagasabb fül, de
         legfeljebb a képernyő (a tálca nélkül)."""
         need = max((w.sizeHint().height() for w in self._pages), default=400)
-        need += self.tabs.tabBar().sizeHint().height() + 110           # fülsor, gombsor, margók
+        need += 155
         scr = (self.parent().screen() if self.parent() is not None else None) or QApplication.primaryScreen()
         avail = scr.availableGeometry().height() - 40 if scr is not None else need
-        wide = max(self.minimumWidth(), self.sizeHint().width(), self.tabs.tabBar().sizeHint().width() + 40)
+        wide = max(980, min(1200, self.sizeHint().width()))
         if scr is not None:                                            # minden fül látsszon, ha elfér
             wide = max(self.minimumWidth(), min(wide, scr.availableGeometry().width() - 40))
         self.resize(wide, max(360, min(need, avail)))
@@ -1364,13 +1414,27 @@ class SettingsDialog(QDialog):
         if home is not None:
             home.calendar_source_changed()
 
+    def apply_changes(self):
+        if not self._save_checked():
+            return
+        self._saved_shade, self._saved_clear = glass_shade(), glass_clear()
+        self._saved_page, self._saved_icon_look, self._saved_pane = page_look(), icon_style(), page_pane()
+        self.ctrl.refresh_counts()
+        self.menu.restyle()
+        self.menu.saved()
+
     def accept(self):
+        if self._save_checked():
+            super().accept()
+
+    def _save_checked(self):
         """Mentés: az ablak maga menti a beállításokat (a hívónak nem kell külön)."""
         try:
             self.save()
         except OSError as e:
             QMessageBox.warning(self, APP_NAME, f"Nem sikerült menteni az automatikus indítást:\n{e}")
-        super().accept()
+            return False
+        return True
 
     def _browse_type_dir(self, field, kind):
         from .letoltes import safe_download_folder
@@ -1911,6 +1975,8 @@ class SettingsDialog(QDialog):
         set_glass_clear(clear)
         self.ctrl.window.apply_glass()
         self.page_sample.refresh(self.glass.isChecked())
+        if hasattr(self, "menu"):
+            self.menu.restyle()
 
     def _restore_shade(self):
         self._shade_timer.stop()
@@ -1991,6 +2057,7 @@ class SettingsDialog(QDialog):
         for key, field in self.type_dirs.items():
             st.setValue(key, field.text())
         st.setValue("save/dir", "" if d == os.path.normpath(downloads_dir()) else d)
+        self.menu.save()
         self.ctrl.save_dir_changed()
         security.save_security(self)
         self.ctrl.set_trusted_devices(self.trusted)
@@ -2083,6 +2150,8 @@ class SettingsDialog(QDialog):
         if win is not None and hasattr(win, "home_page"):
             win.home_page.apply_chart_style(self.fancy_charts.isChecked())
         st.setValue("home/name", self.home_name.text().strip())
+        st.setValue("opt/speed_enabled", self.speed_enabled.isChecked())
+        st.setValue("opt/auto_update", self.auto_update.isChecked())
         st.setValue("opt/check_updates", self.check_updates.isChecked())
         st.setValue("fans/cpu", self.fan_cpu.currentData() or "-")
         st.setValue("fans/case", json.dumps([self.fan_case.item(i).data(Qt.ItemDataRole.UserRole)

@@ -46,7 +46,7 @@ def write_speed():
         return None
 
 
-def measure():
+def measure(report=None):
     from . import profil, rendszer
     cpu, gpu = rendszer.CpuMeter(), rendszer.GpuMeter()
     cpu.sample()
@@ -58,6 +58,8 @@ def measure():
         usage = cpu.sample()
         total, used, _ = rendszer.memory()
         load = gpu.sample().get("load")
+        if report:
+            report({"cpu": usage, "gpu": load, "ram": used * 100 / total if total else None})
         durations.append(1000 * (time.monotonic() - tick))
         if usage is not None:
             loads.append(usage)
@@ -70,6 +72,8 @@ def measure():
     gpu_load = statistics.mean(graphics) if graphics else None
     refresh = statistics.median(durations)
     disk = write_speed()
+    if report:
+        report({"cpu": cpu, "gpu": gpu_load, "disk": disk})
     free = (total - used) / 2**30
     battery = profil.battery()
     mode, why = recommend(cpu, free, refresh, gpu_load, disk, battery, process)
@@ -83,6 +87,7 @@ def measure():
 
 
 class Signals(QObject):
+    reading = pyqtSignal(dict)
     done = pyqtSignal(str, str)
 
 
@@ -93,7 +98,7 @@ class Probe(QRunnable):
 
     def run(self):
         try:
-            result = measure()
+            result = measure(self.signals.reading.emit)
         except Exception as error:
             result = "", f"A mérés sikertelen ({type(error).__name__}). Próbáld újra."
         self.signals.done.emit(*result)
@@ -116,7 +121,9 @@ class ProfileTest(QWidget):
         self.apply.hide()
         for button in (self.start, self.apply):
             button.setAutoDefault(False)
-        for widget in (self.start, self.result, self.apply, self.comparison):
+        from .merokartya import Meter
+        self.meter = Meter("system")
+        for widget in (self.start, self.meter, self.result, self.apply, self.comparison):
             layout.addWidget(widget)
         self.start.clicked.connect(self.begin)
         self.apply.clicked.connect(self.accept)
@@ -126,12 +133,16 @@ class ProfileTest(QWidget):
         self.comparison.hide()
         self.apply.hide()
         self.result.setText("A gép terhelésének és a Kapocs adatlekérési idejének mérése…")
+        self.meter.clear()
         probe = Probe()
+        probe.signals.reading.connect(self.meter.feed)
         probe.signals.done.connect(self.finish)
         QThreadPool.globalInstance().start(probe)
 
     @pyqtSlot(str, str)
     def finish(self, mode, text):
+        if not mode:
+            self.meter.clear()
         self.mode = mode
         self.result.setText(text)
         if mode:

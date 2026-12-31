@@ -53,15 +53,19 @@ def controls(form, layout):
     info.setWordWrap(True)
     v.addWidget(info)
     from .profil_meres import ProfileTest
-    v.addWidget(ProfileTest(combo))
+    form.test_enabled = QCheckBox(tr("Teljesítménymérés engedélyezése"))
+    form.test_enabled.setChecked(form.ctrl.opt("test_enabled", True))
+    v.addWidget(form.test_enabled)
+    test = ProfileTest(combo)
+    test.setVisible(form.test_enabled.isChecked())
+    form.test_enabled.toggled.connect(test.setVisible)
+    v.addWidget(test)
     from .gepadatok import open_configuration
     from PyQt6.QtWidgets import QPushButton
     configuration = QPushButton("A gép részletes konfigurációja")
     configuration.setAutoDefault(False)
     configuration.clicked.connect(lambda: open_configuration(group))
     v.addWidget(configuration)
-    from .halozat_meres import SpeedTest
-    v.addWidget(SpeedTest())
     form.recovery = QCheckBox("Munkamenet mentése 30 másodpercenként összeomlás esetére")
     form.recovery.setChecked(st.value("performance/recover", False, type=bool))
     v.addWidget(form.recovery)
@@ -72,6 +76,7 @@ def save(form):
     c = form.ctrl
     st = c.settings
     previous = active(st)
+    st.setValue("opt/test_enabled", form.test_enabled.isChecked())
     st.setValue("performance/mode", form.performance.currentData())
     st.setValue("performance/recover", form.recovery.isChecked())
     if not form.recovery.isChecked() or not c.opt("restore_session", True):

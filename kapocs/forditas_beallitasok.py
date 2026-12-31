@@ -102,6 +102,9 @@ class TranslationSettings(QObject):
         for label in (self.summary, self.result):
             label.setWordWrap(True)
             layout.addWidget(label)
+        from .merokartya import Meter
+        self.meter = Meter("translation")
+        layout.addWidget(self.meter)
         layout.addWidget(self.accept_profile, 0, Qt.AlignmentFlag.AlignLeft)
         self.accept_profile.hide()
         self.result.hide()
@@ -273,6 +276,7 @@ class TranslationSettings(QObject):
             self.result.hide()
 
     def _test(self):
+        self.meter.clear()
         if self.probe is not None:
             self._cancel()
             return
@@ -323,6 +327,8 @@ class TranslationSettings(QObject):
             f"{sample['hossz']:.1f} mp hang felismerése: {sample['masodperc']:.2f} mp · "
             f"OPUS-MT: {translation} · Magyar hang: {sample['hangido']:.2f} mp\n"
             "A többi modell sebessége becslés. Az alkalmazás a fordítást külön profilra állítja. Véglegesítés: Mentés.")
+        self.meter.feed({**{k: sample[k] for k in ("masodperc", "forditas", "hangido") if k in sample},
+                         "profile": f"{name} · {model} + {engine}"})
         self.accept_profile.show()
 
     def _accept(self):

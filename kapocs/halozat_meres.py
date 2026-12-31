@@ -8,7 +8,7 @@ from PyQt6.QtCore import QObject, QRunnable, QThreadPool, pyqtSignal, pyqtSlot
 from PyQt6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 
 
-def measure(progress):
+def measure(progress, report=None):
     conn = http.client.HTTPSConnection("speed.cloudflare.com", timeout=10)
     deadline = time.monotonic() + 50
 
@@ -29,24 +29,35 @@ def measure(progress):
             if not block:
                 break
             count += len(block)
+            if report and size and count % 524288 == 0:
+                report({"down": count * 8e-6 / max(.000001, time.monotonic() - start)})
             if time.monotonic() > deadline:
                 raise TimeoutError
         if count > limit or (payload is None and count != size):
             raise ValueError("Eltérő válaszméret")
-        return max(0.000001, time.monotonic() - start)
+        elapsed = max(0.000001, time.monotonic() - start)
+        if report and payload is not None:
+            report({"up": len(payload) * 8e-6 / elapsed})
+        return elapsed
 
     try:
         request(0)
         samples = [request(0) * 1000 for _ in range(7)]
         latency = statistics.median(samples)
         jitter = statistics.mean(abs(a-b) for a, b in zip(samples, samples[1:]))
+        if report:
+            report({"latency": latency, "jitter": jitter})
         line = f"HTTPS-válaszidő: {latency:.1f} ms · Ingadozás: {jitter:.1f} ms"
         progress(line + "\nLetöltés mérése…")
         down = 80 / sum(request(5000000) for _ in range(2))
+        if report:
+            report({"down": down})
         line += f"\nLetöltés: {down:.1f} Mbit/s"
         progress(line + " · Feltöltés mérése…")
         data = os.urandom(1000000)
         up = 16 / sum(request(0, data) for _ in range(2))
+        if report:
+            report({"up": up})
         quality = ("Alacsony késleltetés" if latency < 60 and jitter < 15 else
                    "Nagy vagy ingadozó késleltetés" if latency > 150 or jitter > 40 else "Közepes késleltetés")
         return line + f" · Feltöltés: {up:.1f} Mbit/s\n{quality}. A rövid próba tájékoztató jellegű."
@@ -55,6 +66,7 @@ def measure(progress):
 
 
 class Signals(QObject):
+    reading = pyqtSignal(dict)
     status = pyqtSignal(str)
     done = pyqtSignal(str)
 
@@ -66,7 +78,7 @@ class SpeedProbe(QRunnable):
 
     def run(self):
         try:
-            result = measure(self.signals.status.emit)
+            result = measure(self.signals.status.emit, self.signals.reading.emit)
         except (OSError, ValueError, http.client.HTTPException) as error:
             result = f"A mérés nem fejeződött be ({type(error).__name__}). Ellenőrizd a kapcsolatot."
         except Exception:
@@ -88,19 +100,25 @@ class SpeedTest(QWidget):
         self.result = QLabel()
         self.result.setWordWrap(True)
         self.result.hide()
-        for widget in (self.button, note, self.result):
+        from .merokartya import Meter
+        self.meter = Meter("network")
+        for widget in (self.button, note, self.meter, self.result):
             layout.addWidget(widget)
 
     def begin(self):
         self.button.setEnabled(False)
         self.result.show()
         self.result.setText("HTTPS-válaszidő mérése…")
+        self.meter.clear()
         job = SpeedProbe()
+        job.signals.reading.connect(self.meter.feed)
         job.signals.status.connect(self.result.setText)
         job.signals.done.connect(self.finish)
         QThreadPool.globalInstance().start(job)
 
     @pyqtSlot(str)
     def finish(self, text):
+        if "up" not in self.meter.data:
+            self.meter.clear()
         self.result.setText(text)
         self.button.setEnabled(True)

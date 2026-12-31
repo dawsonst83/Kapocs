@@ -1,5 +1,14 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.5.7
+Kereshető beállítások és grafikus mérések
+
+- A Beállításokban oldalt választhatsz kategóriát, keskeny ablakban pedig a felső listából. A Ctrl+F kereső az elrejtett kategóriákban is keres.
+- Az Általános lapon kiválaszthatod a látható kategóriákat. Az Alkalmaz gomb mentés után nyitva hagyja az ablakot.
+- A Rendszer és teljesítmény lapon a processzor, a memória és a grafika terhelését láthatod. A Hálózat lapon a kézzel indított internetpróba grafikonon mutatja a sebességet.
+- A Fordítás géptesztje külön ábrázolja a beszédfelismerés, a fordítás és a hangképzés idejét.
+- A Frissítések lapon kikapcsolhatod az induláskori verzióellenőrzést. Kézzel továbbra is kereshetsz frissítést.
+
 ## 3.5.6
 Gépteszt, tárhely és a Tolmács kezelése
 

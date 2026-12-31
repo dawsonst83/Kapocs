@@ -252,7 +252,7 @@ class Controller:
         self.update_offer = ""                      # ezt a talált új verziót kell még felajánlani
         self.mode_changed = False                   # a Beállításokban másik megjelenési módot választottak
         # Indulásonként egyszer nézi meg, van-e új verzió; telepíteni csak rákérdezés után telepít.
-        QTimer.singleShot(10000, self.peek_update)
+        QTimer.singleShot(10000, lambda: self.opt("auto_update", True) and self.peek_update())
 
     def _update_tray_menu(self):
         self.tray_restart.setEnabled(not self.locked and not self.quitting)
