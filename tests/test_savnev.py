@@ -113,41 +113,29 @@ def column(app, monkeypatch):
     app.processEvents()
 
 
-def test_csak_a_ramutatott_neve_nyilik_ki(column, app):
-    for button in column:
+def test_hullam_es_szelek(column, app):
+    for i, button in enumerate(column):
         point(app, button)
-        assert not wait(lambda: button.whole is not None, .18)
-        assert wait(lambda: button.whole and button.whole.reach == button.whole.width())
-        assert [b for b in column if b.whole] == [button]
+        active = column[max(0, i - 1):i + 2]
+        assert wait(lambda: [b for b in column if b.whole] == active
+                    and all(b.whole.opacity == (1. if b is button else .46) for b in active))
         assert all(b.width() == SIDE_ICON_COL for b in column)
-        room = button.whole.width() - SIDE_ICON_COL - 10
-        assert button._name_width(True) <= room
         leave(app, button)
-        assert button.whole.closing
-        assert wait(lambda: button.whole is None)
+    assert wait(lambda: not any(b.whole for b in column))
 
 
-def test_mozgas_kozben_nem_nyilik_ki(column, app):
-    button = column[0]
-    point(app, button)
-    for y in (10, 20, 30):
-        assert not wait(lambda: button.whole is not None, .14)
-        app.sendEvent(button, QMouseEvent(QEvent.Type.MouseMove, QPointF(10, y),
-                                         QPointF(button.mapToGlobal(QPoint(10, y))),
-                                         Qt.MouseButton.NoButton, Qt.MouseButton.NoButton,
-                                         Qt.KeyboardModifier.NoModifier))
-    assert wait(lambda: button.whole is not None)
-    button.hide()
-    assert button.whole is None
-
-
-def test_egyszerre_csak_egy_nev_akkor_is_ha_elmarad_az_elhagyas(column, app):
-    gmail, _, drive, *_ = column
-    point(app, gmail)
-    assert wait(lambda: gmail.whole is not None)
-    point(app, drive)
-    assert wait(lambda: drive.whole is not None)
-    assert gmail.whole is None
+def test_iranyvaltas_ujranyitas_nelkul(column, app):
+    first, second = column[:2]
+    point(app, first)
+    assert wait(lambda: second.whole and second.whole.opacity > .1)
+    tag = second.whole
+    leave(app, first)
+    point(app, second)
+    assert second.whole is tag
+    assert wait(lambda: tag.opacity == 1.)
+    assert first.whole.level == .46
+    leave(app, second)
+    assert wait(lambda: not any(b.whole for b in column))
 
 
 def test_a_keskeny_sav_ikonja_nem_emelkedik_ki_a_neve_mogul(shared_ctrl, app):

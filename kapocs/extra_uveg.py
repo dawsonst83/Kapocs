@@ -19,7 +19,7 @@ LIVE = ("fBub", "fMelt", "fTense", "fThread", "fAmb", "fCau", "fLoad", "fVers", 
         "fObs", "fFog", "fSnow", "fAqua", "fVol", "fBreath", "fCast",
         "fWave", "fNeigh", "fIris", "fHeal", "fSlosh", "fSnap", "fTint", "fEvap", "fAfter",
         "fFloat", "fMag", "fDrift", "fTune", "fBrz", "fWsh", "fBridge", "fHeat", "fSync",
-        "fStamp")
+        "fStamp", "fWorkshop", "fComposition")
 NOTE = ("Itt mindent kipróbálhatsz. A Kapocs a Mentés gombbal megjegyzi a választásodat. "
         "Mindegyik működik a valódi fájlkezelő ikonnézetében is, a Folyékony üveg stílusnál. A lap alján leírás van mindegyikhez.")
 # A lap „Letisztult” csomagja: ez él, amíg a felhasználó nem választott (extra_uveg.html, CLEAN)

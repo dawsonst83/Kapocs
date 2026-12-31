@@ -6,7 +6,7 @@
 
 **A fájljaid, a weboldalaid és a telefonod egy helyen a KDE asztalán.**
 
-![Kapocs 3.5.7](https://img.shields.io/badge/Kapocs-3.5.7-0969da) ![Arch Linux](https://img.shields.io/badge/Linux-Arch%20based-167ca5) ![KDE Plasma 6](https://img.shields.io/badge/KDE-Plasma%206-6554c0) [![MIT](https://img.shields.io/badge/License-MIT-21875b)](LICENSE)
+![Kapocs 3.5.8](https://img.shields.io/badge/Kapocs-3.5.8-0969da) ![Arch Linux](https://img.shields.io/badge/Linux-Arch%20based-167ca5) ![KDE Plasma 6](https://img.shields.io/badge/KDE-Plasma%206-6554c0) [![MIT](https://img.shields.io/badge/License-MIT-21875b)](LICENSE)
 
 [Magyar](README.md) · [English](docs/README-en.md) · [Deutsch](docs/README-de.md)
 
@@ -17,6 +17,21 @@
 ![Kapocs 3.5.4 · Kezdőlap](docs/kapocs-3.5.4.png)
 
 *A 3.5.4-es fejlesztői változat Kezdőlapja kitalált adatokkal.*
+
+## Fájlműhely · 3.5.8
+
+A Fájlok oldalon kattints jobb gombbal egy mappára vagy az üres területre, majd válaszd a **Fájlműhely** menüt. Középső kattintással megnyílik a **Kitekintő**. A fájlokat innen is áthúzhatod egy másik ablakba.
+
+- **Mappaműszerfal és tárhelytérkép** – a látható fájlok logikai méretét összesítik. A térképen a 300 legnagyobb közvetlen elem kap helyet. Dupla kattintással beléphetsz egy almappába.
+- **Galériafal és mágneses csoportok** – legfeljebb 150 média-, szöveg- és PDF-előnézet, illetve külön csoportnézet típus, méret, hónap vagy címke szerint. A színes címke az ikonnézetben is látszik.
+- **Intelligens mappák** – fájlnév, címke, méret és tartalom alapján kereshetsz. Név megadásával mentheted a feltételeket. Megnyitáskor újra lefut a keresés. A tartalmi keresés szövegfájlonként az első 8 MiB-ot, PDF-enként az első 100 oldalt vizsgálja. A PDF-ekhez a Poppler szükséges.
+- **Időgép** – megnyitáskor kézi felvétel készül. Mappánként 12 állapot és állapotonként legfeljebb 20 000 fájl metaadata marad meg. Ez összehasonlításra használható, fájlokat nem tud visszaállítani.
+- **Mappák összehasonlítása** – válaszd ki a célt, majd nézd át az eltéréseket. A mappapárt megjegyezheted. Kézzel indítható az egyirányú másolás, kizárólag a célból hiányzó fájlokra. A rendszerezés az aktuális mappa fájljairól kategóriánként új másolatokat készít. A bejárás kihagyja a rejtett fájlokat és a szimbolikus hivatkozásokat.
+- **Műveletsorok** – jelölj ki fájlokat, adj meg névelőtagot, és válassz opcionális PNG-átméretezést és ZIP-csomagolást. A névvel mentett beállításokat újra használhatod.
+- **Kapcsolatok** – a névvel mentett polcok útvonalakat őriznek. A mappajegyzet emlékeztetője futó fájlkezelő mellett jelez. A Telefon oldalon már csatolt KDE Connect-tárhelyek megnyithatók. A Kapocs letöltési listájából az időpontot és a forrás gépnevét láthatod.
+- **Adatok** – a mentett keresések, útvonalak, címkék, jegyzetek és állapotok a Kapocs helyi beállításaiba kerülnek. Átnevezéskor az útvonalhoz kötött adatok nem költöznek automatikusan.
+
+A **Beállítások → Üvegeffektek** lapon külön kapcsolható a **Fájlműhely animációi** és az **Élő üvegmappák**. Alapból mindkettő ki van kapcsolva. A színes rétegek az első 1000 közvetlen bejegyzésből becsülik a típusok arányát. A kék dokumentumot, a lila videót, a zöld képet, a narancs archívumot, a szürke egyéb fájlt jelöl.
 
 ## Élő tolmács · 3.5.2
 

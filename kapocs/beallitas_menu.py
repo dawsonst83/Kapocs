@@ -127,8 +127,7 @@ class Menu(QWidget):
         self.search.setPlaceholderText(tr("Keresés a beállításokban…") + "  Ctrl+F")
         self.search.setClearButtonEnabled(True)
         self.search.setMinimumHeight(34)
-        layout.addWidget(self.search)
-        shortcut = QShortcut(QKeySequence.StandardKey.Find, self)
+        shortcut = QShortcut(QKeySequence.StandardKey.Find, form)
         shortcut.activated.connect(self.search.setFocus)
         shortcut.activated.connect(self.search.selectAll)
         self.compact = QComboBox()
@@ -138,7 +137,10 @@ class Menu(QWidget):
         layout.addLayout(body, 1)
         self.list = QListWidget()
         self.list.setAccessibleName(tr("Beállítások"))
-        self.list.setFixedWidth(230)
+        self.list.setFixedWidth(60)
+        self.list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.list.setVerticalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
+        self.list.verticalScrollBar().valueChanged.connect(self._stop_names)
         self.list.setIconSize(QSize(20, 20))
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list.setSpacing(1)
@@ -203,7 +205,7 @@ class Menu(QWidget):
                                   "QLineEdit:focus {border:1px solid palette(highlight);}" if enabled else "")
         self.compact.setStyleSheet("QComboBox {" + panel + "padding:6px;}" if enabled else "")
         self.list.setStyleSheet("QListWidget {" + (panel or "border:0;background:transparent;") +
-                                "padding:3px;} QListWidget::item {border-radius:8px; padding-left:5px;} "
+                                "padding:3px;} QListWidget::item {border-radius:8px; padding:0px;} "
                                 "QListWidget::item:hover:!selected {background:rgba(77,154,219,40);} "
                                 "QListWidget::item:selected {background:palette(highlight);color:palette(highlighted-text);}")
         css = "QTabWidget::pane {border:0; background:transparent;}"
@@ -216,6 +218,11 @@ class Menu(QWidget):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.adapt()
+
+    def _stop_names(self):
+        from .elemek import SideButton
+        for button in self.list.viewport().findChildren(SideButton):
+            button._hide_whole()
 
     def adapt(self):
         small = self.width() < 945
@@ -241,6 +248,7 @@ class Menu(QWidget):
         words = normalized(text).split()
         self.jump.stop()
         self.list.blockSignals(True)
+        self._stop_names()
         self.list.clear()
         self.compact.clear()
         self.targets.clear()
@@ -274,9 +282,16 @@ class Menu(QWidget):
             if icon.isNull():
                 from .common import mac_tile_icon
                 icon = mac_tile_icon(letter=self.name(key)[0])
-            item = QListWidgetItem(icon, label, self.list)
-            item.setSizeHint(QSize(210, 36))
-            item.setToolTip(label)
+            from .elemek import SideButton
+            item = QListWidgetItem(self.list)
+            item.setData(Qt.ItemDataRole.AccessibleTextRole, label)
+            item.setSizeHint(QSize(44, 52))
+            button = SideButton(icon, label, label=label)
+            button.names_alone = True
+            button.setAccessibleName(label)
+            button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            button.clicked.connect(lambda checked, row=len(self.targets): self.choose(row))
+            self.list.setItemWidget(item, button)
             self.compact.addItem(icon, label)
             self.targets.append((key, group))
         self.list.blockSignals(False)
@@ -329,6 +344,8 @@ class Menu(QWidget):
         self.list.setCurrentRow(row)
         self.list.blockSignals(False)
         self.compact.setCurrentIndex(row)
+        for i in range(self.list.count()):
+            self.list.itemWidget(self.list.item(i)).setChecked(i == row)
 
     def switch_look(self):
         self.form.show_tab("effects" if self.form.TABS[self.tabs.currentIndex()] == "glass" else "glass")

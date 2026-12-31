@@ -445,6 +445,7 @@ class MainWindow(QMainWindow):
         col.setContentsMargins(7, 10, 7, 4)
         col.setSpacing(8)
         self.side_scroll.setWidget(side_inner)
+        self.side_scroll.verticalScrollBar().valueChanged.connect(SideButton.drop_name)
         self.side_scroll.viewport().setAutoFillBackground(False)
         side_inner.setAutoFillBackground(False)
         side_outer.addWidget(self.side_scroll, 1)

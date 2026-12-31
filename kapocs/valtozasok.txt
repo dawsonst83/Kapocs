@@ -1,5 +1,19 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.5.8
+Oldalsávok és keresés
+
+- A keskeny főmenüben és a Beállítások oldalsávján a feliratok követik az egeret. Az előző és a következő név halványan látszik.
+- A beállítások keresője az alsó gombsorba került. A Ctrl+F továbbra is a keresőre ugrik.
+
+Fájlműhely a fájlkezelő jobb gombos menüjében
+
+- Mappaműszerfal, tárhelytérkép, galéria és csoportosítás. Középső kattintással külön kitekintő nyílik a mappára.
+- Az Üvegeffektek lapon külön kapcsolható az Élő üvegmappák és a Fájlműhely animációi. Mindkettő alapból kikapcsolt.
+- Mentett keresések, címkék, mappajegyzetek, névvel mentett polcok, letöltési adatok és csatolt telefonok.
+- Az Időgép megnyitáskor rögzíti a fájlok nevét, méretét és módosítási adatait. A tartalmat nem menti.
+- A mappák összevetése után átmásolhatod a célból hiányzó fájlokat. A rendszerezés és a műveletsorok új példányokat készítenek.
+
 ## 3.5.7
 Kereshető beállítások és grafikus mérések
 

@@ -14,6 +14,18 @@ def test_search_navigation(shared_ctrl, app):
         app.processEvents()
         menu = form.menu
         assert menu.list.isVisible()
+        assert form.settings_footer.isAncestorOf(menu.search)
+        buttons = [menu.list.itemWidget(menu.list.item(i)) for i in range(5)]
+        for i in (1, 2, 3, 2):
+            b = buttons[i]
+            QTest.mouseMove(form.windowHandle(), b.mapTo(form, b.rect().center()))
+            QTest.qWait(40)
+        QTest.qWait(350)
+        assert [b.whole.level if b.whole else None for b in buttons] == [None, .46, 1., .46, None]
+        QTest.mouseClick(buttons[2], Qt.MouseButton.LeftButton)
+        assert menu.list.currentRow() == 2
+        QTest.keyClick(form, Qt.Key.Key_F, Qt.KeyboardModifier.ControlModifier)
+        assert menu.search.hasFocus()
         menu.categories["downloads"].setChecked(False)
         assert not any(key == "downloads" for key, _ in menu.targets)
         menu.search.setText("torrent")

@@ -215,8 +215,9 @@ class SideButton(QToolButton):
     """Bal sávos ikon. Ha `on_drop` meg van adva, fájlt is lehet rá húzni.
     Saját rajzolás: egér alatt narancs háttér; ha a sáv kicsúszott, az ikon mellett a név.
     Ha a név nem fér ki, rámutatáskor a gomb jobbra megnyúlik, és a teljes név olvasható (savnev.py)."""
-    names_alone = False                      # a sáv keskeny marad: csak a rámutatott ikon neve nyílik ki
-    named = None                             # az a gomb, amelyiknek a teljes neve látszik; egyszerre csak egy
+    names_alone = False                      # a sáv keskeny marad: a szomszédok neve is látszik halványan
+    wave = set()
+    named = None                             # az a gomb, amelyiknek a teljes neve látszik; a hullám középpontja
 
     def __init__(self, icon: QIcon, tooltip: str, on_drop=None, parent=None, label=None):
         super().__init__(parent)
@@ -243,7 +244,7 @@ class SideButton(QToolButton):
         self.glow.setEndValue(1.)
         self.glow.setDuration(80)
         self.glow.valueChanged.connect(self.update_glow)
-        self.whole_timer = QTimer(self, singleShot=True, interval=300 if self.names_alone else 140)
+        self.whole_timer = QTimer(self, singleShot=True, interval=140)
         self.whole_timer.timeout.connect(self._show_whole)
 
     def text_label(self) -> str:
@@ -264,8 +265,7 @@ class SideButton(QToolButton):
         """Ha a kicsúszott sávban nem fér ki a név, vagy a sáv keskeny marad, a gomb megnyúlik."""
         room = self.width() - SIDE_ICON_COL - 10
         need = self._name_width(True)
-        alone = self.names_alone and room <= 12
-        if (self.whole is not None or not alone and (room <= 12 or need <= room) or self.moving or self.isDown()
+        if (self.whole is not None or self.names_alone or room <= 12 or need <= room or self.moving or self.isDown()
                 or not self.underMouse() or not self.isVisible()):
             return
         from .savnev import SideName
@@ -273,11 +273,7 @@ class SideButton(QToolButton):
         SideButton.named = self
         screen = self.screen().availableGeometry()
         most = screen.right() - 8 - self.mapToGlobal(QPoint(0, 0)).x()
-        margin = SIDE_ICON_COL + 10 + 8 * alone
-        if alone:
-            # A görgetéskor takart gombok is számítanak, így a végpont állandó.
-            need = max((b._name_width(True) for b in self.window().findChildren(SideButton)
-                        if b.isVisible()), default=need)
+        margin = SIDE_ICON_COL + 10
         full = max(self.width(), min(margin + need, most))
         self.whole = SideName(self, full)
 
@@ -287,11 +283,16 @@ class SideButton(QToolButton):
     @staticmethod
     def drop_name():
         """A kint lévő név eltüntetése, bármelyik gombé is."""
+        for b in tuple(SideButton.wave):
+            if not sip.isdeleted(b):
+                b._hide_whole()
+        SideButton.wave.clear()
         button, SideButton.named = SideButton.named, None
         if button is not None and not sip.isdeleted(button):
             button._hide_whole()
 
     def _hide_whole(self):
+        SideButton.wave.discard(self)
         self.whole_timer.stop()
         if self.whole is not None:
             self.whole.grow.stop()
@@ -300,12 +301,48 @@ class SideButton(QToolButton):
             self.whole = None
         if SideButton.named is self:
             SideButton.named = None
+            for b in tuple(SideButton.wave):
+                if not sip.isdeleted(b) and b.whole:
+                    b.whole.retract()
 
     def update_glow(self, _value):
         self.update()
 
+    def _wave(self):
+        from .savnev import SideName
+        from PyQt6.QtWidgets import QListWidget
+        root = self.parentWidget()
+        while root.parentWidget() and root.objectName() != "side" and not isinstance(root, QListWidget):
+            root = root.parentWidget()
+        rows = sorted((b for b in root.findChildren(SideButton)
+                       if b.isVisible() and b.names_alone and b.visibleRegion().contains(b.rect().center())),
+                      key=lambda b: b.mapToGlobal(QPoint()).y())
+        if self not in rows:
+            return
+        i = rows.index(self)
+        active = rows[max(0, i - 1):i + 2]
+        SideButton.named = self
+        for b in tuple(SideButton.wave):
+            if sip.isdeleted(b):
+                SideButton.wave.discard(b)
+            elif b not in active and b.whole:
+                b.whole.retract()
+        for b in active:
+            level = 1. if b is self else .46
+            if b.whole:
+                b.whole.set_level(level)
+                continue
+            room = b.screen().availableGeometry().right() - b.mapToGlobal(QPoint()).x() - 8
+            width = max(b.width(), min(room, max(206, SIDE_ICON_COL + 18 + b._name_width(True))))
+            b.whole = SideName(b, width, level)
+            SideButton.wave.add(b)
+
     def _hover_delay(self):
-        self.whole_timer.start(300 if self.names_alone else 140)
+        if self.names_alone:
+            if self.underMouse() and not self.moving and not self.isDown():
+                self._wave()
+            return
+        self.whole_timer.start(140)
 
     def event(self, e):
         if e.type() == QEvent.Type.ToolTip and self.names_alone:
@@ -326,7 +363,10 @@ class SideButton(QToolButton):
             self.glow.setDirection(QVariantAnimation.Direction.Backward)
             self.glow.start()
         if self.names_alone and self.whole is not None:
-            self.whole.retract()
+            if SideButton.named is self:
+                for b in tuple(SideButton.wave):
+                    if not sip.isdeleted(b) and b.whole:
+                        b.whole.retract()
         else:
             self._hide_whole()
         self.update()
@@ -357,13 +397,13 @@ class SideButton(QToolButton):
         super().contextMenuEvent(e)
 
     def mousePressEvent(self, e):
-        self._hide_whole()
+        SideButton.drop_name()
         if e.button() == Qt.MouseButton.LeftButton and self.order is not None:
             self._pressed_at = e.globalPosition().toPoint()
         super().mousePressEvent(e)
 
     def mouseMoveEvent(self, e):
-        if self.names_alone and self.whole_timer.isActive() and not e.buttons():
+        if self.names_alone and (SideButton.named is not self or not self.whole or self.whole.closing) and not e.buttons():
             self._hover_delay()
         here = e.globalPosition().toPoint()
         if self._pressed_at is None or not e.buttons() & Qt.MouseButton.LeftButton:

@@ -1,8 +1,9 @@
 """Fájlkezelő: a böngésző oldal (ikon- és listanézet, mappafa, fájlműveletek)."""
 import html
+from pathlib import Path
 from .folyekony_uveg import caption
 from .fajlikonok import folder_icon, document_icon
-from . import nevsav, fajleszkozok
+from . import nevsav, fajleszkozok, fajlmuhely
 from .common import *  # noqa: F401,F403
 from .elemek import *  # noqa: F401,F403
 from .messenger import *  # noqa: F401,F403
@@ -115,6 +116,12 @@ class IconNameDelegate(QStyledItemDelegate):
         return [t.replace(zw, "").rstrip() for t in out]
 
     def paint(self, painter, option, index):
+        self.paint_icon(painter, option, index)
+        layers = getattr(self.parent(), "folder_layers", None)
+        if layers is not None:
+            layers.paint(painter, index, option.rect)
+
+    def paint_icon(self, painter, option, index):
         unborn = getattr(self.parent(), "unborn", None)
         if unborn and index.model().filePath(index) in unborn:
             return                                           # most áll össze a porból (porszallas.py)
@@ -813,6 +820,9 @@ class ListedFilter(QSortFilterProxyModel):
         if args and isinstance(args[0], str):
             return self.mapFromSource(self.sourceModel().index(*args))
         return super().index(*args)
+
+    def isDir(self, idx):
+        return self.sourceModel().isDir(self.mapToSource(idx))
 
     def fileName(self, idx):
         return self.sourceModel().fileName(self.mapToSource(idx))
@@ -1750,6 +1760,7 @@ class FilesPage(PaneEffect, QWidget):
         for v in (self.icons, self.results.icons):
             self.light.watch(v)
         self.icons.light = self.light
+        fajlmuhely.setup(self)
         self.fill = main.fill if main else CaptionFill(self, self.light)
         self.traces = main.traces if main else Traces(self.light)
         self.sync = main.sync if main else SyncPulse(self, self.light)
@@ -2147,6 +2158,12 @@ class FilesPage(PaneEffect, QWidget):
 
     def eventFilter(self, obj, event):
         results = getattr(self, "results", None)
+        if (event.type() == event.Type.MouseButtonPress and event.button() == Qt.MouseButton.MiddleButton
+                and hasattr(self, "view") and obj is self.view.viewport()):
+            idx = self.view.indexAt(event.position().toPoint())
+            if idx.isValid() and self.model.isDir(idx):
+                fajlmuhely.view(self, Path(self.model.filePath(idx)), "Kitekintő")
+                return True
         if event.type() in (event.Type.FocusIn, event.Type.MouseButtonPress) and hasattr(self, "view"):
             self.activate()
         if (obj in (self.icons.viewport(), results and results.icons.viewport()) and event.type() == event.Type.Wheel
@@ -3017,6 +3034,7 @@ class FilesPage(PaneEffect, QWidget):
         if len(sel) == 1 and os.path.isfile(sel[0]):
             self._add_associate_menu(m, sel[0])
         target = sel[0] if len(sel) == 1 and os.path.isdir(sel[0]) else (None if sel else self.current())
+        fajlmuhely.menu(m, self, sel, target or self.current())
         if target:
             m.addAction(lucide_icon("hard-drive", "#5D6166"), "Mi foglalja a helyet?",
                         lambda: self.disk_usage(target))
