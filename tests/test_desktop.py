@@ -51,6 +51,20 @@ def test_update_check_runs_only_at_startup(shared_ctrl):
     assert source.count("self.peek_update") == 1 and "QTimer.singleShot(10000, self.peek_update)" in source
 
 
+def test_disabled_startup_check():
+    from unittest.mock import Mock
+    from kapocs.main import Controller
+    ctrl = Mock(restart_pending=False)
+    ctrl.updater.busy = False
+    ctrl.opt.return_value = False
+    Controller.peek_update(ctrl)
+    ctrl.opt.assert_called_once_with("auto_update", True)
+    ctrl.updater.check.assert_not_called()
+    ctrl.opt.return_value = True
+    Controller.peek_update(ctrl)
+    ctrl.updater.check.assert_called_once_with(install=False)
+
+
 def test_saved_desktop_area_preferred_over_full(monkeypatch, tmp_path):
     def profile(_program, name):
         return QSettings(str(tmp_path / (name + ".ini")), QSettings.Format.IniFormat)

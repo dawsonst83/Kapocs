@@ -102,7 +102,13 @@ def test_beallitasok_ablak(shared_ctrl):
         screen = form.screen().availableGeometry()
         bar = form.tabs.tabBar()
         assert (screen.width(), screen.height()) == (1920, 1080)
-        assert bar.sizeHint().width() <= form.tabs.width() and form.height() <= 1080      # minden fül kifér
+        # A rejtett fülsor helyett a látható kategóriamenünek kell elférnie.
+        menu = form.menu
+        assert bar.isHidden() and menu.list.isVisible() and not menu.compact.isVisible()
+        assert form.width() <= screen.width() and form.height() <= screen.height()
+        assert menu.list.horizontalScrollBar().maximum() == 0
+        assert menu.targets[menu.list.currentRow()][0] == "glass"
+        assert menu.switch.isVisible() and menu.switch.text() == "Megjelenés"
         loop = QEventLoop()
         timer = QTimer()
         timer.timeout.connect(lambda: form.glass_lab.state and loop.quit())
