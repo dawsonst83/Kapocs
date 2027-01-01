@@ -10,12 +10,12 @@ case "$*" in
     --github) online=1 ;;
     --help|-h)
         echo "Használat: bash docs/ellenorzes.sh [--github]"
-        echo "Alapból helyi próba. A --github névtelenül lekéri a nyilvános ágakat és címkéket."
+        echo "Alapból csomagellenőrzés és négy pytest-rész (részenként legfeljebb 20 perc). A --github névtelenül lekéri a nyilvános ágakat és címkéket."
         echo "Kilépési kód: 0 siker, 1 hiba, 2 eltérő munkapéldány."
         exit 0 ;;
     *) hiba "Ismeretlen kapcsoló. Súgó: --help" ;;
 esac
-for p in git openssl curl python3 tar realpath mktemp sort; do
+for p in git openssl curl python3 timeout tar realpath mktemp sort; do
     command -v "$p" >/dev/null || hiba "Hiányzó program: $p"
 done
 cd "$(dirname "$(realpath "$0")")/.."
@@ -23,7 +23,7 @@ cd "$(dirname "$(realpath "$0")")/.."
 sha=$(git rev-parse --verify HEAD)
 echo "Ellenőrzött commit: ${sha:0:12}"
 status=$(git status --porcelain)
-if [[ -n "$status" ]]; then echo "[FIGYELEM] A nem commitolt változások kimaradnak a csomagból."; fi
+if [[ -n "$status" ]]; then echo "[FIGYELEM] A nem commitolt változások kimaradnak a tesztekből és a csomagból."; fi
 for op in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-apply rebase-merge; do
     [[ ! -e "$(git rev-parse --git-path "$op")" ]] || hiba "Félbemaradt Git-művelet: $op"
 done
@@ -83,6 +83,48 @@ fi
 git merge-base --is-ancestor "$base" "$sha" || hiba "A main nem igazolható előzményként. Ellenőrizd az ágakat."
 git diff --check "$base" "$sha" || hiba "Formázási hiba a módosításokban."
 ok "A main előzmény, a módosítások formázása rendben."
+# A becsomagolt commitot vizsgáljuk, az aktuális munkamappától elkülönítve.
+[[ -f "$dir/tests/conftest.py" && -f "$dir/tests/idok.json" ]] || hiba "Hiányos tesztcsomag."
+py=${KAPOCS_PYTHON:-python3}
+"$py" -c 'import sys, pytest, PyQt6.QtWebEngineCore, nacl, numpy
+print("Python", sys.version.split()[0], "pytest", pytest.__version__)
+if sys.version_info[:2] != (3,12): print("[INFO] A GitHub Python 3.12-t használ.")' ||
+    hiba "Hiányzó tesztfüggőség. A KAPOCS_PYTHON változóval kiválaszthatod a tesztkörnyezet Pythonját."
+failed=()
+for part in 1 2 3 4; do
+    echo "=== Kapocs pytest $part/4 ==="
+    run="$tmp/run-$part"
+    mkdir -p "$run/home" "$run/tmp" "$run/src"
+    tar -xzf "$tmp/csomag.tar.gz" -C "$run/src"
+    if (
+        cd "$run/src/Kapocs-$v" || exit 1
+        export HOME="$run/home" TMPDIR="$run/tmp" KAPOCS_RESZ="$part/4"
+        export QT_QPA_PLATFORM=offscreen QTWEBENGINE_CHROMIUM_FLAGS="--no-sandbox --disable-gpu"
+        unset PYTEST_ADDOPTS PYTEST_CURRENT_TEST
+        timeout --kill-after=15s 20m "$py" -m pytest -q tests -rs --tb=short --junitxml="$tmp/resz-$part.xml"
+    ); then
+        ok "pytest $part/4"
+    else
+        code=$?
+        echo "[HIBA] pytest $part/4, kilépési kód: $code" >&2
+        failed+=("$part")
+    fi
+done
+(( ${#failed[@]} == 0 )) || hiba "Sikertelen pytest-részek: ${failed[*]}. A kiadási ellenőrzés sikertelen."
+python3 - "$tmp" <<'PYTEST_REPORT'
+import sys, pathlib, xml.etree.ElementTree as ET
+passed = skipped = 0
+for part in range(1, 5):
+    cases = ET.parse(pathlib.Path(sys.argv[1]) / f"resz-{part}.xml").findall(".//testcase")
+    n = sum(c.find("skipped") is not None for c in cases)
+    if len(cases) == n or any(c.find("failure") is not None or c.find("error") is not None for c in cases):
+        sys.exit(f"Nem igazolható sikeres futás: {part}/4")
+    passed += len(cases) - n
+    skipped += n
+print(f"pytest összesen: {passed} sikeres, {skipped} kihagyott.")
+if skipped:
+    print("[FIGYELEM] A kihagyott tesztek okai a részeredményekben láthatók.")
+PYTEST_REPORT
 echo "Nem vizsgáltam az írási jogosultságot, a privát aláírást és a GitHub Actions tesztjeit."
 if [[ -n "$status" || "$(git rev-parse HEAD)" != "$sha" || -n "$(git status --porcelain)" ]]; then
     echo "Commit után ismételd meg az ellenőrzést."; exit 2
