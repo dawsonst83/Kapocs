@@ -175,6 +175,7 @@ class Szallo:
         width, height = image.width(), image.height()
         side = max(1, round(1.4 * (self.pix.devicePixelRatio() or 1)), round(math.sqrt(width * height / fine)))
         self.going, self.coming, seeds = [], [], []
+        coverage = 0
         for x in range(0, width, side):
             for y in range(0, height, side):
                 color = image.pixelColor(min(width - 1, x + side // 2), min(height - 1, y + side // 2))
@@ -186,8 +187,11 @@ class Szallo:
                 cell = QRect(x, y, side, side)
                 self.going.append((off, cell))
                 self.coming.append((on, cell))
+                coverage += color.alpha()
                 if color.alpha() > 60:
                     seeds.append((off, on, k, v, color))
+        # A helyben összeálló üvegikon áttetsző részeit ne takarják el a még repülő szemcsék.
+        self.grain_opacity = coverage / (255 * max(1, len(self.coming))) if self.src is None else 1.
         self.going.sort(key=lambda one: one[0])
         self.coming.sort(key=lambda one: one[0])
         self.grains = {}
@@ -352,7 +356,7 @@ class Szallo:
                     level = 1 if t < .85 else 0
                 layers.setdefault((level, big), []).append(QPointF(x, y))
             for (level, big), points in layers.items():
-                p.setPen(QPen(QColor(*(min(255, c) for c in color), (70, 150, 235)[level]), size * (1.55 if big else 1),
+                p.setPen(QPen(QColor(*(min(255, c) for c in color), round(self.grain_opacity * (70, 150, 235)[level])), size * (1.55 if big else 1),
                               cap=Qt.PenCapStyle.RoundCap))
                 p.drawPoints(points)
 
