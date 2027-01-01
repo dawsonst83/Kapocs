@@ -119,7 +119,7 @@ for part in 1 2 3 4; do
         export XDG_DATA_HOME="$run/data" XDG_RUNTIME_DIR="$run/runtime"
         export QT_QPA_PLATFORM=offscreen QTWEBENGINE_CHROMIUM_FLAGS="--no-sandbox --disable-gpu"
         unset PYTEST_ADDOPTS PYTEST_CURRENT_TEST
-        exec timeout --kill-after=15s 20m "$py" -u -m pytest -q tests -rs --tb=short --junitxml="$tmp/resz-$part.xml"
+        exec timeout --kill-after=15s 20m "$py" -u -m pytest -q tests -rfEs --tb=short --junitxml="$tmp/resz-$part.xml"
     ) > >(sed -u "s|^|[$part/4] |") 2>&1 &
     pids[$part]=$!
 done
@@ -133,10 +133,14 @@ for part in 1 2 3 4; do
     codes+=("$code")
 done
 trap - INT TERM HUP
-python3 - "$tmp" "${codes[@]}" <<'PYTEST_REPORT'
+echo "Ellenőrzött commit: ${sha:0:12} · Kapocs $v"
+report_code=0
+python3 - "$tmp" "${codes[@]}" <<'PYTEST_REPORT' || report_code=$?
 import sys, pathlib, xml.etree.ElementTree as ET
 totals = [0] * 4
 bad = []
+problems = []
+graphics_skips = 0
 for part, code in enumerate(map(int, sys.argv[2:]), 1):
     try:
         cases = ET.parse(pathlib.Path(sys.argv[1]) / f"resz-{part}.xml").findall(".//testcase")
@@ -147,6 +151,14 @@ for part, code in enumerate(map(int, sys.argv[2:]), 1):
         kind = next((i for i, tag in enumerate(("failure", "error", "skipped"), 1)
                      if case.find(tag) is not None), 0)
         counts[kind] += 1
+        if kind in (1, 2):
+            label = "FAILED" if kind == 1 else "ERROR"
+            name = case.get("classname", "") + "::" + case.get("name", "")
+            problems.append(f"[{part}/4] {label} {name!s}")
+        elif kind == 3:
+            reason = case.find("skipped").get("message", "").lower()
+            if any(word in reason for word in ("opengl", "videokártya", "gpu")):
+                graphics_skips += 1
     passed, failed, errors, skipped = counts
     totals = [a + b for a, b in zip(totals, counts)]
     if code or failed or errors or not passed:
@@ -156,9 +168,20 @@ for part, code in enumerate(map(int, sys.argv[2:]), 1):
         state += ", hiányzó vagy üres jelentés"
     print(f"{part}/4 ({state}): {passed} sikeres, {failed} sikertelen, {errors} hiba, {skipped} kihagyott")
 print("Jelentések összesen: {} sikeres, {} sikertelen, {} hiba, {} kihagyott".format(*totals))
+if graphics_skips:
+    print(f"A kihagyott próbák közül {graphics_skips} említ OpenGL-t vagy videokártyát.")
+if problems:
+    print("Sikertelen próbák és teszthibák")
+    print(*problems, sep="\n")
 if bad:
-    sys.exit("[HIBA] Sikertelen vagy hiányos részek: " + ", ".join(bad))
+    print("[HIBA] Sikertelen vagy hiányos részek: " + ", ".join(bad))
+    sys.exit(10)
 PYTEST_REPORT
+case "$report_code" in
+    0) ;;
+    10) exit 1 ;;
+    *) hiba "A tesztjelentés összesítése nem sikerült." ;;
+esac
 echo "Nem vizsgáltam az írási jogosultságot, a privát aláírást és a GitHub Actions tesztjeit."
 if [[ -n "$status" || "$(git rev-parse HEAD)" != "$sha" || -n "$(git status --porcelain)" ]]; then
     echo "Commit után ismételd meg az ellenőrzést."; exit 2
