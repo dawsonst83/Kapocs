@@ -1071,7 +1071,7 @@ class Becsapas:
         self.scene, self.box, self.pix, self.u = scene, QRectF(box), pix, max(20., a.height())
         u, self.flash, self.shift, self.hit, self.lit = self.u, 0., QPointF(), False, None
         goal = QPointF(a.center().x() + rnd.uniform(-.12, .12) * a.width(), a.top() + .10 * u)
-        up = max(.3 * u, min(3.4 * u, goal.y() - room.top() - 6))                # a felső sorban kevés a hely fölötte: oldalról csap le
+        up = max(0., min(3.4 * u, goal.y() - room.top() - 6))                # a felső sorban kevés a hely fölötte: oldalról csap le
         side = max(.55 * u, math.sqrt(max(0., (2.8 * u) ** 2 - up * up))) * (1 if room.right() - goal.x() > goal.x() - room.left() else -1)
         start = QPointF(max(room.left() + 6., min(room.right() - 6., goal.x() + side)), goal.y() - up)
         self.goal, self.road = goal, Ut(start, goal, QPointF(-.45 if side > 0 else .45, .9), QPointF(.25 if side > 0 else -.25, -.97), u)

@@ -134,7 +134,12 @@ def test_paras_mappa_letorolheto(lab):  # noqa: F811
     wiped = picture(lab.page)
     assert len(material.wiped[lab.path("Projekt")]) > 5
     shot(lab.page, "40_para")
-    assert wiped.pixelColor(middle).lightness() < fog.pixelColor(middle).lightness() - 15
+    # Az áttetsző mappán a pára kontrasztja a háttértől függ.
+    # A törlés után a képpont térjen vissza az eredeti színhez.
+    original = plain.pixelColor(middle).getRgb()[:3]
+    def distance(image):
+        return sum(abs(a - b) for a, b in zip(original, image.pixelColor(middle).getRgb()[:3]))
+    assert distance(wiped) * 2 < distance(fog)
     lab.page.go(lab.path("Számtan"))
     assert not material.wiped
 

@@ -333,11 +333,25 @@ def order(build, seed) -> array.array:
 
 
 def _alpha(pix, side):
-    """Az ikon átlátszósága side × side rácson (0..255)."""
+    """Az égés alakmaszkja side × side rácson (0..255)."""
     image = pix.toImage().scaled(side, side, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
     image = image.convertToFormat(QImage.Format.Format_Alpha8)
     raw, wide = image.constBits().asstring(image.sizeInBytes()), image.bytesPerLine()
-    return [raw[wide * row + column] for row in range(side) for column in range(side)]
+    from .common import icon_style
+    if icon_style() not in ("pastel", "crystal"):
+        return [raw[wide * row + column] for row in range(side) for column in range(side)]
+    # Az üveg belseje áttetsző, a halvány külső árnyék nem része az ikonnak.
+    # A két perem között csak a ténylegesen fedett képpontok parázslanak.
+    mask = []
+    for row in range(side):
+        line = raw[wide * row:wide * row + side]
+        edges = [i for i, a in enumerate(line) if a >= 64]
+        if edges:
+            left, right = edges[0], edges[-1]
+            mask.extend(255 if a and left <= i <= right else 0 for i, a in enumerate(line))
+        else:
+            mask.extend([0] * side)
+    return mask
 
 
 def depth(alpha, side) -> array.array:

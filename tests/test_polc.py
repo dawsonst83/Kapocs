@@ -285,7 +285,7 @@ def test_kijeloles_es_a_gombok(shelf, app, tmp):
     shelf.add([a, b])
     wait(app, lambda: len(shelf.list.states) == 2)
     assert shelf.chosen() == [a, b] and all(button.isEnabled() for button in pane.actions)
-    pane.view.item(1).setSelected(True)
+    pane.rows[b].setSelected(True)
     assert shelf.chosen() == [b] and pane.count.text().startswith("1 / 2")
     assert [u.toLocalFile() for u in pane.view.mime().urls()] == [b]
     os.remove(b)
@@ -304,7 +304,7 @@ def test_kereszt_leveszi_es_az_urites_visszavonhato(shelf, app, tmp):
     shelf.add([a, b])
     app.processEvents()
     view = shelf.window.pane.view
-    cross = polc.ShelfRow.cross(view.visualItemRect(view.item(0))).center()
+    cross = polc.ShelfRow.cross(view.visualItemRect(shelf.window.pane.rows[a])).center()
     QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=cross)
     assert shelf.list.paths == [b] and os.path.exists(a)
     shelf.window.pane.empty.click()
@@ -454,8 +454,7 @@ def test_polcrol_a_fajlkezelobe(shelf, app, tmp, shift):
     view, model, started = QTreeView(), FileTypeFilter(), []
     view.setModel(model)
     handler = FolderDrop(view, model, lambda *args: started.append(args), lambda: [], lambda: dest)
-    md = shelf.window.pane.view.mime()
-    shelf.window.pane.view.item(0).setSelected(True)
+    shelf.window.pane.rows[a].setSelected(True)
     md = shelf.window.pane.view.mime()
     mods = Qt.KeyboardModifier.ShiftModifier if shift else Qt.KeyboardModifier.NoModifier
 

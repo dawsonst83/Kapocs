@@ -12,10 +12,10 @@ def test_tomorites_a_tulajdonsagok_elott(shared_ctrl, app, tmp, monkeypatch):
             f.write(b"x")
     menus = []
 
-    class Menu(fajlkezelo.QMenu):
-        def exec(self, *_):
-            menus.append(["-" if a.isSeparator() else a.text().split("\t")[0] for a in self.actions()])
-    monkeypatch.setattr(fajlkezelo, "QMenu", Menu)
+    def record_menu(menu, *_):
+        menus.append(["-" if a.isSeparator() else a.text().split("\t")[0] for a in menu.actions()])
+
+    monkeypatch.setattr(fajlkezelo._FileMenu, "exec", record_menu)
     old, index = page.drive, w.stack.currentIndex()
     try:
         page.open_drive(Drive(tmp, tmp, "T"))
