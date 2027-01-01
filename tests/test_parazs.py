@@ -12,7 +12,7 @@ from PyQt6.QtWidgets import QWidget
 from kapocs import forgoszel, parazs, porszallas, szelfujas
 from kapocs.fajlikonok import document_icon
 from kapocs.szelfujas import Kep
-from test_orveny import DOWN, LEFT, RIGHT, ZONE, Kartya, _ink, _sample
+from test_orveny import DOWN, LEFT, RIGHT, ZONE, Kartya, _icon_samples, _ink, _sample
 from test_porszallas import _zip, panels  # noqa: F401
 from test_szelfujas import _fill, _wait
 from test_villam import _quiet, _views
@@ -417,13 +417,13 @@ def test_a_parazs_a_videokartyan(engine, src, dst, keep):
             assert image.size() == ZONE.size() and image.format() == QImage.Format.Format_ARGB32_Premultiplied
             seen[len(seen)] = image
     plain, first, middle, last = pix.toImage(), *(seen[n] for n in range(3))
+    spots = _icon_samples(plain)
     assert _ink(middle, ZONE) > 1.4 * _ink(first, ZONE)
     for image, box in ((first, src), (last, dst), (last, src if keep else None)):                                    # az ép ikon az eredeti
         if box is not None:
-            spots = [(x, y) for x in range(8, 72, 6) for y in range(8, 72, 6) if plain.pixelColor(x, y).alpha() == 255]
             far = [max(abs(a - b) for a, b in zip(plain.pixelColor(x, y).getRgb(), image.pixelColor(box.x() + x, box.y() + y).getRgb()))
                    for x, y in spots]
-            assert spots and sum(far) / len(far) < 6
+            assert sum(far) / len(far) < 6
     if src is not None and not keep:
         assert _ink(last, src) < .02 * _ink(first, src)                             # elégett, nem maradt semmi
 

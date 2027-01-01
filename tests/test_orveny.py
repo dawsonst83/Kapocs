@@ -373,6 +373,14 @@ def engine(app):
     one.close()
 
 
+def _icon_samples(plain):
+    """A pasztell ikon belseje is lehet egyetlen alfaértékkel a teljes fedés alatt."""
+    spots = [(x, y) for x in range(8, plain.width() - 8) for y in range(8, plain.height() - 8)
+             if plain.pixelColor(x, y).alpha() >= 254]
+    assert spots, "A referenciaikonon nincs 254–255 alfájú belső képpont"
+    return spots
+
+
 def _ink(image, rect):
     rect = rect & image.rect()
     return sum(image.pixelColor(x, y).alpha() for x in range(rect.left(), rect.right(), 2) for y in range(rect.top(), rect.bottom(), 2))
