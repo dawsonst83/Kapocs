@@ -1,6 +1,6 @@
 # Helyi csomag építése: makepkg -f. Függőségek pótlásával és telepítéssel: makepkg -sif.
 pkgname=kapocs
-pkgver=3.5.9
+pkgver=3.6.0
 pkgrel=1
 pkgdesc='KDE Plasma – fájlok, üzenetek, webkártyák és telefonos kapcsolatok'
 arch=('x86_64')
@@ -18,6 +18,7 @@ optdepends=(
     'yt-dlp: Videóletöltés'
     'ffmpeg: Médiaátalakítás'
     'rclone: FTP és SFTP'
+    'avahi: Helyi NAS és router keresése'
     'fuse3: Távoli csatolás'
     'python-pynacl: Fájlszéf'
     'udisks2: Meghajtók'

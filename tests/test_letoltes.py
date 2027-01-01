@@ -711,3 +711,28 @@ def test_a_foglalt_nevet_nem_irja_felul(app, tmp, server):
     _go()
     assert _wait(app, lambda: d.finished) and d.state == "done", d.error
     assert open(other, "rb").read() == b"mas" and open(d.path, "rb").read() == DATA
+
+
+@pytest.mark.parametrize("filename,stem", [
+    ("1080p.mp4", "1080p"), ("film.2026.mkv", "film.2026"), ("README", "README"),
+    (".rejtett", ".rejtett"), ("🎬 film.mp4", "🎬 film")])
+def test_letoltes_atnevezes_kijeloles(app, tmp_path, filename, stem):
+    from types import SimpleNamespace
+    from PyQt6.QtCore import QTimer
+    from PyQt6.QtWidgets import QApplication, QLineEdit, QWidget
+    from kapocs.letoltes import DownloadCard
+    class Card(QWidget):
+        _rename = DownloadCard._rename
+    card = Card()
+    card.item = SimpleNamespace(final_name="", name=filename, url="")
+    seen = []
+    def answer():
+        dialog = QApplication.activeModalWidget()
+        edit = dialog.findChild(QLineEdit)
+        seen.append(edit.selectedText())
+        edit.insert("uj")
+        seen.append(edit.text())
+        dialog.reject()
+    QTimer.singleShot(60, answer)
+    card._rename()
+    assert seen == [stem, "uj" + filename[len(stem):]]

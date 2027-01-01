@@ -41,6 +41,7 @@ PURPOSE = {
     "yt-dlp": "Videóletöltés",
     "ffmpeg": "Médiaátalakítás",
     "rclone": "FTP és SFTP",
+    "avahi": "Helyi NAS és router keresése",
     "fuse3": "Távoli csatolás",
     "python-pynacl": "Fájlszéf",
     "udisks2": "Meghajtók",

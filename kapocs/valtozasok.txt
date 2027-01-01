@@ -1,5 +1,22 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
+## 3.6.0
+Videós szinkron, indítási javítás, webes keresés és FTP / NAS tárhelyek
+
+- Új letöltésnél és átnevezéskor csak a fájlnév van kijelölve, a kiterjesztés megmarad. A 1080p.mp4 névből például a 1080p írható át rögtön.
+- Megszakadt NAS-csatolás után kézzel is újra lehet csatlakozni. A helyi kereséshez szükséges Avahi bekerült a csomaglistába.
+- A naptár jelzi a mentés közben megszakadt választ. A szinkronszerkesztő angol és német feliratai is elkészültek.
+- Indításvédelem: ha a Kapocs induláskor váratlanul leáll vagy az ablak tartósan csíknyi marad, egyszer újrapróbálkozik saját ablakban, indítási animáció nélkül. A Beállítások → Megjelenés oldalon, az Indítási animáció alatt kikapcsolható.
+- Az FTP / NAS oldalon az Új szerver ablak Keresés gombja az Avahi által meghirdetett helyi SMB, FTP és SFTP szolgáltatásokat listázza. A kiválasztott kapcsolat állapota és az elérhető tárhely is látszik, ha a szerver közli. Az automatikus újracsatlakozás a megnyitott oldalon kapcsolható be, a kézi bontás kikapcsolja.
+- A hálózati meghajtók ellenőrzése párhuzamosan, a tárhely lekérdezése a háttérben fut. Javult az IPv6-címek kezelése SSHFS-en.
+- A Megszakítás gomb a másolás és az áthelyezés előkészítésekor is használható. A már elkészült elemek megmaradnak. Egy fájl átviteléhez válaszd a két panel között a Folytatható másolás gombot. Megszakítás után ugyanazzal a forrással és célmappával indítsd újra, így a Kapocs ellenőrzi és folytatja a .kapocs-part fájlt.
+- A Tolmács videómegnyitó ablakából magyar szinkron készíthető. Add meg a beszélők számát, ellenőrizd a becsült csoportokat, majd rendelj hozzájuk telepített magyar hangokat. A szöveg és az időzítés szerkeszthető, a sorok meghallgathatók. A WAV-fájl csak a magyar beszédet tartalmazza.
+- Ha a mentett ablakból csak egy keskeny csík látszana, a Kapocs használható méretben, középen nyílik meg.
+
+- A webkártyán a Ctrl+F megnyitja az oldalon belüli keresést. Az Enter a következő, a Shift+Enter az előző találatra ugrik. Az Esc bezárja a keresőt.
+- A Meghajtók között a csatlakoztatott tárhelyek kártyáján az FTP / NAS felirat és a kapcsolat típusa is látszik.
+- Az FTP / NAS oldalon látható, ha az rclone újrapróbálja a feltöltést. A Kapocs jelzi az utolsó mért állást, ha ismert, és a követett fájlok méretét a szerveren is ellenőrzi, mielőtt késznek jelzi a feltöltést.
+
 ## 3.5.9
 Nagyított előnézet, intelligens polc és ellenőrzött fájlműveletek
 

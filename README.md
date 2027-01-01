@@ -6,7 +6,7 @@
 
 **A fájljaid, a weboldalaid és a telefonod egy helyen a KDE asztalán.**
 
-![Kapocs 3.5.9](https://img.shields.io/badge/Kapocs-3.5.9-0969da) ![Arch Linux](https://img.shields.io/badge/Linux-Arch%20based-167ca5) ![KDE Plasma 6](https://img.shields.io/badge/KDE-Plasma%206-6554c0) [![MIT](https://img.shields.io/badge/License-MIT-21875b)](LICENSE)
+![Kapocs 3.6.0](https://img.shields.io/badge/Kapocs-3.6.0-0969da) ![Arch Linux](https://img.shields.io/badge/Linux-Arch%20based-167ca5) ![KDE Plasma 6](https://img.shields.io/badge/KDE-Plasma%206-6554c0) [![MIT](https://img.shields.io/badge/License-MIT-21875b)](LICENSE)
 
 [Magyar](README.md) · [English](docs/README-en.md) · [Deutsch](docs/README-de.md)
 
@@ -17,6 +17,10 @@
 ![Kapocs 3.5.4 · Kezdőlap](docs/kapocs-3.5.4.png)
 
 *A 3.5.4-es fejlesztői változat Kezdőlapja kitalált adatokkal.*
+
+## Keresés a webkártyán · 3.6.0
+
+A webkártyán a Ctrl+F megnyitja az oldalon belüli keresést. Az Enter a következő, a Shift+Enter az előző találatra ugrik. Az Esc bezárja a keresőt.
 
 ## Újdonságok a 3.5.9-ben
 

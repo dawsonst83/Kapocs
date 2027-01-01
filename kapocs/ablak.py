@@ -394,6 +394,25 @@ def _on_demand(name):
     return property(get)
 
 
+def _restore_window_geometry(window, saved):
+    try:
+        restored = saved is not None and window.restoreGeometry(saved)
+    except (TypeError, ValueError):
+        restored = False
+    area = window.screen().availableGeometry()
+    if not area.isValid():
+        if not restored:
+            window.resize(1150, 780)
+        return
+    # A Qt a csíknyira összenyomott ablakot is sikeresen visszaállíthatja.
+    visible = window.geometry().intersected(area)
+    if (restored and visible.width() >= min(420, area.width() // 2)
+            and visible.height() >= min(240, area.height() // 2)):
+        return
+    window.resize(min(1150, int(area.width() * 0.95)), min(780, int(area.height() * 0.95)))
+    window.move(area.center() - window.rect().center())
+
+
 class MainWindow(QMainWindow):
     # Ezek nem induláskor, hanem az első megnyitáskor készülnek el. Ami csak a már kész oldallal
     # foglalkozna (stílus, frissítés, leállítás), az a built() függvénnyel kérje el, különben elkészítené.
@@ -755,11 +774,10 @@ class MainWindow(QMainWindow):
                      self.files_page.screen_changed):
             self.seen.changed.connect(slot)
 
-        geo = self.settings.value("geometry")
-        if geo is not None:
-            self.restoreGeometry(geo)
-        else:
+        if desktop:
             self.resize(1150, 780)
+        else:
+            _restore_window_geometry(self, self.settings.value("geometry"))
 
         def sc(keys, fn):
             for k in keys:
@@ -1352,7 +1370,7 @@ class MainWindow(QMainWindow):
         if self._side_moving() and not force:
             return                                         # húzás közben ne cserélje ki a gombokat
         drives = self.drive_list()
-        sig = [(d.key, d.label, d.usable, d.device, d.external) for d in drives]
+        sig = [(d.key, d.label, d.usable, d.device, d.external, d.total if d.network else 0, d.free if d.network else 0) for d in drives]
         if sig == self.drive_sig and not force:
             return
         self.drive_sig = sig
@@ -1948,7 +1966,8 @@ class MainWindow(QMainWindow):
         self.settings.setValue(f"zoom/{svc.key}", z)
 
     def closeEvent(self, event):
-        self.settings.setValue("geometry", self.saveGeometry())
+        if not getattr(self.ctrl, "desktop_area", None):
+            self.settings.setValue("geometry", self.saveGeometry())
         resume = getattr(self, "desktop_resume", None)
         if resume is not None and not self.ctrl.quitting:
             # A háttérréteget nem a felhasználó zárta be, hanem a rendszer: elaludt vagy kikapcsolt a monitor.

@@ -968,6 +968,9 @@ class Controller:
                 self.show_window()
 
     def show_window(self, index=None, *, launch=False):
+        startup = getattr(self, "startup_guard", None)
+        if startup is not None:
+            startup.begin()
         opening = index is None and (launch or not self.window.isVisible() or self.window.isMinimized())
         if opening and not self.locked and self.opt("start_home", True):
             index = self.window.home_index
@@ -985,6 +988,8 @@ class Controller:
                 if index is not None:
                     self.window.select(index)
         self.window.show()
+        if startup is not None:
+            startup.observe(self)
         if not self.desktop_area:
             self.window.setWindowState(
                 self.window.windowState() & ~Qt.WindowState.WindowMinimized)
@@ -999,6 +1004,8 @@ class Controller:
                 self._play_intro()
 
     def _play_intro(self):
+        if getattr(getattr(self, "startup_guard", None), "safe", False):
+            return
         from .intro import Szetcsuszas
         if any(layer.isVisible() for layer in self.window.findChildren(Szetcsuszas)):
             return
@@ -1590,11 +1597,25 @@ def main():
     if not instance_lock.tryLock():
         print("A Kapocs már indul vagy fut.", file=sys.stderr)
         return 1
+    from .inditasvedelem import StartupGuard, OPTION, RETRY, PENDING
+    settings = QSettings(APP_ID, APP_ID)
+    retry = os.environ.pop(RETRY, "") == "1"
+    startup = None
+    if not settings.value(OPTION, True, type=bool):
+        settings.remove(PENDING)
+    elif cmd == "show":
+        # A védett mód csak erre az indításra szól, ne öröklődjön egy későbbi frissítésre.
+        command = restart_command(True, sys.argv[:1] if sys.argv[0] != "-c" else [])
+        startup = StartupGuard(settings, command, retry)
+        if startup.safe:
+            desktop_area = None
+        if "--hidden" not in argv:
+            startup.begin()
+        app.aboutToQuit.connect(startup.closing)
     from . import elokeszites, fagyasor
     guard = fagyasor.start(ERROR_LOG, str(QSettings(APP_ID, APP_ID).value("app/last_version", "") or ""))
     look_up_clouds()
     elokeszites.start("gpu", GpuMeter)                  # külső programok: addig fussanak, amíg a többi töltődik
-    settings = QSettings(APP_ID, APP_ID)
     if settings.value("opt/glass", True, type=bool) and settings.value("glass/mode", "theme") == "wallpaper":
         elokeszites.start("hatterkep", kde_wallpaper)
     desktop_runtime = desktop_attach = None
@@ -1618,6 +1639,10 @@ def main():
             apply_desktop_widgets(desktop_area)
 
     ctrl = Controller(app, desktop_area, desktop_runtime, desktop_attach)
+    ctrl.startup_guard = startup
+    if startup is not None and startup.safe:
+        QTimer.singleShot(2000, lambda: ctrl.notify("Kapocs – indításvédelem",
+                          "A Kapocs most saját ablakban, indítási animáció nélkül fut. A beállításaid megmaradtak."))
     if guard is not None:
         guard.window = ctrl.window
 
@@ -1649,6 +1674,8 @@ def main():
     if guard is not None:
         guard.stop()                      # a leállás tovább is tarthat, az nem fagyás
     ctrl.shutdown()
+    if startup is not None and startup.retry_on_exit:
+        startup.finish(retry=True)
     pending = getattr(ctrl, "_manual_restart", None)
     if pending:
         restart_app(show=pending[0], drop_mode=pending[1], manual=True)

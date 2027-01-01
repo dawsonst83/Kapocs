@@ -126,6 +126,7 @@ def test_csatolas_csatornaval_es_nelkule(tmp, monkeypatch, socket_dir):
 def test_az_also_sav_a_valodi_allast_mutatja(app, tmp, monkeypatch, socket_dir):
     """Géptől a szerverig: beolvasás, feltöltés, és kész csak akkor, ha minden felért; bontás előtt rákérdez."""
     monkeypatch.setenv("XDG_RUNTIME_DIR", socket_dir)
+    monkeypatch.setattr("kapocs.ftp_feltoltes.verify_uploads", lambda *_: "")
     answer = {"now": ([], "")}
     monkeypatch.setattr("kapocs.ftp_feltoltes.pending_uploads", lambda mp: answer["now"] if mp.endswith("Router") else ([], ""))
     page, (nas, router), _warnings = _two_servers(app, tmp, monkeypatch)
@@ -178,3 +179,29 @@ def test_az_also_sav_a_valodi_allast_mutatja(app, tmp, monkeypatch, socket_dir):
     assert _wait(app, lambda: not page.busy) and len(asked) == 1
     page.hide()
     assert _wait(app, lambda: not page.uploads.timer.isActive())
+
+
+def test_router_meret(monkeypatch):
+    server = _srv(name="Router")
+    for item, ok in [(None, False), ({"Size": 1980000000}, False), ({"Size": 2200000000}, True)]:
+        monkeypatch.setattr(ftp, "_ask", lambda *_: {"item": item})
+        assert (ftp.verify_uploads("/mp", server, {"a.bin": 2200000000}) == "") == ok
+
+
+def test_router_ujrakezdes():
+    state = Allas(_srv(name="Router"))
+    state.update([_file(1, 2200000000, 1980000000)], now=0)
+    state.update([_file(1, 2200000000, 1, tries=2)], now=1)
+    assert "1980.00 MB" in state.text() and "Újrapróbálkozások: 1" in state.text()
+
+
+def test_router_meghajto():
+    from unittest.mock import patch
+    from kapocs.meghajtoadatok import facts_for
+    router = _srv(name="Router", proto="ftp")
+    with patch.object(ftp_oldal, "load_servers", return_value=[router]), \
+            patch.object(ftp_oldal, "is_mounted", side_effect=[True, False]):
+        drive, = ftp_oldal.ftp_drives()
+        assert drive.label == "Router" and drive.network == router["host"]
+        assert facts_for(drive, {}, {}, {}, {}).details[:2] == ["FTP / NAS", "FTP"]
+        assert not ftp_oldal.ftp_drives()

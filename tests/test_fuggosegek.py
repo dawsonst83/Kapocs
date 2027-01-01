@@ -273,7 +273,7 @@ def test_minden_hasznalt_program_csomagja_a_listaban_van():
     """Ha a program egy külső parancsot hív, a csomagját a telepítő is ismerje. Ami itt kivétel, annak van más útja,
     vagy a rendszer része."""
     import re
-    packages = {"ffprobe": "ffmpeg", "wormhole": "magic-wormhole", "udisksctl": "udisks2", "pdftoppm": "poppler",
+    packages = {"avahi-browse": "avahi", "ffprobe": "ffmpeg", "wormhole": "magic-wormhole", "udisksctl": "udisks2", "pdftoppm": "poppler",
                 "checkupdates": "pacman-contrib", "paccache": "pacman-contrib", "notify-send": "libnotify", "lspci": "pciutils",
                 "bwrap": "bubblewrap", "adb": "android-tools", "7z": "7zip", "7za": "7zip", "bsdtar": "libarchive",
                 "clamscan": "clamav", "fusermount3": "fuse3", "kwallet-query": "kwallet", "pkexec": "polkit",

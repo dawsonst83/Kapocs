@@ -11,7 +11,7 @@ SERVICE = "clamav-freshclam.service"
 TIMER = "clamav-freshclam-once.timer"
 CORE = ("python", "python-pyqt6", "python-pyqt6-webengine", "qt6-svg", "openssl", "clamav")
 TOOLS = ("magic-wormhole", "pacman-contrib", "7zip", "python-qrcode", "iw", "ffmpegthumbnailer",
-         "libtorrent-rasterbar", "yt-dlp", "ffmpeg", "rclone", "fuse3", "python-pynacl",
+         "libtorrent-rasterbar", "yt-dlp", "ffmpeg", "rclone", "fuse3", "avahi", "python-pynacl",
          "udisks2", "konsole", "clamui", "kdeconnect", "scrcpy", "android-tools", "kio-gdrive",
          "kio-fuse", "kwallet", "kio", "polkit", "spectacle", "xdg-utils", "libnotify", "libarchive",
          "pciutils", "bubblewrap", "curl", "openssh", "unrar", "flatpak", "firefox", "tailscale",
@@ -26,7 +26,7 @@ DESKTOP = ("gcc", "pkgconf", "qt6-base", "qt6-wayland", "layer-shell-qt")
 
 ALL = CORE + TOOLS + DESKTOP
 NORMAL = CORE + DESKTOP + ("magic-wormhole", "pacman-contrib", "7zip", "python-qrcode",
-    "ffmpegthumbnailer", "libtorrent-rasterbar", "yt-dlp", "ffmpeg", "rclone", "fuse3",
+    "ffmpegthumbnailer", "libtorrent-rasterbar", "yt-dlp", "ffmpeg", "rclone", "fuse3", "avahi",
     "python-pynacl", "udisks2", "konsole", "kdeconnect", "kio", "kwallet", "spectacle",
     "xdg-utils", "libnotify", "libarchive", "curl", "openssh", "poppler", "fd", "kde-cli-tools")
 PROFILES = {"minimal": CORE, "normal": NORMAL, "full": ALL}

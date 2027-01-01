@@ -135,7 +135,7 @@ def test_athelyezes_ugyanazon_a_meghajton_azonnali(app, tmp):
     ops.sig_cancellable.connect(cancellable.append)
     done, pcts, _ = _ops_run(app, ops, [f], dest, True)
     assert done[0].startswith("✅") and os.path.exists(os.path.join(dest, "a.txt"))
-    assert cancellable == [False, False] and pcts == []      # átnevezés: nincs csík, nincs Mégse
+    assert cancellable == [True, False] and pcts == []      # átnevezés előtt megszakítható, nincs csík
 
 
 def test_masolas_szunet_es_adatok_a_panelnek(app, tmp, monkeypatch):

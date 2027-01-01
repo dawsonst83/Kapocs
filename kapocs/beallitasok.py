@@ -43,7 +43,7 @@ PALETTE += [(f"{tone} {name}", QColor.fromHsl(hue, sat, light).name())
 
 # ---------------------------------------------------------------- mentés / visszatöltés
 _SKIP_KEYS = ("session/", "phone_sync/", "local_profiles/", "extra/", "vpn/", "tailscale/", "geometry", "last", "lock/", "weather/last", "weather/geo/", "files/last/", "files/last_sub/", "shelf/items",
-              "app/last_version", "update/", "history", "web/tabs/",
+              "app/last_version", "app/startup_pending", "update/", "history", "web/tabs/",
               # titkok és bizalmi adatok: ne kerüljenek a mentésbe, és idegen mentésből se jöjjenek be
               "security/", "opt/firefox_cookies", "opt/lock_hide", "web/pin", "web/sessions", "coolercontrol/", "ls/trusted", "ls/trusted_ips", "ls/list_peers",
               "router/trusted_certificates", "cal/cache")
@@ -368,6 +368,11 @@ class SettingsDialog(QDialog):
         self.intro = QCheckBox("Indítási animáció (kattintással átugorható)")
         self.intro.setChecked(ctrl.opt("intro", True))
         look.addWidget(self.intro)
+        self.startup_guard = QCheckBox("Indításvédelem – sikertelen indulás után újrapróbálkozás")
+        self.startup_guard.setChecked(ctrl.opt("startup_guard", True))
+        self.startup_guard.setToolTip("Egyszer próbálkozik újra saját ablakban, indítási animáció nélkül. "
+                                      "A mentett megjelenés változatlan marad.")
+        look.addWidget(self.startup_guard)
         from .oldalvaltas import STYLES, slide_style
         self.slide_pages = QCheckBox("Animált lapváltás")
         self.slide_pages.setChecked(ctrl.settings.value("glass/slide_pages", True, type=bool))
@@ -2180,6 +2185,12 @@ class SettingsDialog(QDialog):
         city_changed = city != str(st.value("weather/city", "") or "")
         st.setValue("weather/city", city)
         st.setValue("opt/start_hidden", self.hidden.isChecked())
+        st.setValue("opt/startup_guard", self.startup_guard.isChecked())
+        if not self.startup_guard.isChecked():
+            st.remove("app/startup_pending")
+            protection = getattr(self.ctrl, "startup_guard", None)
+            if protection is not None:
+                protection.finish()
         st.setValue("opt/close_to_tray", self.close_to_tray.isChecked())
         st.setValue("opt/side_names", self.side_names.currentData())
         st.setValue("opt/files_tree", self.files_tree.isChecked())

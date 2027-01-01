@@ -407,6 +407,9 @@ class FileOps(QObject):
     def _launch(self, target, args):
         self._busy = True
         self.sources = list(args[0]) if target == self._work else []
+        if target == self._resume:
+            self.sources = [args[0]]
+            self.sig_launch.emit(self.sources, args[1], False)
         if target == self._work:
             self.sig_launch.emit(self.sources, args[1], bool(args[2]))
         self._cancel.clear()
@@ -433,6 +436,74 @@ class FileOps(QObject):
         names: {forrás: új név}, ha a célban más néven kell lennie."""
         return self._start(self._work, list(paths), dest, move, policy or {}, *([names] if names else []))
 
+    def resumable(self, src, dest):
+        return self._start(self._resume, src, dest)
+
+    def _resume(self, src, dest):
+        """Egyetlen fájl. Megszakítás után csak ellenőrzött előtaghoz fűzünk."""
+        import fcntl
+        name = os.path.basename(src)
+        target = os.path.join(dest, name)
+        part = target + ".kapocs-part"
+        self._emit(self.sig_cancellable, True)
+        try:
+            if os.path.lexists(target):
+                raise FileExistsError("A cél már létezik, nem írom felül.")
+            if not stat.S_ISREG(os.lstat(src).st_mode):
+                raise OSError("Jelölj ki egy normál fájlt.")
+            def safe_open(path, flags):
+                return os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+            with open(src, "rb", opener=safe_open) as fi:
+                before = os.fstat(fi.fileno())
+                if not stat.S_ISREG(before.st_mode):
+                    raise OSError("A forrás megváltozott.")
+                if os.path.lexists(part) and not stat.S_ISREG(os.lstat(part).st_mode):
+                    raise OSError("Érvénytelen részfájl.")
+                with open(part, "a+b", opener=safe_open) as fo:
+                    fcntl.flock(fo, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    saved = os.fstat(fo.fileno())
+                    if (not stat.S_ISREG(saved.st_mode) or saved.st_nlink != 1
+                            or os.path.samestat(saved, before) or saved.st_size > before.st_size):
+                        raise OSError("A részfájl nem használható.")
+                    self._total, self._done_b, self._t0 = before.st_size, 0, time.monotonic()
+                    self._job = dict(verb="Folytatható másolás", move=False, n=1, count=1, dest=dest,
+                                     src=src, dst=target, file_done=0, file_total=self._total,
+                                     item=target, item_start=0, item_total=self._total)
+                    fo.seek(0)
+                    while self._done_b < self._total:
+                        self._wait_if_paused()
+                        if self._cancel.is_set():
+                            raise InterruptedError
+                        check = self._done_b < saved.st_size
+                        end = saved.st_size if check else self._total
+                        chunk = fi.read(min(self.CHUNK, end - self._done_b))
+                        if not chunk:
+                            raise OSError("A forrás közben megváltozott.")
+                        if check:
+                            if fo.read(len(chunk)) != chunk:
+                                raise OSError("Eltérő részfájl, nem folytatom.")
+                        else:
+                            fo.write(chunk)
+                        self._done_b += len(chunk)
+                        self._job["file_done"] = self._done_b
+                        self._tick("Ellenőrzés" if check else "Másolás", name)
+                    fo.flush()
+                    os.fsync(fo.fileno())
+                result = os.lstat(part)
+                if (not os.path.samestat(saved, result) or result.st_size != before.st_size
+                        or self._stamp(before) != self._stamp(os.lstat(src))):
+                    raise OSError("A forrás vagy a részfájl megváltozott.")
+                if self._cancel.is_set():
+                    raise InterruptedError
+                self._rename_new(part, target)
+            message = "✅ Másolás kész"
+        except InterruptedError:
+            message = "⛔ Megszakítva. Ugyanezzel a fájllal és célmappával folytatható."
+        except OSError as err:
+            message = f"⚠ Folytatható másolás: {err}"
+        self._emit(self.sig_cancellable, False)
+        self._emit(self.sig_done, message)
+
     def copy_pairs(self, pairs, dest) -> bool:
         """[(forrásfájl, célmappa)] másolása egyetlen műveletként (telefonos fotók mentése). A hiányzó
         célmappákat létrehozza, meglévő fájlt nem ír felül. dest: a közös célmappa, csak a kijelzéshez."""
@@ -440,10 +511,10 @@ class FileOps(QObject):
 
     def _work_pairs(self, pairs, dest):
         verb, errors, cancelled = "Másolás", 0, False
-        self._total = sum(self._size(src) for src, _folder in pairs)
+        self._emit(self.sig_cancellable, True)
+        self._total = sum(self._size(src, self._cancel) for src, _folder in pairs if not self._cancel.is_set())
         self._t0 = time.monotonic()
         self._job = dict(verb=verb, move=False, n=0, count=len(pairs), dest=dest)
-        self._emit(self.sig_cancellable, True)
         self._emit(self.sig_percent, 0)
         reversible = []
         for n, (src, folder) in enumerate(pairs, 1):
@@ -571,7 +642,7 @@ class FileOps(QObject):
             pass
 
     @staticmethod
-    def _size(path) -> int:
+    def _size(path, stop=None) -> int:
         try:
             if os.path.islink(path) or not os.path.isdir(path):
                 return os.lstat(path).st_size if not os.path.islink(path) else 0
@@ -579,7 +650,11 @@ class FileOps(QObject):
             return 0
         total = 0
         for root, _dirs, files in os.walk(path):
+            if stop and stop.is_set():
+                break
             for f in files:
+                if stop and stop.is_set():
+                    break
                 fp = os.path.join(root, f)
                 try:
                     if not os.path.islink(fp):
@@ -809,9 +884,13 @@ class FileOps(QObject):
         policy, names = policy or {}, names or {}
         verb = "Áthelyezés" if move else "Másolás"
         errors, cancelled = 0, False
+        self._emit(self.sig_cancellable, True)
         dest_n = os.path.normpath(dest)
         jobs = []
         for src in paths:
+            if self._cancel.is_set():
+                cancelled = True
+                break
             src_n = os.path.normpath(src)
             if (dest_n == src_n or dest_n.startswith(src_n + os.sep)
                     or (not os.path.islink(src_n) and os.path.isdir(src_n)
@@ -822,12 +901,11 @@ class FileOps(QObject):
                 continue
             rename = move and self._same_fs(src_n, dest_n)
             jobs.append((src_n, rename))
-        sizes = [0 if rename else self._size(s) for s, rename in jobs]
+        sizes = [0 if rename or self._cancel.is_set() else self._size(s, self._cancel) for s, rename in jobs]
         self._total = sum(sizes)
         self._done_b, self._t0, self._last = 0, time.monotonic(), 0.0
         self._paused_s, self._recent = 0.0, deque()
         self._job = dict(verb=verb, move=bool(move), n=0, count=len(jobs), dest=dest) if self._total else {}
-        self._emit(self.sig_cancellable, bool(self._total))
         if self._total:
             self._emit(self.sig_percent, 0)
         reversible, placed = [], []
@@ -860,6 +938,8 @@ class FileOps(QObject):
                         raise OSError("a cél tartalmazza a forrást")
                     journal = self._merge(src_n, target, verb, rename)
                 elif rename:
+                    if self._cancel.is_set():
+                        raise InterruptedError
                     self._rename_new(src_n, target)
                 elif os.path.isdir(src_n) and not os.path.islink(src_n):
                     journal = self._copy_tree(src_n, target, verb)
@@ -1981,7 +2061,7 @@ class FilesPage(PaneEffect, QWidget):
         status_row.setContentsMargins(0, 0, 0, 0)
         status_row.addWidget(self.status, 1)
         status_row.addWidget(self.bar)
-        self.stop_btn = QPushButton("Mégse")
+        self.stop_btn = QPushButton("Megszakítás")
         self.stop_btn.setToolTip("A másolás/áthelyezés leállítása (a félkész fájl törlődik, az eredeti megmarad)")
         self.stop_btn.clicked.connect(self.ops.cancel)
         self.stop_btn.hide()
@@ -2346,7 +2426,7 @@ class FilesPage(PaneEffect, QWidget):
         self.preview.set_active(on)
 
     def _sync_cancel_ui(self):
-        self.stop_btn.setVisible(self._can_cancel and not self.transfer.active)
+        self.stop_btn.setVisible(self._can_cancel)
 
     def _set_cancellable(self, on: bool):
         self._can_cancel = bool(on)

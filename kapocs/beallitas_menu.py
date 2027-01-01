@@ -26,7 +26,7 @@ DEFAULTS = {
     "about": dict(auto_update=True),
     "home": dict(start_home=True, fancy_charts=True, show_vacuum=True, cal_notify=10,
                  firefox_align=True, firefox_downloads=True, firefox_cookies=False),
-    "glass": dict(look="system", glass=True, intro=True, classic_intro=False, slide_pages=True,
+    "glass": dict(look="system", glass=True, intro=True, startup_guard=True, classic_intro=False, slide_pages=True,
                   slide_web=True, intro_sound=True, desktop_prism=True, glass_break=True, move_dust=True,
                   glass_break_sound=True),
     "messaging": dict(notify=True, preview=True),

@@ -176,6 +176,8 @@ class FilmQuestion(Panel):
             lay.addWidget(QLabel(tr("Hangsáv:")))
             lay.addWidget(self.audio)
         row = QHBoxLayout()
+        self.dubbing = False
+        lay.addWidget(self.button("Magyar szinkron szerkesztése és WAV-export…", self._dub))
         row.addWidget(self.button("Más feliratfájl…", self._other))
         row.addStretch(1)
         go = self.button("Indítás", self.accept)
@@ -186,6 +188,10 @@ class FilmQuestion(Panel):
         self.shade(title, name, about)
         self.setFixedWidth(480)
         self.folder = os.path.dirname(path)
+
+    def _dub(self):
+        self.dubbing = True
+        self.accept()
 
     def _other(self):
         path, _ = QFileDialog.getOpenFileName(self, tr("Feliratfájl"), self.folder, tr("Feliratok") + " (*.srt *.vtt *.ass *.ssa)")
@@ -589,6 +595,7 @@ class Tolmacs(QObject):
     def __init__(self, ctrl):
         super().__init__(ctrl.window)
         self.ctrl = ctrl
+        self.studio = None
         self.engine = Vezerlo(ctrl)
         self.options = self.engine.options
         self.downloads = Downloads(self)
@@ -719,11 +726,26 @@ class Tolmacs(QObject):
         try:
             if dialog.exec() != FilmQuestion.DialogCode.Accepted:
                 return
+            dubbing = dialog.dubbing
             subtitle = dialog.box.currentData()
             audio = max(0, dialog.audio.currentIndex())
         finally:
             dialog.deleteLater()
+        if self.ctrl.locked:
+            return
+        if dubbing and not modellek.installed("hang"):
+            self.open_models()
+            return
         if self.prepare(subtitle=subtitle is not None):
+            if dubbing:
+                from .szinkron_ablak import Studio
+                self.studio = Studio(self._parent(), self.options, path, subtitle, audio)
+                try:
+                    self.studio.exec()
+                finally:
+                    self.studio.deleteLater()
+                    self.studio = None
+                return
             self._begin()
             self.engine.start(video=path, subtitle=subtitle, audio=audio)
 
@@ -831,6 +853,8 @@ class Tolmacs(QObject):
     def lock(self):
         """Az ablakok bezárulnak, a szövegek törlődnek. A film vagy a program tolmácsolása a mini vezérlővel tovább megy
         (az automatikus zárolás film közben is lefut), a mikrofoné nem."""
+        if self.studio is not None:
+            self.studio.reject()
         if self.engine.follower is not None and self.engine.follower.key == hangforras.MIC or not self.engine.running:
             self.engine.stop()
             self.engine.release()
@@ -843,6 +867,8 @@ class Tolmacs(QObject):
             self.models.hide()
 
     def shutdown(self):
+        if self.studio is not None:
+            self.studio.reject()
         self.downloads.shutdown()
         self.engine.shutdown()
         for name in ("mini", "subtitle", "look", "models", "window"):

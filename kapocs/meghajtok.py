@@ -6,7 +6,7 @@ from .messenger import *  # noqa: F401,F403
 from .localsend import *  # noqa: F401,F403
 from .tavoli import *  # noqa: F401,F403
 from .kozeli import *  # noqa: F401,F403
-from .halozati import network_mounts, parse_mounts, reconnect as reconnect_network, STATUS as NET_STATUS  # noqa
+from .halozati import SPACE, network_mounts, parse_mounts, reconnect as reconnect_network, STATUS as NET_STATUS  # noqa
 
 
 
@@ -110,6 +110,14 @@ def mounted_drives() -> list:
         base = os.path.basename(root.rstrip("/")) or root
         if net is not None and not net["online"]:
             d = Drive(root, root, base, True, network=net["host"], online=False)
+        elif fs == "fuse.rclone":
+            total, free, dead = SPACE.read(root)
+            if dead:
+                continue
+            d = Drive(root, root, base, True, total, free)
+        elif net is not None:
+            total, free, dead = SPACE.read(root)
+            d = Drive(root, root, base, net["mounted"], total, free, network=net["host"], online=not dead)
         else:
             st = QStorageInfo(root)
             try:
@@ -127,7 +135,7 @@ def mounted_drives() -> list:
         seen[dev] = d
         out.append(d)
     for path, net in nets.items():          # beállított, de most nem csatolt NAS-mappák
-        if not net["mounted"]:
+        if not net["mounted"] and not any(d.path == path for d in out):
             out.append(Drive(path, path, os.path.basename(path.rstrip("/")) or path, False,
                              network=net["host"], online=net["online"]))
     return out

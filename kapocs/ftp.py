@@ -287,14 +287,36 @@ class _Channel(http.client.HTTPConnection):
         self.sock.connect(self.path)
 
 
-def _ask(path: str, what: str) -> dict:
+def _ask(path: str, what: str, params=None) -> dict:
     line = _Channel(path)
     try:
-        line.request("POST", "/" + what, body="{}", headers={"Content-Type": "application/json"})
+        line.request("POST", "/" + what, body=json.dumps(params or {}), headers={"Content-Type": "application/json"})
         answer = json.loads(line.getresponse().read())
         return answer if isinstance(answer, dict) else {}
     finally:
         line.close()
+
+
+def verify_uploads(mp, server, expected):
+    """Távoli fájlméret a helyi gyorsítótár megkerülésével."""
+    if not expected:
+        return "Nincs ellenőrizhető fájl."
+    for name, size in expected.items():
+        if not name or name.startswith("/") or ".." in name.split("/"):
+            return "A célútvonal nem ellenőrizhető."
+        try:
+            item = _ask(upload_socket(mp), "operations/stat",
+                        {"fs": remote_spec(server), "remote": name}).get("item")
+        except (OSError, ValueError, TypeError, http.client.HTTPException):
+            return "A méretellenőrzés sikertelen."
+        if not isinstance(item, dict) or item.get("IsDir"):
+            return "A célfájl nem található vagy nem ellenőrizhető."
+        actual = item.get("Size")
+        if type(actual) is not int or actual < 0:
+            return "Ismeretlen célméret."
+        if actual != size:
+            return f"Eltérő méret. Várt {size} bájt, a szerveren {actual} bájt."
+    return ""
 
 
 def pending_uploads(mp: str):
@@ -483,7 +505,12 @@ def mount(server: dict, password: str = None, root: str = None) -> str:
 
 def unmount(server: dict, root: str = None) -> str:
     mp = mount_point(server, root)
-    if not is_mounted(server, root=root):
+    if not is_mounted(server, root=root, check_stale=False):
+        return ""
+    if is_stale(mp):
+        cleanup_stale(mp)
+        if is_mounted(server, root=root, check_stale=False):
+            return "A megszakadt csatolást nem sikerült leválasztani."
         return ""
     fm = fusermount_path()
     if not fm:

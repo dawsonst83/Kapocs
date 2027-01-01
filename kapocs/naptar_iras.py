@@ -5,6 +5,7 @@ naptárat is. A cím és a kulcs jelszóként kezelendő: külön, csak a tulajd
 fájlban van, nem kerül a beállítások mentésébe, sem a naplóba."""
 from .common import *  # noqa: F401,F403
 
+import http.client as _http
 import secrets as _secrets
 import urllib.error as _uerr
 import urllib.parse as _uparse
@@ -205,7 +206,7 @@ def call(link: dict, what: str, timeout: float = 45, **data):
         if e.code == 404:
             raise ValueError("ezen a címen nincs szkript (törölted a bevezetést?)") from None
         raise ValueError(f"a Google hibát jelzett ({e.code}), próbáld újra később") from None
-    except (OSError, ValueError):
+    except (OSError, ValueError, _http.HTTPException):
         raise ValueError("nem érhető el (nincs internet?)") from None
     try:
         answer = json.loads(raw)

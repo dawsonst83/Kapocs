@@ -47,6 +47,9 @@ def server_of(dev: str, fs: str) -> str:
         return dev[2:].split("/", 1)[0].strip("[]")       # //[fd00::1]/share is
     if dev.startswith("sshfs#"):                           # régi fstab-forma: sshfs#user@host:/út
         dev = dev[len("sshfs#"):]
+    if fs == "fuse.sshfs" and "@[" in dev:
+        dev = dev.split("@[", 1)[1]
+        return dev.split("]", 1)[0]
     if dev.startswith("["):                                # [fd00::1]:/export
         return dev[1:].split("]", 1)[0]
     if ":" in dev:
@@ -106,6 +109,7 @@ class NetStatus:
         self.lock = threading.Lock()
         self.wake = threading.Event()
         self.thread = None
+        self.pending = set()
         self.learned = {}               # host → mikor olvastuk ki utoljára a MAC-címét (Wake-on-LAN)
 
     def is_up(self, host: str, port: int) -> bool:
@@ -135,17 +139,40 @@ class NetStatus:
 
     def _loop(self):
         while True:
-            self.wake.wait(CHECK_EVERY)
+            with self.lock:
+                due = [stamp + CHECK_EVERY for k, (_, stamp) in self.state.items() if k not in self.pending]
+                delay = max(.05, min(due) - time.monotonic()) if due and len(self.pending) < 6 else CHECK_EVERY
+            self.wake.wait(delay)
             self.wake.clear()
             with self.lock:
-                keys = list(self.state)
-            for host, port in keys:
-                ok = reachable(host, port)
+                keys = sorted(self.state, key=lambda k: self.state[k][1])
+            for key in keys:
                 with self.lock:
-                    if (host, port) in self.state:
-                        self.state[(host, port)] = (ok, time.monotonic())
-                if ok:
-                    self._learn(host)
+                    if key not in self.state:
+                        continue
+                    stamp = self.state[key][1]
+                    if stamp and time.monotonic() - stamp < CHECK_EVERY - 0.1:
+                        continue
+                    if key in self.pending or len(self.pending) >= 6:
+                        continue
+                    self.pending.add(key)
+                threading.Thread(target=self._check, args=(key,), daemon=True).start()
+
+    def _check(self, key):
+        try:
+            try:
+                ok = reachable(*key)
+            except (ValueError, OverflowError):
+                ok = False
+            with self.lock:
+                if key in self.state:
+                    self.state[key] = (ok, time.monotonic())
+            if ok:
+                self._learn(key[0])
+        finally:
+            with self.lock:
+                self.pending.discard(key)
+                self.wake.set()
 
     def _learn(self, host):
         """Az elérhető NAS MAC-címe a későbbi felébresztéshez (10 percenként újranézi)."""
@@ -172,7 +199,7 @@ def network_mounts(mounts_text: str = None, fstab_text: str = None) -> list:
     for m, (d, fs, o) in mounted.items():
         host = server_of(d, fs)
         port = port_of(fs, fst_opts.get(m) or o)       # az fstab-ban megadott port (a mounts nem mindig írja)
-        dead = fs.startswith("fuse.") and fuse_dead(m)  # leszakadt sshfs: újracsatolást kínálunk
+        dead = fs.startswith("fuse.") and (fuse_dead(m) if mounts_text is not None else SPACE.read(m)[2])  # leszakadt sshfs: újracsatolást kínálunk
         out.append(dict(dev=d, path=m, fs=fs, host=host, port=port, mounted=not dead,
                         online=STATUS.is_up(host, port)))
         seen.add(m)
@@ -221,3 +248,67 @@ def reconnect(path: str, mounted: bool) -> str:
         return msg[-1] if msg else f"hibakód: {r.returncode}"
     STATUS.forget()
     return ""
+
+
+class Capacity:
+    """A felület csak a legutóbbi eredményt kapja, lassú csatolásra nem vár."""
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.pending = set()
+        self.cache = {}
+
+    def read(self, path):
+        with self.lock:
+            stamp, total, free, dead = self.cache.get(path, (-1e9, 0, 0, False))
+            if time.monotonic() - stamp > 15 and path not in self.pending and len(self.pending) < 6:
+                self.pending.add(path)
+                threading.Thread(target=self._probe, args=(path,), daemon=True).start()
+            return total, free, dead
+
+    def _probe(self, path):
+        total = free = 0
+        dead = False
+        try:
+            st = os.statvfs(path)
+            total, free = st.f_blocks * st.f_frsize, st.f_bavail * st.f_frsize
+            if total == 2 ** 50 or not 0 <= free <= total < 2 ** 63:
+                total = free = 0
+        except OSError as err:
+            dead = err.errno in (errno.ENOTCONN, errno.EIO, errno.ESTALE)
+        finally:
+            with self.lock:
+                self.cache[path] = time.monotonic(), total, free, dead
+                self.pending.discard(path)
+
+
+SPACE = Capacity()
+
+
+def advertised(text):
+    """Csak a helyi mDNS-ben meghirdetett szolgáltatásokat fogadjuk el."""
+    import ipaddress
+    protocols = {"_smb._tcp": "smb", "_ftp._tcp": "ftp", "_sftp-ssh._tcp": "sftp"}
+    found = set()
+    for line in text.splitlines():
+        fields = line.split(";")
+        if len(fields) < 9 or fields[0] != "=" or fields[4] not in protocols:
+            continue
+        try:
+            addr = ipaddress.ip_address(fields[7])
+            port = int(fields[8])
+        except ValueError:
+            continue
+        if addr.is_private and not addr.is_loopback and not addr.is_unspecified and 0 < port < 65536:
+            if addr.version == 6 and addr.is_link_local:
+                continue
+            found.add((str(addr), protocols[fields[4]], port))
+    return sorted(found)
+
+
+def discover():
+    if not shutil.which("avahi-browse"):
+        raise RuntimeError("A kereséshez avahi-browse szükséges. A cím kézzel is megadható.")
+    result = subprocess.run(["avahi-browse", "-artp"], capture_output=True, timeout=12)
+    if result.returncode:
+        raise RuntimeError("A helyi szolgáltatáskeresés nem elérhető. Ellenőrizd az Avahi szolgáltatást.")
+    return advertised(result.stdout.decode(errors="replace"))

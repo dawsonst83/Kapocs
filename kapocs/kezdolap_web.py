@@ -594,6 +594,8 @@ class WebCard(HCard):
         before = self.drive_btn if private_profile is None else self.reload_btn
         navigation.insertWidget(navigation.indexOf(before) + 1, self.new_tab_btn)
         self.lay.addLayout(navigation)
+        if not self.firefox_mode:
+            self._setup_find()
         self.warning = self._phishing_bar()
         self.lay.addWidget(self.warning)
 
@@ -831,11 +833,88 @@ class WebCard(HCard):
         button.clicked.connect(action)
         return button
 
+    def _setup_find(self):
+        self.find_bar = QWidget(self)
+        row = QHBoxLayout(self.find_bar)
+        row.setContentsMargins(2, 2, 2, 2)
+        self.find_edit = QLineEdit()
+        self.find_edit.setPlaceholderText(tr("Keresés az oldalon"))
+        self.find_edit.setMinimumWidth(30)
+        row.addWidget(self.find_edit, 1)
+        self.find_count = QLabel()
+        row.addWidget(self.find_count)
+        for symbol, label, action in (
+                ("↑", tr("Előző találat") + " (Shift+Enter)", lambda: self._find(True)),
+                ("↓", tr("Következő találat") + " (Enter)", self._find),
+                ("×", tr("Bezárás") + " (Esc)", self._close_find)):
+            button = QToolButton()
+            button.setText(symbol)
+            button.setToolTip(label)
+            button.setAccessibleName(label)
+            button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            button.clicked.connect(lambda checked, fn=action: fn())
+            row.addWidget(button)
+        self.lay.addWidget(self.find_bar)
+        self.find_bar.hide()
+        self.find_page = None
+        self.find_edit.textChanged.connect(lambda: self._find())
+        self.tabs.currentChanged.connect(self._find_tab_changed)
+        for key, owner, action in (
+                ("Ctrl+F", self, self._open_find),
+                ("Return", self.find_edit, self._find),
+                ("Enter", self.find_edit, self._find),
+                ("Shift+Return", self.find_edit, lambda: self._find(True)),
+                ("Shift+Enter", self.find_edit, lambda: self._find(True)),
+                ("Esc", self.find_bar, self._close_find)):
+            shortcut = QShortcut(QKeySequence(key), owner)
+            shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            shortcut.activated.connect(action)
+
+    def _open_find(self):
+        if self.view is None:
+            return
+        self.find_page = self.view.page()
+        self.find_bar.show()
+        self.find_edit.setFocus()
+        self.find_edit.selectAll()
+
+    def _find(self, backward=False):
+        if self.find_page is None:
+            return
+        flags = QWebEnginePage.FindFlag
+        self.find_count.clear()
+        self.find_page.findText(self.find_edit.text(), flags.FindBackward if backward else flags(0))
+
+    def _find_result(self, result):
+        if self.sender() is self.find_page and self.find_edit.text():
+            self.find_count.setText(f"{result.activeMatch()}/{result.numberOfMatches()}")
+
+    def _find_navigation(self):
+        if self.sender() is self.find_page:
+            self._close_find(False)
+
+    def _find_tab_changed(self, *_):
+        if self.find_page is not None and (self.view is None or self.view.page() is not self.find_page):
+            self._close_find(False)
+
+    def _close_find(self, focus=True):
+        if self.find_page is not None:
+            self.find_page.findText("")
+            self.find_page = None
+        self.find_edit.clear()
+        self.find_count.clear()
+        self.find_bar.hide()
+        if focus and self.view is not None:
+            self.view.setFocus()
+
     def _new_tab(self, *, make_current=True):
         view = CardView(self.tabs, self.settings)
         page = WebCardPage(self.private_profile or web_profile(), view, self._new_tab)
         page.policy_settings = self.settings
         view.setPage(page)
+        if not self.firefox_mode:
+            page.findTextFinished.connect(self._find_result)
+            page.loadStarted.connect(self._find_navigation)
         if self.private_profile is None:
             self._apply_popups(page)
             page.ad_blocker = WebAdBlocker(page, self._ads_enabled, self._ad_blocked)

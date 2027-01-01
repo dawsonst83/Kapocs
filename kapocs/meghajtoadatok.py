@@ -134,6 +134,8 @@ def facts_for(drive, mounts, paths, nvme, sata, mount_types=None) -> Facts:
     if drive.cloud or drive.network:
         fs = (mount_types or {}).get(path, "")
         server = drive.network if isinstance(drive.network, str) else ""
+        if getattr(drive, "ftp_protocol", ""):
+            return Facts([tr("FTP / NAS"), drive.ftp_protocol, server, drive.path])
         kind = tr("Felhő") if drive.cloud else tr("Hálózati meghajtó")
         return Facts([x for x in (kind, server, FS_NAMES.get(fs, "rclone" if "rclone" in fs else ""), drive.path) if x])
     found = volume_of(drive, mounts, paths)

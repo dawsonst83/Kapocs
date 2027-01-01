@@ -6,7 +6,7 @@
 
 **Dateien, Webseiten und Smartphone auf deinem KDE-Desktop.**
 
-![Kapocs 3.5.9](https://img.shields.io/badge/Kapocs-3.5.9-0969da) ![Arch Linux](https://img.shields.io/badge/Linux-Arch%20based-167ca5) ![KDE Plasma 6](https://img.shields.io/badge/KDE-Plasma%206-6554c0) [![MIT](https://img.shields.io/badge/License-MIT-21875b)](../LICENSE)
+![Kapocs 3.6.0](https://img.shields.io/badge/Kapocs-3.6.0-0969da) ![Arch Linux](https://img.shields.io/badge/Linux-Arch%20based-167ca5) ![KDE Plasma 6](https://img.shields.io/badge/KDE-Plasma%206-6554c0) [![MIT](https://img.shields.io/badge/License-MIT-21875b)](../LICENSE)
 
 [Magyar](../README.md) · [English](README-en.md) · [Deutsch](README-de.md)
 
@@ -17,6 +17,10 @@
 ![Kapocs 3.5.4 · Startseite](kapocs-3.5.4.png)
 
 *Startseite der Entwicklungsversion 3.5.4 mit fiktiven Daten.*
+
+## Auf der Seite suchen · 3.6.0
+
+Strg+F öffnet die Suche in der Webkarte. Eingabe springt zum nächsten Treffer, Umschalt+Eingabe zum vorherigen. Esc schließt die Suche.
 
 ## Neu in 3.5.9
 

@@ -552,3 +552,37 @@ def test_halozati_naplo(app, tmp, monkeypatch):
     finally:
         watch.finish(False)
     assert _wait(app, lambda: "megszakítva vagy hibás" in log.read_text())
+
+
+def test_megszakadt_csatolas_kezi_helyreallitasa(app, tmp, monkeypatch):
+    from kapocs import ftp_oldal
+    page, mounts, warnings = _two_servers(app, tmp, monkeypatch)
+    try:
+        page.connect_server()
+        assert _wait(app, lambda: not page.busy)
+        original = ftp_oldal.is_mounted
+        monkeypatch.setattr(ftp_oldal, "reachable", lambda *args: True)
+        monkeypatch.setattr(ftp_oldal, "is_mounted", lambda s, **kw: not kw.get("check_stale", True))
+        page._check_nas()
+        assert _wait(app, lambda: not page._checking)
+        assert page.connect_btn.isEnabled() and not page.disconnect_btn.isEnabled()
+        monkeypatch.setattr(ftp_oldal, "is_mounted", original)
+        page.connect_btn.click()
+        assert _wait(app, lambda: not page.busy)
+        assert page.disconnect_btn.isEnabled() and not warnings
+    finally:
+        page.close()
+
+
+def test_beragadt_fuse_bontas(tmp, monkeypatch):
+    from kapocs import ftp
+    s = _srv()
+    stuck = [True]
+    monkeypatch.setattr(ftp, "is_mounted", lambda *a, **k: stuck[0] and not k.get("check_stale", True))
+    monkeypatch.setattr(ftp, "is_stale", lambda mp: True)
+    monkeypatch.setattr(ftp, "cleanup_stale", lambda mp: None)
+    assert ftp.unmount(s, tmp)
+    def detach(mp):
+        stuck[0] = False
+    monkeypatch.setattr(ftp, "cleanup_stale", detach)
+    assert ftp.unmount(s, tmp) == ""

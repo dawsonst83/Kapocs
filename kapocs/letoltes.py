@@ -1396,6 +1396,26 @@ CARD_COLORS = {"blue": (("#fdeebb", "#4a70d0"), ("#39352a", "#3a5cb4")),
                "green": (("#edf5ec", "#cfebd9"), ("#26332c", "#22543f"))}
 
 
+def _select_download_name(edit):
+    """A Qt UTF-16 kódegységekben számolja a kijelölés hosszát."""
+    if edit.isModified():
+        return
+    name = edit.text()
+    stem, suffix = os.path.splitext(name)
+    if suffix == ".":
+        stem = name
+    edit.setSelection(0, len(stem.encode("utf-16-le")) // 2)
+
+
+def _download_name_edit(dialog):
+    edit = dialog.findChild(QLineEdit)
+    # A QInputDialog megjelenéskor magától kijelöli az egész sort.
+    timer = QTimer(dialog, singleShot=True)
+    timer.timeout.connect(lambda: _select_download_name(edit))
+    timer.start(0)
+    return edit
+
+
 class DownloadCard(QFrame):
     ONE_ROW = 64                                          # ennyi karakternyi szélességtől fér egy sorba a név és az állapot
 
@@ -1671,6 +1691,7 @@ class DownloadCard(QFrame):
         dialog.setLabelText(tr("A kész fájl neve:"))
         dialog.setTextValue(current)
         dress(dialog)
+        _download_name_edit(dialog)
         size = dialog.sizeHint()                          # háromszoros szélesség: a hosszú fájlnevek is kiférjenek
         dialog.resize(min(3 * size.width(), self.screen().availableGeometry().width() * 9 // 10), size.height())
         accepted, text = dialog.exec(), dialog.textValue()
@@ -2290,7 +2311,7 @@ class DownloadsPage(QWidget):
         dialog.setOkButtonText("Letöltés")
         dialog.setCancelButtonText("Mégse")
         dialog.resize(510, dialog.sizeHint().height())
-        edit = dialog.findChild(QLineEdit)
+        edit = _download_name_edit(dialog)
         reply = None
         if _opaque_name(guess) or not os.path.splitext(guess)[1] or guess.lower().endswith((".php", ".asp", ".aspx")):
             dialog.setLabelText(tr("Fájlnév lekérése a szervertől… Közben saját nevet is megadhatsz."))
@@ -2307,7 +2328,7 @@ class DownloadsPage(QWidget):
                         guess = candidate
                         if not edit.isModified():
                             dialog.setTextValue(guess)
-                            edit.selectAll()
+                            _select_download_name(edit)
                 dialog.setLabelText(tr("Milyen néven mentsem? A változatlan nevet a szerver pontosíthatja."))
 
             reply.finished.connect(received)

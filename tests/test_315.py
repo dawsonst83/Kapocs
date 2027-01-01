@@ -124,7 +124,7 @@ def test_name_preview(app):
                 if not replace and dialog.textValue() != "Árlista 2026.pdf" and len(tries) < 200:
                     QTimer.singleShot(50, inspect)            # lassú gépen később jön meg a név
                     return
-                captured.append(dialog.textValue())
+                captured.append((dialog.textValue(), dialog.findChild(QLineEdit).selectedText()))
                 dialog.accept()
             def type_name():
                 edit = page.findChild(QInputDialog).findChild(QLineEdit)
@@ -134,7 +134,7 @@ def test_name_preview(app):
                 QTimer.singleShot(0, type_name)
             QTimer.singleShot(450, inspect)
             selected = DownloadsPage._ask_name(page, f"http://127.0.0.1:{server.server_port}/9cba2f124cbecfd")
-            assert captured == (["Sajat"] if replace else ["Árlista 2026.pdf"])
+            assert captured == ([("Sajat", "")] if replace else [("Árlista 2026.pdf", "Árlista 2026")])
             assert selected == ("Sajat.pdf" if replace else "")
     finally:
         server.shutdown()

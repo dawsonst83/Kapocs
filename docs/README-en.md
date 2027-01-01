@@ -6,7 +6,7 @@
 
 **Your files, websites and phone together on the KDE desktop.**
 
-![Kapocs 3.5.9](https://img.shields.io/badge/Kapocs-3.5.9-0969da) ![Arch Linux](https://img.shields.io/badge/Linux-Arch%20based-167ca5) ![KDE Plasma 6](https://img.shields.io/badge/KDE-Plasma%206-6554c0) [![MIT](https://img.shields.io/badge/License-MIT-21875b)](../LICENSE)
+![Kapocs 3.6.0](https://img.shields.io/badge/Kapocs-3.6.0-0969da) ![Arch Linux](https://img.shields.io/badge/Linux-Arch%20based-167ca5) ![KDE Plasma 6](https://img.shields.io/badge/KDE-Plasma%206-6554c0) [![MIT](https://img.shields.io/badge/License-MIT-21875b)](../LICENSE)
 
 [Magyar](../README.md) · [English](README-en.md) · [Deutsch](README-de.md)
 
@@ -17,6 +17,10 @@
 ![Kapocs 3.5.4 · Home](kapocs-3.5.4.png)
 
 *Home screen in the 3.5.4 development build with fictional data.*
+
+## Find on page · 3.6.0
+
+Press Ctrl+F in a web card to search. Enter moves to the next match, Shift+Enter to the previous one. Esc closes the search bar.
 
 ## What’s new in 3.5.9
 

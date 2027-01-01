@@ -2,6 +2,8 @@
 import json
 import os
 import shutil
+import socket
+import select
 import stat
 import subprocess
 import time
@@ -73,7 +75,17 @@ http.createServer((q, r) => {
 
 
 @pytest.fixture
-def google(app, tmp_path, monkeypatch):
+def local_server_allowed():
+    try:
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            sock.listen(1)
+    except PermissionError:
+        pytest.skip("A környezet nem engedélyezi a helyi HTTP-tesztkiszolgálót.")
+
+
+@pytest.fixture
+def google(app, tmp_path, monkeypatch, local_server_allowed):
     node = shutil.which("node")
     if not node:
         pytest.skip("nincs node")
@@ -83,12 +95,20 @@ def google(app, tmp_path, monkeypatch):
     (tmp_path / "server.js").write_text(SERVER, encoding="utf-8")
     p = subprocess.Popen([node, str(tmp_path / "server.js"), str(tmp_path / "szkript.js")],
                          stdout=subprocess.PIPE, text=True)
-    base = f"http://127.0.0.1:{p.stdout.readline().strip()}"
-    ni.save_link(dict(ni.load_link(), url=base + "/exec", calendar="en@example.com"))
-    yield ni, base
-    p.kill()
-    p.wait()
-    p.stdout.close()
+    try:
+        if not select.select([p.stdout], [], [], 10)[0]:
+            pytest.fail("A helyi naptárteszt kiszolgálója nem indult el időben.")
+        port = p.stdout.readline().strip()
+        if not port.isdecimal() or not 0 < int(port) < 65536:
+            pytest.fail("A helyi naptárteszt kiszolgálója nem adott érvényes portot.")
+        base = f"http://127.0.0.1:{port}"
+        ni.save_link(dict(ni.load_link(), url=base + "/exec", calendar="en@example.com"))
+        yield ni, base
+    finally:
+        if p.poll() is None:
+            p.kill()
+        p.wait()
+        p.stdout.close()
 
 
 def _get(url):
@@ -308,3 +328,31 @@ def test_kulcs_kimarad_a_beallitasok_mentesebol(app, google, shared_ctrl, tmp_pa
     export_settings(shared_ctrl.settings, path)
     text = json.dumps(json.load(open(path, encoding="utf-8")))
     assert ni.load_link()["key"] not in text
+
+
+def test_mentes_megszakadt_valasznal(app, monkeypatch, local_server_allowed):
+    """A kiszolgáló fogadja a kérést, de nem küldi végig a darabolt választ."""
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from threading import Thread
+    from kapocs import naptar_iras as ni
+
+    class Broken(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(200)
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            self.wfile.write(b"30\r\n{")
+            self.close_connection = True
+
+    with HTTPServer(("127.0.0.1", 0), Broken) as server:
+        monkeypatch.setattr(ni, "load_link", lambda: {"url": f"http://127.0.0.1:{server.server_port}/exec"})
+        server.timeout = 4
+        task = Thread(target=server.handle_request, daemon=True)
+        task.start()
+        new, error = _send(app, ni, "uj", _event())
+        task.join(5)
+        assert new is None and "nem érhető el" in error

@@ -542,8 +542,8 @@ class TransferPanel(QDialog):
         self.back_btn.setIcon(lucide_icon("chevron-down", icon_ink(), 40))
         self.cancel_btn.setIcon(lucide_icon("x", icon_ink(), 40))
         self.queue_btn.setIcon(lucide_icon("x", icon_ink(), 40))
-        self.cancel_btn.setText("Mégse" if self.active else "Bezárás")
-        self.cancel_btn.setToolTip("Leállítás: a félkész fájl törlődik, az eredeti megmarad" if self.active else "")
+        self.cancel_btn.setText("Megszakítás" if self.active else "Bezárás")
+        self.cancel_btn.setToolTip("A futó művelet leállítása. A már elkészült elemek megmaradnak." if self.active else "")
 
     def _cancel_clicked(self):
         if self.active:

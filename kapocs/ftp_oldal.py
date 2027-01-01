@@ -7,6 +7,7 @@ panel látszik. A megjelenés elemei (útvonalsáv, bélyegképes lista, gyors e
 ftp_nezet.py-ban, a telefonos fotók mentésének logikája az ftp_fotok.py-ban van.
 """
 import html
+from .halozati import SPACE, discover
 from .ftp_proba import TransferWatch, probe
 from itertools import combinations
 
@@ -41,9 +42,14 @@ def ftp_drives() -> list:
     """A csatolt FTP / SFTP szerverek meghajtóként (a bal sávba és a fájlkezelőbe)."""
     out = []
     for s in load_servers():
-        if is_mounted(s):
-            d = Drive("ftp:" + s["id"], mount_point(s), s["name"], True, network=s["host"])
+        if is_mounted(s, check_stale=False):
+            mp = mount_point(s)
+            total, free, dead = SPACE.read(mp)
+            if dead:
+                continue
+            d = Drive("ftp:" + s["id"], mp, s["name"], True, total, free, network=s["host"])
             d.ftp = s["id"]
+            d.ftp_protocol = s["proto"].upper()
             out.append(d)
     return out
 
@@ -843,6 +849,10 @@ class ServerDialog(QDialog):
         rb.setToolTip("A router címe (pl. a routerbe dugott USB-s meghajtóhoz)")
         rb.clicked.connect(self._fill_router)
         hrow.addWidget(rb)
+        self.search_btn = QPushButton("Keresés…")
+        self.search_btn.setToolTip("A helyi hálózaton meghirdetett SMB, FTP és SFTP szolgáltatások")
+        self.search_btn.clicked.connect(self._discover)
+        hrow.addWidget(self.search_btn)
         form.addRow("Cím:", hrow)
         form.addRow("Port:", self.port)
         form.addRow("Felhasználó:", self.user)
@@ -865,6 +875,37 @@ class ServerDialog(QDialog):
         self.server = s
         self.result_server, self.password = None, ""
         self.resize(520, self.sizeHint().height())
+
+    def _discover(self):
+        self.search_btn.setEnabled(False)
+        self.search_btn.setText("Keresés…")
+        job = _MountJob(self)
+        found = []
+
+        def search():
+            found.extend(discover())
+            return ""
+
+        def ready(error):
+            job.deleteLater()
+            self.search_btn.setEnabled(True)
+            if not self.isVisible():
+                return
+            if error or not found:
+                QMessageBox.information(self, "Helyi tárhelyek", error or
+                                        "Nincs meghirdetett megosztás. Próbáld a Router gombot vagy add meg a címet.")
+                return
+            labels = [f"{proto.upper()} · {host} · {port}" for host, proto, port in found]
+            choice, ok = QInputDialog.getItem(self, "Helyi tárhelyek", "Szolgáltatás", labels, 0, False)
+            if ok:
+                host, proto, port = found[labels.index(choice)]
+                self.host.setText(host)
+                self.proto.setCurrentIndex(self.proto.findData(proto))
+                self.port.setValue(port)
+                self.pw.clear()
+
+        job.done.connect(ready)
+        job.start(search)
 
     def _fill_router(self):
         from .router import default_gateway
@@ -968,6 +1009,27 @@ class FtpPage(QWidget):
         lay.setSpacing(0)
         self._build_head(lay)
         self._build_tools(lay)
+        self._auto = set()
+        self._lost = set()
+        self._checking = False
+        self._health = QTimer(self)
+        self._health.timeout.connect(self._check_nas)
+        self._health.start(15000)
+        row = QHBoxLayout()
+        row.setContentsMargins(14, 3, 14, 3)
+        self.nas_label = QLabel("Nincs kapcsolat")
+        self.nas_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.nas_label.setWordWrap(True)
+        row.addWidget(self.nas_label, 1)
+        self.auto_btn = QCheckBox("Automatikus újracsatlakozás")
+        self.auto_btn.setToolTip("A kiválasztott kapcsolat helyreállítása ezen az oldalon, a munkamenet végéig. Kézi bontás kikapcsolja.")
+        self.auto_btn.clicked.connect(self._toggle_auto)
+        row.addWidget(self.auto_btn)
+        resume = QPushButton("Folytatható másolás…")
+        resume.setToolTip("Egy fájl másolása vagy folytatása a másik panelre, ellenőrzött részfájllal.")
+        resume.clicked.connect(self._resume_copy)
+        row.addWidget(resume)
+        lay.addLayout(row)
         middle = QHBoxLayout()
         middle.setSpacing(0)
         self.quick = QuickAccess(self.themed)
@@ -1003,6 +1065,7 @@ class FtpPage(QWidget):
         self.ops.sig_launch.connect(self._launched)
         self.uploads = Feltoltesek(self, servers_file, mount_root)       # ami a másolás után még a szerver felé úton van
         self.uploads.changed.connect(self._show_uploads)
+        self.uploads.warning.connect(self._upload_warning)
         self.uploads.finished.connect(self._uploaded)
         self._scan_stop = threading.Event()
         self.stop_btn.clicked.connect(self._stop)
@@ -1169,7 +1232,7 @@ class FtpPage(QWidget):
         self.detail_btn = QPushButton("Részletek")
         self.detail_btn.setToolTip("A másolás ablaka: sebesség, szünet, sorban állók")
         self.detail_btn.hide()
-        self.stop_btn = QPushButton("Mégse")
+        self.stop_btn = QPushButton("Megszakítás")
         self.stop_btn.hide()
         self.log_btn = QPushButton("Napló")
         self.log_btn.setCheckable(True)
@@ -1695,7 +1758,11 @@ class FtpPage(QWidget):
 
     def _stop(self):
         """Mégse: a fotók keresését vagy a futó másolást állítja le."""
-        self._scan_stop.set() if self.busy else self.ops.cancel()
+        if self.ops.busy:
+            self.ops.cancel()
+            self.status.setText("Megszakítás folyamatban…")
+        else:
+            self._scan_stop.set()
 
     def start_photo_copy(self, jobs, folder, name):
         self._log(f"📱 Fotók mentése ({len(jobs)} elem): {name} → {folder}")
@@ -1725,7 +1792,7 @@ class FtpPage(QWidget):
         return [(SERVER_MARK + s["id"] if n else "nas", s) for n, s in enumerate(self.servers)]
 
     def _mounted(self, s) -> bool:
-        return bool(s) and is_mounted(s, root=self.mount_root, check_stale=False)
+        return bool(s) and s["id"] not in self._lost and is_mounted(s, root=self.mount_root, check_stale=False)
 
     def open_server(self, s, panel, then=None):
         """Egy szerver megnyitása a megadott panelen; ha nincs kapcsolat, előbb csatlakozik. A másik panelhez
@@ -1759,12 +1826,116 @@ class FtpPage(QWidget):
         self.combo.setCurrentIndex(self.combo.findData(right["id"]))      # a jobb oldal már ezé, ha nem válaszol, akkor is
         self.open_server(left, self.local, then=lambda: self.open_server(right, self.remote))
 
+    def _resume_copy(self):
+        paths = self.active.selected()
+        if not self.dual or len(paths) != 1 or not self.other().showing():
+            self.status.setText("Kétpaneles nézetben jelölj ki egy fájlt, és nyisd meg a célmappát a másik oldalon.")
+            return
+        dest = self.other().current()
+        if self.busy or self.ops.busy:
+            self.status.setText("Várd meg a futó művelet végét.")
+            return
+        if confirm(self.window(), f"Másolás vagy folytatás ide: {dest}\n{os.path.basename(paths[0])}\n"
+                   "Megszakításkor a .kapocs-part fájl megmarad. Folytatáskor a meglévő részt ellenőrzöm.",
+                   center=self):
+            self.ops.resumable(paths[0], dest)
+
+    def _toggle_auto(self, enabled):
+        s = self.server()
+        if s:
+            (self._auto.add if enabled else self._auto.discard)(s["id"])
+
+    def _check_nas(self):
+        s = self.server()
+        if (not self.isVisible() or not s or self.busy or self._checking
+                or getattr(self.ctrl, "locked", False)):
+            return
+        sid = s["id"]
+        if not self._mounted(s) and sid not in self._auto and sid not in self._lost:
+            self.nas_label.setText("Nincs csatlakoztatva")
+            return
+        self._checking = True
+        root = self.mount_root
+        job = _MountJob(self)
+
+        def probe_server():
+            if not reachable(s["host"], s["port"]):
+                return "offline"
+            return "ok" if is_mounted(s, root=root) else "lost"
+
+        def checked(state):
+            self._checking = False
+            job.deleteLater()
+            if (self.server() != s or self.busy or not self.isVisible()
+                    or getattr(self.ctrl, "locked", False)):
+                return
+            if state == "ok":
+                if sid in self._lost:
+                    self._lost.discard(sid)
+                    self._server_changed()
+                total, free, dead = SPACE.read(mount_point(s, root))
+                extra = f" · {human_size(free)} szabad / {human_size(total)}" if total and not dead else ""
+                self.nas_label.setText("Elérhető" + extra)
+            elif state == "offline":
+                self.nas_label.setText("Nem válaszol · alvó állapot vagy hálózati hiba")
+            elif state == "lost":
+                if sid not in self._lost:
+                    self._lost.add(sid)
+                    self._server_changed()
+                self.nas_label.setText("A csatolás megszakadt")
+                if sid in self._auto and not self.ops.busy and sid not in self.uploads.active:
+                    self._restore_nas(s)
+            else:
+                self.nas_label.setText("Ellenőrzési hiba")
+
+        job.done.connect(checked)
+        job.start(probe_server)
+
+    def _restore_nas(self, s):
+        if s.get("user") and not s.get("secret"):
+            self.nas_label.setText("Újra be kell jelentkezni")
+            self._auto.discard(s["id"])
+            self.auto_btn.setChecked(False)
+            return
+        self.busy = True
+        self._server_changed()
+        self.nas_label.setText("Újracsatlakozás…")
+        job = _MountJob(self)
+        root = self.mount_root
+
+        def done(error):
+            job.deleteLater()
+            self.busy = False
+            if not error:
+                self._lost.discard(s["id"])
+            if error:
+                self._auto.discard(s["id"])
+                self._log(f"Újracsatlakozás sikertelen: {error}")
+            self._server_changed()
+            if self.server() == s:
+                self.nas_label.setText("Hiba · csatlakozz kézzel" if error else "Újracsatlakozva")
+            self.changed.emit()
+
+        job.done.connect(done)
+        job.start(lambda: mount(s, None, root))
+
     def _server_changed(self, *_):
         s = self.server()
         has = s is not None
         on = self._mounted(s)
+        auto = has and s["id"] in self._auto
+        self.auto_btn.setChecked(auto)
+        self.auto_btn.setEnabled((on or auto) and not self.busy)
+        if on:
+            total, free, dead = SPACE.read(mount_point(s, self.mount_root))
+            extra = f" · {human_size(free)} szabad / {human_size(total)}" if total and not dead else ""
+            self.nas_label.setText("Csatolási hiba" if dead else "Csatlakoztatva" + extra)
+        else:
+            self.nas_label.setText("Nincs csatlakoztatva")
         for b in (self.edit_btn, self.del_btn):
             b.setEnabled(has and not self.busy)
+        if has and s["id"] in self._lost:
+            self.nas_label.setText("A csatolás megszakadt")
         self.connect_btn.setEnabled(has and not on and not self.busy)
         self.disconnect_btn.setEnabled(on and not self.busy)
         self.beside_btn.setVisible(len(self.servers) > 1)
@@ -1931,6 +2102,7 @@ class FtpPage(QWidget):
         if old is None:
             self.servers.append(s)
         else:
+            self._auto.discard(old["id"])
             self.servers[self.servers.index(old)] = s
         self._store()
         self._fill_combo(s["id"])
@@ -1960,11 +2132,14 @@ class FtpPage(QWidget):
         if s is None or not confirm(self.window(), f"Törlöd a(z) „{s['name']}” szervert a listából?\n"
                                                    "(A szerveren lévő fájlokhoz nem nyúl.)", center=self):
             return
-        if self._mounted(s):
-            err = unmount(s, self.mount_root)
-            if err:
-                QMessageBox.warning(self, APP_NAME, err)
-                return
+        if is_mounted(s, root=self.mount_root, check_stale=False):
+            self.disconnect_server(remove=True)
+            return
+        self._forget_server(s)
+
+    def _forget_server(self, s):
+        self._auto.discard(s["id"])
+        self._lost.discard(s["id"])
         self.servers.remove(s)
         self._store()
         self._fill_combo()
@@ -1975,6 +2150,9 @@ class FtpPage(QWidget):
         """server: alapból a fent kiválasztott; panel: hol nyíljon meg (alapból a jobb oldalon); then: ezután mi jöjjön."""
         s = server or self.server()
         if s is None or self.busy:
+            return
+        if s["id"] in self._lost and (self.ops.busy or s["id"] in self.uploads.active):
+            self.status.setText("Újracsatlakozás előtt várd meg az átvitel végét.")
             return
         from .osszetevok import ensure
         if not ensure(self, ("rclone", "fuse3"), ftp_available):
@@ -2010,6 +2188,8 @@ class FtpPage(QWidget):
                 if err:
                     return err
             err = mount(s, password, root)
+            if err and not wake and mac_for(s["host"]):
+                job.offline = not reachable(s["host"], s["port"])
             if not err:
                 try:
                     learn_mac(s["host"])         # a MAC-cím a későbbi felébresztéshez (Wake-on-LAN)
@@ -2020,8 +2200,10 @@ class FtpPage(QWidget):
 
     def _connected(self, s, err, job, password=None, woke=False):
         job.deleteLater()
+        if not err:
+            self._lost.discard(s["id"])
         self._set_busy(False)
-        if err and not woke and mac_for(s["host"]) and not reachable(s["host"], s["port"]):
+        if err and not woke and getattr(job, "offline", False):
             self._log(f"⚠ {s['name']}: {err}")
             if confirm(self.window(), f"{s['name']} ({s['host']}) nem válaszol – lehet, hogy alszik vagy ki "
                                       "van kapcsolva.\n\nFelébresszem (Wake-on-LAN), és utána csatlakozzak? "
@@ -2071,12 +2253,13 @@ class FtpPage(QWidget):
         remember_host(s, ())                             # a következő kapcsolódáskor az újat jegyzi meg
         return True
 
-    def disconnect_server(self):
+    def disconnect_server(self, *, remove=False):
         s = self.server()
         if s is None or self.busy:
             return
         if s["id"] in self.uploads.active and not self._break_upload(self.uploads.active[s["id"]]):
             return
+        self._auto.discard(s["id"])
         mp = os.path.normpath(mount_point(s, self.mount_root))
         for panel in (self.local, self.remote):              # ne a lecsatolt mappában álljon
             if panel._pending and (panel._pending[2] + os.sep).startswith(mp + os.sep):
@@ -2091,7 +2274,7 @@ class FtpPage(QWidget):
         # a háttérben: egy lekapcsolt NAS-nál vagy ürülő írási puffernél a fusermount sokáig tarthat
         self._set_busy(True, f"Kapcsolat bontása: {s['name']}…")
         job = _MountJob(self)
-        job.done.connect(lambda err, s=s, job=job: self._disconnected(s, err, job))
+        job.done.connect(lambda err, s=s, job=job: self._disconnected(s, err, job, remove))
         root = self.mount_root
         job.start(lambda: unmount(s, root))
 
@@ -2108,13 +2291,16 @@ class FtpPage(QWidget):
         box.exec()
         return box.clickedButton() is yes
 
-    def _disconnected(self, s, err, job):
+    def _disconnected(self, s, err, job, remove=False):
         job.deleteLater()
         self._set_busy(False)
         if err:
             QMessageBox.warning(self, APP_NAME, err)
         else:
             self._log(f"Kapcsolat bontva: {s['name']}")
+            if remove:
+                self._forget_server(s)
+                return
         self._server_changed()
         self.changed.emit()
 
@@ -2363,12 +2549,19 @@ class FtpPage(QWidget):
         if not states or self.busy or self.transfer_panel.active or self.ops.busy:
             return
         wide = self.width() >= 1180
-        self.status.setText("; ".join(f"<b>Feltöltés ide: {html.escape(one.name)}</b> ({html.escape(one.text(wide))})"
+        self.status.setText("; ".join(f"<b>Feltöltés ide: {html.escape(one.name)}</b> · rclone háttérfolyamat ({html.escape(one.text(wide))})"
                                       for one in states))
         total = sum(one.total for one in states)
         self.bar.setRange(0, 100)
         self.bar.setValue(min(99, int(sum(one.done for one in states) * 100 / total)) if total else 0)
         self.bar.show()
+
+    def _upload_warning(self, message):
+        text = "⚠ " + message
+        self._log(text)
+        if not (self.busy or self.transfer_panel.active or self.ops.busy):
+            self.status.setText(html.escape(text))
+            self.bar.hide()
 
     def _uploaded(self, name, count, size):
         text = f"✅ Feltöltés kész: {name} ({count} fájl, {human_size(size)})"
