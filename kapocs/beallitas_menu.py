@@ -27,7 +27,7 @@ DEFAULTS = {
     "home": dict(start_home=True, fancy_charts=True, show_vacuum=True, cal_notify=10,
                  firefox_align=True, firefox_downloads=True, firefox_cookies=False),
     "glass": dict(look="system", glass=True, intro=True, startup_guard=True, classic_intro=False, slide_pages=True,
-                  slide_web=True, intro_sound=True, desktop_prism=True, glass_break=True, move_dust=True,
+                  slide_web=True, intro_sound=True, desktop_prism=True, glass_break=True, move_dust=True, transfer_glass=True,
                   glass_break_sound=True),
     "messaging": dict(notify=True, preview=True),
     "drives": dict(drive_icons=False, hide_drives_btn=False, shelf=True, shelf_tab=True, files_thumbs=True),
@@ -495,6 +495,10 @@ class Menu(QWidget):
         if QMessageBox.question(self, tr("Alapértékek"), prompt, QMessageBox.StandardButton.Yes |
                                 QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
             return
+        if key == "glass":
+            from .atviteli_uveg import OPTIONS
+            for name, _, default, _, _ in OPTIONS:
+                self.form.flow_sliders[name].setValue(default)
         for widget, value in changes:
             if isinstance(widget, QComboBox):
                 index = widget.findData(value)

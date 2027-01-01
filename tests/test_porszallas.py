@@ -624,8 +624,10 @@ def test_homokszin_a_beallitasokban(app, shared_ctrl):
     box = form.dust_color
     assert box.count() == 9 and box.currentData() == "rainbow"                      # ez az alap
     assert porszallas.tones("#26aabb")[0] == "#26aabb"
+    form.transfer_glass.setChecked(False)
     form.move_dust.setChecked(False)
     assert not box.isEnabled()
+    form.transfer_glass.setChecked(True)
     form.move_dust.setChecked(True)
     box.setCurrentIndex(box.findData("ember"))
     form.copy_try.click()                                                           # mentés előtt is az új szín

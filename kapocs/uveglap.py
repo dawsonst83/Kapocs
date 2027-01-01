@@ -273,6 +273,14 @@ class Csuszka(QWidget):
             self.update()
 
     def paintEvent(self, _e):
+        flow = getattr(self, "transfer_flow", None)
+        if flow:
+            from .atviteli_uveg import enabled
+            panel = self.parentWidget()
+            if enabled(flow.ctrl):
+                flow.track(self.value, panel.active and not panel.paused, panel.stats.get("done"))
+                return
+            flow.timer.stop()
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)

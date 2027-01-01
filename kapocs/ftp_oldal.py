@@ -1241,8 +1241,9 @@ class FtpPage(QWidget):
         for b in (self.detail_btn, self.stop_btn, self.log_btn):
             row.addWidget(b)
         box.addLayout(row)
-        self.bar = QProgressBar()
-        self.bar.setFixedHeight(6)
+        from .atviteli_uveg import TransferBar
+        self.bar = TransferBar(self.ctrl)
+        self.bar.setFixedHeight(14)
         self.bar.setTextVisible(False)
         self.bar.hide()
         box.addWidget(self.bar)
@@ -2307,6 +2308,7 @@ class FtpPage(QWidget):
     def _set_busy(self, on, text=""):
         self.busy = on
         self.status.setText(text or IDLE_TEXT)
+        self.bar.active = True
         self.bar.setVisible(on)
         if on:
             self.bar.setRange(0, 0)
@@ -2512,6 +2514,8 @@ class FtpPage(QWidget):
         self.status.setText(f"<b>{lead}</b> {st.get('count', 0)} elem ide: "
                             f"{html.escape(dest)} ({' – '.join(parts)})")
         self.bar.setRange(0, 100)
+        self.bar.transferred(done)
+        self.bar.active = not self.transfer_panel.paused
         self.bar.setValue(pct)
         self.bar.show()
         self.detail_btn.show()
@@ -2553,7 +2557,10 @@ class FtpPage(QWidget):
                                       for one in states))
         total = sum(one.total for one in states)
         self.bar.setRange(0, 100)
-        self.bar.setValue(min(99, int(sum(one.done for one in states) * 100 / total)) if total else 0)
+        done = sum(one.done for one in states)
+        self.bar.active = True
+        self.bar.transferred(done)
+        self.bar.setValue(min(99, int(done * 100 / total)) if total else 0)
         self.bar.show()
 
     def _upload_warning(self, message):

@@ -143,7 +143,8 @@ class TransferCard(QFrame):
         self.hint.hide()
         lay.addWidget(self.hint)
 
-        self.bar = QProgressBar()
+        from .atviteli_uveg import TransferBar
+        self.bar = TransferBar(self.ctrl)
         self.bar.setRange(0, 0)          # amíg nincs adat: „dolgozik” animáció
         lay.addWidget(self.bar)
 

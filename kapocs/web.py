@@ -438,7 +438,8 @@ def download_rows(mgr, limit: int = 30) -> list:
             parts.append(f"{human_size(d.speed)}/s")
         elif complete and d.total:
             parts.append(human_size(d.total))
-        rows.append(dict(name=d.name or d.url, text=" · ".join(tr(p) for p in parts), pct=pct, error=d.state == "error"))
+        rows.append(dict(name=d.name or d.url, text=" · ".join(tr(p) for p in parts), pct=pct, error=d.state == "error",
+                         moving=d.state == "running" and d.speed > 0, transferred=d.done))
     return rows
 
 
@@ -480,7 +481,41 @@ TABS = (("/", "Kezdőlap", "house", "home"), ("/listak", "Listák", "list-checks
         ("/fajlok", "Fájlok", "folder", "files"), ("/tavvezerlo", "Távirányító", "radio", "remote"))
 
 
+def transfer_css():
+    """A telefonon a sávok a választott színnel, könnyű CSS-animációval futnak."""
+    from .profil import eco
+    from .atviteli_uveg import PALETTES, values
+    from .porszallas import COLOR_KEY, STYLE_KEY, tones
+    st = WebCompanion.st()
+    if not st.value("opt/transfer_glass", True, type=bool):
+        return ""
+    style = str(st.value(STYLE_KEY, "sandflow"))
+    key = "opt/" + ("strand" if style == "strands" else style) + "_color" if style in PALETTES else COLOR_KEY
+    shades = tones(st.value(key, "rainbow" if key == COLOR_KEY else "")) or PALETTES.get(style, ("#ffba58", "#ffe4a0"))
+    rate, density, opacity, glint = values(st)
+    css = f"""
+.transfer[hidden]{{display:none}}
+.transfer{{display:flex;height:14px;border-radius:7px;--sand:{shades[0]};--spark:{shades[-1]}}}
+.transfer i{{background:linear-gradient(#fff8,transparent 58%,#fff3),var(--acc);
+box-shadow:inset -12px 0 11px rgba(255,255,255,{opacity/100}),inset -2px 0 rgba(255,255,255,{glint/100})}}
+"""
+    if st.value("glass/reduced", False, type=bool) or eco(st):
+        return css
+    tile = max(18, round(4200/density))
+    return css + f"""
+@media(prefers-reduced-motion:no-preference){{
+.transfer.moving:after{{content:"";flex:1;background:
+radial-gradient(circle at 16% 23%,var(--sand) 1px,transparent 1.6px),
+radial-gradient(circle at 47% 74%,var(--spark) 1px,transparent 1.7px),
+radial-gradient(circle at 82% 50%,var(--sand) .7px,transparent 1.5px);
+background-size:{tile}px 100%;animation:flow {tile/rate:.3f}s linear infinite}}
+@keyframes flow{{to{{background-position:-{tile}px 0}}}}
+}}
+"""
+
+
 def page(title, body, active="", authed=True, csrf="", rights=ALL_RIGHTS):
+    extra_css = transfer_css() if active in ("/letoltesek", "/fajlok") else ""
     tabs = [(href, name, icon) for href, name, icon, right in TABS if right in rights]
     nav = "".join(f'<a class="{"on" if active == href else ""}" href="{href}">{_svg(ic, size=16)} {tr(t)}</a>'
                   for href, t, ic in tabs) if authed else ""
@@ -490,7 +525,7 @@ def page(title, body, active="", authed=True, csrf="", rights=ALL_RIGHTS):
     return (f'<!doctype html><html lang="{nyelv.language}"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<meta name="csrf" content="{_esc(csrf)}"><title>{_esc(tr(title))} – Kapocs</title>'
-            f'<style>{CSS}</style></head><body><header>{_svg("message-circle", "#1f7fd1", 26)}'
+            f'<style>{CSS}{extra_css}</style></head><body><header>{_svg("message-circle", "#1f7fd1", 26)}'
             f'<h1>Kapocs</h1>{logout}</header>'
             f'<nav>{nav}</nav><main>{body}</main></body></html>')
 
@@ -539,8 +574,9 @@ if(!r.ok)throw 0;const j=await r.json();
 if(j.error)msg(j.error,true);else{msg('A letöltések közé került: '+j.name);$('u').value='';yt()}}
 catch(e){msg('Nem sikerült elküldeni a gépnek. Nézd meg a listában, mielőtt újra küldöd.',true)}
 $('go').disabled=false;list()}
+let previous=new Map();
 async function list(){try{const r=await fetch('/api/letoltesek');if(!r.ok)return;const a=await r.json();
-$('l').innerHTML=a.length?a.map(d=>`<div style="margin:12px 0"><div style="color:var(--txt);overflow-wrap:anywhere">${esc(d.name)}</div><div${d.error?' style="color:#c0392b"':''}>${esc(d.text)}</div>${d.pct===null?'':`<div class=bar><i style="width:${Number(d.pct)||0}%"></i></div>`}</div>`).join(''):'Még nincs letöltés.'}
+$('l').innerHTML=a.length?a.map(d=>`<div style="margin:12px 0"><div style="color:var(--txt);overflow-wrap:anywhere">${esc(d.name)}</div><div${d.error?' style="color:#c0392b"':''}>${esc(d.text)}</div>${d.pct===null?'':`<div class="bar transfer ${d.moving&&previous.get(d.name)!==d.transferred?'moving':''}"><i style="width:${Number(d.pct)||0}%"></i></div>`}</div>`).join(''):'Még nincs letöltés.';previous=new Map(a.map(d=>[d.name,d.transferred]))}
 catch(e){}}
 list();setInterval(list,3000);
 </script>""")
@@ -551,8 +587,25 @@ JS_UPLOAD = """
 const csrf=document.querySelector('meta[name=csrf]').content;
 async function up(dir){const f=document.getElementById('f').files;const st=document.getElementById('st');
 for(let i=0;i<f.length;i++){st.textContent=`Feltöltés: ${f[i].name} (${i+1}/${f.length})…`;
-const r=await fetch('/feltoltes?p='+encodeURIComponent(dir)+'&name='+encodeURIComponent(f[i].name),
-{method:'PUT',body:f[i],headers:{'X-CSRF':csrf}});if(!r.ok){st.textContent='Hiba: '+f[i].name;return}}
+const meter=document.getElementById('uploadMeter'),fill=meter.firstElementChild;
+meter.hidden=false;fill.style.width='0%';
+const ok=await new Promise(resolve=>{
+ const xhr=new XMLHttpRequest();
+ xhr.open('PUT','/feltoltes?p='+encodeURIComponent(dir)+'&name='+encodeURIComponent(f[i].name));
+ xhr.setRequestHeader('X-CSRF',csrf);
+ let idle;
+ xhr.upload.onprogress=e=>{
+   if(!e.lengthComputable||!e.total)return;
+   const pct=Math.min(99,Math.floor(100*e.loaded/e.total));
+   fill.style.width=pct+'%';meter.classList.add('moving');
+   st.textContent=f[i].name+' · '+pct+'%';
+   clearTimeout(idle);idle=setTimeout(()=>meter.classList.remove('moving'),4000);
+ };
+ xhr.onloadend=()=>{clearTimeout(idle);meter.classList.remove('moving');resolve(xhr.status>=200&&xhr.status<300)};
+ xhr.send(f[i]);
+});
+if(!ok){st.textContent='Hiba: '+f[i].name;return}
+fill.style.width='100%';}
 st.textContent='Kész!';setTimeout(()=>location.reload(),600)}
 </script>"""
 
@@ -595,7 +648,8 @@ def files_html(app, path, roots=None, upload=True):
     return (listing +
             f'<div class=card><label class=btn style="display:block;text-align:center">'
             f'{_svg("upload")} {tr("Feltöltés ide a telefonról")}<input id=f type=file multiple hidden '
-            f'data-dir="{_esc(real)}" onchange="up(this.dataset.dir)"></label><div class=mut id=st style="margin-top:8px"></div></div>'
+            f'data-dir="{_esc(real)}" onchange="up(this.dataset.dir)"></label><div class=mut id=st style="margin-top:8px"></div>'
+            '<div id=uploadMeter hidden class="bar transfer"><i></i></div></div>'
             f'<div class=card>{"".join(rows[:2000])}</div>' + nyelv.web(JS_UPLOAD))
 
 

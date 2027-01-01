@@ -1,6 +1,7 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
 ## 3.6.0
+A letöltések és fájlátvitelek üvegsávja a kiválasztott másolási effektet követi. Az Üveghatás haladó beállításainál előnézeten állítható a sebesség, a szemcsesűrűség, a fedés és a peremfény.
 Az Asztali háttérkép mód követi a KDE háttérképváltását. A közvetlen letöltések 30 másodperc adatkimaradás után automatikusan újrapróbálkoznak.
 Videós szinkron, indítási javítás, webes keresés és FTP / NAS tárhelyek
 

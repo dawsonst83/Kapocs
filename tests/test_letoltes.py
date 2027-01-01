@@ -772,3 +772,63 @@ def test_telefon_adatkimaradas(app, tmp, server, monkeypatch):
     assert _wait(app, lambda: d.state == other.state == "done", 5), d.error
     assert any(r["range"] == f"bytes={stop}-" for r in _Handler.seen)
     assert open(d.path, "rb").read() == DATA
+
+
+def test_atviteli_uveg_valodi_hatar_es_szunet(app, tmp_path, monkeypatch):
+    from kapocs import atviteli_uveg as glass, felulet
+    from kapocs.letoltes import Download, DownloadManager, DownloadsPage
+    monkeypatch.setitem(felulet.VALUES, "quiet", False)
+    mgr = DownloadManager(store=str(tmp_path / "demo.json"), autostart=False)
+    item = Download(mgr, id="demo", name="demo.zip", url="https://example.com/demo.zip",
+                    state="running", done=52, total=100)
+    mgr.items.append(item)
+    page = DownloadsPage(None, mgr)
+    try:
+        page.resize(880, 600)
+        page.show()
+        app.processEvents()
+        card = page.cards_by_id["demo"]
+        card.grab()
+        assert card.fill_width() == round(card.width() * .52)
+        assert card.flow.timer.isActive()
+        card.flow.changed = glass.monotonic() - 6
+        card.grab()
+        assert not card.flow.timer.isActive()
+        item.done = 60
+        card.refresh()
+        card.grab()
+        assert card.flow.timer.isActive()
+        item.state = "paused"
+        card.refresh()
+        card.grab()
+        assert not card.flow.timer.isActive()
+        assert card.fill_width() == round(card.width() * .60)
+        item.state, item.total = "running", 0
+        card.refresh()
+        card.grab()
+        assert card.fill_width() == 0 and not card.flow.timer.isActive()
+    finally:
+        page.close()
+        page.deleteLater()
+
+
+def test_atviteli_uveg_stilusok_es_csendes_mod(app, monkeypatch):
+    from kapocs import felulet, porszallas
+    from kapocs.atviteli_uveg import TransferBar
+    bar = TransferBar(None)
+    try:
+        bar.resize(320, 32)
+        bar.setValue(52)
+        bar.show()
+        monkeypatch.setitem(felulet.VALUES, "quiet", False)
+        for style, _ in porszallas.STYLES:
+            bar.flow.preview = lambda key=style: (key, (), [100, 100, 55, 75])
+            assert not bar.grab().isNull()
+            assert bar.flow.timer.isActive()
+        monkeypatch.setitem(felulet.VALUES, "quiet", True)
+        bar.grab()
+        assert not bar.flow.timer.isActive()
+        assert bar.value() == 52
+    finally:
+        bar.close()
+        bar.deleteLater()

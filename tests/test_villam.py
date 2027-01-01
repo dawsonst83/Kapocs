@@ -408,11 +408,13 @@ def test_kiprobalas_a_beallitasokban(app, shared_ctrl, card, fast, monkeypatch):
                 assert len(effect.items) == (3 if button is form.pack_try else 1) and [one.main for one in effect.items].count(True) == 1
             effect.finished.connect(lambda: done.append(1))
             assert _wait(app, lambda: done == [1])
+        form.transfer_glass.setChecked(False)
         form.move_dust.setChecked(False)
         assert form.dust_style.isEnabled()                                          # a törlésre is ez érvényes
         form.glass_break.setChecked(False)
         assert not form.dust_style.isEnabled()
         form.glass_break.setChecked(True)
+        form.transfer_glass.setChecked(True)
         form.move_dust.setChecked(True)
         form.accept()
         assert porszallas.dust_style(shared_ctrl) == "bolt"

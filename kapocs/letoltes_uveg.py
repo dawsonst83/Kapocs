@@ -186,6 +186,7 @@ def paint_card(card, dark):
         p.setClipPath(shape)
         p.fillRect(1, 1, 5, card.height() - 2, QColor(color))
         p.restore()
+    card.paint_flow(p, shape)
     edge = QLinearGradient(rect.topLeft(), rect.bottomLeft())
     edge.setColorAt(0, QColor(255, 255, 255, 220))
     edge.setColorAt(1, QColor(196, 230, 255, 155) if dark else QColor(56, 121, 165, 165))

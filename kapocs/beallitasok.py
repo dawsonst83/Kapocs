@@ -1177,9 +1177,9 @@ class SettingsDialog(QDialog):
         self.look.currentIndexChanged.connect(preview_theme)
         preview_theme()
         t.addWidget(self.glass_pages)
-        box = QGroupBox("Másolás, áthelyezés és törlés üvege")
+        box = QGroupBox("Fájlátvitel és törlés üvege")
         v = QVBoxLayout(box)
-        hint = QLabel("Ezek a beállítások a másoláskor, áthelyezéskor és törléskor megjelenő üvegre vonatkoznak. "
+        hint = QLabel("Itt választhatsz közös effektet a másoláshoz, áthelyezéshez és a letöltésekhez. "
                       "A lenti pipával a Kezdőlap és a többi oldal is ugyanebből az üvegből lesz.")
         hint.setWordWrap(True)
         hint.setStyleSheet("color: palette(placeholder-text);")
@@ -1219,6 +1219,42 @@ class SettingsDialog(QDialog):
         v.addWidget(self.move_dust)
         v.addLayout(self._dust_styles())
         v.addLayout(self._dust_colors())
+        from .atviteli_uveg import OPTIONS, TransferBar, values
+        self.transfer_glass = QCheckBox("Üveggé alakuló effekt a letöltéseknél és a fájlátvitelnél")
+        self.transfer_glass.setChecked(ctrl.opt("transfer_glass", True))
+        v.addWidget(self.transfer_glass)
+        self.transfer_controls = QWidget()
+        controls = QVBoxLayout(self.transfer_controls)
+        controls.setContentsMargins(24, 0, 0, 0)
+        sample = TransferBar(ctrl)
+        sample.setAccessibleName("Fájlátviteli effekt előnézete")
+        sample.setFixedHeight(42)
+        sample.setValue(52)
+        controls.addWidget(sample)
+        self.flow_sliders = {}
+        for (key, title, _, low, high), initial in zip(OPTIONS, values(ctrl.settings)):
+            line = QHBoxLayout()
+            line.addWidget(QLabel(title))
+            slider = QSlider(Qt.Orientation.Horizontal)
+            slider.setAccessibleName(title)
+            slider.setRange(low, high)
+            slider.setValue(initial)
+            line.addWidget(slider, 1)
+            label = QLabel(f"{initial}%")
+            label.setMinimumWidth(label.fontMetrics().horizontalAdvance("200%"))
+            slider.valueChanged.connect(lambda n, target=label: target.setText(f"{n}%"))
+            slider.valueChanged.connect(lambda _: sample.update())
+            line.addWidget(label)
+            controls.addLayout(line)
+            self.flow_sliders[key] = slider
+        sample.flow.preview = lambda: (self.dust_style.currentData(), self._dust_tones(),
+                                       [s.value() for s in self.flow_sliders.values()])
+        self.dust_style.currentIndexChanged.connect(lambda _: sample.update())
+        for colors in self.dust_boxes.values():
+            colors.currentIndexChanged.connect(lambda _: sample.update())
+        v.addWidget(self.transfer_controls)
+        self.transfer_controls.setVisible(self.transfer_glass.isChecked())
+        self.transfer_glass.toggled.connect(self.transfer_controls.setVisible)
         self.glass_break_sound = QCheckBox("   Szél hangja hozzá")
         self.glass_break_sound.setChecked(ctrl.opt("glass_break_sound", True))
 
@@ -1227,13 +1263,14 @@ class SettingsDialog(QDialog):
         def sound_on(_on=False):
             self.glass_break_sound.setEnabled(self.glass_break.isChecked() or self.move_dust.isChecked())
             style = self.dust_style.currentData()                                       # a WHIRLS a törlésre is érvényes
-            wanted = self.move_dust.isChecked() or style in WHIRLS and self.glass_break.isChecked()
+            wanted = (self.move_dust.isChecked() or self.transfer_glass.isChecked()
+                      or style in WHIRLS and self.glass_break.isChecked())
             self.dust_style.setEnabled(wanted)
             own = color_key(style)                                                      # a villámnak, a parázsnak és a fényeknek saját színe van
             for key, colors in self.dust_boxes.items():
                 colors.setVisible(key == own)
                 colors.setEnabled(wanted and key == own)
-        for check in (self.glass_break, self.move_dust):
+        for check in (self.glass_break, self.move_dust, self.transfer_glass):
             check.toggled.connect(sound_on)
         self.dust_style.currentIndexChanged.connect(sound_on)
         sound_on()
@@ -2135,6 +2172,9 @@ class SettingsDialog(QDialog):
         kepernyovedo.save(self, st)
         st.setValue("opt/glass_break", self.glass_break.isChecked())
         st.setValue("opt/move_dust", self.move_dust.isChecked())
+        st.setValue("opt/transfer_glass", self.transfer_glass.isChecked())
+        for key, slider in self.flow_sliders.items():
+            st.setValue("transfer/" + key, slider.value())
         from .porszallas import STYLE_KEY
         for key, colors in self.dust_boxes.items():
             st.setValue(key, colors.currentData())

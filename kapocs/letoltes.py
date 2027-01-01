@@ -1454,6 +1454,8 @@ class DownloadCard(QFrame):
         self.actions = actions = QHBoxLayout()
         actions.setSpacing(4)
         self.bar = DownloadProgress(self)
+        from .atviteli_uveg import Flow
+        self.flow = Flow(self, getattr(page, "ctrl", None))
         self.shine_phase = 0.0
         self.shine = QTimer(self, interval=33)
         self.shine.timeout.connect(self._shine_frame)
@@ -1523,9 +1525,23 @@ class DownloadCard(QFrame):
     def colors(self):
         return tuple(map(QColor, CARD_COLORS[self._tone][1 if on_dark() else 0]))
 
+    def paint_flow(self, painter, shape):
+        from .atviteli_uveg import enabled
+        if enabled(self.flow.ctrl):
+            d = self.item
+            self.flow.paint(painter, shape, self.fill_width(), d.state == "running",
+                            (d.done, self.bar.value()), getattr(d, "speed", None))
+        else:
+            self.flow.timer.stop()
+
     def fill_width(self) -> int:
         bar = self.bar
-        return round(self.width() * max(0, bar.value()) / bar.maximum()) if bar.maximum() else 0
+        if not bar.maximum():
+            return 0
+        width = round(self.width() * max(0, bar.value()) / bar.maximum())
+        if 0 < bar.value() < bar.maximum() and self.width() > 1:
+            return max(1, min(self.width() - 1, width))
+        return width
 
     def paintEvent(self, event):
         if uses_glass_tiles():
@@ -1543,6 +1559,7 @@ class DownloadCard(QFrame):
             painter.setClipRect(0, 0, self.fill_width(), self.height())
             painter.fillPath(shape, fill)
             painter.setClipping(False)
+        self.paint_flow(painter, shape)
         # a gombok üvege alatt egyszínű alap: ne látsszon át rajtuk a kitöltés széle
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor("#2b3038") if on_dark() else QColor("#ffffff"))
@@ -1669,7 +1686,8 @@ class DownloadCard(QFrame):
             self.update(x - radius - 1, 0, 2 * radius + 2, self.height())
 
     def _can_shine(self):
-        return (self.isVisible() and not self.visibleRegion().isEmpty() and uses_glass_tiles()
+        from .atviteli_uveg import enabled
+        return (not enabled(self.flow.ctrl) and self.isVisible() and not self.visibleRegion().isEmpty() and uses_glass_tiles()
                 and self.item.state == "running"
                 and self._tone == "blue" and 0 < self.fill_width() < self.width()
                 and not felulet.quiet_motion())

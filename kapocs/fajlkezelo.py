@@ -2037,7 +2037,8 @@ class FilesPage(PaneEffect, QWidget):
         self.view = self.tree
 
         self.status = StatusText()
-        self.bar = QProgressBar()
+        from .atviteli_uveg import TransferBar
+        self.bar = TransferBar(self.ctrl)
         self.bar.setRange(0, 100)
         self.bar.setFixedWidth(220)
         self.bar.setFixedHeight(16)

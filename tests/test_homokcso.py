@@ -252,8 +252,10 @@ def test_a_homok_utja_a_beallitasokban(app, shared_ctrl):
             assert offered == [key for key, _label in porszallas.STYLES] and len(set(offered)) == len(offered)       # mind választható
             assert box.currentData() == before
             before = style
+            form.transfer_glass.setChecked(False)
             form.move_dust.setChecked(False)
             assert box.isEnabled() == (box.currentData() in porszallas.WHIRLS)      # ezek a törlésre is érvényesek
+            form.transfer_glass.setChecked(True)
             form.move_dust.setChecked(True)
             box.setCurrentIndex(box.findData(style))
             form.move_try.click()                                                   # mentés előtt is az új út

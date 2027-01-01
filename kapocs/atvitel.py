@@ -224,7 +224,9 @@ class TransferPanel(QDialog):
         lay.addSpacing(8)
         lay.addWidget(self.item)
         lay.addSpacing(4)
+        from .atviteli_uveg import Flow
         self.slider = Csuszka(self)
+        self.slider.transfer_flow = Flow(self.slider, getattr(parent, "ctrl", None))
         lay.addWidget(self.slider)
 
         # alatta három adat: sebesség, százalék, hátralévő idő
@@ -301,6 +303,12 @@ class TransferPanel(QDialog):
         row.setContentsMargins(10, 3, 6, 3)
         self.strip_text = QLabel()
         row.addWidget(self.strip_text, 1)
+        from .atviteli_uveg import TransferBar
+        self.strip_bar = TransferBar(self.slider.transfer_flow.ctrl)
+        self.strip_bar.setFixedSize(116, 20)
+        self.strip_bar.setRange(0, 1000)
+        self.strip_bar.hide()
+        row.addWidget(self.strip_bar)
         show_btn = QPushButton("Megnyitás")
         show_btn.setStyleSheet("padding: 2px 8px;")
         show_btn.clicked.connect(self.to_front)
@@ -419,6 +427,7 @@ class TransferPanel(QDialog):
         self.stats = {}
         self.graph.clear()
         self.slider.set_percent(0)
+        self.strip_bar.hide()
         self.eta.hide()
         self.strip.setVisible(self.background and self.use_strip)
         self._set_buttons()
@@ -459,7 +468,14 @@ class TransferPanel(QDialog):
         self.item.setText(self.item.fontMetrics().elidedText(name, Qt.TextElideMode.ElideMiddle, self._inner - 24))
         self.item.setToolTip(src)
         exact = done * 100 / total if total else 0
+        from .atviteli_uveg import enabled
+        self.strip_bar.active = self.active and not self.paused
+        self.strip_bar.setVisible(bool(total) and enabled(self.strip_bar.flow.ctrl))
+        self.strip_bar.transferred(done)
+        self.strip_bar.setValue(int(exact * 10))
+        self.strip_bar.update()
         self.slider.set_percent(exact)
+        self.slider.update()
         self.title.setText(verb)
         self.title.setToolTip(src)
         room = (self._inner - self.title.sizeHint().width()) // 2 - 20

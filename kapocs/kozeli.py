@@ -103,7 +103,8 @@ class LocalCard(QFrame):
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setWordWrap(True)
         lay.addWidget(self.status)
-        self.bar = QProgressBar()
+        from .atviteli_uveg import TransferBar
+        self.bar = TransferBar(self.ctrl)
         self.bar.setRange(0, 0)
         lay.addWidget(self.bar)
         self.detail = QLabel()
@@ -147,6 +148,7 @@ class LocalCard(QFrame):
         if self.bar.maximum() == 0:
             self.bar.setRange(0, 1000)
             self.t0 = time.time()
+        self.bar.transferred(done)
         self.bar.setValue(int(1000 * min(done, total) / total))
         el = max(time.time() - self.t0, 0.001)
         speed = done / el

@@ -343,11 +343,13 @@ def test_kiprobalas_a_beallitasokban(app, shared_ctrl, card, fast, monkeypatch, 
                         assert not effect.grab().isNull()
                 effect.stop()
             assert _wait(app, lambda: done == [1])
+        form.transfer_glass.setChecked(False)
         form.move_dust.setChecked(False)
         assert form.dust_style.isEnabled()                                          # a törlésre is ez érvényes
         form.glass_break.setChecked(False)
         assert not form.dust_style.isEnabled() and not form.dust_color.isEnabled()
         form.glass_break.setChecked(True)
+        form.transfer_glass.setChecked(True)
         form.move_dust.setChecked(True)
         form.accept()
         assert porszallas.dust_style(shared_ctrl) == style
