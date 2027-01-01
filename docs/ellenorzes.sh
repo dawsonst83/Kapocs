@@ -10,7 +10,7 @@ case "$*" in
     --github) online=1 ;;
     --help|-h)
         echo "Használat: bash docs/ellenorzes.sh [--github]"
-        echo "Alapból csomagellenőrzés és négy pytest-rész (részenként legfeljebb 20 perc). A --github névtelenül lekéri a nyilvános ágakat és címkéket."
+        echo "Alapból csomagellenőrzés és négy párhuzamos pytest-rész (részenként legfeljebb 20 perc). A --github névtelenül lekéri a nyilvános ágakat és címkéket."
         echo "Kilépési kód: 0 siker, 1 hiba, 2 eltérő munkapéldány."
         exit 0 ;;
     *) hiba "Ismeretlen kapcsoló. Súgó: --help" ;;
@@ -90,40 +90,74 @@ py=${KAPOCS_PYTHON:-python3}
 print("Python", sys.version.split()[0], "pytest", pytest.__version__)
 if sys.version_info[:2] != (3,12): print("[INFO] A GitHub Python 3.12-t használ.")' ||
     hiba "Hiányzó tesztfüggőség. A KAPOCS_PYTHON változóval kiválaszthatod a tesztkörnyezet Pythonját."
-failed=()
+# Külön forrásfa, Qt-beállítások és ideiglenes fájlok minden folyamathoz.
 for part in 1 2 3 4; do
-    echo "=== Kapocs pytest $part/4 ==="
     run="$tmp/run-$part"
-    mkdir -p "$run/home" "$run/tmp" "$run/src"
+    mkdir -p "$run"/{home,tmp,src,config,cache,data,runtime}
+    chmod 700 "$run/runtime"
     tar -xzf "$tmp/csomag.tar.gz" -C "$run/src"
-    if (
+done
+
+pids=()
+stop_workers() {
+    trap '' INT TERM HUP
+    for pid in "${pids[@]}"; do
+        kill -TERM "$pid" 2>/dev/null || true
+    done
+    wait || true
+    echo "A tesztelés megszakítva." >&2
+    exit 130
+}
+trap stop_workers INT TERM HUP
+for part in 1 2 3 4; do
+    run="$tmp/run-$part"
+    echo "[INDUL] pytest $part/4"
+    (
         cd "$run/src/Kapocs-$v" || exit 1
         export HOME="$run/home" TMPDIR="$run/tmp" KAPOCS_RESZ="$part/4"
+        export XDG_CONFIG_HOME="$run/config" XDG_CACHE_HOME="$run/cache"
+        export XDG_DATA_HOME="$run/data" XDG_RUNTIME_DIR="$run/runtime"
         export QT_QPA_PLATFORM=offscreen QTWEBENGINE_CHROMIUM_FLAGS="--no-sandbox --disable-gpu"
         unset PYTEST_ADDOPTS PYTEST_CURRENT_TEST
-        timeout --kill-after=15s 20m "$py" -m pytest -q tests -rs --tb=short --junitxml="$tmp/resz-$part.xml"
-    ); then
-        ok "pytest $part/4"
-    else
-        code=$?
-        echo "[HIBA] pytest $part/4, kilépési kód: $code" >&2
-        failed+=("$part")
-    fi
+        exec timeout --kill-after=15s 20m "$py" -u -m pytest -q tests -rs --tb=short --junitxml="$tmp/resz-$part.xml"
+    ) > >(sed -u "s|^|[$part/4] |") 2>&1 &
+    pids[$part]=$!
 done
-(( ${#failed[@]} == 0 )) || hiba "Sikertelen pytest-részek: ${failed[*]}. A kiadási ellenőrzés sikertelen."
-python3 - "$tmp" <<'PYTEST_REPORT'
+
+# Egy hibás rész sem állítja le a többit.
+codes=()
+for part in 1 2 3 4; do
+    code=0
+    wait "${pids[$part]}" || code=$?
+    unset 'pids[part]'
+    codes+=("$code")
+done
+trap - INT TERM HUP
+python3 - "$tmp" "${codes[@]}" <<'PYTEST_REPORT'
 import sys, pathlib, xml.etree.ElementTree as ET
-passed = skipped = 0
-for part in range(1, 5):
-    cases = ET.parse(pathlib.Path(sys.argv[1]) / f"resz-{part}.xml").findall(".//testcase")
-    n = sum(c.find("skipped") is not None for c in cases)
-    if len(cases) == n or any(c.find("failure") is not None or c.find("error") is not None for c in cases):
-        sys.exit(f"Nem igazolható sikeres futás: {part}/4")
-    passed += len(cases) - n
-    skipped += n
-print(f"pytest összesen: {passed} sikeres, {skipped} kihagyott.")
-if skipped:
-    print("[FIGYELEM] A kihagyott tesztek okai a részeredményekben láthatók.")
+totals = [0] * 4
+bad = []
+for part, code in enumerate(map(int, sys.argv[2:]), 1):
+    try:
+        cases = ET.parse(pathlib.Path(sys.argv[1]) / f"resz-{part}.xml").findall(".//testcase")
+    except (OSError, ET.ParseError):
+        cases = []
+    counts = [0] * 4
+    for case in cases:
+        kind = next((i for i, tag in enumerate(("failure", "error", "skipped"), 1)
+                     if case.find(tag) is not None), 0)
+        counts[kind] += 1
+    passed, failed, errors, skipped = counts
+    totals = [a + b for a, b in zip(totals, counts)]
+    if code or failed or errors or not passed:
+        bad.append(str(part))
+    state = "időkorlát" if code == 124 else f"kilépési kód {code}"
+    if not cases:
+        state += ", hiányzó vagy üres jelentés"
+    print(f"{part}/4 ({state}): {passed} sikeres, {failed} sikertelen, {errors} hiba, {skipped} kihagyott")
+print("Jelentések összesen: {} sikeres, {} sikertelen, {} hiba, {} kihagyott".format(*totals))
+if bad:
+    sys.exit("[HIBA] Sikertelen vagy hiányos részek: " + ", ".join(bad))
 PYTEST_REPORT
 echo "Nem vizsgáltam az írási jogosultságot, a privát aláírást és a GitHub Actions tesztjeit."
 if [[ -n "$status" || "$(git rev-parse HEAD)" != "$sha" || -n "$(git status --porcelain)" ]]; then
