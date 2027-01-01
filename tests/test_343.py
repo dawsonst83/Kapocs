@@ -222,8 +222,8 @@ def test_mappak_panel_tejuveg(shared_ctrl, app, tmp_path, monkeypatch):
         monkeypatch.setattr(panel, "underMouse", lambda: True)
         panel._slide(True)
         QTest.qWait(400)
-        # nyitva: az éles fájlnevek nem látszanak alatta, csak az elmosott képük
-        assert panel._w == panel.WIDE and panel.behind is not None
+        # nyitva: a maszk kizárja a panel alatti fájlneveket
+        assert panel._w == panel.WIDE and panel.glass
         assert page.views.mask().boundingRect().width() == page.views.width() - panel.WIDE
         assert not panel.grab().isNull()
         monkeypatch.setattr(panel, "underMouse", lambda: False)

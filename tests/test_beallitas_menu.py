@@ -1,6 +1,7 @@
 """Az új navigáció, keresés és mentés visszafordítható ellenőrzése."""
 from unittest.mock import patch
-from PyQt6.QtCore import Qt
+import pytest
+from PyQt6.QtCore import QPoint, Qt
 from PyQt6.QtWidgets import QMessageBox
 from PyQt6.QtTest import QTest
 from kapocs.beallitasok import SettingsDialog
@@ -18,10 +19,12 @@ def test_search_navigation(shared_ctrl, app):
         buttons = [menu.list.itemWidget(menu.list.item(i)) for i in range(5)]
         for i in (1, 2, 3, 2):
             b = buttons[i]
-            QTest.mouseMove(form.windowHandle(), b.mapTo(form, b.rect().center()))
+            QTest.mouseMove(form.windowHandle(), b.mapTo(form, QPoint(b.width() // 2, b.height() // 2)))
             QTest.qWait(40)
         QTest.qWait(350)
-        assert [b.whole.level if b.whole else None for b in buttons] == [None, .46, 1., .46, None]
+        levels = menu.hover_name.levels
+        assert menu.hover_name.isVisible()
+        assert [levels.get(b, 0.) for b in buttons] == pytest.approx([0., .46, 1., .46, 0.], abs=.03)
         QTest.mouseClick(buttons[2], Qt.MouseButton.LeftButton)
         assert menu.list.currentRow() == 2
         QTest.keyClick(form, Qt.Key.Key_F, Qt.KeyboardModifier.ControlModifier)
@@ -41,6 +44,9 @@ def test_search_navigation(shared_ctrl, app):
         form.show_tab("vpn")
         assert not menu.search.text() and form.vpn_box.isVisible()
         form.resize(790, 550)
+        app.processEvents()
+        assert menu.list.isVisible() and not menu.compact.isVisible()
+        menu.setFixedWidth(350)
         app.processEvents()
         assert menu.compact.isVisible() and not menu.list.isVisible()
     finally:

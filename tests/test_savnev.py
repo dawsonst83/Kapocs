@@ -118,7 +118,7 @@ def test_hullam_es_szelek(column, app):
         point(app, button)
         active = column[max(0, i - 1):i + 2]
         assert wait(lambda: [b for b in column if b.whole] == active
-                    and all(b.whole.opacity == (1. if b is button else .46) for b in active))
+                    and all(b.whole.opacity == pytest.approx(1. if b is button else .46) for b in active))
         assert all(b.width() == SIDE_ICON_COL for b in column)
         leave(app, button)
     assert wait(lambda: not any(b.whole for b in column))
@@ -133,7 +133,7 @@ def test_iranyvaltas_ujranyitas_nelkul(column, app):
     point(app, second)
     assert second.whole is tag
     assert wait(lambda: tag.opacity == 1.)
-    assert first.whole.level == .46
+    assert first.whole.level == pytest.approx(.46)
     leave(app, second)
     assert wait(lambda: not any(b.whole for b in column))
 

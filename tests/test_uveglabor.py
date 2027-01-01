@@ -107,7 +107,7 @@ def test_beallitasok_ablak(shared_ctrl):
         assert bar.isHidden() and menu.list.isVisible() and not menu.compact.isVisible()
         assert form.width() <= screen.width() and form.height() <= screen.height()
         assert menu.list.horizontalScrollBar().maximum() == 0
-        assert menu.targets[menu.list.currentRow()][0] == "glass"
+        assert menu.list.currentRow() >= 0 and menu.targets[menu.list.currentRow()][0] == "effects"
         assert menu.switch.isVisible() and menu.switch.text() == "Megjelenés"
         loop = QEventLoop()
         timer = QTimer()

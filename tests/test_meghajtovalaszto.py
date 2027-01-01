@@ -328,7 +328,8 @@ def test_a_meghajtok_lap_fejlece(page, places, monkeypatch):  # noqa: F811
     monkeypatch.setattr(rendszer, "drive_device", lambda path: None)            # a próbamappák egy lemezen is lehetnek
     page.open_drive(places[1])
     QTest.qWait(60)
-    title, free, status = page.title.text(), page.free.text(), page.status.text()
+    assert wait(lambda: " / " in page.crumb.space.text())
+    title, free, status = page.title.text(), page.crumb.space.text(), page.status.text()
     assert "Samsung" in title and page.b_up.isEnabled()
     page.b_home.click()
     picker, total = page.drive_picker, sum(d.total for d in places)
@@ -342,7 +343,9 @@ def test_a_meghajtok_lap_fejlece(page, places, monkeypatch):  # noqa: F811
     picker.refresh()
     assert picker.cards == old and meghajtovalaszto.human_size(picker.space[0]) in page.free.text()
     picker.close_picker()
-    assert (page.title.text(), page.status.text()) == (title, status) and page.free.text().split("/")[1] == free.split("/")[1]
+    assert (page.title.text(), page.status.text()) == (title, status)
+    assert not page.free.text()
+    assert wait(lambda: page.crumb.space.text().endswith(" / " + free.split(" / ")[1]))
     assert page.crumb.mask().isEmpty() and page.b_up.isEnabled()
     page.b_home.click()
     page._focus_path()                                                          # Ctrl+L: a szerkesztő látsszon

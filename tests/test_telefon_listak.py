@@ -291,7 +291,10 @@ def test_telefonon_pipalva_es_beirva(first, phone, notes, app):
     assert phone.js("document.querySelector('.note form input').value") == ""
     assert phone.js("document.activeElement===document.querySelector('.note form input')")        # jöhet a következő
     # visszafelé: amit a gépen módosítanak, magától megjelenik
-    notes.cards[first["id"]].body.mark(0, True)
+    # A telefonablakra kattintás összecsukhatta a megosztott listát.
+    card = notes.show(first["id"])
+    assert card is not None
+    card.body.mark(0, True)
     phone.wait(lambda: phone.js(ROWS)[0] == ["tej", True])
     assert phone.js("document.documentElement.scrollWidth<=innerWidth") and not phone.said
 

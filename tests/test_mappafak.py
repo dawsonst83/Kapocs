@@ -56,7 +56,8 @@ def test_egymas_alatt_mindket_felen_van(rows, folders, monkeypatch):  # noqa: F8
     slide(first, True, monkeypatch)
     slide(second, True, monkeypatch)
     shot(rows, "95_ket_mappafa")
-    assert first.behind is not None and not spot(rows, first).intersects(spot(rows, second))
+    assert second.page.views.mask().boundingRect().width() == rows.second.views.width() - second._w
+    assert not spot(rows, first).intersects(spot(rows, second))
     assert rows.views.mask().boundingRect().right() == rows.views.width() - first._w - 1        # az éles nevek nem látszanak alatta
     assert first.dmodel.filePath(first.tree.rootIndex()) == folders.left
     assert second.dmodel.filePath(second.tree.rootIndex()) == folders.right
