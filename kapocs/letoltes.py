@@ -1559,7 +1559,8 @@ class DownloadCard(QFrame):
             painter.setClipRect(0, 0, self.fill_width(), self.height())
             painter.fillPath(shape, fill)
             painter.setClipping(False)
-        self.paint_flow(painter, shape)
+        # Témaváltáskor az üveg animációja se rajzolja újra az egyszínű kártyát.
+        self.flow.timer.stop()
         # a gombok üvege alatt egyszínű alap: ne látsszon át rajtuk a kitöltés széle
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor("#2b3038") if on_dark() else QColor("#ffffff"))

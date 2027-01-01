@@ -775,8 +775,9 @@ def test_telefon_adatkimaradas(app, tmp, server, monkeypatch):
 
 
 def test_atviteli_uveg_valodi_hatar_es_szunet(app, tmp_path, monkeypatch):
-    from kapocs import atviteli_uveg as glass, felulet
+    from kapocs import atviteli_uveg as glass, common, felulet
     from kapocs.letoltes import Download, DownloadManager, DownloadsPage
+    monkeypatch.setitem(common._ICON_STYLE, "value", "liquid")
     monkeypatch.setitem(felulet.VALUES, "quiet", False)
     mgr = DownloadManager(store=str(tmp_path / "demo.json"), autostart=False)
     item = Download(mgr, id="demo", name="demo.zip", url="https://example.com/demo.zip",
