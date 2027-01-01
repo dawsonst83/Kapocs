@@ -160,3 +160,32 @@ def test_felho_lekerdezese_elore_indul(monkeypatch):
     meghajtok.look_up_clouds()                                                  # nem vár
     go.set()
     assert meghajtok._fuse_latest() == ["drive"] and scans == [1]
+
+
+def test_kde_hatterkovetes(app, tmp_path, monkeypatch):
+    import time
+    from PyQt6.QtGui import QColor, QImage
+    from kapocs import csillogas
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    config = tmp_path / "plasma"
+    monkeypatch.setattr(csillogas, "plasma_config", lambda: str(config))
+    monkeypatch.setattr(csillogas, "load_samples", lambda: [])
+    backdrop = csillogas.Backdrop(config.read_text)
+    backdrop.require_path = True
+    backdrop.settle.setInterval(50)
+    events = []
+    backdrop.changed.connect(lambda: events.append(backdrop.path))
+    for i in range(3):
+        path = str(tmp_path / f"{i}.png")
+        image = QImage(64, 36, QImage.Format.Format_RGB32)
+        image.fill(QColor("blue"))
+        assert image.save(path)
+        new = tmp_path / "new"
+        new.write_text(path)
+        new.replace(config)
+        backdrop.get()
+        end = time.monotonic() + 3
+        while time.monotonic() < end and path not in events:
+            app.processEvents()
+            time.sleep(0.01)
+        assert path in events

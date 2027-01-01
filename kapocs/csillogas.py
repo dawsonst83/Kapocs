@@ -114,6 +114,11 @@ def save_samples(path, samples):
         pass
 
 
+def plasma_config():
+    folder = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    return os.path.join(folder, "plasma-org.kde.plasma.desktop-appletsrc")
+
+
 class Backdrop(QObject):
     """Az asztal háttérképének színei. Külön szál olvassa be, mert a Plasma válasza késhet."""
     changed = pyqtSignal()
@@ -123,23 +128,39 @@ class Backdrop(QObject):
         super().__init__(parent)
         self.wallpaper, self.path, self.samples, self.busy = wallpaper, None, [], False
         self._found.connect(self._set)
-        self.config = os.path.expanduser("~/.config/plasma-org.kde.plasma.desktop-appletsrc")
+        self.config = plasma_config()
+        self.require_path = self.pending = self.replaced = False
         self.watcher = QFileSystemWatcher(self)              # ide írja a Plasma, ha másik háttérképet választasz
         self.settle = QTimer(self, singleShot=True, interval=1500)
         self.settle.timeout.connect(self.look_up)
-        self.watcher.fileChanged.connect(lambda _p: self.settle.start())
+        self.watcher.fileChanged.connect(self._modified)
+        self.watcher.directoryChanged.connect(self._created)
+
+    def _modified(self, path):
+        if path == self.path:
+            self.replaced = True
+        self.settle.start()
+
+    def _created(self, folder):
+        if os.path.isfile(self.config):
+            self.watcher.removePath(folder)
+            self.settle.start()
 
     def get(self) -> list:
         if self.path is None:
             if not self.samples:
                 self.samples = load_samples()    # a legutóbbi háttérképé; a look_up ellenőrzi, hogy még az-e
-            self.look_up()
+            if not self.busy:
+                self.look_up()
         return self.samples
 
     def look_up(self):
         if self.busy:
+            self.pending = True
             return
         self.busy = True
+        if not os.path.exists(self.config) and not self.watcher.directories():
+            self.watcher.addPath(os.path.dirname(self.config))
         if os.path.exists(self.config) and self.config not in self.watcher.files():
             self.watcher.addPath(self.config)
 
@@ -163,7 +184,16 @@ class Backdrop(QObject):
 
     def _set(self, path, samples):
         self.busy = False
-        news = samples != self.samples
+        if self.pending:
+            self.pending = False
+            self.look_up()
+            return
+        news = samples != self.samples or self.replaced or ((self.require_path or self.path is not None) and self.path != path)
+        self.replaced = False
+        if self.path and self.path != path and self.path in self.watcher.files():
+            self.watcher.removePath(self.path)
+        if path and path not in self.watcher.files():
+            self.watcher.addPath(path)
         self.path, self.samples = path, samples
         if news:
             self.changed.emit()

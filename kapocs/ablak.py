@@ -79,7 +79,7 @@ def kde_wallpaper():
             if found:
                 return found
             break
-    cfg = os.path.expanduser("~/.config/plasma-org.kde.plasma.desktop-appletsrc")
+    cfg = csillogas.plasma_config()
     try:
         with open(cfg, encoding="utf-8", errors="ignore") as f:
             text = f.read()
@@ -1163,16 +1163,20 @@ class MainWindow(QMainWindow):
     def on_home(self) -> bool:
         return self.stack.currentIndex() == self.home_index
 
+    def _desktop_background(self):
+        if self._backdrop is None:
+            self._backdrop = csillogas.Backdrop(lambda: elokeszites.take("hatterkep", kde_wallpaper), self)
+            self._backdrop.changed.connect(self.apply_glass)
+        self._backdrop.get()
+        return self._backdrop
+
     def _sync_crystal(self, on, mode, desktop_behind):
         """Az átlátszó üveg pereme csillog; világos témában a betű színe a mögötte lévő képhez igazodik
         (csillogas.py). Sötét témában a kártyák színe marad, a fill csak a kinyitott bal sávé."""
         set_prism_ink()
         if desktop_prism():
             if self.settings.value("extra/dynamic", True, type=bool):
-                if self._backdrop is None:
-                    self._backdrop = csillogas.Backdrop(kde_wallpaper, self)
-                    self._backdrop.changed.connect(self.apply_glass)
-                samples = self._backdrop.get()
+                samples = self._desktop_background().samples
                 if samples:
                     from .extrak import light_ink
                     fill = QColor(prism_stops()[1][1])
@@ -1184,10 +1188,7 @@ class MainWindow(QMainWindow):
             set_crystal()
             return
         if desktop_behind:
-            if self._backdrop is None:
-                self._backdrop = csillogas.Backdrop(kde_wallpaper, self)
-                self._backdrop.changed.connect(self.apply_glass)
-            samples = self._backdrop.get()
+            samples = self._desktop_background().samples
         elif self.central.source is not None:
             image = self.central.source.scaled(192, 108).toImage()
             samples = csillogas.samples_of(image, 115 if self.central.blur else 40)
@@ -1205,8 +1206,18 @@ class MainWindow(QMainWindow):
         desktop_behind = getattr(self.ctrl, "desktop_area", None) == "szabad"
         set_desktop_prism(on and desktop_behind and st.value("glass/desktop_prism", True, type=bool))
         set_any_backdrop(on and (desktop_behind or mode != "theme"))
-        self.central.configure(on, mode, str(st.value("glass/theme", DEFAULT_THEME) or DEFAULT_THEME),
-                               str(st.value("glass/image", "") or ""), background_blur(st, mode))
+        follow = on and mode == "wallpaper"
+        if self._backdrop is not None and not (follow or on and desktop_behind):
+            self._backdrop.deleteLater()
+            self._backdrop = None
+        if follow:
+            backdrop = self._desktop_background()
+            backdrop.require_path = True
+            image = backdrop.path
+        else:
+            image = st.value("glass/image", "")
+        self.central.configure(on, "image" if follow else mode, str(st.value("glass/theme", DEFAULT_THEME) or DEFAULT_THEME),
+                               str(image or ""), background_blur(st, mode))
         self._sync_crystal(on, mode, desktop_behind)
         self._sync_palette(on and is_dark() and glass_clear() > 30, page_ink() if on else "")
         # a világos téma fehér betűs üvegén a gombok is a sötét változatukat kapják, csak tömörebben

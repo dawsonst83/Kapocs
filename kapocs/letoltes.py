@@ -35,6 +35,7 @@ MAX_SEEDS = 30                # egyszerre legfeljebb ennyi kész torrentet oszt 
 PARALLEL_RANGE = (1, 10)               # a Letöltések oldalon ennyi között állítható
 PARALLEL_KEY = "downloads/parallel"    # a beállítás kulcsa
 SPENT_LINK_HTTP = (403, 404, 410)       # Firefoxból átvett linknél: valószínűleg elhasználódott
+STALL_TIMEOUT_MS = 30_000  # adatforgalom nélküli várakozás
 RETRY_DELAYS = (5, 15, 30, 60, 120)    # hálózati hiba után ennyi mp múlva próbálja újra
 BUSY_DELAYS = (60, 300, 900, 1800, 3600)   # túlterhelt szerver / elfogyott forgalmi keret: ritkábban
 TEMPORARY_HTTP = {408, 425, 429, 500, 502, 503, 504, 509, 520, 521, 522, 523, 524}  # átmeneti hibák
@@ -370,6 +371,7 @@ class Download(QObject):
             self.state = "error"
             return
         req = QNetworkRequest(QUrl(self.url))
+        req.setTransferTimeout(STALL_TIMEOUT_MS)
         req.setAttribute(QNetworkRequest.Attribute.RedirectPolicyAttribute,
                          QNetworkRequest.RedirectPolicy.NoLessSafeRedirectPolicy)
         req.setRawHeader(b"Accept-Encoding", b"identity")      # tömörítés nélkül: a méret és a folytatás stimmel

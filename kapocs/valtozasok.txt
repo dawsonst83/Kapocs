@@ -1,6 +1,7 @@
 Kapocs – változások (a legújabb elöl). Frissítés után a Kapocs innen mutatja: „Mi változott?”
 
 ## 3.6.0
+Az Asztali háttérkép mód követi a KDE háttérképváltását. A közvetlen letöltések 30 másodperc adatkimaradás után automatikusan újrapróbálkoznak.
 Videós szinkron, indítási javítás, webes keresés és FTP / NAS tárhelyek
 
 - Új letöltésnél és átnevezéskor csak a fájlnév van kijelölve, a kiterjesztés megmarad. A 1080p.mp4 névből például a 1080p írható át rögtön.

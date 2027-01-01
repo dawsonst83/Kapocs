@@ -736,3 +736,39 @@ def test_letoltes_atnevezes_kijeloles(app, tmp_path, filename, stem):
     QTimer.singleShot(60, answer)
     card._rename()
     assert seen == [stem, "uj" + filename[len(stem):]]
+
+
+def test_telefon_adatkimaradas(app, tmp, server, monkeypatch):
+    import kapocs.letoltes as L
+    from kapocs.web import start_download, download_rows
+    monkeypatch.setitem(globals(), "DATA", DATA * 24)
+    monkeypatch.setattr(L, "STALL_TIMEOUT_MS", 1000)
+    monkeypatch.setattr(L, "RETRY_DELAYS", (0.25,))
+    stop = 22 * 1024 * 1024
+    original = _Handler.do_GET
+    _Handler.hold = threading.Event()
+
+    def stall(self):
+        if self.path != "/stall.bin" or self.headers.get("Range"):
+            return original(self)
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(DATA)))
+        self.end_headers()
+        self.wfile.write(DATA[:stop])
+        self.wfile.flush()
+        _Handler.hold.wait(15)
+
+    monkeypatch.setattr(_Handler, "do_GET", stall)
+    mgr = _mgr(tmp)
+    add = mgr.add
+    monkeypatch.setattr(mgr, "add", lambda url, **kw: add(url, folder=tmp, **kw))
+    assert not start_download(mgr, server + "/stall.bin")[1]
+    d = mgr.items[0]
+    assert _wait(app, lambda: d.done == stop, 5)
+    other = add(server + "/other.bin", folder=tmp)
+    assert _wait(app, lambda: d.state == "waiting", 4), d.error
+    assert "időtúllépés" in d.error, d.error
+    assert any(d.error in row["text"] for row in download_rows(mgr))
+    assert _wait(app, lambda: d.state == other.state == "done", 5), d.error
+    assert any(r["range"] == f"bytes={stop}-" for r in _Handler.seen)
+    assert open(d.path, "rb").read() == DATA

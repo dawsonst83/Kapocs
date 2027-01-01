@@ -430,7 +430,7 @@ def download_rows(mgr, limit: int = 30) -> list:
     for d in [d for d in mgr.items if d.state != "cancelled"][:limit]:
         complete = d.state in ("done", "seeding", "seed_wait")
         pct = 100 if complete else min(99, int(100 * d.done / d.total)) if d.total > 0 else None
-        parts = [d.error if d.state == "error" and d.error else words.get(d.state, d.state)]
+        parts = [d.error if d.state in ("error", "waiting") and d.error else words.get(d.state, d.state)]
         if d.state == "running":
             if pct is not None:
                 parts.append(f"{pct}%")
