@@ -115,14 +115,21 @@ def test_a_semmibol(tube):
     assert around[0] == 0 < around[1] and abs(around[2] - whole) < .02 * whole
 
 
-def test_hosszu_muvelet(tube):
+def test_hosszu_muvelet(tube, monkeypatch):
     """Annyi áll az ikonból, amennyi kész; a cső végig tele van, és a homok mozog."""
     def shot(grown, tau=20.0, **more):
         return tube.image(ZONE, [_item(tau, grown=grown, **more)])
-    parts = [_ink(shot(g, glow=1.0, land=True), RIGHT) for g in (0.0, .5, 1.0)]
-    assert parts[0] < parts[1] < parts[2]
-    left = [_ink(shot(g), LEFT) for g in (0.0, .5, 1.0)]
-    assert left[0] > left[1] > left[2]
+    # A mozgó homok az áttetsző ikon elé is kerülhet, így a két réteg
+    # együttes fedése nem arányos az elkészült ikon részarányával.
+    with monkeypatch.context() as layers:
+        layers.setattr(tube, "_sand", lambda *args: None)
+        frames = [shot(g) for g in (0.0, .5, 1.0)]
+    parts = [_ink(frame, RIGHT) for frame in frames]
+    left = [_ink(frame, LEFT) for frame in frames]
+    assert 0 == parts[0] < parts[1] < parts[2], parts
+    assert left[0] > left[1] > left[2] == 0, left
+    assert abs(parts[2] - left[0]) < .02 * left[0]
+    # A teljes effektben külön ellenőrizzük a homok áramlását.
     road = homokcso.Palya(LEFT, RIGHT)
     busy = shot(.5, keep=True)
     for n in range(1, 10):
