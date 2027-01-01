@@ -284,7 +284,7 @@ class GlassSidebar(QWidget):
         painter.end()
         outer = rect.adjusted(-0.5, -0.5, 0.5, 0.5)
         paint_crystal(self, outer)
-        if icon_style() == "liquid":
+        if uses_glass_tiles():
             paint_bar_rim(self, outer)
 
 

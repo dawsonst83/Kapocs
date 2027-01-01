@@ -6,7 +6,7 @@ from PyQt6.QtWidgets import QBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 
 from kapocs import kezdolap_racs
 from kapocs.kezdolap import HomePage
-from kapocs.common import icon_style, paint_bar_rim
+from kapocs.common import uses_glass_tiles, paint_bar_rim
 from .kompakt_vezerlok import paint_desktop_glass
 
 
@@ -22,7 +22,7 @@ class DesktopHeaderGlass(QWidget):
     def paintEvent(self, event):
         glass = self.ctrl.opt("glass", True)
         paint_desktop_glass(self, glass, "bars")
-        if glass and icon_style() == "liquid":
+        if glass and uses_glass_tiles():
             paint_bar_rim(self, QRectF(self.rect()))
 
 

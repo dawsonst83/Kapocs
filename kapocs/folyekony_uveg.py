@@ -347,7 +347,7 @@ def install_controls(app):
                                  QTextEdit, QTextBrowser, QAbstractSpinBox, QComboBox)
     fields = (QLineEdit, QPlainTextEdit, QTextEdit, QComboBox, QAbstractSpinBox)
     controls = (QPushButton, QToolButton) + fields
-    from .common import icon_style, on_dark
+    from .common import uses_glass_tiles, on_dark
 
     if hasattr(app, "_kapocs_controls"):
         return
@@ -374,7 +374,7 @@ def install_controls(app):
             else:
                 original = current
             result = original
-            if (icon_style() == "liquid" and not widget.property("keepColor")
+            if (uses_glass_tiles() and not widget.property("keepColor")
                     and widget.objectName() not in ("kapocsSelfTest", "konsolePreview", "upd")
                     and (field or not widget.objectName().startswith("qt_"))
                     and type(widget).__name__ != "SideButton"):

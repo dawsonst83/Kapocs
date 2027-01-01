@@ -24,7 +24,20 @@ def set_folder_color(value):
     _color = color.name() if color.isValid() else COLORS[0][1]
 
 
-def folder_icon(color=None):
+_FOLDER_TINTS = {"": "#acbac9", "music": "#77bbef", "lock": "#e6b15b",
+                 "code": "#60c8c0", "download": "#bd92de", "image": "#cf77ab"}
+_FOLDERS = {"lakat": "lock", "lock": "lock", "zene": "music", "music": "music", "letöltések": "download", "downloads": "download",
+            "képek": "image", "pictures": "image", "kód": "code", "code": "code", "src": "code"}
+
+
+def folder_icon(color=None, *, name=""):
+    from .common import PASTEL_STYLES, icon_style
+    if icon_style() in PASTEL_STYLES:
+        from . import pasztell_uveg
+        symbol = _FOLDERS.get(name.casefold(), "")
+        tint = color or (_FOLDER_TINTS[symbol] if _color == COLORS[0][1] else _color)
+        style = "porcelain" if icon_style() == "porcelain" else "pastel"
+        return pasztell_uveg.file_icon("folder", symbol, tint, style=style)
     return file_icon("folder", tint=color or _color)
 
 
@@ -84,6 +97,10 @@ TYPES = {ext: (shape, color, label) for shape, color, label, extensions in KINDS
 
 def document_icon(extension):
     key = TYPES.get(extension.lower())
+    from .common import PASTEL_STYLES, icon_style
+    if icon_style() in PASTEL_STYLES:
+        from . import pasztell_uveg
+        return pasztell_uveg.file_icon("document", *(key or ("file-text", "#daab72", "")), style=icon_style())
     return _paint(*key) if key else file_icon("document")
 
 

@@ -12,7 +12,7 @@ from PyQt6.QtGui import (QColor, QFont, QFontMetrics, QImage, QLinearGradient, Q
 from PyQt6.QtWidgets import QWidget
 
 from . import felulet, nevsav
-from .common import icon_style
+from .common import uses_glass_tiles
 from .fajlpanelek import _Signals, _Task
 
 WAIT = 850                                     # ezredmásodperc, amíg az egérnek a fájlon kell állnia
@@ -240,7 +240,7 @@ class LensWatch(QObject):
         if index.isValid():
             rect, size = self.view.visualRect(index), self.view.iconSize()
             icon = index.data(Qt.ItemDataRole.DecorationRole)
-            if icon_style() == "liquid" and hasattr(icon, "availableSizes"):
+            if uses_glass_tiles() and hasattr(icon, "availableSizes"):
                 box = nevsav.layout(rect, self.view.fontMetrics(), icon, size.width())[0]
             else:
                 box = QRect(rect.center().x() - size.width() // 2, rect.top() + 4, size.width(), size.height())

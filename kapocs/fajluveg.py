@@ -13,7 +13,7 @@ from PyQt6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, Qt, QTimer, py
 from PyQt6.QtGui import QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QPixmap, QRadialGradient
 
 from . import felulet, nevsav
-from .common import human_size, icon_style
+from .common import human_size, uses_glass_tiles
 from .fajlanyag import GlassMaterial, survey
 from .fajlmozgas import GlassMotion
 from .fajlnaplo import paint_cold, paint_heat
@@ -217,7 +217,7 @@ class GlassDetails(QObject):
         return False
 
     def set_xray(self, on):
-        on = bool(on and self.on("fXray") and icon_style() == "liquid")
+        on = bool(on and self.on("fXray") and uses_glass_tiles())
         if on != self.xray:
             self.xray = on
             self.view.viewport().update()
@@ -225,7 +225,7 @@ class GlassDetails(QObject):
     def point(self, pos):
         self.motion.pointer(pos)
         over = ""
-        if pos is not None and self.on("fPeek") and icon_style() == "liquid":
+        if pos is not None and self.on("fPeek") and uses_glass_tiles():
             index = self.view.indexAt(pos)
             if index.isValid() and self.info(index).folder:
                 over = self.info(index).path

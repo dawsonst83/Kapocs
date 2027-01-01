@@ -6,7 +6,7 @@ from PyQt6.QtGui import QColor, QPainter
 from PyQt6.QtWidgets import QWidget
 
 from . import felulet
-from .common import icon_style, on_dark
+from .common import uses_glass_tiles, on_dark
 
 
 class SideName(QWidget):
@@ -68,7 +68,7 @@ class SideName(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setOpacity(self.opacity)
-        if icon_style() == "liquid":                         # a gomb üvege áttetsző: alatta ne látsszon át a lap szövege
+        if uses_glass_tiles():                         # a gomb üvege áttetsző: alatta ne látsszon át a lap szövege
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor("#1e4968" if on_dark() else "#d5eefa"))
             p.drawRoundedRect(QRectF(0, 0, self.reach, self.height()).adjusted(1.5, 2.5, -1.5, -2.5), 10, 10)

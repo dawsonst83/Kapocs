@@ -13,7 +13,7 @@ from PyQt6.QtWidgets import (QAbstractItemView, QFileIconProvider, QHeaderView, 
                              QTreeView, QVBoxLayout, QWidget)
 
 from . import rejtett
-from .common import human_size, icon_style
+from .common import human_size, uses_glass_tiles
 from .fajlikonok import folder_icon, document_icon
 from .elokep import kind_of
 
@@ -143,10 +143,10 @@ class ResultModel(QAbstractTableModel):
                 if picture is not None:
                     return picture
             info = QFileInfo(path)
-            if icon_style() == "liquid" and not info.isSymLink():
+            if uses_glass_tiles() and not info.isSymLink():
                 if folder and hasattr(self, "folder_tools"):
                     return self.folder_tools.icon(path)
-                return folder_icon() if folder else document_icon(info.suffix())
+                return folder_icon(name=info.fileName()) if folder else document_icon(info.suffix())
             return self.provider.icon(info)
         if role == Qt.ItemDataRole.TextAlignmentRole and column == 2:
             return Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter

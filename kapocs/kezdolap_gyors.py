@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import QComboBox, QFileDialog, QHBoxLayout, QInputDialog, Q
 from PyQt6.QtGui import QIcon
 
 from . import webikonok
-from .common import open_file_checked, liquid_icon, icon_style
+from .common import open_file_checked, liquid_icon, uses_glass_tiles
 from .elemek import mac_tile_icon
 from .kezdolap_elemek import HCard
 from .meghajtok import set_places
@@ -179,7 +179,7 @@ def quick_action_icon(item, url=""):
     if item["kind"] == "updates":
         return mac_tile_icon("download", "#C0571F")
     if item["kind"] == "folder":
-        if icon_style() == "liquid":
+        if uses_glass_tiles():
             return mac_tile_icon("folder")
         return QIcon.fromTheme("folder", mac_tile_icon("folder", "#DB9C36"))
     return mac_tile_icon("zap", "#C4523B", letter="ϟ")

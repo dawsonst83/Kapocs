@@ -19,7 +19,7 @@ from PyQt6.QtWidgets import (QAbstractItemView, QFileDialog, QGridLayout, QHBoxL
                              QListWidgetItem, QMenu, QStyle, QStyledItemDelegate, QToolButton, QVBoxLayout, QWidget)
 
 from . import felulet
-from .common import human_size, icon_style, local_paths_from_mime, lucide_icon, lucide_pixmap, short_path
+from .common import human_size, uses_glass_tiles, local_paths_from_mime, lucide_icon, lucide_pixmap, short_path
 from .kis_merok import WINDOWS, Lebego
 from .nyelv import tr
 from .uveglap import Csuszka, _gradient, _ring, faded, icon_ink, ink_bus, paint_sparkle, text_ink
@@ -200,7 +200,7 @@ class ShelfList(QObject):
 # ---------------------------------------------------------------- a lista
 def icon_for(path, folder) -> QIcon:
     """Az elem ikonja a neve alapján; a fájlhoz nem nyúl, mert az lassú meghajtón is lehet."""
-    if icon_style() == "liquid":
+    if uses_glass_tiles():
         from .fajlikonok import document_icon, folder_icon
         return folder_icon() if folder else document_icon(os.path.splitext(path)[1][1:])
     types = QMimeDatabase().mimeTypesForFileName(os.path.basename(path))

@@ -205,7 +205,8 @@ class FileTools(QObject):
     def icon(self, path):
         if path in self.cache:
             return self.cache[path]
-        base = folder_icon(self.colors.get(path) if self.enabled["folder_colors"] else None)
+        base = folder_icon(self.colors.get(path) if self.enabled["folder_colors"] else None,
+                           name=os.path.basename(path))
         if self.enabled["folder_preview"] and path not in self.pending and len(self.pending)<48 and len(self.cache)<300:
             self.pending.add(path)
             generation = self.generation
@@ -222,7 +223,8 @@ class FileTools(QObject):
     def receive(self, generation, path, files):
         if generation != self.generation:
             return
-        base = folder_icon(self.colors.get(path) if self.enabled["folder_colors"] else None)
+        base = folder_icon(self.colors.get(path) if self.enabled["folder_colors"] else None,
+                           name=os.path.basename(path))
         icon = self.cache[path] = composite(base, files)
         if files:                                            # üres mappánál az alap ikon közös, az a saját színével világít
             own = self.colors.get(path) if self.enabled["folder_colors"] else None

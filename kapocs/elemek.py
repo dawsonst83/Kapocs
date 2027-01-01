@@ -107,7 +107,7 @@ SIDE_HOVER = ("#EEB04A", "#E07D2C")   # az egér alatti gomb háttere: narancs s
 
 def button_qss(dark: bool, solid: bool = False) -> str:
     """Üveghatású gombok a Kapocs világos és sötét témájához. solid: bármilyen háttéren olvasható, tömörebb."""
-    if icon_style() == "liquid":
+    if uses_glass_tiles():
         from .folyekony_uveg import button_style
         return button_style(dark, solid)
     if dark:
@@ -475,6 +475,10 @@ class SideButton(QToolButton):
         x = (SIDE_ICON_COL - 22) // 2
         y = (self.height() - 22) // 2
         icon = self.icon()
+        if icon_style() in PASTEL_STYLES:
+            size = min(36, self.height() - 4)
+            styled_icon(icon).paint(p, QRect((SIDE_ICON_COL-size)//2, (self.height()-size)//2, size, size))
+            return ink
         glyph, _, letter = _tile_args.get(icon.cacheKey(), (None, None, None))
         mark = lucide_pixmap(glyph, 66, ink.name(), 1.8, raw=True) if glyph else None
         if mark is not None:
@@ -505,7 +509,7 @@ class SideButton(QToolButton):
     def paint_row(self, p, width, hot, opacity=1.):
         """A gomb a megadott szélességben: a sávban a sajátjában, a teljes névhez szélesebben."""
         r = QRectF(0, 0, width, self.height()).adjusted(0.5, 0.5, -0.5, -0.5)
-        liquid = icon_style() == "liquid"
+        liquid = uses_glass_tiles()
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, liquid)
         if liquid:
             ink = self._glass_row(p, r, hot)

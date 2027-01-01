@@ -284,8 +284,6 @@ class SettingsDialog(QDialog):
         cur = str(ctrl.settings.value("look/mode", "system") or "system")
         self.look.setCurrentIndex(max(0, self.look.findData(cur)))
         row.addWidget(self.look, 1)
-        row.addSpacing(8)
-        row.addWidget(QLabel("Ikonok stílusa:"))
         self.icon_look = QComboBox()
         self.icon_look.setToolTip("A bal sáv ikonjain azonnal látszik, máshol a következő indításkor.\n"
                                   "Egyszínű üvegnél a Kezdőlap kártyáinak pereme is megcsillan.\n"
@@ -295,7 +293,6 @@ class SettingsDialog(QDialog):
             self.icon_look.addItem(label, key)
         self.icon_look.setCurrentIndex(max(0, self.icon_look.findData(self._saved_icon_look)))
         self.icon_look.currentIndexChanged.connect(lambda _i: self._shade_timer.start())
-        row.addWidget(self.icon_look, 1)
         v.addLayout(row)
         v.addLayout(self._folder_colors())
         look = v
@@ -1244,6 +1241,7 @@ class SettingsDialog(QDialog):
         t = new_tab(mac_tile_icon("sparkles", "#14B8A6"), "Üvegeffektek")
         t.setContentsMargins(2, 2, 2, 2)
         self.glass_lab = GlassLab(ctrl.settings)
+        self.glass_lab.add_icon_picker(self.icon_look)
         t.addWidget(self.glass_lab, 1)
         security.security_tab(self, new_tab(QIcon.fromTheme("security-high", ctrl.gear_icon), "Biztonság"))
         from .extrak import settings_tab
@@ -1977,6 +1975,7 @@ class SettingsDialog(QDialog):
         set_page_look(**(page or self.page_colors))
         previous_style = icon_style()
         set_icon_style(icons or self.icon_look.currentData())
+        self.glass_lab.refresh_icons()
         if previous_style != icon_style():
             from .elemek import button_qss
             QApplication.instance().setStyleSheet(button_qss(is_dark()))
@@ -2097,7 +2096,6 @@ class SettingsDialog(QDialog):
         for key, name in PAGE_KEYS.items():
             st.setValue(name, self.page_colors[key])
         st.setValue(_art.FOLDER_KEY, self.folder_color_box.currentData())
-        st.setValue(ICON_STYLE_KEY, self.icon_look.currentData())
         st.setValue(PAGE_PANE_KEY, self.page_pane.isChecked())
         st.setValue("opt/show_vacuum", self.show_vacuum.isChecked())
         for setting, edit in self.quick_keys.items():

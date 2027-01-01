@@ -13,7 +13,7 @@ from PyQt6.QtGui import QColor, QCursor, QLinearGradient, QPainter, QPen
 from PyQt6.QtWidgets import QWidget
 
 from . import felulet, nevsav, nyelv
-from .common import icon_style
+from .common import uses_glass_tiles
 from .utkozes import split_name
 
 VERSION = re.compile(r"(?<=[ _.\-])(?:verzió|verzio|version|ver|rev|v)[ ._]?(\d+(?:\.\d+)*)(?=$|[ _.\-)])"
@@ -274,7 +274,7 @@ class VersionLayers(QObject):
         if kind == QEvent.Type.MouseMove:
             if event.buttons():
                 self.fan.close_fan(now=True)
-            elif self.found and icon_style() == "liquid":
+            elif self.found and uses_glass_tiles():
                 self._point(event.position().toPoint())
         elif kind in (QEvent.Type.Wheel, QEvent.Type.Resize, QEvent.Type.Hide, QEvent.Type.MouseButtonPress):
             self.fan.close_fan(now=True)

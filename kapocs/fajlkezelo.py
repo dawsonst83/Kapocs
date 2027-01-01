@@ -134,14 +134,14 @@ class IconNameDelegate(QStyledItemDelegate):
             parent.entered.connect(self._enter)
 
     def _enter(self, index):
-        if self.glint and icon_style() == "liquid":
+        if self.glint and uses_glass_tiles():
             self.flash.stop()
             self.hovered = self.parent().visualRect(index)
             self.flash.setDuration(felulet.duration(510))
             self.flash.start()
 
     def helpEvent(self, event, view, option, index):
-        if icon_style() == "liquid" and hasattr(self, "full_name") and self.full_name.isVisible() and self.full_name.whole:
+        if uses_glass_tiles() and hasattr(self, "full_name") and self.full_name.isVisible() and self.full_name.whole:
             return True
         return super().helpEvent(event, view, option, index)
 
@@ -195,7 +195,7 @@ class IconNameDelegate(QStyledItemDelegate):
         isz = opt.decorationSize
         top = r.top() + 4
         mode = QIcon.Mode.Selected if opt.state & QStyle.StateFlag.State_Selected else QIcon.Mode.Normal
-        liquid = icon_style() == "liquid"
+        liquid = uses_glass_tiles()
         fm = opt.fontMetrics
         width = r.width() - 8
         painter.setFont(opt.font)
@@ -1082,10 +1082,10 @@ class HuFileModel(QFileSystemModel):
                     t = th.get(p)
                     if t is not None:
                         return t
-            if icon_style() == "liquid" and not self.fileInfo(index).isSymLink():
+            if uses_glass_tiles() and not self.fileInfo(index).isSymLink():
                 if self.isDir(index):
                     tools = getattr(self, "folder_tools", None)
-                    return tools.icon(self.filePath(index)) if tools else folder_icon()
+                    return tools.icon(self.filePath(index)) if tools else folder_icon(name=self.fileName(index))
                 return document_icon(self.fileInfo(index).suffix())
             ic = super().data(index, role)
             if isinstance(ic, QIcon) and not ic.isNull() and ic.availableSizes():
@@ -1800,7 +1800,7 @@ class FilesPage(PaneEffect, QWidget):
             b = QToolButton()
             ic = lucide_icon(lucide_for.get(theme, ""), "#3B4350") if theme in lucide_for else QIcon()
             b.setIcon(ic if not ic.isNull() else QIcon.fromTheme(theme, st.standardIcon(sp)))
-            b.setIconSize(QSize(30, 30) if icon_style() == "liquid" else QSize(20, 20))
+            b.setIconSize(QSize(30, 30) if uses_glass_tiles() else QSize(20, 20))
             b.setToolTip(tip)
             b.setAutoRaise(True)
             b.clicked.connect(fn)
@@ -2382,7 +2382,7 @@ class FilesPage(PaneEffect, QWidget):
         self.icons.setIconSize(QSize(px, px))
         fm = self.icons.fontMetrics()
         width = px + 72
-        if icon_style() == "liquid":
+        if uses_glass_tiles():
             width = max(90, round(1.17*px)+22)
             height = max(px, 46) + 2*fm.height() + 30
         else:
@@ -3263,8 +3263,8 @@ class FilesPage(PaneEffect, QWidget):
         if sel:
             use_trash = self.ctrl.opt("files_trash", False)
             if use_trash:
-                m.addAction((lucide_icon("trash-2") if icon_style() == "liquid" else QIcon.fromTheme("user-trash")), "Kukába\tDel", lambda: self.trash())
-            m.addAction((lucide_icon("x") if icon_style() == "liquid" else QIcon.fromTheme("edit-delete")),
+                m.addAction((lucide_icon("trash-2") if uses_glass_tiles() else QIcon.fromTheme("user-trash")), "Kukába\tDel", lambda: self.trash())
+            m.addAction((lucide_icon("x") if uses_glass_tiles() else QIcon.fromTheme("edit-delete")),
                         "Végleges törlés\tShift+Del" if use_trash else "Törlés\tDel",
                         self.delete_forever)
             m.addAction("Elérési út másolása",
@@ -3281,7 +3281,7 @@ class FilesPage(PaneEffect, QWidget):
                         lambda: self.disk_usage(target))
         folder = target or self.current()
         m.addAction("Megnyitás a Dolphinban", lambda: open_file(folder))
-        m.addAction((lucide_icon("monitor") if icon_style() == "liquid" else QIcon.fromTheme("utilities-terminal")), "Megnyitás Konsole terminálban",
+        m.addAction((lucide_icon("monitor") if uses_glass_tiles() else QIcon.fromTheme("utilities-terminal")), "Megnyitás Konsole terminálban",
                     lambda: self._open_konsole(folder))
         if sel:
             m.addSeparator()
@@ -3295,7 +3295,7 @@ class FilesPage(PaneEffect, QWidget):
                             "Kibontás saját mappába", lambda: self.ops.extract(arcs, self.current(), True))
                 m.addAction("Kibontás ide", lambda: self.ops.extract(arcs, self.current(), False))
         m.addSeparator()
-        m.addAction((lucide_icon("file-text") if icon_style() == "liquid" else QIcon.fromTheme("document-properties")), "Tulajdonságok\tAlt+Enter",
+        m.addAction((lucide_icon("file-text") if uses_glass_tiles() else QIcon.fromTheme("document-properties")), "Tulajdonságok\tAlt+Enter",
                     lambda: self.properties(sel or [self.current()]))
         if self.tools.enabled["file_undo"] and self.tools.stack:
             m.addAction("Visszavonás  ·  Ctrl+Z", self.tools.revert)
@@ -3350,7 +3350,7 @@ class FilesPage(PaneEffect, QWidget):
                 return
             for label, root_path in roots:
                 sub = ScrollMenu(label, menu)
-                sub.setIcon((folder_icon() if icon_style() == "liquid" else QIcon.fromTheme("folder")))
+                sub.setIcon((folder_icon() if uses_glass_tiles() else QIcon.fromTheme("folder")))
                 menu.addMenu(sub)
                 self._bind_transfer_folder_menu(sub, root_path, sel, move)
 
@@ -3400,11 +3400,11 @@ class FilesPage(PaneEffect, QWidget):
             def add(into, entry):
                 name, norm_sub = entry[0], os.path.normpath(entry[1])
                 if any(norm_sub == x or norm_sub.startswith(x + os.sep) for x in sel_norms):
-                    blocked = into.addAction((folder_icon() if icon_style() == "liquid" else QIcon.fromTheme("folder")), name)
+                    blocked = into.addAction((folder_icon() if uses_glass_tiles() else QIcon.fromTheme("folder")), name)
                     blocked.setEnabled(False)
                     return blocked
                 child = ScrollMenu(name, into)
-                child.setIcon((folder_icon() if icon_style() == "liquid" else QIcon.fromTheme("folder")))
+                child.setIcon((folder_icon() if uses_glass_tiles() else QIcon.fromTheme("folder")))
                 self._bind_transfer_folder_menu(child, norm_sub, sel, move)
                 return into.addMenu(child)
             menu.set_entries(subdirs, add)

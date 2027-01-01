@@ -63,7 +63,7 @@ class Controller:
         protect_settings(self.settings)
         from . import felulet
         felulet.load(self.settings)
-        set_icon_style(self.settings.value(ICON_STYLE_KEY, "liquid"))     # az ikonok már ezzel a stílussal készülnek
+        set_icon_style(self.settings.value(ICON_STYLE_KEY, DEFAULT_ICON_STYLE))     # az ikonok már ezzel a stílussal készülnek
         _art.set_folder_color(self.settings.value(_art.FOLDER_KEY, _art.COLORS[0][1]))
         load_page_look(self.settings)
         from .porszallas import take_new_default
@@ -1068,7 +1068,7 @@ class Controller:
         set_dark(dark)
         set_glass_shade(self.settings.value(GLASS_SHADE_KEY, GLASS_SHADE_DEFAULT))
         set_glass_clear(self.settings.value(GLASS_CLEAR_KEY, GLASS_CLEAR_DEFAULT))
-        set_icon_style(self.settings.value(ICON_STYLE_KEY, "liquid"))
+        set_icon_style(self.settings.value(ICON_STYLE_KEY, DEFAULT_ICON_STYLE))
         _art.set_folder_color(self.settings.value(_art.FOLDER_KEY, _art.COLORS[0][1]))
         return dark
 
@@ -1096,7 +1096,7 @@ class Controller:
         set_glass_clear(self.settings.value(GLASS_CLEAR_KEY, GLASS_CLEAR_DEFAULT))
         load_ink(self.settings)
         load_page_look(self.settings)
-        set_icon_style(self.settings.value(ICON_STYLE_KEY, "liquid"))
+        set_icon_style(self.settings.value(ICON_STYLE_KEY, DEFAULT_ICON_STYLE))
         _art.set_folder_color(self.settings.value(_art.FOLDER_KEY, _art.COLORS[0][1]))
         from . import felulet
         felulet.load(self.settings)

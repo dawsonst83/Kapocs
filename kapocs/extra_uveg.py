@@ -65,6 +65,70 @@ class GlassLab(QWidget):
         self.box = QVBoxLayout(self)
         self.box.setContentsMargins(0, 0, 0, 0)
         self.setMinimumHeight(420)
+        self.picker = None
+        self.icon_combo = None
+
+    def add_icon_picker(self, combo):
+        from PyQt6.QtWidgets import QFrame, QHBoxLayout
+        self.icon_combo = combo
+        self.picker = QFrame(self)
+        self.picker.setObjectName("iconPicker")
+        self.picker.setStyleSheet("QFrame#iconPicker {background:#214958; border:1px solid #618692;"
+                                  "border-radius:13px;} QFrame#iconPicker QLabel {color:white;background:transparent;}")
+        self.controls = QVBoxLayout(self.picker)
+        self.controls.setContentsMargins(10, 9, 10, 9)
+        title = QLabel("Ikonok stílusa")
+        title.setBuddy(combo)
+        combo.setAccessibleName(title.text())
+        self.controls.addWidget(title)
+        self.controls.addWidget(combo)
+        samples = QHBoxLayout()
+        self.samples = []
+        for name in ("Mappa", "ZIP", "Kezdőlap"):
+            label = QLabel()
+            label.setToolTip(name)
+            label.setAccessibleName(name)
+            samples.addWidget(label)
+            self.samples.append(label)
+        self.controls.addLayout(samples)
+        self.refresh_icons()
+        self._place_picker()
+
+    def refresh_icons(self):
+        if self.picker is None:
+            return
+        from .common import mac_tile_icon, uses_glass_tiles
+        from .fajlikonok import folder_icon, document_icon
+        from PyQt6.QtGui import QIcon
+        from PyQt6.QtWidgets import QStyle
+        folder, archive = folder_icon(), document_icon("zip")
+        if not uses_glass_tiles():
+            folder = QIcon.fromTheme("folder", self.style().standardIcon(QStyle.StandardPixmap.SP_DirIcon))
+            archive = QIcon.fromTheme("application-zip", self.style().standardIcon(QStyle.StandardPixmap.SP_FileIcon))
+        for label, icon in zip(self.samples, (folder, archive, mac_tile_icon("house"))):
+            label.setPixmap(icon.pixmap(42, 42))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._place_picker()
+
+    def _place_picker(self):
+        if self.picker is None:
+            return
+        from PyQt6.QtWidgets import QBoxLayout
+        direction = QBoxLayout.Direction
+        self.controls.setDirection(direction.TopToBottom)
+        width = max(204, self.picker.sizeHint().width())
+        if self.width() >= 660 + 2 * (width + 24):
+            self.box.setContentsMargins(0, 0, 0, 0)
+            self.picker.setGeometry(12, 72, width, self.picker.sizeHint().height())
+        else:
+            if self.width() >= 590:
+                self.controls.setDirection(direction.LeftToRight)
+            height = self.picker.sizeHint().height()
+            self.box.setContentsMargins(0, height + 6, 0, 0)
+            self.picker.setGeometry(0, 0, self.width(), height)
+        self.picker.raise_()
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -107,6 +171,7 @@ class GlassLab(QWidget):
         page.renderProcessTerminated.connect(self.failed)
         self.view.setPage(page)
         self.box.addWidget(self.view)
+        self._place_picker()
         page.load(QUrl.fromLocalFile(str(PAGE)))
 
     def title_changed(self, title):
@@ -134,5 +199,8 @@ class GlassLab(QWidget):
         again.clicked.connect(reload)
 
     def save(self):
+        if self.icon_combo is not None:
+            from .common import ICON_STYLE_KEY
+            self.st.setValue(ICON_STYLE_KEY, self.icon_combo.currentData())
         if self.state is not None:
             self.st.setValue(KEY, json.dumps(self.state))

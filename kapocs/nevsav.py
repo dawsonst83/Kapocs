@@ -91,12 +91,12 @@ class FullName(QWidget):
         self.hide()
 
     def eventFilter(self, obj, event):
-        from .common import icon_style
+        from .common import uses_glass_tiles
         kind = event.type()
         if kind in (QEvent.Type.Leave, QEvent.Type.Resize, QEvent.Type.Hide,
                     QEvent.Type.MouseButtonPress, QEvent.Type.Wheel):
             self.dismiss()
-        elif kind == QEvent.Type.MouseMove and not event.buttons() and icon_style() == "liquid":
+        elif kind == QEvent.Type.MouseMove and not event.buttons() and uses_glass_tiles():
             pos = event.position().toPoint()
             if self.isVisible() and self.whole and self.geometry().contains(pos):
                 return False

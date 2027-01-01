@@ -252,8 +252,8 @@ class ThumbLoader(QObject):
 
     def finish(self, img, path):
         """A kész kép kerete, háttérszálon. A leszármazottak ezt cseréljék le, ne a _work-öt."""
-        from .common import icon_style
-        render = glass_preview if icon_style() == "liquid" else to_square
+        from .common import uses_glass_tiles
+        render = glass_preview if uses_glass_tiles() else to_square
         return render(img, video=kind_of(path) == "video")
 
     def _finish(self, path, img, stamp=None):

@@ -11,7 +11,7 @@ from PyQt6.QtCore import QPointF, QRect, QRectF, Qt
 from PyQt6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 
 from . import felulet
-from .common import icon_style, on_dark
+from .common import uses_glass_tiles, on_dark
 from .nyelv import tr
 
 RETRACT = .38                                  # az elpattant szál két fele ennyi ideig ugrik vissza
@@ -158,7 +158,7 @@ class Scenes:
         root = new if new.endswith(os.sep) else new + os.sep
         view = page.icons
         if (old == new or not old.startswith(root) or page.view is not view or not view.isVisible()
-                or icon_style() != "liquid"):
+                or not uses_glass_tiles()):
             return
         now = time.monotonic()
         if self.on("fEvap"):
@@ -214,7 +214,7 @@ class Scenes:
     def old_name(self, page, path, name):
         now, index = time.monotonic(), page.model.index(path)
         if (not self.on("fStamp") or now - self.shown.get(path, -PAUSE) < PAUSE or page.view is not page.icons
-                or not index.isValid() or icon_style() != "liquid"):
+                or not index.isValid() or not uses_glass_tiles()):
             return
         self.shown = {key: when for key, when in self.shown.items() if now - when < PAUSE}
         self.shown[path] = now

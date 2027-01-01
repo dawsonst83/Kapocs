@@ -1338,7 +1338,7 @@ class DownloadBarLabel(QLabel):
             painter.setPen(own)
             painter.drawText(rect, int(self.alignment()), text)
             return
-        if icon_style() == "liquid":
+        if uses_glass_tiles():
             if self is card.title and card._tone == "green" and card.item.state != "error":
                 painter.setPen(QPen(QColor("#64ffb7" if on_dark() else "#007449"), 2.4))
                 painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -1405,10 +1405,10 @@ class DownloadCard(QFrame):
         card_frame(self)
         self.page, self.item, self._tone = page, item, "blue"
         lay = QVBoxLayout(self)
-        liquid = icon_style() == "liquid"
+        liquid = uses_glass_tiles()
         lay.setSpacing(2 if liquid else 5)
         frame_style = self.styleSheet()
-        themed(self, lambda: "QFrame#card {background:transparent; border:none;}" if icon_style() == "liquid" else frame_style)
+        themed(self, lambda: "QFrame#card {background:transparent; border:none;}" if uses_glass_tiles() else frame_style)
         if liquid:
             lay.setContentsMargins(15, 5, 15, 5)
         else:
@@ -1484,7 +1484,7 @@ class DownloadCard(QFrame):
     def _set_type(self, text, rgb, dark_ink):
         self.badge.setText(text)
         self.badge.setToolTip("A letöltés típusa")
-        themed(self.badge, lambda: DownloadCard._badge_css(text) if icon_style() == "liquid" else f"QLabel {{color:{'#FFFFFF' if on_dark() else dark_ink}; border:1px solid "
+        themed(self.badge, lambda: DownloadCard._badge_css(text) if uses_glass_tiles() else f"QLabel {{color:{'#FFFFFF' if on_dark() else dark_ink}; border:1px solid "
                f"rgba({rgb[0]},{rgb[1]},{rgb[2]},150); border-radius:7px; background:{glass_fill(rgb)}; font-size:12px;}}")
 
     @staticmethod
@@ -1506,7 +1506,7 @@ class DownloadCard(QFrame):
         return round(self.width() * max(0, bar.value()) / bar.maximum()) if bar.maximum() else 0
 
     def paintEvent(self, event):
-        if icon_style() == "liquid":
+        if uses_glass_tiles():
             if not self.shine.isActive() and self._can_shine():
                 self.shine.start()
             paint_card(self, on_dark())
@@ -1537,10 +1537,10 @@ class DownloadCard(QFrame):
     def _fit_head(self):
         """Az állapot a név mellett, jobbra; keskeny kártyán alatta. Csak a kártya szélessége dönt, hogy letöltés
         közben, a változó számoktól ne ugráljon."""
-        width, button = self.contentsRect().width() - (30 if icon_style() == "liquid" else 22), self.close_btn.width()
-        align = Qt.AlignmentFlag.AlignLeft if icon_style() == "liquid" else Qt.AlignmentFlag.AlignRight
+        width, button = self.contentsRect().width() - (30 if uses_glass_tiles() else 22), self.close_btn.width()
+        align = Qt.AlignmentFlag.AlignLeft if uses_glass_tiles() else Qt.AlignmentFlag.AlignRight
         self.detail.setAlignment(align | Qt.AlignmentFlag.AlignVCenter)
-        one_row = icon_style() != "liquid" and width >= self.ONE_ROW * self.fontMetrics().averageCharWidth()
+        one_row = not uses_glass_tiles() and width >= self.ONE_ROW * self.fontMetrics().averageCharWidth()
         if one_row != (self.head.indexOf(self.detail) >= 0):
             if one_row:
                 self.layout().removeWidget(self.detail)
@@ -1647,7 +1647,7 @@ class DownloadCard(QFrame):
             self.update(x - radius - 1, 0, 2 * radius + 2, self.height())
 
     def _can_shine(self):
-        return (self.isVisible() and not self.visibleRegion().isEmpty() and icon_style() == "liquid"
+        return (self.isVisible() and not self.visibleRegion().isEmpty() and uses_glass_tiles()
                 and self.item.state == "running"
                 and self._tone == "blue" and 0 < self.fill_width() < self.width()
                 and not felulet.quiet_motion())
@@ -2125,7 +2125,7 @@ class DownloadsPage(QWidget):
         self.glass_toggle.setToolTip("Az üveg színe, fedése és homályosítása")
         self.glass_toggle.setCheckable(True)
         self.glass_toggle.toggled.connect(self.card_glass.setVisible)
-        self.glass_toggle.setVisible(icon_style() == "liquid")
+        self.glass_toggle.setVisible(uses_glass_tiles())
         header.addWidget(self.glass_toggle)
         lay.addLayout(header)
         lay.addWidget(self.card_glass)

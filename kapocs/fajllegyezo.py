@@ -13,7 +13,7 @@ from PyQt6.QtGui import QColor, QPainter, QPen, QRadialGradient, QTransform
 from PyQt6.QtWidgets import QApplication, QWidget, QLineEdit, QTextEdit, QPlainTextEdit
 
 from . import felulet, nevsav
-from .common import icon_style
+from .common import uses_glass_tiles
 from .elokep import kind_of
 
 MOST = 60                                      # ennyi elemet mutat, a legfrissebbel kezdve
@@ -287,7 +287,7 @@ class WheelFan(QObject):
         path = self.pane.model.filePath(index)
         rect = self.view.visualRect(index)
         icon, size = index.data(Qt.ItemDataRole.DecorationRole), self.view.iconSize()
-        if icon_style() == "liquid" and hasattr(icon, "availableSizes"):
+        if uses_glass_tiles() and hasattr(icon, "availableSizes"):
             box = nevsav.layout(rect, self.view.fontMetrics(), icon, size.width())[0]
         else:
             box = QRect(rect.center().x() - size.width() // 2, rect.top() + 4, size.width(), size.height())
